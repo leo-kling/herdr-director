@@ -289,6 +289,7 @@ test("a narrow header names the lead's agent when its model does not fit, and ke
   const head = h.init({ ...space, part: "head", slot: "lead" });
   await h.drain();
   view.live.batch = { lead: pane.terminal, status: { [pane.terminal]: { engine: "agy", model_label: "Gemini Helium (High)", effort: "high", state: "idle" } } };
+  const status = view.live.batch.status[pane.terminal];
   const at = width => {
     head.headW = width;
     h.labels.length = 0;
@@ -300,6 +301,11 @@ test("a narrow header names the lead's agent when its model does not fit, and ke
   assert.equal(at(310), "Antigravity");
   assert.equal(at(260), "");
   assert.ok(h.labels.includes("Idle"));
+  // The width of a small window: the name does not come and go with each turn.
+  status.mode = "yolo";
+  h.terms.find(term => term.address === pane.terminal).status = { state: "working" };
+  assert.equal(at(337), "Antigravity");
+  assert.ok(h.labels.includes("Working"));
 });
 
 test("a late lookup keeps the last known values instead of blanking the header, until they are known again", async () => {
