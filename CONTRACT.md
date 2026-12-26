@@ -390,6 +390,8 @@ Writers flock the folder across read, change and atomic replace. Unknown keys su
 
 - `registry.json`: last good registry body with its URL, ETag and time.
 - `agents.json`: `{"version": 1, "revision": N, "agents": [...]}`, in the order added.
+- `proposals.json`: `{"version": 1, "projects": {"<root>": {id, name, why, at}}, "declined": ["<id>"]}`, what each project's lead proposes and the
+  agents the user said no to. A damaged file counts as empty.
 - `bin/<id>/<version>-<hash>/`: unpacked downloads. Keep the current and last working versions, any version named in `live/`, and any handed
   out in the last hour. `bin/<id>/` is locked while something is downloaded into it, with the progress in `.progress`.
 - `npm/<id>/<version>-<hash>/`: one complete install of an npm agent: `package.json`, `package-lock.json`, `node_modules`. The hash covers the names,
@@ -481,6 +483,8 @@ the exact command. Director installs nothing before that.
 | `plan ID` | what adding or updating this agent would install, see below. Installs nothing |
 | `add ID [--local] [--install HASH] [--progress]` | registry agent. `--local` uses the program found on this machine instead of the registry's copy. `--install` first installs the plan with this hash, also for an agent already added. Without it, exit 6 when Node.js or mise is missing: nothing is added |
 | `add --custom NAME -- CMD [ARG...]` | any other ACP command, for example a private agent. It follows its own updates |
+| `propose ID --why TEXT` | the lead asks the user to look at an agent, see below. Installs and adds nothing |
+| `propose ID --decline` | the user's **No thanks**, from Director's bar |
 | `rm ID` | refuses while a live dev uses it. Ends and removes its downloads |
 | `set ID [--follow yes\|no] [--source registry\|local] [--if-revision N]` | |
 | `accept ID [--hold H]` / `retry ID` | release a held update / forget a failed version, try a failed download again, and end the 24 hours |
@@ -498,6 +502,17 @@ agent `node @acme/orca@1.0.0 --acp  (from npm)`. `checksum` says whether its con
 name found on this machine. It is only a suggestion until `check` succeeds. `engines` lists the basic engines of the same product: the keys
 of Herdr's catalog or of `config.json` equal to the id or to one of its words (`pi` for `pi-acp`). Settings and `director-dev` use it to name the
 agent to prefer. The basic engine keeps its settings and keeps working.
+
+**A proposal** is a notice in the bar of the lead's project, never a page that opens by itself: "Your lead proposes Kimi Code", then "Your lead says:" and
+the reason as plain text, with **See it** (`openSettings("agents", null, id)`, the Add page of that agent) and **No thanks**. `propose` prints
+`{project, id, name, why, at}`.
+
+- Only the lead can run it, from its own terminal (checked as `director-chat` does), else exit 4. `add` stays the user's.
+- The agent is one that the Add page lists (else 3), not added and not built in (else 2), and it can run here (else 5). The reason is one line of
+  160 characters at most, without control characters.
+- A project has one proposal: a new one replaces it. It ends when the agent is added, after **No thanks**, or after a day.
+- **No thanks** counts for every project, until the user adds that agent. Until then `propose` exits 4 and says so.
+- The id `local` is reserved for the first page of the local model, to be opened in the same way. For now it exits 3.
 
 `fetch ID` is the download process that `resolve` starts, not a command for people.
 
@@ -524,7 +539,7 @@ or one sentence and `hold` null unless `held`. `version` is the one that runs, s
 `options` is `{models: [{id, name, description}], model, efforts: [{id, name}], effort, modes: [...], sign_in: [{id, name, type}], load: bool, checked_at, version}`,
 empty lists when the agent offers none. `sign_in` is filled only when sign-in is needed now. `version` is empty for local and custom agents.
 
-Exit codes: 0 done, 1 error, 2 usage or refused value, 3 unknown id, 4 changed since `--if-revision` or `--hold`, or in use, 5 cannot run on this machine,
+Exit codes: 0 done, 1 error, 2 usage or refused value, 3 unknown id, 4 changed since `--if-revision` or `--hold`, in use, or a proposal that is refused, 5 cannot run on this machine,
 6 something must be installed first and the user has not accepted it (`plan ID` says what).
 
 #### `runtimes.py`

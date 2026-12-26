@@ -1407,3 +1407,84 @@ def test_old_npm_versions_go_too(agents):
         for home in (agents.data / "acp/npm/orca").glob("[0-9]*"):
             os.utime(home, (1, 1))
     assert agents.installs() == ["1.2.0", "1.3.0"] or agents.installs() == ["1.3.0"]
+
+
+# ---------------------------------------------------------------- what the lead proposes
+
+
+@pytest.fixture
+def lead(agents):
+    """The commands of this test come from the lead's terminal: the test's own process is the terminal's."""
+    root = str(agents.app.parent.resolve())
+    info = {"address": "t1", "state": "live", "pid": os.getpid(), "labels": {"director.marker": "director-lead-1", "director.project": root}}
+    agents.publish()
+    agents.data.mkdir(parents=True, exist_ok=True)
+    (agents.data / "leads.json").write_text(json.dumps({"t1": {"project": root, "engine": "claude"}}))
+
+    def terminal(**labels):
+        shown = {**info, "labels": {**info["labels"], **labels}}
+        agents.program("hc", f"#!/bin/sh\ncase \"$*\" in *ls*) echo '{json.dumps({'terminals': [shown]})}';; *) echo '{json.dumps(shown)}';; esac\n")
+    terminal()
+    agents.env["HC_TERMINAL_ID"] = "t1"
+    return SimpleNamespace(root=root, terminal=terminal, file=agents.data / "acp/proposals.json",
+                           saved=lambda: json.loads((agents.data / "acp/proposals.json").read_text()))
+
+
+def test_a_proposal_only_asks_and_the_last_one_counts(agents, lead):
+    agents.publish("orca")
+    first = agents("propose", "demo", "--why", "You asked\n for \u202eDemo.")
+    assert (first["project"], first["name"], first["why"]) == (lead.root, "Demo", "You asked for Demo.")
+    agents("propose", "orca", "--why", "It reads long files.")
+    assert [p["id"] for p in lead.saved()["projects"].values()] == ["orca"]
+    assert lead.file.stat().st_mode & 0o777 == 0o600
+    assert agents("list")["added"] == [] and not (agents.data / "acp/agents.json").exists()
+    assert not agents.downloads() and not agents.web.hits("/1.0.0/demo.tar.gz"), "nothing is downloaded"
+
+
+def test_adding_the_agent_ends_the_proposal_and_a_no_lasts_until_then(agents, lead):
+    agents("propose", "demo", "--why", "You asked for it.")
+    assert agents("propose", "demo", "--decline") == {"id": "demo", "declined": True}
+    assert lead.saved()["projects"] == {}
+    assert "The user said no to Demo." in agents("propose", "demo", "--why", "Please.", code=4)
+    assert lead.saved()["projects"] == {}
+    agents("add", "demo")
+    assert "already added" in agents("propose", "demo", "--why", "Again.", code=2)
+    agents("rm", "demo")
+    agents("propose", "demo", "--why", "You asked for it again.")
+    agents("add", "demo")
+    assert (lead.saved()["projects"], lead.saved()["declined"]) == ({}, [])
+
+
+def test_what_cannot_be_proposed(agents, lead):
+    agents.entry("claude-acp", "1.0.0", {"npx": {"package": "claude-acp@1.0.0"}})
+    agents.entry("elsewhere", "1.0.0", {"binary": {"plan9-mips": {"archive": f"{agents.web.url}/x.tar.gz", "cmd": "./x"}}})
+    for name, why, code in (("demo", "", 2), ("demo", "x" * 161, 2), ("claude-acp", "ok", 2), ("nobody", "ok", 3), ("local", "ok", 3), ("elsewhere", "ok", 5)):
+        agents("propose", name, "--why", why, code=code)
+    assert agents.raw("propose", "demo").returncode == 2
+    assert not lead.file.exists()
+
+
+def test_an_agent_that_the_add_page_does_not_show_cannot_be_proposed(agents, lead):
+    agents("list", "--refresh")
+    tool = agents.tools / "director-agents"
+    tool.write_text(tool.read_text().replace('for r in copy["rows"].values()]', 'for r in copy["rows"].values() if r["id"] != "demo"]'))
+    assert "does not list demo" in agents("propose", "demo", "--why", "ok", code=3)
+
+
+def test_only_the_lead_proposes(agents, lead):
+    lead.terminal(**{"director.role": "dev"})
+    assert "Only the lead" in agents("propose", "demo", "--why", "ok", code=4)
+    lead.terminal()
+    del agents.env["HC_TERMINAL_ID"]
+    agents("propose", "demo", "--why", "ok", code=4)
+    assert not lead.file.exists()
+
+
+def test_a_damaged_file_of_proposals_never_stops_an_add(agents, lead):
+    lead.file.parent.mkdir(parents=True, exist_ok=True)
+    for text in ("{", "[]", '{"projects": {"/x": 1}, "declined": []}'):
+        lead.file.write_text(text)
+        agents("propose", "demo", "--why", "You asked for it.")
+        lead.file.write_text(text)
+        agents("add", "demo")
+        agents("rm", "demo")

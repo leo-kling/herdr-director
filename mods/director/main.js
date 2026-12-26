@@ -63,6 +63,7 @@ import { exitCurrent, exitDevs, exitProject, initExit, leadRunning, loadAway, op
 import { applyAccent, refreshIssues, renderSettings, finishSettings, initSettings, modelControls, reloadSettings, showAgent, showSettings, takeSettings } from "./settings.js";
 import { devBanner, initInbox, initNewTicket, leadAccountDir, pollDevCards, renderHead, renderInbox, shownDev, teamAccount, teamEngines } from "./overview.js";
 import { barSpace, pageFrame, renderShell, viewHeader } from "./shell.js";
+import { readProposal } from "./proposal.js";
 import { COVER_MAX, dropCover, endCover, holdKeyboard, launcherCover, loaderPane, startCover } from "./cover.js";
 import { CHECK_SHOWN_MS, appKeys, askUpdate, leadRoles, releaseNotes, updateQuestion, updateResult } from "./commands.js";
 const FEED = "Director";                     // feed pane name: "Director" or "Director · <task>"
@@ -702,6 +703,7 @@ export default class Director extends View {
       this.connections.init(cx);
       this.pageScroll = ScrollHandle.new();
       initSettings(this, cx);
+      if (props()?.add) this.agentsPart.open(cx, "", props().add);
       return;
     }
     if (this.part === "head") {
@@ -3052,12 +3054,13 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     });
   }
   // section and target: see SECTIONS in settings.js. A size up to 1 is a share of the window.
-  openSettings(section, target) {
+  // add: the id of an agent to add, whose page opens in Agents.
+  openSettings(section, target, add) {
     this.measureWindow();
     // An overlay grows with the zoom, the window does not.
     const { width, height, zoom = 1 } = this.viewport || {}, fit = (size, most, share) => size / zoom * share > most ? most : share;
     openOverlay({ mod: MOD, kind: "dialog", frame: "none", width: fit(width, 960, 0.9), height: fit(height, 680, 0.86),
-      props: { part: "settings", space: this.space()?.id, folder: this.folder(), section, target } });
+      props: { part: "settings", space: this.space()?.id, folder: this.folder(), section, target, add } });
   }
 
   // ── Away mandates. Only the CLI writes private state. Keep notes out of shared storage. ──
@@ -3068,6 +3071,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     this.nextAway = Date.now() + 1500;
     cx.spawn(async cx => {
       try {
+        await readProposal(this);
         const queue = JSON.parse(await readTextFile(`${settingsDir()}/ticket-queue.json`) || "{}");
         const { wakes, waits } = await chatBox(root).catch(() => ({ wakes: [], waits: this.live.chatWaits || 0 }));
         if (this.closed || root !== this.project) return;

@@ -898,6 +898,50 @@ test("the bar says one thing at a time, the most urgent first, and opens the oth
   assert.equal(view.directorPopover.open, null);
 });
 
+test("the agent that the lead proposes is a notice, and only a click opens its page", async () => {
+  const h = host(), file = "/app/data/director/acp/proposals.json", asked = [];
+  h.files["/app/mods/director/lead/LEAD.md"] = "playbook";
+  let code = 0;
+  const { view } = await h.main(), ids = () => [...h.noticesOf(view).map(notice => notice.id)];
+  const poll = async () => { h.now += 1500; view.pollAway(h.cx); await h.drain(); };
+  h.git = args => args.includes("--decline") ? (asked.push([...args.slice(-3)]), { code, stdout: "{}" }) : { code: 0, stdout: "/project/.git\n" };
+  const propose = async (more = {}, project = "/project") => {
+    h.files[file] = JSON.stringify({ version: 1, projects: { [project]: { id: "kimi", name: "Kimi Code", why: "You asked for it.", at: new Date(h.now).toISOString(), ...more } }, declined: [] });
+    await poll();
+  };
+  let settings = 0;
+  view.openSettings = (...args) => { settings++; assert.deepEqual(args, ["agents", null, "kimi"]); };
+  await propose({}, "/other");
+  assert.deepEqual(ids(), [], "another project's lead");
+  await propose({ at: new Date(h.now - 86400001).toISOString() });
+  assert.deepEqual(ids(), [], "a day later it is over");
+  await propose();
+  assert.deepEqual(ids(), ["proposal"]);
+  const said = drawBar(h, view);
+  for (const words of ["Your lead proposes Kimi Code", "Your lead says: “You asked for it.”", "See it", "No thanks"]) assert.ok(said.includes(words), words);
+  assert.equal(settings, 0, "nothing opens by itself");
+  h.clicks["director-proposal-see"]({}, h.cx);
+  assert.equal(settings, 1);
+  assert.deepEqual(ids(), ["proposal"], "it stays until the agent is added");
+
+  drawBar(h, view);
+  h.clicks["director-proposal-no"]({}, h.cx);
+  assert.deepEqual(ids(), []);
+  await poll();
+  assert.deepEqual(asked, [["propose", "kimi", "--decline"]]);
+  assert.deepEqual(ids(), [], "even before the file changes");
+  code = 1;
+  await propose({ why: "Another reason." });
+  drawBar(h, view);
+  h.clicks["director-proposal-no"]({}, h.cx);
+  await poll();
+  await poll();
+  assert.ok(ids().includes("notice") && ids().includes("proposal"), "an answer that was not saved is asked again");
+  delete h.files[file]; // the user added it
+  await poll();
+  assert.ok(!ids().includes("proposal"));
+});
+
 test("a long notice keeps whole words beside Start lead, and its full tooltip", async () => {
   const h = host();
   h.files["/app/mods/director/lead/LEAD.md"] = "playbook";

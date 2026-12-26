@@ -144,7 +144,8 @@ export class AgentsPart {
       cx.notify();
     });
   }
-  open(cx, search = "") {
+  // id: the agent whose page opens once the list is read. Until then, and when it is not in the list, the list says so.
+  open(cx, search = "", id) {
     this.view = "list";
     this.at = 0;
     this.error = this.picked = null;
@@ -154,6 +155,7 @@ export class AgentsPart {
     cx.notify();
     cx.spawn(async cx => {
       await this.read();
+      if (id) this.pick(this.known(id), cx);
       cx.notify();
       await this.localModel.look(cx);
       await this.takeUp(cx);

@@ -7,9 +7,10 @@ without a Director update. Adding an agent runs its publisher's code with your r
   director-agents list --refresh
   director-agents add ID
   director-agents add --custom NAME -- CMD [ARG...]
+  director-agents propose ID --why "One short sentence"
 
-Exit codes: 0 done, 1 error, 2 usage or refused value, 3 unknown id, 4 changed since --if-revision or --hold, or in
-use, 5 cannot run on this machine.
+Exit codes: 0 done, 1 error, 2 usage or refused value, 3 unknown id, 4 changed since --if-revision or --hold, in
+use, or proposed after the user said no, 5 cannot run on this machine.
 """
 from __future__ import annotations
 
@@ -62,6 +63,7 @@ DOWNLOAD_WAIT = 1800
 DAY = 86400  # an update waits this long after Director first saw it
 SPARE_WAIT = 20  # a download's head start before a launch takes the last working version instead
 CHECK_WAIT = 300
+WHY_LENGTH = 160  # the reason of a proposal, read in a small notice
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
 # The name and, when given, one exact version. Ranges, tags, files and addresses do not match.
@@ -107,7 +109,7 @@ class Unknown(ValueError):
 
 
 class Refused(ValueError):
-    """The agents changed, or one is in use (exit 4)."""
+    """The agents changed, one is in use, or the user said no (exit 4)."""
 
 
 class CannotRun(ValueError):
@@ -680,6 +682,34 @@ class Store:
             if json.dumps(saved) != before:
                 saved["revision"] += not quiet
                 folder.write("agents.json", json.dumps(saved, indent=2) + "\n", durable=True)
+
+    # -------------------------------------------- proposals
+
+    def proposals(self) -> dict:
+        """What each project's lead proposes, and the agents the user said no to. A damaged file counts as empty."""
+        try:
+            saved = json.loads(self.text("proposals.json", 1024 * 1024) or "{}")
+            if isinstance(saved["declined"], list) and all(p["id"] for p in saved["projects"].values()):
+                return saved
+        except (ValueError, LookupError, TypeError, AttributeError, RecursionError):
+            pass
+        return {"version": 1, "projects": {}, "declined": []}
+
+    @contextmanager
+    def edit_proposals(self) -> Iterator[dict]:
+        with self.folder() as folder:
+            folder.sweep("proposals.json")
+            saved = self.proposals()
+            before = json.dumps(saved)
+            yield saved
+            if json.dumps(saved) != before:
+                folder.write("proposals.json", json.dumps(saved, indent=2) + "\n")
+
+    def settle(self, agent: str, declined: bool) -> None:
+        """The user answered: no lead proposes this agent any more. After a no, none can until the user adds it."""
+        with self.edit_proposals() as saved:
+            saved["projects"] = {root: p for root, p in saved["projects"].items() if p["id"] != agent}
+            saved["declined"] = [a for a in saved["declined"] if a != agent] + [agent] * declined
 
     # -------------------------------------------- registry
 
@@ -1285,7 +1315,46 @@ def add(store: Store, args: argparse.Namespace) -> dict:
         elif entry["id"] in taken:
             raise Invalid(f"{entry['name']} is already added.")
         saved["agents"].append(entry)
+    store.settle(entry["id"], False)
     return {**added_row(store, entry, copy), "revision": saved["revision"]}
+
+
+def lead_project(store: Store) -> str:
+    """The project of the lead whose terminal runs this: nobody else proposes in its name."""
+    chat = SimpleNamespace(**runpy.run_path(str(Path(__file__).resolve().with_name("director-chat"))))
+    root = str(ticket_api().project_root(Path.cwd()).resolve(strict=True))
+    try:
+        who = chat.speaker(root, store.data, {})["id"]
+    except ValueError as exc:
+        log.debug("%s", exc)
+        who = None
+    if who != chat.LEAD:
+        raise Refused("Only the lead can propose an agent, from its own terminal.")
+    return root
+
+
+def propose(store: Store, args: argparse.Namespace) -> dict:
+    """Ask the user to look at an agent. Only their click adds it."""
+    if args.decline:
+        store.settle(args.id, True)
+        return {"id": args.id, "declined": True}
+    why = clean(args.why, WHY_LENGTH + 1)
+    if not 1 <= len(why) <= WHY_LENGTH:
+        raise Invalid(f"--why needs one short sentence, {WHY_LENGTH} characters at most.")
+    root = lead_project(store)
+    known_copy(store, args.id)
+    row = next((a for a in listing(store, argparse.Namespace(refresh=False))["agents"] if a["id"] == args.id), None)
+    if not row:  # known to Director, and not in the list of the Add page
+        raise Unknown(f"The Add page does not list {args.id}.")
+    if row["native"] or row["added"]:
+        raise Invalid(row["reason"] if row["native"] else f"{row['name']} is already added.")
+    if not row["available"]:
+        raise CannotRun(row["reason"])
+    with store.edit_proposals() as saved:
+        if args.id in saved["declined"]:
+            raise Refused(f"The user said no to {row['name']}. Do not propose it again: they can add it in Settings → Agents.")
+        saved["projects"][root] = {"id": args.id, "name": row["name"], "why": why, "at": ticket_api().now()}
+    return {"project": root, **saved["projects"][root]}
 
 
 def provide_added(store: Store, entry: dict, args: argparse.Namespace) -> dict:
@@ -1611,6 +1680,9 @@ def run(store: Store, args: argparse.Namespace) -> None:
         out = programs(store, args)
         line = "\n".join(f"{r['title']} {r['version']}{', ' + r['latest'] + ' available' if r['latest'] != r['version'] else ''}  {r['disk'] / 1e6:.0f} MB  "
                          + (", ".join(r["users"]) or "used by nobody") for r in out["runtimes"]) or "Nothing installed."
+    elif args.cmd == "propose":
+        out = propose(store, args)
+        line = f"The user said no to {args.id}." if args.decline else f"Director shows the user your proposal: {out['name']}. Nothing is added before their click."
     elif args.cmd == "rm":
         out = remove(store, args)
         line = f"Removed {args.id}"
@@ -1665,6 +1737,7 @@ def parser() -> argparse.ArgumentParser:
                        ("rm", "remove an agent without a live dev, and its downloads"), ("set", "change the given fields only"),
                        ("accept", "accept a held update"), ("retry", "try a failed version again"),
                        ("plan", "what an agent needs that is not here yet, and how big it is"),
+                       ("propose", "ask the user, in Director's bar, to look at an agent of the registry"),
                        ("runtimes", "what Director installed for its agents"),
                        ("check", "start it once without a prompt and store what it offers"),
                        ("resolve", "the command of the next launch"),
@@ -1681,6 +1754,10 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--custom", metavar="NAME", help="any other ACP command, given after --")
             p.add_argument("--install", metavar="HASH", help="install first what `plan` showed with this hash")
             p.add_argument("--progress", action="store_true", help="write the progress of the install to stderr, on one line")
+        if cmd == "propose":
+            what = p.add_mutually_exclusive_group(required=True)
+            what.add_argument("--why", metavar="TEXT", help=f"the reason, one sentence of {WHY_LENGTH} characters at most")
+            what.add_argument("--decline", action="store_true", help="the user's No thanks (from Director)")
         if cmd == "runtimes":
             action = p.add_mutually_exclusive_group()
             action.add_argument("--remove", action="store_true", help="delete what nobody uses")

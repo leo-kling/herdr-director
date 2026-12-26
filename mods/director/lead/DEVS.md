@@ -42,7 +42,7 @@ In `yolo` mode, basic engines get their known options for automatic approval.
 
 ## Added agents (`acp:<id>`)
 
-They are devs like any other: same commands, exit codes and notes. A first launch can take minutes while a new version downloads. Two
+They are devs like any other: same commands, exit codes and notes. A first launch can take minutes while a new version downloads. Three
 things are the user's alone. Tell them, and never do them yourself:
 
 - **Sign-in.** The dev stops with exit 3 and lists ways to sign in. Name the dev, and ask the user to sign in in its terminal. Never choose
@@ -50,6 +50,8 @@ things are the user's alone. Tell them, and never do them yourself:
   never signed in. The user can sign in earlier with **Sign in** in **Settings → Agents**.
 - **A held update.** `director-dev engines --json` shows `acp.state` as `held`, with its `problem`. The last good version still runs: go on,
   and tell the user once. Never run `director-agents accept`, `add`, `rm` or `set`: that code runs with the user's rights.
+- **A new agent.** When the user asks for one that is not added, or none allowed here can do the ticket, run `director-agents propose ID --why "<one
+  short sentence>"` (`list --refresh` has the ids). The user adds it from Director's bar, or not: go on meanwhile. Exit 4: do not insist.
 
 **The local model (`acp:local-model`)** runs on the user's computer: slow, and good for small work only. Name it yourself, with `--engine acp:local-model`, for a small ticket that has a
 test and touches one to three files. It takes one dev at a time: on exit 75, wait or use another agent. A turn stops after 30 minutes, or when it goes in circles ("Stopped: it kept

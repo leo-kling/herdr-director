@@ -111,6 +111,22 @@ test("rows are grouped, searchable by any word and say why an agent cannot run",
   assert.equal(h.part.rows.length, 6);
 });
 
+test("the page of one agent opens at once, and nothing is installed before its button", async () => {
+  const h = host([entry("kimi", { name: "Kimi Code" }), entry("goose", { added: true })]);
+  h.part.open(cx, "", "kimi");
+  assert.ok(texts(h.draw()).includes("Loading the list of agents…"));
+  await settle();
+  const page = h.draw();
+  assert.ok(texts(page).includes("Kimi Code") && byId(page, "agents-add"));
+  assert.deepEqual(h.writes(), []);
+  h.part.open(cx, "", "goose");
+  await settle();
+  assert.equal(h.owner.shown, "acp:goose", "one that was added meanwhile shows its settings");
+  h.part.open(cx, "", "gone");
+  await settle();
+  assert.equal(h.part.view, "list");
+});
+
 test("arrows skip the headings and Enter opens the highlighted agent", async () => {
   const h = host([entry("goose"), entry("claude-acp", { native: true })]);
   const root = await h.open();

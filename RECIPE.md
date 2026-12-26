@@ -35,8 +35,9 @@ The tab has four regions; every pane is a copy of the `director` mod except the 
    **More** (4, 3, then 2 stay out), then one menu holds them all, and last the project is only its mark. The menu names the current page
    when it holds it, and has a dot and a tooltip for a hidden page that waits. Herdr measures no text for a mod: `room()` reserves the widths.
    On the right, `barNotices` gives **one message at a time**, the most urgent first, and **+N** for the others: an error, a lead waiting
-   for its restart, a notice, a playbook not read, an update. A click opens all of them in a popover, in full, with their actions.
-   An error stays until it is repaired, a notice can be dismissed.
+   for its restart, a notice, a playbook not read, an agent that the lead proposes, an update. A click opens all of them in a popover, in full,
+   with their actions. An error stays until it is repaired, a notice can be dismissed. A proposal (`proposal.js`) has the lead's reason, **See it**,
+   which opens the Add page of that agent in Settings, and **No thanks**.
    **Lead outdated** appears when the lead's playbook is older or unknown. **Lead hasn't read the playbook**
    appears if the first turn ends or runs for two minutes without acknowledgement. Either one triggers
    one reminder when idle. Its actions are **Tell it to re-read** (again when idle) and **Restart lead**. It

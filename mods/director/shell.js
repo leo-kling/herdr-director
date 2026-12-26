@@ -10,6 +10,7 @@ import { DECISION_PRESETS, INTEGRATIONS, autonomyTip, base, changedPlaybookCopy,
 import { awayTime } from "./dialogs.js";
 import { autonomyFields, wrapTip } from "./settings.js";
 import { dateTime } from "./terms.js";
+import { proposalNotice } from "./proposal.js";
 import { coverLayer, covers, measureTab, paneLook } from "./cover.js";
 
 function measureBar(view, { width }, cx) {
@@ -154,6 +155,8 @@ function barNotices(view, roles, lead) {
         ["reread", "Tell it to re-read", () => { view.remindLead = old; view.nextLeadSync = 0; }, "Reminds the lead when it is idle"],
         ["lead-restart", "Restart lead", cx => { if (view.owned.lead === old.target) view.restartLead(cx, "Director updated"); }, "Restarts when the lead is idle"]] });
   }
+  const proposal = proposalNotice(view);
+  if (proposal) found.push(proposal);
   if (updates.latest && !updates.busy) add("update", `Update to v${updates.latest}`, { short: "Update", icon: "push", calm: true, detail: releaseNotes() || "Downloads and installs the new version.",
     actions: [["update", "Update", cx => view.installUpdate(cx)]] });
   return found;
