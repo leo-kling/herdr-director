@@ -118,6 +118,7 @@ once and alone: it merges that field into the current project, keeps unknown key
     "/abs/root": {
       "lead": { "engine": "claude", "model": "", "effort": "", "mode": "yolo", "account": "",
                 "integration": "ask", "branches": false, "merge_requests": false,
+                "pr_open": "draft", "pr_follow": true, "pr_incoming": false, "issues_incoming": false,
                 "decisions": { "product": true, "conflicts": false } },
       "dev":  { "engine": "codex",
                 "engines": ["codex", "opencode"],
@@ -150,6 +151,7 @@ once and alone: it merges that field into the current project, keeps unknown key
   A missing, invalid or unreadable level means `ask`. When `state.json` is unreadable, `director-dev
   integration` also warns on stderr and the lead merges and pushes nothing.
 - `lead.branches` and `lead.merge_requests` are optional booleans (see **Branches and PR/MR**).
+- `lead.pr_open`, `lead.pr_follow`, `lead.pr_incoming` and `lead.issues_incoming` are optional (see **Pull requests and issues**).
 - Read integration, decisions, branches and merge requests only from `projects[<root>].lead` in `state.json`.
   Read a project's legacy `auto` as `push` with missing `product` and `repo_changes` set to true.
   Preserve explicit values and other keys. Write the converted values on the project's
@@ -230,6 +232,23 @@ With branches on:
 The playbook's chapter `BRANCHES.md` gives the commands. These are instructions to the lead: Director does not
 block Git commands or protect the base branch on the host.
 
+### Pull requests and issues
+
+Four optional keys of `projects[<root>].lead`, per project only, like `branches`. They stay with the project's lead through Swap. **Settings → Pull requests and issues** writes them through the same guarded write.
+
+| Key | Values | Without the key, or with any other value |
+|---|---|---|
+| `pr_open` (**When to open it**) | `"draft"`: as a draft, from the start. `"ready"`: once finished | `draft`. No effect without `branches` and `merge_requests` |
+| `pr_follow` (**Answer and correct on its own PR/MR**) | `false` turns it off | On, for the requests that Director opened |
+| `pr_incoming` (**Handle PR/MR from others**) | Only `true` turns it on | Off |
+| `issues_incoming` (**Handle new issues**) | Only `true` turns it on | Off |
+
+- The last three need **Wake on events** (`lead.watch`): Settings shows them as off without it, and keeps what is saved.
+- `pr_open` is also in **Settings → Autonomy** and in the bar's **Autonomy** popover, under **Open PR/MR**. Settings writes `"draft"` or `"ready"` once the user chooses.
+  The three others lose their key when they go back to their default.
+- A project without these keys keeps the defaults, and saving another setting writes none of them.
+- With **Ask**, one yes opens the request and covers the later pushes to that same branch, nothing else.
+
 ### Lead decisions per project
 
 `state.json` → `projects[<root>].lead.decisions` is an optional object of booleans. Like
@@ -237,6 +256,7 @@ block Git commands or protect the base branch on the host.
 Treat a missing or invalid object as empty. After legacy conversion, missing keys,
 explicit false and non-booleans mean off. Ignore unknown keys. **Cautious** disables all
 keys, **Product** enables only `product` and **Free** enables every key, including sensitive ones.
+A key added by a later version is off in a set saved before it, even one saved with **Free**: that project then reads as **Custom**.
 
 | The lead decides alone | When on |
 |---|---|
@@ -249,6 +269,7 @@ keys, **Product** enables only `product` and **Free** enables every key, includi
 | `scope` | Choose the narrowest interpretation that satisfies the request. |
 | `repo_changes` | Delete repo files or user data, edit migrations, CI or workflow files, manifests or lockfiles, or add dependencies. Flag each change on the ticket. |
 | `followups` | Put the lead's own follow-ups in `todo` and dispatch when ready. Leave the user's backlog alone. |
+| `issues` | Start work on what an issue asks for. |
 
 | Sensitive | When on |
 |---|---|
@@ -257,6 +278,7 @@ keys, **Product** enables only `product` and **Free** enables every key, includi
 | `external_data` | Change or delete data outside the repo, including shared database migrations. |
 | `git_history` | Force push, rebase pushed commits or delete remote branches. |
 | `public` | Publish, deploy to production, post or open issues or PRs on other repositories. |
+| `pull_requests` | Accept, correct, ask for changes on or refuse a PR/MR that somebody else opened. |
 
 The lead checks every applicable key before deciding. For enabled choices it records its
 recommendation with `--decided-by-lead`. For actions it adds a `Flagged:` ticket comment.

@@ -69,8 +69,11 @@ The second mark in the bar always shows the level.
 
 Each line of the list has its own switch. Settings shows them all. In the menu of the bar, press **Customize** to see them.
 
-- **Everyday work:** product choices that are not sensitive, merge conflicts, checks that cannot run, turning an investigation into a change, canceled or closed work, canceled dependencies, unclear scope, changes to files, CI, migrations and dependencies, and its own follow-up work.
-- **Sensitive:** secrets and credentials, spending, data outside the repository, Git history, and public actions.
+- **Everyday work:** product choices that are not sensitive, merge conflicts, checks that cannot run, turning an investigation into a change, canceled or closed work, canceled dependencies, unclear scope, changes to files, CI, migrations and dependencies, its own follow-up work, and starting work on issues.
+- **Sensitive:** secrets and credentials, spending, data outside the repository, Git history, public actions, and merging or refusing the pull requests of others.
+
+The last one of each line needs **Handle new issues** and **Handle PR/MR from others**, in [Settings](settings.md#pull-requests-and-issues).
+They are off until you turn them on yourself, even in a project that was on **Free** before they existed: it then shows **Custom**. Choose **Free** again to turn them on.
 
 Read the sensitive ones twice before you turn them on. Some of these actions cannot be undone.
 

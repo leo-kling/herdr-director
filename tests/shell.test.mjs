@@ -1156,7 +1156,7 @@ test("another mode changes no width around it, and the tooltip says both modes",
   assert.equal(tip({ integration: "push", decisions: free }), "Auto push: reviewed work is pushed when checks pass\nFree: the lead decides everything, sensitive actions included");
   assert.equal(tip({}), "Ask: the lead asks you before it pushes\nCautious: the lead asks you before it decides anything on its list");
   assert.equal(tip({ integration: "push", branches: true, merge_requests: true }).split("\nCautious")[0], "Auto push: reviewed work is pushed when checks pass, on a branch for\neach ticket with its PR/MR");
-  assert.equal(tip({ integration: "merge", branches: true, decisions: { conflicts: true } }), "Local: the lead pushes only when you ask, on a branch for each ticket\nCustom: 1 of 14 decisions, without asking you");
+  assert.equal(tip({ integration: "merge", branches: true, decisions: { conflicts: true } }), "Local: the lead pushes only when you ask, on a branch for each ticket\nCustom: 1 of 16 decisions, without asking you");
   assert.equal(rooms.size, 1);
   const item = () => h.commands(view).find(item => item.id === "autonomy");
   assert.equal(item().hint, "Local · Custom");
@@ -1198,11 +1198,26 @@ test("Autonomy shows both groups, strict booleans and legacy defaults", async ()
     const { h } = await decisionsBar(lead);
     const labels = Object.values(decisionLabels);
     const group = h.labels.filter(s => labels.includes(s) || ["On its own", "Sensitive"].includes(s));
-    assert.deepEqual(group, ["On its own", ...labels.slice(0, 9), "Sensitive", ...labels.slice(9)]);
+    assert.deepEqual(group, ["On its own", ...labels.slice(0, 10), "Sensitive", ...labels.slice(10)]);
     for (const key of Object.keys(decisionLabels)) assert.equal(h.controls["autonomy-" + key].checked, expected.includes(key), key);
     assert.equal(h.labels.includes("Custom"), expected.length > 0);
     assert.equal(h.shared["director.settings.rev"], undefined);
   }
+});
+
+test("the popover has When to open it under Branches and Open PR/MR, and says which one to turn on first", async () => {
+  const saved = async lead => { const bar = await decisionsBar(lead); return { ...bar, lead: () => JSON.parse(bar.h.files[state]).projects["/project"].lead }; };
+  for (const [lead, hint] of [[{}, "Turn on Branches first."], [{ branches: true }, "Turn on Open PR/MR first."]]) {
+    const { h } = await saved(lead);
+    assert.ok(h.labels.includes("When to open it") && h.tips["autonomy-pr-open-row"].includes(hint), hint);
+    assert.equal(h.controls["autonomy-pr-open-0"].on_click, undefined);
+  }
+  const { h, render, lead } = await saved({ branches: true, merge_requests: true }), labels = render();
+  assert.ok(labels.indexOf("When to open it") > labels.indexOf("Open PR/MR"), "under the two switches");
+  assert.equal(h.controls["autonomy-pr-open-0"].aria_selected, true, "a draft, unless the user chose otherwise");
+  h.clicks["autonomy-pr-open-1"]({}, h.cx);
+  await h.drain();
+  assert.deepEqual(lead(), { branches: true, merge_requests: true, pr_open: "ready" });
 });
 
 test("changing only delivery preserves implicit choices and an explicit opt-out", async () => {
@@ -1225,12 +1240,12 @@ test("Autonomy saves quick switches and presets without touching other project s
   lead.integration = "push";
   Object.assign(lead.decisions, { product: true, repo_changes: true, conflicts: true, git_history: true });
   assert.deepEqual(JSON.parse(h.files[state]), { projects });
-  assert.ok(render().some(label => /^5 of 14 decisions, some of them sensitive, without asking you\.$/.test(label)));
+  assert.ok(render().some(label => /^5 of 16 decisions, some of them sensitive, without asking you\.$/.test(label)));
   toggle("product", false);
   await h.drain();
   lead.decisions.product = false;
   assert.deepEqual(JSON.parse(h.files[state]), { projects });
-  assert.ok(render().some(label => /^4 of 14 decisions/.test(label)));
+  assert.ok(render().some(label => /^4 of 16 decisions/.test(label)));
   for (const [i, summary] of ["Cautious", "Product", "Free"].entries()) {
     const rev = h.shared["director.settings.rev"];
     preset(summary.toLowerCase());

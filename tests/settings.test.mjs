@@ -13,7 +13,7 @@ const answer = value => ({ code: 0, stdout: JSON.stringify(value) });
 
 // ── Sections ──
 test("Settings opens on the section and the agent it is asked for, and on General otherwise", async () => {
-  for (const [section, title] of [[undefined, "General"], ["nothing", "General"], ["lead", "Tech lead"], ["autonomy", "Autonomy"], ["automation", "Automation"],
+  for (const [section, title] of [[undefined, "General"], ["nothing", "General"], ["lead", "Tech lead"], ["autonomy", "Autonomy"], ["requests", "Pull requests and issues"], ["automation", "Automation"],
     ["dev", "Dev team"], ["agents", "Agents"], ["appearance", "Appearance"], ["connections", "Connections"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]) {
     const s = await settingsHost({ section }), labels = s.render();
     assert.equal(labels.filter(label => label === title).length, 2, `${section}: in the list and as the title`);
@@ -50,7 +50,7 @@ test("the section list is one tab stop with arrows, and a menu in the header und
 const EVERYWHERE = "Applies to Director in every project.", HERE = "Applies to this project: project.";
 test("the list has two groups, and each page says once, at its top, what it applies to", async () => {
   const s = await settingsHost({ h: host({ startup: standIn().tools }) }), at = label => s.h.labels.indexOf(label);
-  const pages = { [HERE]: ["general", "lead", "autonomy", "automation", "dev", "agents"], [EVERYWHERE]: ["startup", "disk", "appearance", "connections", "keyboard", "changelog"] };
+  const pages = { [HERE]: ["general", "lead", "autonomy", "requests", "automation", "dev", "agents"], [EVERYWHERE]: ["startup", "disk", "appearance", "connections", "keyboard", "changelog"] };
   s.render();
   assert.deepEqual(Object.keys(s.h.controls).filter(id => id.startsWith("s-section-") && id !== "s-section-key").map(id => id.slice(10)), Object.values(pages).flat());
   assert.deepEqual([at("project") - at("This project"), at("Every project") - at("Global")], [1, 1], "under the name of each group");
@@ -78,7 +78,7 @@ test("the narrow list and the command menu name the same groups and sections", a
   const h = host({ startup: standIn().tools }), { view } = await h.main();
   const groups = new Map();
   for (const { id, label, section } of h.commands(view)) if (section?.startsWith("Settings · ")) groups.set(section, [...groups.get(section) || [], label]);
-  assert.deepEqual([...groups], [["Settings · This project", ["General", "Tech lead", "Autonomy", "Automation", "Dev team", "Agents"]],
+  assert.deepEqual([...groups], [["Settings · This project", ["General", "Tech lead", "Autonomy", "Pull requests and issues", "Automation", "Dev team", "Agents"]],
     ["Settings · Global", ["Startup", "Disk", "Appearance", "Connections", "Keyboard", "Changelog"]]]);
   const s = await settingsHost({ h });
   s.popup.sw = 500;
@@ -683,6 +683,63 @@ test("Follow GitHub CI opts in per project and only a fixed CI hint reaches the 
   assert.ok(calls.some(args => args[0] === "ci"));
   assert.deepEqual([...h.keys[0]], ["send", term.address,
     "Director: event — re-check T-68 ci-failed (see ticket for check and link). No new authorization."]);
+});
+
+// ── Pull requests and issues ──
+const PUBLIC = "The lead writes in public, from your GitHub or GitLab account. Each message says that it was automated. Each wake-up uses your plan.";
+const NEW_KEYS = ["pr_open", "pr_follow", "pr_incoming", "issues_incoming"];
+test("a project with older settings opens on the defaults, and saving something else writes none of the new keys", async () => {
+  const lead = { integration: "push", branches: true, merge_requests: true, decisions: { product: true, public: true } };
+  for (const project of [{ lead }, { lead: {} }, {}, null]) {
+    const s = await settingsHost({ project, section: "requests" }), before = s.h.files[state], on = id => s.h.controls[id].checked;
+    assert.equal(s.render().filter(label => label === PUBLIC).length, 1);
+    assert.deepEqual([on("s-pr-follow"), on("s-pr-incoming"), on("s-issues-incoming"), on("autonomy-pull_requests"), on("autonomy-issues")], [true, false, false, false, false]);
+    assert.equal(s.chosen("autonomy-pr-open"), "As a draft, from the start");
+    assert.equal(s.h.files[state], before, "read only");
+    s.go("automation");
+    s.set("s-lead-ci", true);
+    const saved = (await s.done()).lead;
+    assert.deepEqual(saved, { ...project?.lead, follow_ci: true });
+    assert.ok(!NEW_KEYS.some(key => key in saved) && !["pull_requests", "issues"].some(key => key in (saved.decisions ?? {})));
+  }
+});
+
+test("each setting saves its own key, only when it is not the default", async () => {
+  const lead = { branches: true, merge_requests: true, extra: 7 }, s = await settingsHost({ project: { lead }, section: "requests" });
+  for (const [id, key, on] of [["s-pr-incoming", "pr_incoming", true], ["s-issues-incoming", "issues_incoming", true], ["s-pr-follow", "pr_follow", false]]) {
+    s.set(id, on);
+    assert.deepEqual((await s.done()).lead, { ...lead, [key]: on });
+    s.set(id, !on);
+    assert.deepEqual((await s.done()).lead, lead, "the default is not written");
+  }
+  s.pick("autonomy-pr-open", "Once finished");
+  assert.equal((await s.done()).lead.pr_open, "ready");
+  s.go("autonomy");
+  assert.equal(s.chosen("autonomy-pr-open"), "Once finished", "the same setting on both pages");
+  s.go("requests");
+  s.set("autonomy-pull_requests", true);
+  assert.deepEqual((await s.done()).lead.decisions, { pull_requests: true });
+});
+
+test("a value of these settings that is not known is the default, and never more than that", async () => {
+  const s = await settingsHost({ project: { lead: { branches: true, merge_requests: true, pr_open: "now", pr_follow: 0, pr_incoming: "true", issues_incoming: 1, decisions: { pull_requests: "yes", issues: 1 } } }, section: "requests" });
+  assert.deepEqual(["s-pr-follow", "s-pr-incoming", "s-issues-incoming", "autonomy-pull_requests", "autonomy-issues"].map(id => s.h.controls[id].checked), [true, false, false, false, false]);
+  assert.equal(s.chosen("autonomy-pr-open"), "As a draft, from the start");
+});
+
+test("what depends on something that is off says which one to turn on", async () => {
+  const s = await settingsHost({ project: { lead: { watch: false } }, section: "requests" }), said = words => s.render().filter(label => label === words).length;
+  assert.equal(said("Turn on Wake on events first, in Automation."), 3);
+  assert.equal(said("Turn on Branches first, in Autonomy."), 1);
+  for (const id of ["s-pr-follow", "s-pr-incoming", "s-issues-incoming"]) {
+    assert.deepEqual([s.h.controls[id].disabled, s.h.controls[id].checked], [true, false], id);
+    s.h.controls[id].on_change(true, s.h.cx);
+  }
+  assert.deepEqual((await s.done()).lead, { watch: false });
+  const next = await settingsHost({ project: { lead: { branches: true, integration: "ask" } }, section: "requests" });
+  assert.ok(next.render().includes("Turn on Open PR/MR first, in Autonomy."));
+  const open = await settingsHost({ project: { lead: { branches: true, merge_requests: true, integration: "ask" } }, section: "autonomy" });
+  assert.ok(open.render().some(label => label.includes("Your yes to the first push covers the later ones to that branch.")));
 });
 
 // ── Disk ──

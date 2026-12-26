@@ -13,6 +13,7 @@ Each change is saved at once. There is no button to press. If a change cannot be
 | Change the lead's agent, model or permissions | **Tech lead** | [Agents](choosing-agents.md) |
 | Let the lead decide more, or less | **Autonomy** | [Decisions](decisions.md#choose-what-the-lead-decides-alone) |
 | Let the lead push, or stop it | **Autonomy** | [Integration](integration.md) |
+| Open pull requests as drafts, or let the lead answer those of others and issues | **Pull requests and issues** | [Below](#pull-requests-and-issues) |
 | Stop the lead from starting a turn by itself | **Automation** | [Below](#automation) |
 | Be told when GitHub CI fails | **Automation** | [Tickets](tickets.md#follow-github-ci) |
 | Limit how many devs run at once | **Dev team** | [Agents](choosing-agents.md#usage-limits) |
@@ -26,7 +27,7 @@ Each change is saved at once. There is no button to press. If a change cannot be
 
 The list has two groups. The top of each page says which one it belongs to:
 
-- **This project**: **General**, **Tech lead**, **Autonomy**, **Automation**, **Dev team** and **Agents**. A change there applies to one project, the one whose name you see.
+- **This project**: **General**, **Tech lead**, **Autonomy**, **Pull requests and issues**, **Automation**, **Dev team** and **Agents**. A change there applies to one project, the one whose name you see.
 - **Global**: **Startup**, **Disk**, **Appearance**, **Connections**, **Keyboard** and **Changelog**. A change there applies to Director in every project.
 
 **Agents** has a part of each. You add an agent once, for every project. Then each project chooses to use it or not. On the page of an agent you added, the rows are under **In this project** and **In every project**.
@@ -42,6 +43,9 @@ The lead is the agent you talk to. The devs are the agents it gives work to.
 | Permissions, for both | **Auto-approve** |
 | **Integration** | **Ask**: the lead asks before it pushes |
 | **The lead decides** | **Cautious**: it asks you |
+| **When to open it**, for a pull request | **As a draft, from the start**. It needs **Branches** and **Open PR/MR**, which are off |
+| **Answer and correct on its own PR/MR** | On |
+| **Handle PR/MR from others**, **Handle new issues** | Off |
 | **Wake on events** | On |
 | **Follow GitHub CI** | Off |
 | **Max concurrent devs** | Empty: no limit |
@@ -57,6 +61,24 @@ The lead is the agent you talk to. The devs are the agents it gives work to.
 - **Project tag** marks the project as **Work** or **Personal**. You see it in the project menu. It changes nothing else.
 - **Auto issue** reports Director's own errors. When it is on, it posts **public** issues to Director's repository, from your GitHub account. It includes versions, your system, the agent, the command, the type of error and, in some cases, a filtered description from the lead. Leave it off if your project's details must stay private. [Safety](safety.md#auto-issue) says exactly what is sent.
 - **Open Director with this project** changes, for this project only, what [Startup](#startup) says. **As everywhere** follows it, and shows if it is on or off. **Always** and **Never** do not.
+
+### Pull requests and issues
+
+What the lead does on GitHub or GitLab. **It writes in public, from your account.** Each message says that it was automated. Each time something new wakes the lead, it uses your plan.
+
+| Setting | What it does |
+| --- | --- |
+| **When to open it** | **As a draft, from the start**: the request opens early, the work goes on there, and the lead marks it as ready at the end. **Once finished**: it opens when the work is reviewed and the checks pass. It is in **Autonomy** too, under **Open PR/MR** |
+| **Answer and correct on its own PR/MR** | For a request that Director opened. The lead follows its checks, answers the comments and corrects on the same branch, until it is merged or closed |
+| **Handle PR/MR from others** | The lead reads each new one and answers. Then it asks you what to do with it, in [Decisions](decisions.md) |
+| **Merge or refuse PR/MR from others** | It chooses without asking you. This one is sensitive |
+| **Handle new issues** | The lead reads each new one and answers. It asks you before it starts any work |
+| **Start work on issues** | It starts without asking you |
+
+The two that let it choose alone are also in **Autonomy**, with the other [decisions](decisions.md#choose-what-the-lead-decides-alone).
+
+- With **Ask** in **Integration**, your yes to the first push of a branch covers the later pushes to that branch, and nothing else.
+- Some rows need another setting. The row then names the one to turn on: **Wake on events**, **Branches** or **Open PR/MR**.
 
 ### Automation
 

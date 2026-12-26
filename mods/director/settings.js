@@ -12,7 +12,7 @@ import { accentPicker } from "./picker.js";
 import { layoutAction } from "./layout.js";
 import { answerOffer } from "./offer.js";
 import { acpCatalog, asksModel, hostedModel } from "./agents.js";
-import { BASIC_MODES, CHANGELOG_LINKS, DECISION_PRESETS, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, accountDefaults, acpEngine, base, catalogKey, concrete, decisionEnabled, decisionLevel, defaultChoice, fullEngine, integrationOf, integrationTip, issuePrefs, issueTool, launcherWarning, leadEngine, leadRow, live, loadChangelog, modelNote, programs, projectTag, projectTags, settingsDir, tilde, updates, validDevLimit, validText } from "./common.js";
+import { BASIC_MODES, CHANGELOG_LINKS, DECISION_PRESETS, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, PR_OPEN, accountDefaults, acpEngine, base, catalogKey, concrete, decisionEnabled, decisionLevel, defaultChoice, fullEngine, integrationOf, integrationTip, issuePrefs, issueTool, launcherWarning, leadEngine, leadRow, live, loadChangelog, modelNote, openOf, programs, projectTag, projectTags, settingsDir, tilde, updates, validDevLimit, validText } from "./common.js";
 
 let nextIssueCheck = 0;
 const SAVED_MS = 1500;        // how long "Saved" stays
@@ -23,7 +23,7 @@ const copy = value => JSON.parse(JSON.stringify(value));
 // The sections, in the order of the list: those saved for one project, then those of Director itself, the same in every project.
 // openSettings(section, target) takes these names, and an agent's key as the target.
 export const SECTIONS = [
-  ["This project", [["general", "General"], ["lead", "Tech lead"], ["autonomy", "Autonomy"], ["automation", "Automation"], ["dev", "Dev team"], ["agents", "Agents"]]],
+  ["This project", [["general", "General"], ["lead", "Tech lead"], ["autonomy", "Autonomy"], ["requests", "Pull requests and issues"], ["automation", "Automation"], ["dev", "Dev team"], ["agents", "Agents"]]],
   ["Global", [["startup", "Startup"], ["disk", "Disk"], ["appearance", "Appearance"], ["connections", "Connections"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]],
 ];
 const sectionName = Object.fromEntries(SECTIONS.flatMap(([, items]) => items));
@@ -62,6 +62,11 @@ const integrationHint = lead => integrationTip(integrationOf(lead), lead);
 const branchToggle = (t, lead, { key, id, label, needs }, change) => toggle(t, "autonomy-" + id, label, lead[key] === true && (!needs || lead[needs] === true),
   (on, cx) => change(cx, { [key]: on || undefined }), Boolean(needs) && !lead[needs], true);
 const branchHint = (lead, { tip, needs }) => needs && !lead[needs] ? "Turn on Branches first." : tip;
+// When the PR/MR opens. where: on a page that does not have the two switches above it, where they are.
+const openChoice = (t, view, lead, change) => segmented(t, view, "autonomy-pr-open", { label: "When to open it", value: openOf(lead), options: PR_OPEN.map(({ value, label }) => ({ value, label })),
+  disabled: !lead.branches || !lead.merge_requests, onChange: (pr_open, cx) => change(cx, { pr_open }) });
+const openHint = (lead, where = "") => !lead.branches ? `Turn on Branches first${where}.` : !lead.merge_requests ? `Turn on Open PR/MR first${where}.`
+  : PR_OPEN.find(({ value }) => value === openOf(lead)).hint + (lead.integration === "ask" ? " Your yes to the first push covers the later ones to that branch." : "");
 // Custom only shows when it is what the switches make.
 const presetChoice = (t, view, lead, change) => segmented(t, view, "autonomy-preset", { label: "The lead decides", value: decisionLevel(lead).label,
   options: [...new Set([...DECISION_PRESETS, decisionLevel(lead)])].map(level => ({ value: level.label, ...modeOption(t, level) })),
@@ -81,7 +86,7 @@ export function autonomyFields(t, view, { lead, change }) {
   const choice = (id, label, tip, control) => line(12).id(`autonomy-${id}-row`).w_full().min_h(28).tooltip(wrapTip(tip))
     .child(text(t, label, "control", t.text).flex_1().min_w(0).whitespace_normal()).child(control);
   const open = Boolean(view.autonomyOpen);
-  const list = v_flex().id("autonomy-decisions").w_full().max_h(Math.max(140, viewport().height - 420)).overflow_y_scroll().pr(4).gap(2);
+  const list = v_flex().id("autonomy-decisions").w_full().max_h(Math.max(140, viewport().height - 480)).overflow_y_scroll().pr(4).gap(2);
   if (open) for (const sensitive of [false, true]) {
     list.child(text(t, sensitive ? "Sensitive" : "On its own", "small", sensitive ? t.attention : t.muted).pt(sensitive ? 8 : 0).pb(2));
     for (const d of LEAD_DECISIONS) if (Boolean(d.sensitive) === sensitive) list.child(choice(d.key, d.label, d.tip, decisionToggle(t, lead, d, change)));
@@ -90,7 +95,9 @@ export function autonomyFields(t, view, { lead, change }) {
     .child(v_flex().w_full().gap(8).child(title("Integration")).child(line(0).child(integrationChoice(t, view, lead, change)))
       .child(note(integrationHint(lead), lead.integration === "push"))
       .child(v_flex().w_full().children(BRANCH_OPTIONS.map(option =>
-        choice(option.id, option.label, branchHint(lead, option), branchToggle(t, lead, option, change))))))
+        choice(option.id, option.label, branchHint(lead, option), branchToggle(t, lead, option, change))))
+        .child(v_flex().id("autonomy-pr-open-row").w_full().gap(4).pt(4).tooltip(wrapTip(openHint(lead)))
+          .child(text(t, "When to open it", "control", lead.branches && lead.merge_requests ? t.text : t.muted)).child(line(0).child(openChoice(t, view, lead, change))))))
     .child(div().w_full().h(1).flex_none().bg(t.divider))
     .child(v_flex().w_full().gap(8).child(title("The lead decides")).child(line(0).child(presetChoice(t, view, lead, change)))
       .child(note(decisionLevel(lead).hint, decisionLevel(lead).alone))
@@ -626,20 +633,46 @@ function techLead(view, t, cx) {
     foot: restartStrip(view, t, leadDrift(view, lead, { catalog, defaults })) };
 }
 
+const decisionRow = (view, t, d, says) => field(view, t, "autonomy-" + d.key, d.label, d.tip, decisionToggle(t, view.draft.lead, d, (cx, edit) => saveLeadField(view, cx, "autonomy-" + d.key, edit)), says);
+const openRow = (view, t, where) => field(view, t, "autonomy-pr-open", "When to open it", openHint(view.draft.lead, where), openChoice(t, view, view.draft.lead, (cx, edit) => saveLeadField(view, cx, "autonomy-pr-open", edit)));
 function autonomy(view, t) {
   const { lead } = view.draft, save = id => (cx, edit) => saveLeadField(view, cx, id, edit);
-  const decision = d => field(view, t, "autonomy-" + d.key, d.label, d.tip, decisionToggle(t, lead, d, save("autonomy-" + d.key)));
+  const decision = d => decisionRow(view, t, d);
   const push = lead.integration === "push", { hint, alone } = decisionLevel(lead);
   return { about: "What the lead does without asking you. The commands it may run are set in Tech lead.", parts: [
     group(t, "Integration", [
       field(view, t, "autonomy-integration", "When work is reviewed", push ? "" : integrationHint(lead), integrationChoice(t, view, lead, save("autonomy-integration")), push && caution(t, integrationHint(lead))),
       ...BRANCH_OPTIONS.map(option => field(view, t, "autonomy-" + option.id, option.label, branchHint(lead, option), branchToggle(t, lead, option, save("autonomy-" + option.id)))),
+      openRow(view, t),
     ]),
     group(t, "The lead decides", [
       field(view, t, "autonomy-preset", "Start from", alone ? "" : hint, presetChoice(t, view, lead, save("autonomy-preset")), alone && caution(t, hint)),
       ...LEAD_DECISIONS.filter(d => !d.sensitive).map(decision),
     ]),
     group(t, "Sensitive", LEAD_DECISIONS.filter(d => d.sensitive).map(decision), { color: t.attention }),
+  ] };
+}
+
+// Everything about pull requests, merge requests and issues in one place. Three of its rows are also in Autonomy.
+function requests(view, t) {
+  const { lead } = view.draft, watch = lead.watch !== false, alone = key => decisionEnabled(lead, key), decision = key => LEAD_DECISIONS.find(d => d.key === key);
+  const box = (id, label, hint, on, edit) => field(view, t, id, label, watch ? hint : "Turn on Wake on events first, in Automation.",
+    toggle(t, id, label, watch && on, (value, cx) => saveLeadField(view, cx, id, edit(value)), !watch, true));
+  return { about: "The lead writes in public, from your GitHub or GitLab account. Each message says that it was automated. Each wake-up uses your plan.", parts: [
+    group(t, "Opened by Director", [
+      openRow(view, t, ", in Autonomy"),
+      box("s-pr-follow", "Answer and correct on its own PR/MR", "Until it is merged or closed, the lead follows its checks, answers comments and corrects on the same branch.", lead.pr_follow !== false, on => ({ pr_follow: on ? undefined : false })),
+    ]),
+    group(t, "From others", [
+      box("s-pr-incoming", "Handle PR/MR from others", `The lead reads each new one and answers. ${alone("pull_requests") ? "It then chooses what to do with it." : "It then asks you what to do with it."}`,
+        lead.pr_incoming === true, on => ({ pr_incoming: on || undefined })),
+      decisionRow(view, t, decision("pull_requests"), caution(t, "Sensitive: others see it at once, and a merge stays in the history.")),
+    ]),
+    group(t, "Issues", [
+      box("s-issues-incoming", "Handle new issues", `The lead reads each new one and answers. ${alone("issues") ? "It then starts the work." : "It asks you before it starts any work."}`,
+        lead.issues_incoming === true, on => ({ issues_incoming: on || undefined })),
+      decisionRow(view, t, decision("issues")),
+    ]),
   ] };
 }
 
@@ -849,9 +882,9 @@ function changelog(view, t) {
 }
 
 // ── The dialog ──
-const PAGES = { general, lead: techLead, autonomy, automation, dev: devTeam, agents, startup, disk: diskPage, keyboard, changelog,
+const PAGES = { general, lead: techLead, autonomy, requests, automation, dev: devTeam, agents, startup, disk: diskPage, keyboard, changelog,
   appearance: (view, t) => ({ parts: [group(t, null, [accentRow(view, t), layoutRow(view, t)])] }) };
-const NEEDS_FILE = ["general", "lead", "autonomy", "automation", "dev", "agents", "startup", "disk"], NEEDS_AGENTS = ["dev", "agents"];
+const NEEDS_FILE = ["general", "lead", "autonomy", "requests", "automation", "dev", "agents", "startup", "disk"], NEEDS_AGENTS = ["dev", "agents"];
 
 function sectionPage(view, t, cx) {
   const key = view.section, blocked = NEEDS_FILE.includes(key) && (view.settingsError || (!view.draft && "loading"))

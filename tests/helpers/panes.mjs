@@ -416,8 +416,8 @@ export const gemini = { key: "gemini", name: "Gemini", run: ["gemini", "--profil
 export const decisionLabels = {
   product: "Product choices", conflicts: "Merge conflicts", missing_checks: "Checks that cannot run",
   investigations: "Implement investigations", closures: "Canceled or closed work", dependencies: "Canceled dependencies",
-  scope: "Ambiguous scope", repo_changes: "Files, CI, migrations and dependencies", followups: "Run its own follow-ups", secrets: "Secrets and credentials",
-  money: "Spending", external_data: "Data outside the repo", git_history: "Git history", public: "Public actions",
+  scope: "Ambiguous scope", repo_changes: "Files, CI, migrations and dependencies", followups: "Run its own follow-ups", issues: "Start work on issues", secrets: "Secrets and credentials",
+  money: "Spending", external_data: "Data outside the repo", git_history: "Git history", public: "Public actions", pull_requests: "Merge or refuse PR/MR from others",
 };
 
 export async function decisionsBar(lead) {

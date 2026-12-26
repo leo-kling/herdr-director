@@ -59,7 +59,7 @@ import { DecisionsPart, leftAnswers } from "./decisions.js";
 import { TeamPart, teamPath } from "./team.js";
 import { WorkflowsPart, wakeBridge } from "./workflows.js";
 import { EditorPart } from "./editor.js";
-import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, LOCAL_MODEL, MOD, MODULE, PASS_ON, PROJECT, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectTag, readLeads, readNotes, redraw, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
+import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, LOCAL_MODEL, MOD, MODULE, PASS_ON, PROJECT, PR_OPEN, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectTag, readLeads, readNotes, redraw, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
 import { exitCurrent, exitDevs, exitProject, initExit, leadRunning, leaveSignIn, loadAway, needsSignIn, openExit, renderAway, renderExit, initAway } from "./dialogs.js";
 import { applyAccent, refreshIssues, renderSettings, finishSettings, initSettings, modelControls, refreshStartup, reloadSettings, showAgent, showSettings, takeSettings } from "./settings.js";
 import { devBanner, initInbox, initNewTicket, leadAccountDir, pollDevCards, renderHead, renderInbox, shownDev, teamAccount, teamEngines } from "./overview.js";
@@ -492,7 +492,8 @@ const keepKnown = (now, before) => {
 };
 // The names shown in Settings, for messages about a stored field. state.json keeps its own keys.
 const FIELD_NAMES = { engine: "Agent", model: "Model", account: "Account", integration: "Integration", branches: "Branches",
-  merge_requests: "Open PR/MR", watch: "Wake on events", follow_ci: "Follow GitHub CI", engines: "Allowed agents",
+  merge_requests: "Open PR/MR", pr_open: "When to open it", pr_follow: "Answer and correct on its own PR/MR", pr_incoming: "Handle PR/MR from others",
+  issues_incoming: "Handle new issues", watch: "Wake on events", follow_ci: "Follow GitHub CI", engines: "Allowed agents",
   multi_account: "Multiple account devs", max_concurrent: "Max concurrent devs", spread_load: "Spread load across providers",
   caches: "Folders your tools can build again", command: "Command" };
 // Ending the pane's command would close the pane, and the repair would split a new one, forever.
@@ -1232,7 +1233,9 @@ print(json.dumps([os.path.realpath(os.path.expanduser(p)) for p in sys.argv[1:]]
     const def = snapshot.config.roles || {};
     const lead = { engine: def.lead || "claude", model: "", effort: "", mode: "yolo", account: "", ...saved.lead };
     if (!INTEGRATIONS.some(i => i.value === lead.integration)) lead.integration = "ask";
-    for (const k of ["branches", "merge_requests"]) if (lead[k] !== true) delete lead[k];
+    for (const k of ["branches", "merge_requests", "pr_incoming", "issues_incoming"]) if (lead[k] !== true) delete lead[k];
+    if (lead.pr_follow !== false) delete lead.pr_follow;
+    if (!PR_OPEN.some(o => o.value === lead.pr_open)) delete lead.pr_open;
     const dev = { engine: def.dev || "codex", lead_as_dev: true, ...saved.dev };
     if (!dev.max_concurrent) delete dev.max_concurrent;
     if (dev.spread_load !== false) delete dev.spread_load;

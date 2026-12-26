@@ -51,17 +51,24 @@ export const LEAD_ENGINES = ["claude", "codex"];           // offered as lead; t
 export const INTEGRATIONS = [
   { value: "merge", label: "Local", icon: "laptop", said: "the lead pushes only when you ask", tip: "The lead merges reviewed work locally when checks pass and reports what remains unpushed. It never prompts for a push and pushes only on request.",
     branchTip: "The lead keeps reviewed work on a local feature branch per ticket. It never prompts for a push and pushes only on request.",
-    prTip: "When you ask for a push, it also opens the PR/MR." },
+    prTip: "When you ask for a push, it also opens the PR/MR.", draftTip: "When you ask for a push, it also opens the PR/MR as a draft." },
   { value: "ask", label: "Ask", icon: "ask", said: "the lead asks you before it pushes", tip: "The lead merges reviewed work locally when checks pass, then asks before pushing.",
     branchTip: "The lead puts each ticket's reviewed work on a feature branch and asks before pushing it.",
-    prTip: "With the push, it opens the PR/MR." },
+    prTip: "With the push, it opens the PR/MR.",
+    draftTip: "The lead asks before it pushes a ticket's feature branch. It then opens the PR/MR as a draft and goes on there." },
   { value: "push", label: "Auto push", icon: "auto-push", alone: true, said: "reviewed work is pushed when checks pass", tip: "The lead merges reviewed work and pushes the branch when checks pass.",
     branchTip: "The lead puts each ticket's reviewed work on a feature branch and pushes it when checks pass.",
-    prTip: "It also opens the PR/MR." },
+    prTip: "It also opens the PR/MR.",
+    draftTip: "The lead pushes a feature branch per ticket from the start. It opens the PR/MR as a draft and goes on there." },
 ];
+// lead.pr_open: when a PR/MR of Director opens. Only means something with Branches and Open PR/MR.
+export const PR_OPEN = [{ value: "draft", label: "As a draft, from the start", hint: "The work goes on in the PR/MR, where you can follow it. The lead marks it as ready at the end." },
+  { value: "ready", label: "Once finished", hint: "The PR/MR opens when the work is reviewed and the checks pass." }];
+export const openOf = lead => lead.pr_open === "ready" ? "ready" : "draft";
 export const integrationOf = lead => INTEGRATIONS.find(level => level.value === lead.integration) || INTEGRATIONS[1];
 export const integrationTip = (level, lead) => !lead.branches ? level.tip
-  : lead.merge_requests ? `${level.branchTip} ${level.prTip}` : level.branchTip;
+  : !lead.merge_requests ? level.branchTip : openOf(lead) === "ready" ? `${level.branchTip} ${level.prTip}`
+  : level.value === "merge" ? `${level.branchTip} ${level.draftTip}` : level.draftTip;
 export const integrationName = (level, lead) => level.label + (!lead.branches ? "" : lead.merge_requests ? " + PR" : " + Branches");
 export const DECISION_PRESETS = [
   { label: "Cautious", icon: "hand", hint: "The lead asks you before it decides anything on its list.", enabled: () => false },
@@ -78,11 +85,13 @@ export const LEAD_DECISIONS = [
   { key: "scope", label: "Ambiguous scope", tip: "Choose and record the narrowest interpretation that satisfies your request." },
   { key: "repo_changes", label: "Files, CI, migrations and dependencies", tip: "Delete repo files or user data, edit migrations, CI, workflows, manifests or lockfiles, or add dependencies. Flag each change on the ticket. Sensitive permissions still apply." },
   { key: "followups", label: "Run its own follow-ups", tip: "Move tickets the lead creates to todo and complete them, leaving your backlog untouched." },
+  { key: "issues", label: "Start work on issues", tip: "Start on what an issue asks for without waiting for your yes." },
   { key: "secrets", sensitive: true, label: "Secrets and credentials", tip: "Create, change or use tokens, keys or accounts." },
   { key: "money", sensitive: true, label: "Spending", tip: "Use paid APIs, spend on cloud services or run jobs well beyond the requested effort." },
   { key: "external_data", sensitive: true, label: "Data outside the repo", tip: "Delete data outside the repo or run migrations on shared databases." },
   { key: "git_history", sensitive: true, label: "Git history", tip: "Force push, rebase pushed commits or delete remote branches." },
   { key: "public", sensitive: true, label: "Public actions", tip: "Publish, deploy to production, post or open issues and pull requests on other repos." },
+  { key: "pull_requests", sensitive: true, label: "Merge or refuse PR/MR from others", tip: "Choose alone what happens to a PR/MR that somebody else opened. It never merges one with a conflict, or with checks that fail or are missing." },
 ];
 export const decisionEnabled = (lead, key) => object(lead.decisions) && lead.decisions[key] === true;
 // The preset that the switches make, else Custom, which goes alone once it allows a sensitive decision.
