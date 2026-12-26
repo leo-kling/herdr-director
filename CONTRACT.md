@@ -457,7 +457,7 @@ automatically** off per agent, which keeps the last working version.
 
 - **24 hours.** Many bad releases are withdrawn on their first day. Until then the agent keeps the newest version seen earlier that works. When
   several versions come in one day, each one has its own 24 hours, so an agent released every day still moves. When the registry goes back to a version
-  seen before, those seen after it are forgotten. There is no wait for the first Add, nor when no version works, and Retry ends it.
+  seen before, those seen after it are forgotten. There is no wait for the first Add, nor when no version works. **Update now** and Retry end it.
   A hold is decided when they are over. `$DIRECTOR_ACP_WAIT` is another wait in seconds, for tests.
 - **Rollback.** A version counts as working after `initialize` and `session/new` succeed (needing sign-in counts too). When a new version exits, answers nonsense or does not
   answer in time, `director-acp` reports it, starts the last working version once and says so in the transcript. The failed version is

@@ -6,7 +6,7 @@
 import { div } from "gpui-kit";
 import { v_flex, v_virtual_list, Scrollbar, VirtualListScrollHandle } from "gpui-base";
 import { appHome, closeOverlay, exec, props, run as herdr, settings } from "herdr";
-import { ago } from "./terms.js";
+import { ago, dateTime } from "./terms.js";
 import { LOCAL, LocalPart, megabytes, sizeSoFar, toolCommand } from "./local.js";
 import { buttonSize, radius } from "./director.js";
 import { acpAgents, badge, button, createInput, data, emptyState, engineIcon, initControls, input, line, progressBar, releaseControls, row, rowText, rowTitle, segmented, select, settingGroup, settingRow, smallButton, syncControls, text, toggle, uiIcon, statusIcon } from "./components.js";
@@ -74,7 +74,7 @@ export function splitCommand(line) {
   return word == null ? words : [...words, word];
 }
 
-// The rows of the Add page: what can be added first, then what Director already runs, then what cannot run here.
+// The rows of the Add page: what is already on this computer, what can be added, then what Director already runs, then what cannot run here.
 function addRows(agents, query) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const found = texts(agents).filter(a => {
@@ -85,7 +85,8 @@ function addRows(agents, query) {
   const named = a => words.length && `${a.id} ${a.name}`.toLowerCase().split(/[^a-z0-9]+/).some(word => word.startsWith(words[0])) ? 0 : 1;
   found.sort((a, b) => named(a) - named(b));
   const group = (title, rows) => rows.length ? [...(title ? [{ title: `${title} (${rows.length})` }] : []), ...rows] : [];
-  return [...group("", found.filter(a => !a.native && (a.available || a.added || a.get))), ...group("Already built in", found.filter(a => a.native)),
+  const can = found.filter(a => !a.native && (a.available || a.added || a.get)), here = can.filter(a => a.local);
+  return [...group("On this computer", here), ...group(here.length ? "More agents" : "", can.filter(a => !a.local)), ...group("Already built in", found.filter(a => a.native)),
     ...group("Cannot run on this machine", found.filter(a => !a.native && !a.available && !a.added && !a.get))];
 }
 
@@ -443,7 +444,7 @@ export class AgentsPart {
     if (about.get) return { body: [head, facts, this.missing(t, about, name)] };
     if (!about.available) return { body: [head, facts, this.strip(t, t.attention, "Cannot run on this machine", about.reason || "")] };
     if (about.local && !found && !added) facts.child(this.fact(t, "Use", line(0).child(segmented(t, this, "agents-use", { label: "Use", value: local ? "local" : "registry", disabled: Boolean(busy),
-      options: [{ value: "registry", label: `Registry version ${about.version}` }, { value: "local", label: "The copy on this machine" }],
+      options: [{ value: "registry", label: `${about.outside ? "Its publisher’s" : "Registry"} version ${about.version}` }, { value: "local", label: "The copy on this machine" }],
       onChange: value => { this.local = value === "local"; this.error = null; } }))));
     const plan = !local && this.needs?.id === about.id ? this.needs : null, items = busy?.items || plan?.items || [];
     if (!about.local && how && !items.length && !plan?.loading) facts.child(this.fact(t, "Install", how));
@@ -603,18 +604,20 @@ export class AgentsPart {
     const row = this.added(key), id = key.slice(4), known = this.known(id), busy = Boolean(this.busy), { version, latest } = { ...acp, ...row };
     const box = v_flex().w_full().child(text(t, "In every project", "section", t.text).font_semibold().pb(4));
     if (!row) return box.child(this.failed ? this.note(t, this.failed, t.danger) : this.note(t, "Loading…"));
-    const set = (...args) => cx => this.run(cx, key, "set", ["set", id, ...args]), local = key === LOCAL;
+    const set = (...args) => cx => this.run(cx, key, "set", ["set", id, ...args]), local = key === LOCAL, waits = dateTime(row.waits_until);
     const source = { local: "Your copy on this machine", custom: "Your command" }[row.source] || (known?.outside ? "From its publisher" : "From the registry");
-    const rows = [...local ? this.localModel.rows(t, narrow) : [], settingRow(t, { label: local ? "Version of its agent" : "Version", hint: `${source}${latest && version && latest !== version ? ` · ${latest} available` : ""}`, narrow,
-      control: version ? data(t, version, 12).text_color(t.text) : this.note(t, "Known after the first check") })];
+    const rows = [...local ? this.localModel.rows(t, narrow) : [], settingRow(t, { label: local ? "Version of its agent" : "Version", narrow,
+      hint: waits ? `${latest} is out. Director waits a day before it uses a new version: until ${waits}.` : `${source}${latest && version && latest !== version ? ` · ${latest} available` : ""}`,
+      control: line(12).child(version ? data(t, version, 12).text_color(t.text) : this.note(t, "Known after the first check"))
+        .when(waits, el => el.child(button(t, this, "agents-now", "Update now", busy ? null : (_e, cx) => this.run(cx, key, "retry", ["retry", id], { timeout: FIRST_START_MS })))) })];
     if (row.source === "registry") rows.push(settingRow(t, { label: "Update automatically", narrow,
-      hint: row.follow !== false ? `Each new dev starts on the latest version ${known?.outside ? "that Director lists" : "in the registry"}. Running devs keep theirs.` : `Stays on ${version || "the last version that worked"}.`,
+      hint: row.follow !== false ? "New devs use a new version a day after Director first sees it. Running devs keep theirs." : `Stays on ${version || "the last version that worked"}.`,
       control: toggle(t, "agents-follow", "Update automatically", row.follow !== false, (value, cx) => set("--follow", value ? "yes" : "no")(cx), busy, true) }));
     if (known?.launch !== "local" && !known?.get && (known?.local || row.source === "local")) rows.push(settingRow(t, { label: "Use", narrow, control: segmented(t, this, "agents-source", { label: "Use", value: row.source, disabled: busy,
-      options: [{ value: "registry", label: "Registry version" }, { value: "local", label: "The copy on this machine" }], onChange: (value, cx) => set("--source", value)(cx) }) }));
+      options: [{ value: "registry", label: known?.outside ? "Its publisher’s version" : "Registry version" }, { value: "local", label: "The copy on this machine" }], onChange: (value, cx) => set("--source", value)(cx) }) }));
     const command = row.source === "local" ? known?.local : row.command || known?.command;
-    const waits = row.source === "registry" && row.latest && row.latest !== row.version; // the registry's command is the next one
-    if (command && !local) rows.push(v_flex().w_full().gap(8).py(12).child(text(t, waits ? "The update runs" : "Runs", "control", t.text).font_medium()).child(this.commandBox(t, command)));
+    const next = row.source === "registry" && row.latest && row.latest !== row.version; // the registry's command is the next one
+    if (command && !local) rows.push(v_flex().w_full().gap(8).py(12).child(text(t, next ? "The update runs" : "Runs", "control", t.text).font_medium()).child(this.commandBox(t, command)));
     const links = this.links(t, known, "agents-about");
     if (links.length) rows.push(settingRow(t, { label: "Publisher", hint: publisher(known) || "Not named", narrow, control: line(4).children(links) }));
     const used = local && this.localModel.users(), freed = local ? this.localModel.freed() : "";

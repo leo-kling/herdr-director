@@ -13,6 +13,7 @@ checksum   another file than expected                    stopped    the install 
 disk       not enough room                               old        this system is too old for Node.js
 changed    the plan changed since it was shown, once     noplan     the plan itself fails, once
 pi         ready, but its second program needs a sign-in update     an update that cannot be installed
+waiting    a new version of OpenCode is a few hours old     found      OpenClaw is already on this computer
 
 OpenClaw always starts without its Gateway, so it fails.
 """
@@ -27,7 +28,7 @@ HOME = Path(os.environ["HERDR_APP_HOME"])
 REAL = HOME / "mods/director/bin/director-agents"
 STATE = HOME / "data/director-uitest/agents.json"
 NOW = STATE.with_name("agents-install.json")
-SCENARIOS = "first second nothing slow offline blocked checksum stopped disk old changed noplan pi update".split()
+SCENARIOS = "first second nothing slow offline blocked checksum stopped disk old changed noplan pi update waiting found".split()
 PARTS = [
     {"name": "mise", "title": "mise", "version": "2026.12.19", "source": "github.com", "download": 65_660_196, "disk": 183_652_352,
      "url": "https://github.com/jdx/mise/releases/download/v2026.12.19/mise-v2026.12.19-macos-arm64.tar.gz"},
@@ -136,6 +137,8 @@ def listed(answer):
     for row in answer["agents"]:
         if row["launch"] == "uvx" and row["id"] != "fast-agent":
             row.update(launch="npx", command=row["command"].replace("uvx ", "node ", 1).replace("==", "@", 1) + "  (from npm)")
+        if scenario == "found" and row["id"] == OPENCLAW["id"]:
+            row["local"] = "/opt/homebrew/bin/openclaw acp"
     if state().get("openclaw"):
         answer["added"].append(OPENCLAW)
         for row in answer["agents"]:
@@ -145,6 +148,8 @@ def listed(answer):
             row.update(source="registry", version=LOCAL["version"], latest=LOCAL["version"])
         if scenario == "pi" and row["id"] == "many":
             row.update(state="sign_in", problem="Pi needs its own sign-in.", options={"sign_in": [{"id": "pi", "name": "Sign in to Pi", "type": "agent"}]})
+        if scenario == "waiting" and row["id"] == "opencode":
+            row.update(latest="2.7.0", waits_until=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 20 * 3600)))
         if scenario == "update" and row["id"] == "opencode":
             row.update(state="failed", latest="2.7.0", problem="OpenCode 2.7.0 could not be installed: registry.npmjs.org did not answer.")
     return answer

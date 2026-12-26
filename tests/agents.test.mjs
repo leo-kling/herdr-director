@@ -551,3 +551,25 @@ test("an agent with several models waits for a choice, and says where a model ru
   assert.deepEqual(h.owner.saved[0].dev.engines, ["claude", "acp:opencode"]);
   assert.equal(h.hostedModel("acp:goose", "opencode/big-pickle"), "", "another agent may give that name to something else");
 });
+
+test("agents found on this computer come first, and one outside the registry never says Registry version", async () => {
+  const h = host([entry("goose"), { ...OPENCLAW, local: "/opt/bin/openclaw acp" }]);
+  const page = await h.choose("openclaw");
+  assert.deepEqual(h.part.rows.map(row => row.title || row.id), ["On this computer (1)", "openclaw", "More agents (1)", "goose"]);
+  assert.ok(texts(page).includes("Its publisher’s version 1.0.0"));
+  h.added = [row("openclaw")];
+  await h.part.read();
+  assert.ok(!texts(h.about("acp:openclaw")).some(text => /registry/i.test(text)));
+});
+
+test("a new version says until when it waits, and Update now ends the wait", async () => {
+  const at = new Date(Date.now() + 5 * 3600e3), h = host(undefined, [row("opencode", { latest: "1.1.0", waits_until: at.toISOString() })]);
+  await h.part.read();
+  const time = [at.getHours(), at.getMinutes()].map(n => String(n).padStart(2, "0")).join(":");
+  assert.ok(texts(h.about()).some(text => text.startsWith("1.1.0 is out. Director waits a day") && text.endsWith(`${time}.`)));
+  await h.press(h.about(), "agents-now");
+  assert.deepEqual(h.writes(), [["retry", "opencode", "--json"]]);
+  h.added = [row("opencode")];
+  await h.part.read();
+  assert.ok(!byId(h.about(), "agents-now"));
+});

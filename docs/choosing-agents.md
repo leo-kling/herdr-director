@@ -77,7 +77,7 @@ The settings of [Decisions](decisions.md#choose-what-the-lead-decides-alone) are
 Many agents speak the Agent Client Protocol (ACP), a common language between agents and tools.
 
 1. Go to **Settings → Agents** and press **Add agent**.
-2. Search for it. The list comes from the public ACP registry, and nothing is installed yet. Crush, Hermes, oh-my-pi and OpenClaw are not in that registry: Director adds them, and their page says so.
+2. Search for it. Agents that are already on your computer come first. The list comes from the public ACP registry, and nothing is installed yet. Crush, Hermes, oh-my-pi and OpenClaw are not in that registry: Director adds them, and their page says so.
 3. Read the page. It names the publisher and says what will be installed, from where and how big. Many agents need Node.js: Director then installs its own copy, only for its agents. Yours does not change. Two cases need you first:
    - Director cannot install Hermes. Press **Open its website**, install it from there, then come back and press **Look again**.
    - OpenClaw works through its Gateway, a program that must already run. **Open its page** says how to set it up.
@@ -95,7 +95,7 @@ You can also ask your lead: "I want Kimi as a dev", or "I want a model on my com
 
 A private agent works too: **Use a custom command**. The command is shown on its page, so do not put a key in it.
 
-Agents from the registry update by themselves. Turn off **Update automatically** to stay on a version. If the publisher or the download changes, the update waits for your review.
+The agents that Director installs update by themselves, a day after Director first sees a new version: many bad releases are withdrawn on their first day. **Update now**, on the agent's page, ends the wait. Turn off **Update automatically** to stay on a version. If the publisher or the download changes, the update waits for your review.
 
 We tested this mostly with stand-in agents. Many agents of the registry have never been tried with Director. Give a new one a small ticket first.
 
