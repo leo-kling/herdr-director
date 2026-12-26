@@ -366,7 +366,7 @@ also lead: see [who can lead](#who-can-lead).
 efforts, modes and sign-in come from the agent. A new agent, a new version, a new launch command or a new model therefore
 reaches users without a Director update. Only a new major version of the protocol itself needs one.
 
-What agents need to run is the exception. Director names one exact version of Node.js and of mise, with their checksums, in
+What agents need to run is the exception. Director names one exact version of Node.js, of mise and of llama.cpp, with their checksums, in
 `mods/director/runtimes.json`, and of the two programs that an agent calls by name without the registry saying so, in `director-agents`: `pi` for `pi-acp`
 and `amp` for `amp-acp`. They change with Director's own versions.
 
@@ -557,7 +557,7 @@ A module without a command of its own: `director-agents runtimes` shows it. Othe
 | `listing(data)` / `remove(data)` | the rows of `runtimes` / delete what nobody uses and no process runs, and return it (`["Node.js 24.24.0"]`) |
 
 `runtimes.json` holds for each runtime its `title`, `version`, `program` (the path inside its folder, or one for each platform), `backend` (the name mise gives it, absent for mise itself)
-and, for each platform, `url`, `sha256`, `download` and `disk` in bytes. `oldest` is the first version of the user's mise that serves. Platforms: macOS and Linux, Apple silicon or ARM and Intel, and Linux with musl. An error is one sentence
+and, for each platform, `url`, `sha256`, `download` and `disk` in bytes. `oldest` is the first version of the user's mise that serves. Platforms: macOS and Linux, Apple silicon or ARM and Intel, and Linux with musl. llama.cpp has neither Intel Macs nor musl. An error is one sentence
 for the user.
 
 #### `director-acp`

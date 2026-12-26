@@ -120,12 +120,13 @@ def runtimes(tmp_path, monkeypatch):
 def test_the_real_list_is_complete():
     real = json.loads((MOD / "runtimes.json").read_text())
     for name, entry in real.items():
-        assert set(entry["platforms"]) == PLATFORMS
+        # llama.cpp has no build for Intel Macs nor for Linux with musl.
+        assert set(entry["platforms"]) == ({"macos-arm64", "linux-x64", "linux-arm64"} if name == "llama.cpp" else PLATFORMS)
         for build in entry["platforms"].values():
             assert build["url"].startswith("https://") and entry["version"] in build["url"], name
             assert len(build["sha256"]) == 64 and int(build["sha256"], 16)
             assert 10e6 < build["download"] < build["disk"] < 1e9
-    assert len({b["sha256"] for e in real.values() for b in e["platforms"].values()}) == 12
+    assert len({b["sha256"] for e in real.values() for b in e["platforms"].values()}) == 15
 
 
 def test_a_plan_says_the_cost_and_changes_nothing(runtimes):
