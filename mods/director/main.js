@@ -1669,6 +1669,12 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       return null;
     }
   }
+  // The lead's commits and messages say that they were automated: CONTRACT.md, "What Director signs". Not in the shell it leaves behind.
+  signLines() {
+    return [`signed=$(HERDR_APP_HOME=${quote(appHome())} python3 ${quote(toolPath("director-sign"))} env) || {`,
+      "  echo 'Director: the lead was not started, because what it writes could not be signed. Install Director again, then use Start lead.'; exit 1; }",
+      'eval "$signed"', 'lead_path="${PATH%%:*}:$lead_path"\n'].join("\n");
+  }
   // Both entry points run Bash. Only the first one needs to leave a shell behind.
   leadArgv(resume = null, first = true, stamp = true, inline = !stamp) {
     const shell = 'exec "${SHELL:-bash}" -i';
@@ -1688,8 +1694,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
         '    lead_path="$shims:$lead_path"', '  fi',
         `  printf '%s\\n' '#!/bin/sh' ${quote(`exec ${interpreter(name)} ${path} "$@"`)} > "$shims/${name}" && chmod 700 "$shims/${name}" || exit 1`, "fi");
     }
-    lines.push(this.leadCommand(this.roles(), resume, stamp, inline));
-    const script = lines.join("\n");
+    const script = `${lines.join("\n")}\n${stamp ? this.signLines() : ""}${this.leadCommand(this.roles(), resume, stamp, inline)}`;
     return ["bash", "-c", `${cd}\n${first ? `(\n${script}\n)\n${shell}` : script}`];
   }
 
@@ -1926,7 +1931,8 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     // Guarded launches also existed before split markers. Never match the bare shell used on settings errors.
     const prepared = this.ready && this.leadBase && !this.settingsError && !this.loadingSettings;
     if (prepared && argv[2].startsWith("cd -- ") && [this.leadArgv(), this.leadArgv(null, true, true, true), this.leadArgv(null, true, false)]
-      .some(([, , now]) => argv[2] === now || argv[2] === now.replace(missingFolder, () => "exit 1"))) return true;
+      .flatMap(([, , now]) => [now, now.replace(this.signLines(), "")]) // a lead started before Director signed its work
+      .some(now => argv[2] === now || argv[2] === now.replace(missingFolder, () => "exit 1"))) return true;
     const script = argv[2], end = '; exec "${SHELL:-bash}" -i';
     const prefix = script.match(/^cd '(?:[^']|'\\'')*' \|\| exit 1; /);
     if (!prefix || !script.endsWith(end)) return false;
