@@ -119,6 +119,13 @@ The guides use the pictures in `docs/screenshots/`. `scripts/check-docs` lists t
    - `workflows.png`: `python3 scripts/ui-sandbox-lib/fake-workflow --data /tmp/acme/home/data/director example nightly-tests` adds the ready-made
      workflow and prints its `id`. Then `scripts/ui-sandbox open workflows --n8n ready --flow ID --step 832c8fa4-8e86-5aec-873d-8ae0e79dea59`, which is **Ask a dev to fix them**.
    - `away.png`: `scripts/ui-sandbox open away`.
+   - `add-agent.png`: take Cline out of the sandbox, then open its page:
+
+     ```bash
+     (eval "$(scripts/ui-sandbox env)"; python3 mods/director/bin/director-agents rm cline)
+     scripts/ui-sandbox open settings --agents cline --install first
+     ```
+
    - `autonomy.png`: `scripts/ui-sandbox open settings --section autonomy`.
    - `settings.png`: set `"appearance": "light"` in the sandbox's `home/settings.json`, then `scripts/ui-sandbox open settings --section lead`.
 4. Crop to Director's own page, without Herdr's tabs, and make it 1600 pixels wide at most: `sips -Z 1600 FILE.png`.

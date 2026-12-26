@@ -51,7 +51,8 @@ start   installs Director with ./install.sh --link --no-bin into a private HERDR
         --wide / --demo start at that size. A newer Director release is published to the sandbox's update
         source, so the bar shows "Update to v…"; --up-to-date publishes none (the bar shows Check for updates).
         On a Mac the window opens behind the others and does not take the focus, also with restart, size and view.
-        The Director tab sets itself up once a part of the window shows. The views of `open` do not wait for that.
+        The Director tab sets itself up there too, through mods/director-uitest. In a real window, Director waits until a part
+        of the window shows.
 view    what the Files column shows: Files, or Tickets as List or Board with these filters. Director reads its
         stored view at start only, so the sandbox window is quit and reopened. After that reopen the bar may
         show "Unverified panes" for a while: for Tickets shots, `open tickets` avoids the restart.
@@ -452,6 +453,7 @@ launch_app() {
     die "could not confirm the window uses its own herdr-core (HC_SESSION=$session): stopped it"
   fi
   [[ -f $sb/core.json ]] || sx hc server status --json > "$sb/core.json" 2>/dev/null || true
+  if [[ -f $sb/space.id ]]; then work_covered; fi # a window opened again
 }
 
 quit_app() {
@@ -474,10 +476,21 @@ install_harness() { # mods/director-uitest: copies of this checkout's Director m
 }
 
 run_harness() { # opens what data/director-uitest/next.json describes
+  rm -f "$home/data/director-uitest/set"
   sx herdr-app do overlay.close >/dev/null 2>&1 || true
   # A small overlay that closes itself: a new pane would close the page that is open in the Director tab.
   sx herdr-app do mod.open --name director-uitest >/dev/null || die "could not open the harness"
-  sleep 2
+  if [[ ${1:-} == build ]]; then draw_frames; else sleep 2; fi # build: Director makes its panes or gives them their size
+}
+
+work_covered() { # The window is behind the others: without this, the Director tab waits for it to show.
+  printf '{"space": %s, "covered": true}\n' "$(json_str "$(cat "$sb/space.id")")" > "$home/data/director-uitest/next.json"
+  run_harness build
+}
+
+draw_frames() { # Herdr draws a covered window only for a picture, and gives a pane its size only once it is drawn.
+  local end=$((SECONDS + 40)) ready="$home/data/director-uitest/set"
+  while (( SECONDS < end )) && [[ ! -f $ready ]]; do sx herdr-app shot "$sb/frame.png" >/dev/null 2>&1 || sleep 0.2; done
 }
 
 open_page() {
@@ -490,7 +503,7 @@ open_page() {
 reset_layout() {
   [[ -f $sb/space.id ]] || die "not started"
   printf '{"space": %s, "layout": true}\n' "$(json_str "$(cat "$sb/space.id")")" > "$home/data/director-uitest/next.json"
-  run_harness
+  run_harness build
 }
 
 click_notice() {
@@ -668,8 +681,9 @@ start() {
   space=$(sx herdr-app do space.new --name acme-shop --folder "$project" | json 'd["space"]') || die "space.new failed"
   echo "$space" > "$sb/space.id"
   sx herdr-app do tab.new --space "$space" --mod director --name Director >/dev/null || die "tab.new failed"
-  [[ $size == demo ]] && sidebar hide
-  [[ $devs == yes ]] && { sleep 8; devs_start; }
+  [[ $size == demo ]] && sidebar hide # before the setup: it changes the width
+  work_covered
+  [[ $devs == yes ]] && devs_start
   echo "Ready. Screenshot with: scripts/ui-sandbox shot /path/to/file.png"
 }
 

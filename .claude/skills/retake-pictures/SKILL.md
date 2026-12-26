@@ -9,7 +9,7 @@ Follow [Pictures in CONTRIBUTING.md](../../../CONTRIBUTING.md#pictures). What go
 
 - **Take only what changed.** `scripts/check-docs` lists the pictures older than their code. Open each one beside the screen: many are still right.
 - **One sandbox at a time.** If `/tmp/acme` or `/tmp/director-ui-sandbox` exists, someone is using it. Wait, or ask.
-- **The window must be on screen** and the desktop unlocked. Otherwise the picture is black or old.
+- **The window can stay behind the others:** `scripts/ui-sandbox` sets Director up there too. Open each picture: if it shows the screen before, take it again.
 - **Overview comes first,** before the lead's terminal fills up.
 - **Never the user's own window.** Their projects, accounts and paths must not appear in a public repository.
 - **Open every file with Read before you commit it,** and look for a real name, an account, a path or a cut text.

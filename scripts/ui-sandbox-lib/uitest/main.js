@@ -5,7 +5,7 @@
 // scripts/ui-sandbox opens this mod as a small overlay without props; it reads data/director-uitest/next.json, opens
 // what it describes, and closes itself.
 import { div } from "gpui-kit";
-import { props, readTextFile, writeTextFile, appHome, openOverlay, closeOverlay, setShared, settings } from "herdr";
+import { props, readTextFile, writeTextFile, appHome, openOverlay, closeOverlay, setShared, settings, spaces } from "herdr";
 import { h_flex, v_flex } from "gpui-base";
 import { accentKey } from "./accent.js";
 import { directorTheme } from "./theme.js";
@@ -38,6 +38,24 @@ function noticeOf(bar, what) {
   };
 }
 
+// The sandbox opens behind the person's windows. macOS says that a covered window is not visible, and Director then waits to
+// set itself up. Here, only the tab in front counts: every part of Director shares this method, and its own timers do the rest.
+// After each step of the setup it waits for a picture of draw_frames: Herdr moves a border from where it was last drawn.
+function workCovered(bar) {
+  const from = Date.now();
+  let built = false, said = false;
+  Object.getPrototypeOf(bar).onScreen = function () {
+    const me = this.mine(), step = this.building?.waiting;
+    if (this.part === "main") {
+      if (this.building) [built, said] = [true, false];
+      // Tells draw_frames that the tab is complete. A window opened again may have nothing to build.
+      else if (!said && !this.cover && (built || Date.now() - from > 4000)) { said = true; writeTextFile(`${appHome()}/data/director-uitest/set`, "", null); }
+    }
+    if (step && !this.balancing && Date.now() - step < 300) return false;
+    return Boolean(me) && spaces().find(x => x.active)?.tabs?.find(x => x.active)?.id === me.tab && (this.part === "main" || !me.zoomed);
+  };
+}
+
 export default class UiTest extends Director {
   init(p, cx) {
     const P = props() || {};
@@ -47,8 +65,11 @@ export default class UiTest extends Director {
         let next = {};
         try { next = JSON.parse(await readTextFile(`${appHome()}/data/director-uitest/next.json`)) || {}; } catch {}
         const base = { space: next.space, folder: next.folder, uitest: next };
-        const bar = globalThis[Symbol.for("director.bars")]?.get(next.space);
-        if (next.layout) { bar.setFilesWanted(true); bar.showFiles(); } // the bar's own timer then does what Reset the layout does
+        const bars = () => globalThis[Symbol.for("director.bars")]?.get(next.space);
+        if (next.covered) for (let i = 0; i < 100 && !bars(); i++) await cx.sleep(100);
+        const bar = bars();
+        if (next.covered) workCovered(bar);
+        else if (next.layout) { bar.setFilesWanted(true); bar.showFiles(); } // the bar's own timer then does what Reset the layout does
         else if (next.page) bar?.goTo(next.page);
         else if (next.notice) noticeOf(bar, next.notice);
         else if (next.view === "gallery") {
