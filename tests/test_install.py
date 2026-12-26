@@ -876,8 +876,8 @@ def test_uninstall_keeps_a_changed_menu_entry(clone):
     assert "left in place" in result.stdout
 
 
-TOOLS = ("accounts", "acp", "agents", "chat", "connect", "dev", "github", "issue", "open", "restart-lead", "status", "statusline",
-         "team", "ticket", "update", "watch", "workflow")
+TOOLS = ("accounts", "acp", "agents", "chat", "connect", "dev", "github", "issue", "local", "open", "restart-lead", "status",
+         "statusline", "team", "ticket", "update", "watch", "workflow")
 
 
 @pytest.mark.parametrize("flags", [[], ["--link"]])

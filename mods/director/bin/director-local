@@ -1,0 +1,442 @@
+#!/usr/bin/env python3
+"""director-local: a model that runs on this computer (see CONTRACT.md, "Local models"). Experimental.
+
+  director-local models
+  director-local plan
+  director-local setup --accept HASH --wait
+
+The model and its server come from their publishers, after you accept what `plan` lists. The server listens on this
+computer only.
+
+Exit codes: 0 done, 1 error, 2 usage or refused value, 3 unknown model, 4 changed since `plan`, or in use, 5 cannot run on
+this computer, 6 something must be downloaded and you have not accepted it.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import logging
+import os
+import runpy
+import signal
+import subprocess
+import sys
+import time
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+sys.dont_write_bytecode = True  # the installed mod is a link to files Director does not own
+MOD = Path(__file__).resolve().parents[1]
+if not (MOD / "local/server.py").is_file():  # this is the copy in ~/.local/bin
+    MOD = Path(os.environ.get("HERDR_APP_HOME") or Path.home() / ".config/herdr-app") / "mods/director"
+sys.path.insert(0, str(MOD))
+import local  # noqa: E402  pylint: disable=wrong-import-position
+from local import catalog, download, server, trial  # noqa: E402  pylint: disable=wrong-import-position
+
+log = logging.getLogger("director-local")
+
+STEPS = {"runtime": "llama.cpp", "model": "the model", "try": "a small task"}
+
+
+def runtimes():
+    """The part of Director that installs programs at an exact version."""
+    try:
+        import runtimes as module  # pylint: disable=import-outside-toplevel
+    except ImportError as exc:
+        raise NotImplementedError from exc
+    return module
+
+
+def itself(data: Path, *args: str) -> list[str]:
+    return [sys.executable, "-I", str(Path(__file__).resolve()), "--data", str(data), *args]
+
+
+# ---------------------------------------------------------------- what is there
+
+
+def setup_row(data: Path) -> dict | None:
+    """The setup going on, or the one that did not finish."""
+    if not (local.home(data) / "setup.json").exists():
+        return None
+    with local.alone(data, "setup.lock") as free:
+        note = local.read_note(data, "setup.json")  # with the lock: a setup that just ended has left its last word
+        if note is None:
+            return None
+        if free is not None and note["state"] == "running":
+            note.update(state="failed", problem="The setup stopped before it finished.")
+    return {**{k: note.get(k) for k in ("state", "step", "done", "total", "rate", "problem")}, "model": short(note["model"])}
+
+
+def short(model: dict | None) -> dict | None:
+    if model is None:
+        return None
+    return {"id": model["id"], "title": model["title"], "source": model["source"], "made_by": model.get("made_by"), "size": local.size(model),
+            "tested": model.get("tested")}
+
+
+def status(data: Path) -> dict:
+    saved = local.read(data)
+    out = {"state": "none", "mode": saved["mode"], "model": short(saved["model"]), "context": saved["context"], "url": None, "memory": 0, "disk": 0,
+           "users": [], "trial": saved["trial"], "setup": setup_row(data), "problem": None, "experimental": True, "revision": saved["revision"]}
+    if (local.home(data) / "models").is_dir():
+        out["disk"] = sum(p.stat().st_size for p in (local.home(data) / "models").rglob("*") if p.is_file())
+    if saved["mode"] == "managed":
+        out.update(server.status(data), users=server.users(data))
+    elif saved["mode"] == "yours":
+        yours = saved["yours"]
+        out.update(url=yours["url"], state="ready")
+        try:
+            catalog.look(yours["url"], yours["model"])
+        except (OSError, ValueError) as exc:
+            out.update(state="failed", problem=str(exc))
+    return out
+
+
+def models(data: Path) -> dict:
+    here = catalog.computer(data)
+    return {"computer": here, **choose(data, here, local.listed()), "found": catalog.found()}
+
+
+def choose(data: Path, here: dict, listed: dict) -> dict:
+    return catalog.choose(here, listed, date.today().isoformat(), {m["id"]: download.have(data, m) for m in listed["models"]})
+
+
+# ---------------------------------------------------------------- setup
+
+
+def wanted(data: Path, name: str | None, file: Path | None) -> tuple[dict, dict]:
+    """The model asked for, or the one we recommend, and whether it fits."""
+    here = catalog.computer(data)
+    if file:
+        model = catalog.from_file(file)
+    else:
+        listed = local.listed()
+        if name is None:
+            chosen = choose(data, here, listed)
+            name = chosen["recommended"]
+            if name is None:
+                raise local.CannotRun(chosen["reason"])
+        model = next((m for m in listed["models"] if m["id"] == name), None)
+        if model is None:
+            raise local.Unknown(f"There is no model {name}. `director-local models` lists them.")
+    return model, catalog.fits(here, model, download.have(data, model) if model["source"] == "list" else 0)
+
+
+def plan(data: Path, model: dict, fit: dict) -> dict:
+    """What a setup would download. The hash also covers the parts already here, so that a setup can go on."""
+    module = runtimes()
+    try:
+        tool = module.plan(data, [local.RUNTIME])
+    except module.CannotRun as exc:
+        raise local.CannotRun(str(exc)) from exc
+    items = [{k: item[k] for k in ("name", "title", "version", "source", "url", "download", "disk")} for item in tool["items"]]
+    if model["source"] == "list":
+        missing = local.size(model) - download.have(data, model)
+        if missing:
+            items.append({"name": "model", "title": model["title"], "version": model["revision"][:12], "source": "huggingface.co",
+                          "url": f"https://huggingface.co/{model['repo']}", "download": missing, "disk": missing})
+    known = [tool["hash"], model["id"], model.get("revision") or model["path"], *(f.get("sha256") or f["size"] for f in model["files"])]
+    return {"hash": hashlib.sha256(json.dumps(known).encode()).hexdigest()[:16], "model": {**model, **fit}, "items": items,
+            "download": sum(i["download"] for i in items), "disk": sum(i["disk"] for i in items), "free": tool["free"]}
+
+
+def begin(data: Path, model: dict, fit: dict, accepted: str) -> None:
+    """Start the setup in a process of its own, which holds the lock until it ends."""
+    with local.alone(data, "setup.lock", 1) as lock:
+        if lock is None:
+            raise local.Refused("A local model is already being set up.")
+        (local.home(data) / "setup.stop").unlink(missing_ok=True)
+        local.write_note(data, "setup.json", {"state": "running", "step": None, "done": 0, "total": 0, "rate": None, "problem": None,
+                                              "model": model, "context": fit["context"], "accepted": accepted})
+        with open(local.home(data) / "setup.log", "ab", opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW, 0o600)) as out:
+            subprocess.Popen(itself(data, "work"), stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True,  # pylint: disable=consider-using-with
+                             cwd="/", pass_fds=(lock,))
+
+
+def setup(data: Path, args: argparse.Namespace) -> None:
+    model, fit = wanted(data, args.id, args.file)
+    if fit["context"] is None or fit["fit"] == "disk":
+        raise local.CannotRun(fit["why"])
+    asked = plan(data, model, fit)
+    if args.accept is None and asked["items"]:
+        raise local.NotAccepted("Something must be downloaded. `director-local plan` says what, then use --accept with its hash.")
+    if args.accept not in (None, asked["hash"]):
+        raise local.Refused("What must be downloaded changed. Look at it again before you accept it.")
+    refuse_users(data)
+    begin(data, model, fit, asked["hash"])
+
+
+def refuse_users(data: Path) -> None:
+    busy = server.users(data) if local.read(data)["mode"] == "managed" else []
+    if busy:
+        raise local.Refused(f"In use by {', '.join(busy)}. Stop that first.")
+
+
+def work(data: Path) -> None:
+    """The setup itself. Everything it says goes through setup.json."""
+    note = local.read_note(data, "setup.json")
+    model, context, last = note["model"], note["context"], [0.0]
+
+    def show(now: dict) -> None:
+        if (local.home(data) / "setup.stop").exists():
+            raise local.Stopped("Paused.")
+        note.update({k: now.get(k) for k in ("done", "total", "rate")})
+        if time.monotonic() - last[0] > 0.4:
+            last[0] = time.monotonic()
+            local.write_note(data, "setup.json", note)
+
+    def step(name: str) -> None:
+        note["step"], last[0] = name, 0.0
+        show({"done": 0, "total": 0})
+
+    try:
+        step("runtime")
+        asked = plan(data, model, {})
+        if asked["hash"] != note["accepted"]:
+            raise local.Refused("What must be downloaded changed. Look at it again before you accept it.")
+        tool = runtimes()
+        try:
+            tool.install(data, [local.RUNTIME], tool.plan(data, [local.RUNTIME])["hash"], show)
+        except tool.Stopped as exc:  # from the page of the runtimes
+            raise local.Stopped(str(exc)) from exc
+        tool.use(data, local.RUNTIME, local.RUNTIME_USER)
+        step("model")
+        if model["source"] == "list":
+            download.fetch(data, model, show)
+        server.stop(data)
+        with local.edit(data) as saved:
+            before = saved["model"]
+            saved.update(mode="managed", model=model, context=context, yours=None, trial=None)
+        step("try")
+        if attempt(data, show)["ok"]:  # else the model before stays on the disk, to go back to it
+            download.remove(data, [model] if model["source"] == "list" else [])
+        else:
+            log.warning("the small task failed, %s stays", before["id"] if before else "nothing before")
+        (local.home(data) / "setup.json").unlink(missing_ok=True)
+    except local.Stopped:
+        note.update(state="paused")
+        local.write_note(data, "setup.json", note)
+    except (OSError, ValueError, RuntimeError) as exc:
+        note.update(state="failed", problem=sentence(exc))
+        local.write_note(data, "setup.json", note)
+        raise
+
+
+def halt(data: Path) -> bool:
+    """Ask the setup to end, and wait. False when none was going on."""
+    with local.alone(data, "setup.lock") as free:
+        if free is not None:
+            return False
+    (local.home(data) / "setup.stop").touch(mode=0o600)
+    end = time.monotonic() + 30
+    while time.monotonic() < end:
+        with local.alone(data, "setup.lock") as free:
+            if free is not None:
+                return True
+        time.sleep(0.1)
+    raise local.Refused("The setup is still ending. Try again in a moment.")
+
+
+def follow(data: Path) -> None:
+    """Wait for the end of the setup, with its progress on one line."""
+    while (now := setup_row(data)) and now["state"] == "running":
+        total = f", {now['done'] / 1e6:.0f} of {now['total'] / 1e6:.0f} MB" if now["total"] and now["step"] != "try" else ""
+        sys.stderr.write(f"Setting up {STEPS.get(now['step'], '')}{total}\033[K\r")
+        sys.stderr.flush()
+        time.sleep(0.2)
+    if now and now["state"] == "failed":
+        raise ValueError(now["problem"])
+
+
+# ---------------------------------------------------------------- use
+
+
+def ensure(data: Path, user: dict | None = None) -> dict:
+    """How to reach the model, ready to answer."""
+    saved = local.read(data)
+    if saved["mode"] == "managed":
+        return server.ensure(data, itself(data, "watch"), user)
+    if saved["mode"] == "yours":
+        now = catalog.look(saved["yours"]["url"], saved["yours"]["model"])
+        return {"url": now["url"], "model": now["model"], "context": now["context"], "key_file": None}
+    raise local.Refused("No local model is set up.")
+
+
+def attempt(data: Path, show) -> dict:
+    """Try the small task and remember the answer."""
+    result = {**trial.run(data, ensure(data), show), "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    with local.edit(data) as saved:
+        saved["trial"] = result
+    return result
+
+
+def remove(data: Path) -> dict:
+    refuse_users(data)
+    halt(data)
+    server.stop(data)
+    freed = download.remove(data, [])
+    runtimes().release(data, local.RUNTIME_USER)
+    with local.edit(data) as saved:
+        saved.update(mode=None, model=None, context=None, yours=None, trial=None)
+    (local.home(data) / "setup.json").unlink(missing_ok=True)
+    return {"freed": freed, "revision": saved["revision"]}
+
+
+# ---------------------------------------------------------------- command line
+
+
+def sentence(exc: Exception) -> str:
+    if isinstance(exc, NotImplementedError):
+        return "This part of local models is not in this version of Director yet."
+    return str(exc) or type(exc).__name__
+
+
+def describe(now: dict) -> str:
+    """status, for people."""
+    model = now["model"]["title"] if now["model"] else now["url"]
+    lines = [{"none": "No local model.", "failed": f"{model}: failed."}.get(now["state"], f"{model}: {now['state']}, {now['memory'] / 1e9:.1f} GB of memory.")]
+    if now["setup"]:
+        lines.append(f"Setup of {now['setup']['model']['title']}: {now['setup']['state']}.")
+    return "\n".join(filter(None, [*lines, now["problem"], (now["setup"] or {}).get("problem")]))
+
+
+def run(data: Path, args: argparse.Namespace) -> None:
+    if args.cmd == "work":
+        work(data)
+        return
+    if args.cmd == "watch":
+        program = runtimes().where(data, local.RUNTIME)
+        if program is None:
+            raise local.CannotRun("llama.cpp is not installed. Set up the local model again.")
+        server.watch(data, program)
+        return
+    if args.cmd == "models":
+        out = models(data)
+        line = "\n".join([out["reason"], *(f"{m['id']}  {m['title']}, {local.size(m) / 1e9:.1f} GB{'  ' + m['why'] if m['why'] else ''}" for m in out["models"]),
+                          *(f"Already here: {f['title']} at {f['url']}" for f in out["found"])])
+    elif args.cmd == "plan":
+        out = plan(data, *wanted(data, args.id, args.file))
+        line = "\n".join([*(f"{i['title']} {i['version']} from {i['source']}, {i['download'] / 1e6:.0f} MB" for i in out["items"]), f"--accept {out['hash']}"])
+    elif args.cmd == "try":
+        out = attempt(data, lambda now: None)
+        line = f"It works: {out['seconds']:.0f} s." if out["ok"] else out["problem"]
+    elif args.cmd == "ensure":
+        out = ensure(data, {"name": args.name, "pid": args.pid} if args.name else None)
+        line = f"{out['model']} at {out['url']}, {out['context']} tokens"
+    elif args.cmd == "rm":
+        out = remove(data)
+        line = f"Removed. {out['freed'] / 1e9:.1f} GB came back."
+    else:
+        change(data, args)
+        out = status(data)
+        line = describe(out)
+    print(json.dumps(out, ensure_ascii=False) if args.json else line)
+
+
+def change(data: Path, args: argparse.Namespace) -> None:
+    """The commands that answer with status."""
+    if args.cmd == "setup":
+        setup(data, args)
+    elif args.cmd == "resume":
+        note = local.read_note(data, "setup.json")
+        if note is None:
+            raise local.Refused("No setup to go on with.")
+        begin(data, note["model"], note, note["accepted"])
+    elif args.cmd == "pause":
+        halt(data)
+    elif args.cmd == "cancel":
+        halt(data)
+        model = local.read(data)["model"]
+        download.remove(data, [model] if model and model["source"] == "list" else [])
+        (local.home(data) / "setup.json").unlink(missing_ok=True)
+    elif args.cmd == "use":
+        refuse_users(data)
+        with local.alone(data, "setup.lock", 1) as free:
+            if free is None:
+                raise local.Refused("A local model is being set up. Cancel it first.")
+        now = catalog.look(args.url, args.model)
+        if local.read(data)["mode"] == "managed":
+            server.stop(data)
+        with local.edit(data) as saved:
+            saved.update(mode="yours", yours=now, context=now["context"], model=None, trial=None)
+    elif args.cmd == "stop":
+        if not args.force:
+            refuse_users(data)
+        if local.read(data)["mode"] == "managed":
+            server.stop(data)
+    if getattr(args, "wait", False):
+        follow(data)
+
+
+def parser() -> argparse.ArgumentParser:
+    """Accept the common options both before and after the command."""
+    def common(p, **extra):
+        p.add_argument("--data", type=Path, metavar="DIR", help="Director's private data folder", **extra)
+        p.add_argument("--json", action="store_true", **extra)
+
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    common(ap)
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
+    for cmd, about in (("status", "what is set up, and whether it runs"), ("models", "what this computer can run, and what already runs here"),
+                       ("plan", "what a setup would download, without any change"), ("setup", "download a model and try it, in the background"),
+                       ("pause", "stop the setup and keep what is downloaded"), ("resume", "go on with a setup that stopped"),
+                       ("cancel", "end the setup and delete the model it downloaded"), ("use", "use a model server that you run on this computer"),
+                       ("try", "give the model a small task and measure it"), ("ensure", "start the model if needed, and say how to reach it"),
+                       ("stop", "stop the model now"), ("rm", "remove the local model and its files, but not llama.cpp")):
+        p = sub.add_parser(cmd, help=about, description=about[0].upper() + about[1:] + ".")
+        common(p, default=argparse.SUPPRESS)
+        if cmd in ("plan", "setup"):
+            which = p.add_mutually_exclusive_group()
+            which.add_argument("id", metavar="MODEL", nargs="?", help="one of `models`, the recommended one by default")
+            which.add_argument("--file", type=lambda f: Path(f).absolute(), metavar="F", help="a GGUF file of yours, used where it is")
+        if cmd == "setup":
+            p.add_argument("--accept", metavar="HASH", help="the hash that `plan` showed")
+        if cmd in ("setup", "resume"):
+            p.add_argument("--wait", action="store_true", help="return when it is finished, with the progress on stderr")
+        if cmd == "use":
+            p.add_argument("url", metavar="URL", help="its address, such as http://127.0.0.1:11434/v1")
+            p.add_argument("--model", required=True, metavar="M", help="the name that the server gives it")
+        if cmd == "ensure":
+            p.add_argument("--for", dest="name", metavar="NAME", help="who uses it, with --pid")
+            p.add_argument("--pid", type=int, metavar="N", help="the process that uses it until it ends")
+        if cmd == "stop":
+            p.add_argument("--force", action="store_true", help="even while a dev uses it")
+    for cmd, about in (("work", "The setup that `setup` starts and that outlives it. Not for direct use."),
+                       ("watch", "The process that runs the server and stops it when nobody uses it. Not for direct use.")):
+        common(sub.add_parser(cmd, description=about), default=argparse.SUPPRESS)
+    return ap
+
+
+def main(argv: list[str]) -> int:
+    logging.basicConfig(level=logging.DEBUG if os.environ.get("DIRECTOR_DEBUG") else logging.WARNING, format="director-local: %(message)s")
+    ap = parser()
+    args = ap.parse_args(argv)
+    if args.cmd == "ensure" and (args.name is None) != (args.pid is None):
+        ap.error("--for and --pid go together")
+    for number in (signal.SIGTERM, signal.SIGHUP):  # so that a stopped command still cleans up
+        signal.signal(number, lambda n, _: sys.exit(128 + n))
+    try:
+        data = (args.data or local.ticket_api().data_dir()).absolute()
+        if os.path.lexists(data.parent / ".director-migration/active"):
+            raise ValueError("Director maintenance in progress")
+        run(data, args)
+        return 0
+    except (OSError, ValueError, RuntimeError) as exc:
+        log.error("%s", sentence(exc))
+        return exc.code if isinstance(exc, (local.Invalid, local.Unknown, local.Refused, local.CannotRun, local.NotAccepted)) else 1
+
+
+def report_crash(error):
+    try:
+        runpy.run_path(str(MOD / "bin/director-issue"))["crash"](__file__, error)
+    except BaseException:
+        pass
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception as exc:
+        report_crash(exc)
+        raise

@@ -42,6 +42,7 @@ COMMANDS = {
     "connect": "providers list show add set rm on off check found call",
     "workflow": "status setup start stop remove use list show save edit on off rm copy export run runs run-show cancel retry open examples example "
                 "commands bridge",
+    "local": "status models plan setup pause resume cancel use try ensure stop rm work watch",
     "watch": "scan observe ack release ci",
     "status": "defaults models --profile",
     "update": "check changelog apply",

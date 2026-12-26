@@ -18,8 +18,8 @@ def run(home, name, *args, python=False, **overrides):
                           capture_output=True, timeout=10)
 
 
-TOOLS = ("accounts", "acp", "agents", "chat", "connect", "dev", "github", "issue", "open", "restart-lead", "status", "statusline",
-         "team", "ticket", "update", "watch", "workflow")
+TOOLS = ("accounts", "acp", "agents", "chat", "connect", "dev", "github", "issue", "local", "open", "restart-lead", "status",
+         "statusline", "team", "ticket", "update", "watch", "workflow")
 
 
 def test_standalone_source_commands_and_skills():

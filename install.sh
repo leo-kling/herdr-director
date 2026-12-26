@@ -107,7 +107,7 @@ fi
 
 if [[ $action = install || $action = check ]]; then
   herdr-app check "$here/mods/director"
-  for cmd in accounts acp agents chat connect dev github issue open restart-lead status statusline team ticket update watch workflow; do
+  for cmd in accounts acp agents chat connect dev github issue local open restart-lead status statusline team ticket update watch workflow; do
     tool="$here/mods/director/bin/director-$cmd"
     [[ -f $tool && -r $tool && ! -L $tool ]] || { echo "Missing, linked or unreadable tool: $tool" >&2; exit 1; }
   done

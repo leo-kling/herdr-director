@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "checked": "2026-12-26",
+  "models": [
+    {
+      "id": "mimo-v2.6-9b",
+      "title": "MiMo-V2.6 9B",
+      "publisher": "Xiaomi",
+      "website": "https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Distill-Qwen-9B",
+      "license": "MIT",
+      "made_by": "bartowski",
+      "repo": "bartowski/MiMo-V2.6-Distill-Qwen-9B-GGUF",
+      "revision": "4371da10c84fb26da3592d4cf312d24aa82b7b65",
+      "files": [
+        {
+          "name": "MiMo-V2.6-Distill-Qwen-9B-Q4_K_M.gguf",
+          "size": 5841049120,
+          "sha256": "4bca6f18c73f72270c7a20c2ea2bea581de8246e318714277120369d34048c81"
+        }
+      ],
+      "memory": {
+        "65536": 7900000000,
+        "32768": 7300000000
+      },
+      "recommend_from": 16,
+      "tested": null
+    },
+    {
+      "id": "qwen3.6-35b-a3b",
+      "title": "Qwen3.6 35B-A3B",
+      "publisher": "Qwen",
+      "website": "https://huggingface.co/Qwen/Qwen3.6-35B-A3B",
+      "license": "Apache-2.0",
+      "made_by": "ggml-org",
+      "repo": "ggml-org/Qwen3.6-35B-A3B-GGUF",
+      "revision": "52f9f9b8052fb9c8b69bba4a95eda0f319ac3d2a",
+      "files": [
+        {
+          "name": "Qwen3.6-35B-A3B-Q4_K_M.gguf",
+          "size": 20542732576,
+          "sha256": "f4ffe03c9139e6a905a5d346f77d9fabdd179367c3280dfd005d1e75ca5ed8c8"
+        }
+      ],
+      "memory": {
+        "65536": 22400000000,
+        "32768": 22000000000
+      },
+      "recommend_from": 32,
+      "tested": null
+    },
+    {
+      "id": "qwen4-35b-a3b",
+      "title": "Qwen4 35B-A3B",
+      "publisher": "Qwen",
+      "website": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+      "license": "Apache-2.0",
+      "made_by": "ggml-org",
+      "repo": "ggml-org/Qwen4-35B-A3B-GGUF",
+      "revision": "3491e7cd686ae33d406931faf76db98fc6cb9c06",
+      "files": [
+        {
+          "name": "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf",
+          "size": 10948032,
+          "sha256": "3541f3a49fa532033534566924d059f408365636fb0bb7e43743e3a1868e972c"
+        },
+        {
+          "name": "Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf",
+          "size": 27989660224,
+          "sha256": "5adee87dac6970b651dae0221d822f8ffbe99f3dbd49b9f654c750ae091a0634"
+        },
+        {
+          "name": "Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf",
+          "size": 4897230240,
+          "sha256": "70d8ede707bb6c36bdd91c3d728b76378e61a991177cdcc7b65bee70dde5f5e7"
+        }
+      ],
+      "memory": {
+        "65536": 35500000000,
+        "32768": 35000000000
+      },
+      "recommend_from": 64,
+      "tested": null
+    },
+    {
+      "id": "gemma-4-12b",
+      "title": "Gemma 4 12B",
+      "publisher": "Google",
+      "website": "https://huggingface.co/google/gemma-4-12B-it",
+      "license": "Apache-2.0",
+      "made_by": "Google",
+      "repo": "google/gemma-4-12B-it-qat-q4_0-gguf",
+      "revision": "29d097773436b69ff9feafd636ab4cf873786537",
+      "files": [
+        {
+          "name": "gemma-4-12b-it-qat-q4_0.gguf",
+          "size": 6975879296,
+          "sha256": "93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b"
+        }
+      ],
+      "memory": {
+        "65536": 8900000000,
+        "32768": 8600000000
+      },
+      "recommend_from": null,
+      "tested": null
+    },
+    {
+      "id": "qwen3.5-4b",
+      "title": "Qwen3.5 4B",
+      "publisher": "Qwen",
+      "website": "https://huggingface.co/Qwen/Qwen3.5-4B",
+      "license": "Apache-2.0",
+      "made_by": "ggml-org",
+      "repo": "ggml-org/Qwen3.5-4B-GGUF",
+      "revision": "8d43d974efc48399cb58957ad49c8b26bf5a109c",
+      "files": [
+        {
+          "name": "Qwen3.5-4B-Q4_K_M.gguf",
+          "size": 3032091584,
+          "sha256": "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14"
+        }
+      ],
+      "memory": {
+        "65536": 5000000000,
+        "32768": 4400000000
+      },
+      "recommend_from": null,
+      "tested": null
+    }
+  ]
+}

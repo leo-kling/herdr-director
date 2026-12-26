@@ -22,7 +22,7 @@ def main():
     previous = next(label.split("/")[1] for label in baseline["labels"] if label.startswith("mods/"))
     commands = {"mods/director/bin/director-" + name for name in baseline["commands"]}
     # Commands added after the migration baseline.
-    commands.update("mods/director/bin/director-" + name for name in ("issue", "github", "team", "agents", "acp", "chat", "connect", "workflow"))
+    commands.update("mods/director/bin/director-" + name for name in ("issue", "github", "team", "agents", "acp", "chat", "connect", "workflow", "local"))
     require({p for p in index if p.startswith("mods/director/bin/")} == commands, "unexpected tool inventory")
     for path in commands | {"install.sh", "scripts/ui-sandbox", "scripts/release", "scripts/check-release", "scripts/check-docs", "scripts/check-push",
                             "hooks/auto-update", "hooks/commit-msg-docs", "hooks/pre-push"}:
@@ -32,6 +32,7 @@ def main():
                                                                  "TEAM", "WORKFLOWS")), "mods/director/net.py",
                  "mods/director/connect/postgres.py", "mods/director/connect/mcp.py", "migration/guide.py", "docs/docs.json",
                  *(f"mods/director/workflow/{name}.py" for name in ("graph", "n8n", "store", "bridge", "project", "ready")),
+                 *(f"mods/director/local/{name}.py" for name in ("__init__", "catalog", "download", "server", "trial")), "mods/director/local-models.json",
                  "migration/upgrade.py", "migration/runtime.py", "migration/switch.py",
                  *(f"mods/director/brand/{name}.svg" for name in ("shield", "merge", "push", "laptop", "ask", "auto-push", "hand", "box", "free",
                                                                   "checklist"))):

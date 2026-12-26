@@ -768,6 +768,207 @@ Postgres runs in a read-only transaction unless `writes` is on. That does not li
 
 Exit codes: 0 done, 1 error or `ok: false`, 2 usage or invalid value, 3 unknown id, 4 off, or changed since `--if-revision`, 5 a secret is missing or nothing answers. `call` prints its JSON with 1 and 5 too, once the request was tried.
 
+### Local models
+
+A model that runs on the user's computer, for devs on small tasks, without a plan or a key. **Experimental**: it is tested on one computer, a Mac with an M2 and 16 GB.
+It is not proposed as a lead: with the playbook and the agent's own instructions to read, each start would take it about two minutes. Nothing shows it on screen yet.
+
+`director-local` is the only door, for the screens, the lead and `director-acp`. It puts four modules of `mods/director/local/` together. Each has one owner, and none imports another:
+
+| File | Owns |
+|---|---|
+| `local/__init__.py` | the errors, the files of the private folder, the key, reading and checking the list |
+| `local-models.json` | the models that Director proposes |
+| `local/catalog.py` | what this computer can run, the servers already here, a file of the user |
+| `local/download.py` | bringing a model here, whole and checked, and deleting it |
+| `local/server.py` | starting llama-server, its idle rules, its end |
+| `local/trial.py` | the small task that says whether it works here |
+
+llama.cpp itself is an entry of `runtimes.json`, `llama.cpp`, installed by `runtimes.py`. There is no second installer.
+
+#### What must stay true
+
+- **Only this computer can reach it.** The server listens on `127.0.0.1`, and a server of the user is accepted only on a loopback address. No option changes this.
+- **A key, always.** Without one, llama-server lets any web page the user opens use the model. Director makes a random key once and keeps it in `key` (0600). The server gets it as the variable `LLAMA_API_KEY`,
+  an agent as a variable of its own. It is never in an argument, a log, an error or an answer: `ensure` gives the path of the file, not the key.
+- **The cache has a limit.** With llama-server's defaults, its own memory grew from 1.5 to 7.4 GB in ten minutes. With `--cache-ram 512 --ctx-checkpoints 8` it stayed under 2 GB with a real agent.
+- **What belongs to the user is only read.** Director never starts, stops, updates or changes their Ollama, LM Studio or Llama app, never looks into their folders of models, and never copies, changes or deletes a file given with `--file`.
+- **Nothing is sent about the computer.** The choice is made here, from a list that comes with Director. The only requests outside are those for the files the user accepted, with `Director` as the user agent, without a cookie or an account.
+- **Only its own processes.** Director stops a process only when its pid **and** its start time are those it recorded. Never by name or by port.
+- **Nothing is downloaded before the user has seen it**: what, from whom, how big. `plan` says it, `setup` takes its hash.
+- **"The model runs here", not "nothing leaves your computer".** The agent that uses it can still reach the network.
+
+#### Files
+
+Private folder `<appHome>/data/director/local/` (0700, files 0600). Writers hold its lock and replace the whole file.
+
+| File | Content | Written by |
+|---|---|---|
+| `local.json` | `{version: 1, revision, mode, model, context, yours, trial}`. `mode` is null, `managed` or `yours`. `model` is a copy of the row chosen, so a new list changes nothing here. `yours` is what `look` gave | `director-local` |
+| `setup.json` | the setup going on or not finished: `{state, step, done, total, rate, problem, model, context, accepted}` | `director-local` |
+| `setup.lock` | locked while a setup runs. The kernel releases it if the setup is killed | `director-local` |
+| `setup.stop` | its presence asks the setup to end | `director-local` |
+| `setup.log` | what the setup wrote when it failed | `director-local` |
+| `key` | the key of the server | `local.key()` |
+| `models/<id>-<revision>/` | the files of one model, with the first 12 characters of its revision. `<name>.part` while a file comes | `download.py` |
+| `server.json` | `{watcher: {pid, started}, server: {pid, started}, port, model, context, ready, problem}` | `server.py` |
+| `server.lock` | locked while the server is being started or stopped | `server.py` |
+| `users.json` | `{users: [{name, pid, started}]}` | `server.py` |
+| `server.log` | what llama-server writes, replaced at each start. It holds no text of the conversations | `server.py` |
+| `try/` | the example, deleted at the end | `trial.py` |
+
+#### The list
+
+`{version: 1, checked: "2026-12-26", models: [...]}`. `checked` is the day somebody looked at the whole list. A model:
+
+| Field | Meaning |
+|---|---|
+| `id`, `title`, `publisher`, `website` | its name here, and who trained it |
+| `license` | the publisher's own licence, `MIT` or `Apache-2.0`. The page links to `website` for the text |
+| `made_by`, `repo`, `revision` | who made the file, its repository on Hugging Face and the exact commit. The screen names `made_by` when it is not the publisher |
+| `files` | `[{name, size, sha256}]`, in order. llama-server gets the first one and finds the others |
+| `memory` | bytes used while it works, at each context: `{"65536": …, "32768": …}`. Measured when `tested`, else estimated from the size of the file and of the context |
+| `recommend_from` | the memory in GB from which it is the one to propose. Null: only among the others |
+| `tested` | null, shown as **Not tested by us**, or `{date, runtime, computer, passed, tries}` of our own runs with **this** file and this llama.cpp |
+
+A row in use has also `source`, `list` or `file`. For a file of the user: `{id: "file", title, source: "file", path, files: [{name, size}], memory}`.
+
+A change of `revision` or `files` empties `tested`. `local.listed()` refuses the whole list when an entry lacks one of these.
+
+#### `director-local [--data DIR] COMMAND` (`--json` everywhere)
+
+| Command | Effect |
+|---|---|
+| `status` | the row below. Asks nothing outside this computer and does not wake the model |
+| `models` | `{computer, models, recommended, reason, checked, old, found}`: what `computer`, `choose` and `found` answer |
+| `plan [MODEL \| --file F]` | `{hash, model, items, download, disk, free}`, sizes in bytes. No change, no request. Without MODEL, the recommended one, or exit 5 with the reason. `model` is its row with `fit`, `context` and `why`. `items` is what is missing, each as `{name, title, version, source, url, download, disk}`: `mise`, `llama.cpp`, `model` |
+| `setup [MODEL \| --file F] [--accept HASH] [--wait]` | does that plan in the background and answers with `status`. Exit 6 when something must be downloaded and there is no hash, 4 when the plan is another one now, when a setup runs or when a dev uses the model |
+| `pause` · `resume [--wait]` · `cancel` | end it and keep what came · go on · end it and delete the model it was bringing. A finished llama.cpp stays |
+| `use URL --model M` | a server that the user runs on this computer |
+| `try` | the small task: `{ok, seconds, read, write, problem, at}`, also kept in `status` |
+| `ensure [--for NAME --pid N]` | starts the server if needed, waits until it answers and gives `{url, model, context, key_file}`. `key_file` is null for a server of the user. The process N counts as using it until it ends |
+| `stop [--force]` | stops it now. Exit 4 while a dev uses it, unless `--force`. It never stops a server of the user |
+| `rm` | deletes the model and the settings, and says how many bytes came back: `{freed, revision}`. Exit 4 while a dev uses it. llama.cpp (46 MB) stays, without a user: it goes with the other runtimes nobody uses |
+
+`work` and `watch` are the processes that `setup` and `ensure` start, not commands for people.
+
+`status`: `{state, mode, model, context, url, memory, disk, users, trial, setup, problem, experimental, revision}`.
+
+- `state` is `none`, `stopped`, `starting`, `ready`, `asleep` (it gave its memory back and wakes by itself in a few seconds) or `failed`, with `problem`.
+- `model` is null, also for a server of the user, or `{id, title, source, made_by, size, tested}`. `memory` is what it uses now, `disk` what `models/` holds, in bytes. `users` are names, such as `Dev #2`.
+- `setup` is null or `{state, step, done, total, rate, problem, model}`: `state` is `running`, `paused` or `failed`, `step` is `runtime`, `model` or `try`, `rate` in bytes a second or null. It stands beside `state`: the model before
+  keeps working while another one is downloaded.
+
+A setup installs llama.cpp, downloads the model, stops the one before, starts the new one and gives it the small task. When the task passes, every other model in `models/` is deleted. When it fails, `trial` says so and the one before stays on
+the disk: `setup` with its name goes back to it without a download.
+
+Exit codes: 0 done, 1 error, 2 usage or refused value, 3 unknown model, 4 changed since `plan`, in use, or nothing to do it with, 5 cannot run on this computer, 6 something must be downloaded and the user has not accepted it. An error is one
+sentence for the user.
+
+#### Shared functions
+
+In `local/__init__.py`, ready to use. `data` is `<appHome>/data/director`, `model` a row with `source`.
+
+| Function | Effect |
+|---|---|
+| `local.home(data)` | the private folder |
+| `local.read(data)` / `local.edit(data)` | `local.json` / the same to change, in a `with`: locked, then replaced |
+| `local.read_note(data, name)` / `local.write_note(data, name, value)` | any other JSON file of the folder. Null when it is missing or damaged |
+| `local.alone(data, name, wait)` | a lock file, in a `with`: a file descriptor, or None when somebody still has it after `wait` seconds (0). It lasts until its last holder ends |
+| `local.key(data)` | the key, made the first time |
+| `local.weights(data, model)` / `local.model_folder(data, model)` | the file for the server / the folder of a download |
+| `local.size(model)` / `local.address(model, name)` | its bytes / where a file comes from |
+| `local.started(pid)` / `local.alive(process)` | when a process started / whether `{pid, started}` still is the one recorded |
+| `local.listed(path)` | the list, checked, with `source` on each row |
+
+Errors: `Invalid` (exit 2), `Unknown` (3), `Refused` (4), `CannotRun` (5), `NotAccepted` (6), and `ValueError` or `OSError` for the rest (1). `Stopped` is what a `show` raises when the user paused: clean up, then let it through.
+
+#### Choosing
+
+| Function | Effect |
+|---|---|
+| `catalog.computer(data)` | `{system, chip, memory, available, disk}`: `macos-arm64`, `Apple M2`, then bytes. `system` is named as in `runtimes.json`. `available` is the memory that apps could get now, `disk` what is free where `data` is. `CannotRun` where llama.cpp has no build: an Intel Mac, Linux with musl, macOS before 13.3 |
+| `catalog.fits(here, model, have)` | `{fit, context, why}`. `here` is what `computer` gives, `have` the bytes already downloaded |
+| `catalog.choose(here, listed, today, have)` | `{models, recommended, reason, checked, old}`. Each row has what `fits` says. `today` is `2026-12-26`, `have` is `{id: bytes}` |
+| `catalog.found(timeout)` | `[{kind, title, url, models: [{name, context, problem}]}]`: the servers already here |
+| `catalog.look(url, name)` | `{kind, url, model, context}` for one of them |
+| `catalog.from_file(path)` | the row of a file of the user |
+
+- **Fits** (`yes`): `memory` of the model at that context is at most the computer's less 6 GB, and what is left to download at most the free disk less 10 GB. The context is 65,536 tokens, or 32,768 when only that fits.
+- **`try`**: the same with 3 GB in place of 6. Else `fit` is `memory`, with a null `context`, or `disk`. `why` is one sentence with both numbers: "Needs 15.8 GB free: 5.8 for the model and 10 for your computer. You have 9."
+- **Recommended**: among those that fit, the one with the highest `recommend_from` that this computer reaches. `reason` says why, or why none is.
+- **8 GB**: nothing is recommended. `reason` is "This computer has 8 GB of memory. A model that can code would leave almost nothing for your other apps. We do not recommend it. Use an agent with a plan instead." The smallest one stays `try`:
+  the screen shows it behind a small link, **Try a small model anyway**.
+- **`old`** is true more than 90 days after `checked`. The page then says how old the list is.
+- **Low memory now.** `available` below `memory` of the model does not change `fit`: other apps can be closed. The screen warns before the start.
+- **`found`** asks `127.0.0.1` on 11434 (`ollama`), 1234 (`lmstudio`) and 9931 (`llama`) at the same time, with GET requests that load nothing, and 1 s each by default. `context` is the one the server really gives, or null when it does not say.
+  `problem` is null or one sentence: Ollama gives 4,096 tokens by default on small computers, too few for an agent, and can lose tool calls of some models.
+- **`look`** refuses (`Invalid`) an address that is not `http://` on 127.0.0.1, ::1 or localhost, one that asks for a key, and a context known to be under 32,768. An unknown context counts as 32,768. A redirect is not followed.
+- **`from_file`** reads only the header: `GGUF`, the title and what gives the memory at each context. `path` must be absolute. A link is allowed.
+- Linux uses the same rules. They were not tested there, nor with a graphics card that has its own memory.
+
+#### Downloading
+
+| Function | Effect |
+|---|---|
+| `download.have(data, model)` | the bytes here, finished or not. It counts what exists and does not read the files again |
+| `download.fetch(data, model, show)` | brings what is missing. `show({done, total, rate})` for the whole model, in bytes and bytes a second |
+| `download.remove(data, keep)` | deletes all but the models of the list `keep`, and returns the bytes |
+
+- HTTPS with `net.py`, from `local.address()`. A redirect is followed to HTTPS only.
+- Each file goes to `<name>.part`, and goes on from its size with a `Range` request. An answer 200 in place of 206 starts it again. More bytes than `size` is an error.
+- A finished file is checked against its `sha256`, then renamed. So a file under its own name is always whole and right. A wrong one is deleted: "The file is not the one we expected. It was deleted."
+- It checks the disk before it starts, with the same 10 GB: `CannotRun`. A full disk or a cut leaves the `.part`: "The download stopped at 2.1 of 5.8 GB. What you have is kept."
+- A cut is tried again three times, after 1, 5 and 15 seconds, before it is an error.
+- `show` is called at least once a second, also while a file is being checked or no byte comes. When it raises, the connection is closed, the `.part` stays and the error goes through.
+- `remove` works inside `models/` only and follows no link.
+
+#### The server
+
+| Function | Effect |
+|---|---|
+| `server.ensure(data, watcher, user, wait)` | the connection `{url, model, context, key_file}`, started if needed. `watcher` is the command to run, `user` `{name, pid}` or None, `wait` in seconds |
+| `server.watch(data, program)` | what that command does, until the server has ended. `program` is the path of `llama-server` |
+| `server.status(data)` | `{state, memory, url, problem}`, with the states of `status` except `none` |
+| `server.users(data)` | the names whose process still runs |
+| `server.stop(data)` | ends both processes and returns when they have. Nothing to stop is not an error |
+
+The command, as measured. `-c` is `context` and `-m` is `local.weights()`:
+
+```text
+llama-server -m FILE --host 127.0.0.1 --port PORT --alias local -c 65536 -np 1 -ctk q8_0 -ctv q8_0 --reasoning off
+  --cache-ram 512 --ctx-checkpoints 8 --cors-origins localhost --no-ui --offline --sleep-idle-seconds 300
+```
+
+- **What it gives and gets.** `url` is `http://127.0.0.1:PORT/v1` and `model` is `local`. The key goes in `LLAMA_API_KEY`. No other variable of the user starting with `LLAMA_` or `HF_` is passed: they change these settings.
+- **Ready** when `GET /health` answers 200. Then only `GET /props` with the key says more: `is_sleeping`, and that this server is ours. Both leave a sleeping model asleep. Anything else wakes it.
+- **Two processes.** `ensure` starts `watcher` in a session of its own, so closing Herdr or a dev does not end it. The watcher starts llama-server as its child and records both in `server.json`. Two `ensure` at once start one server.
+- **The port** is a free one, tried again first the next time so that a running agent finds the server again. When it is taken, llama-server ends with code 1 after about 2 s: the watcher takes another one, three times at most.
+- **Idle.** After 5 minutes without a request it gives its memory back by itself. After 15 minutes without a user, the watcher stops it. A user is a process: it stops counting when it ends, even killed.
+- **It ends by itself during work**: `state` is `failed` and `problem` is "The local model stopped." with the last useful line of `server.log`. The next `ensure` starts it again. The watcher does not, so a fault never loops.
+- **A watcher that was killed** leaves the server. `status`, `stop` and `ensure` know it from `server.json`, use it or end it.
+- **`stop`** asks with SIGTERM and insists with SIGKILL after 5 seconds, on recorded processes only.
+- It is never started at login. The computer asleep: the work pauses. What the agent does then was not tested.
+
+#### Try it
+
+`trial.run(data, connection, show)` gives `{ok, seconds, read, write, problem}`: the time in seconds, and tokens a second read and written, or null when the server does not say. `show({done, total})` counts the turns.
+
+- The model gets five tools over `/v1/chat/completions` (list, read, edit, write, run the test) and a folder with two files: a function with two faults and its test. `ok` when the test passes and is unchanged.
+- The tools work inside `try/` only, by plain file names. No tool runs a command: **run the test** compares the answers of the function in a Python started with `-I`, without the user's variables, for 10 seconds at most.
+- At most 20 turns and 5 minutes. `problem` says what happened: "It stopped before the end.", "It did not call the tools correctly." or "It was too slow: 5 minutes were not enough."
+- The key comes from `connection["key_file"]`. A `show` that raises ends it. `try/` is deleted in every case.
+
+#### From the server to a dev
+
+Not built yet. The agent is one of [ACP agents](#acp-agents), OpenCode by default, with what it needs to find the model:
+
+- `director-acp` runs `director-local ensure --for "Dev #2" --pid <its own pid>` before it starts the agent. While that takes time, the transcript says "Starting the local model".
+- The agent gets `url`, `model`, the real `context` and the key by variables, with settings folders of its own. The user's settings for the same agent are neither read nor changed.
+- The local model is always named. Without it, OpenCode picks a model on its maker's servers, and the code would leave the computer.
+- One dev at a time: the server has one place, and a second request waits for the first to finish. Devs on other agents keep their places.
+- An answer can take minutes. The agent's own limit must be 30 minutes.
+
 ### HTTPS certificates
 
 Some Pythons come without root certificates (python.org's on macOS until its installer script is run). `mods/director/net.py` gives every HTTPS client the same verified context: Python's own store when it has
