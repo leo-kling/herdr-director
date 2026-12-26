@@ -39,6 +39,7 @@ glab mr create --target-branch <base> --source-branch <branch> --title <title> -
   `git push` prints, else the host's compare page. Never install a tool or sign in.
 - Title and text: what changed, why, and the checks you ran. No secret, local path or private ticket note. Write `Refs #N`, never a
   closing keyword.
+- Write as Director's team, never as a person. Director adds its line to the text, and to the message of a merge. Never remove it.
 - Without `+pr`, name the pushed branch and stop there.
 
 ## Until it is merged

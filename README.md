@@ -18,6 +18,7 @@
   fail at night: a dev looks for the cause. A GitHub issue arrives: the lead gives its opinion.
 - **[One toolbox per project](https://leok.dev/director/docs/mise/).** With mise, which is optional, each project has its own tools and commands. Agents do not need to install them
   for the whole computer.
+- **Its work is signed.** Commits, pull requests and comments of your team [say that they were automated](https://leok.dev/director/docs/integration/#what-your-team-signs).
 - **You set the limits.** Choose [what the lead decides alone](https://leok.dev/director/docs/decisions/) and [when it may push](https://leok.dev/director/docs/integration/).
 
 ## Install

@@ -1880,6 +1880,67 @@ Report a failed close separately so the comment is never reposted. Repeating the
 and `--close` on an open issue without fresh activity only closes it. Exit 0 on success,
 1 on error (including invalid input or missing GitHub access), 4 on guard refusal with no post.
 
+## What Director signs: `director-sign`
+
+Whoever reads a repository sees that a commit, a merge or a text was automated. `director-sign` holds the two marks and all that adds them:
+
+```text
+Automated-by: Director (https://github.com/leo-kling/herdr-director)
+<sub>🤖 Automated with [Director](https://github.com/leo-kling/herdr-director), an AI dev team.</sub>
+```
+
+`director-sign line` and `director-sign trailer` print them, for a tool that Director cannot see. No setting turns the signing off. The line names no account: on an edited text, GitHub shows another author than the one
+who edited.
+
+### A signed terminal
+
+`director-dev _feed`, which starts every dev, gives its agent the environment of `signed_env()`. The lead's launcher reads the same one from `director-sign env`. `prepare()` writes the
+programs in `<data>/sign/` at each start: `bin/gh`, `bin/glab`, `bin/git`, `hook`, `hooks/`, and one file per shell. Nothing is written in the project, in the Git settings or in the shell files of the user.
+
+| Variable | Why |
+|---|---|
+| `PATH` | `<data>/sign/bin` first |
+| `BASH_ENV`, `ZDOTDIR`, `BASH_FUNC_gh%%` and the like | Login and interactive shells read files that put Homebrew, mise or `/usr/local/bin` first. These put Director's folder back, after the user's own files, which are still read |
+| `CLAUDE_ENV_FILE` | Claude Code gives its commands the `PATH` it was started with, which a launcher such as `mise run` changes |
+| `GIT_CONFIG_PARAMETERS` | The two hooks, as `git -c` passes them. `GIT_CONFIG_COUNT` stays free for others, and Codex can hold back variables with `KEY` in their name, which stops Git |
+| `DIRECTOR_BASH_ENV`, `DIRECTOR_ZDOTDIR`, `DIRECTOR_CLAUDE_ENV_FILE` | What the user had there |
+
+`bin/gh`, `bin/glab` and `bin/git` are small `sh` programs. They find the next program of that name in `PATH`. A read starts it at once: same input, output and exit code, a few milliseconds more. What writes goes through
+`director-sign`, which then becomes the real program. If `director-sign` is missing, a read passes and a write is refused.
+
+### Git
+
+- **Commits and merges.** Git 2.54 and later runs `prepare-commit-msg` and `commit-msg` hooks from its settings, before those of the project. The first also runs with `--no-verify`, and for a cherry-pick, a revert and a
+  rebase. With an older Git, `bin/git` sets `core.hooksPath` to `<data>/sign/hooks` for that one command. Each file there runs the hook of the project, wherever its `core.hooksPath` says.
+- **One trailer,** last, in the same block as the others. It is written again, never twice, on an amend and a squash.
+- **A commit of somebody else** that is cherry-picked or rebased keeps its message. If the agent gives it another message, or puts its own work in it with a fixup or an amend, it is signed.
+- **Annotated tags** have no hook: `bin/git` adds the trailer to `-m`, `-F` or what the editor saved.
+- `director-dev land` signs its merge commit, wherever it runs.
+
+### `gh` and `glab`
+
+| Command | Mark |
+|---|---|
+| `gh pr` and `gh issue`: `create`, `edit` with a body, `comment`, `review`, `reopen` with a comment. `gh pr revert`, `gh discussion`, `gh project item-create` and `item-edit` with a body | The line, last in the text |
+| `glab mr` and `glab issue`: `create`, `update` with a description, `note`. `glab incident note` | The same |
+| `gh release create` and `edit` with notes, `glab release create` | The same. With `--generate-notes`, GitHub puts its notes after it. A release of GitLab that exists and gets no notes keeps its own |
+| `gh pr close`, `gh issue close`, `gh pr review --approve` without a text | The line alone, as the comment |
+| `glab mr close`, `glab issue close` | A note with the line, after the close |
+| `gh pr merge --merge` or `--squash`, `glab mr merge` | The trailer, in the message the host would write or the one given |
+| A merge that writes no message (`--rebase`, fast-forward, no method given) | A comment with the line, after the merge |
+| `gh api`, `glab api` | Nothing is added. A call that writes a text or a commit message without the mark, or merges without a message, is refused |
+
+- The text can come from an option, a file, stdin, `--fill`, a template, a tag or an editor. Director writes the text of `--fill` itself, from the local commits: it needs the base branch, from `--base` or the default branch of the remote.
+- `gh pr create` and `gh issue create` without a text are refused, since their questions could end without one.
+- An option that Director does not know, on a command that writes: refused, with exit 2 and one sentence. Such a command passes if its text already has the mark.
+- `director-github reply` keeps its banner, and gets no second mark. The reports of [Auto issue](#auto-issue) end with the line.
+
+**Not signed:** labels, assignees, titles, a push, a close through `gh api`, gists, `gh pr update-branch` and a merge that goes through a merge queue. Neither is what goes around these programs: `gh` or `glab` by its full
+path, an extension of `gh`, another program or a connected server, a `command` step of a workflow, `git commit-tree` and `git fast-import`, a commit made by `git submodule foreach`, and with an older Git, `git` by its full path or from a hook of the project.
+In an interactive Bash, a script that calls `gh` finds the user's own one if `.bashrc` puts its folder first.
+
+A test suite that an agent runs makes signed commits too. `tests/conftest.py` shows how this repository's tests leave these variables out.
+
 ## Auto issue
 
 Settings saves consent in `data/director/auto-issue.json` under `projects[<main checkout>]`.

@@ -52,6 +52,9 @@ about AI and its tracking mark. Leave out secrets, local paths, private details 
 published one contains it. With `+branches`, that is after the merge of its PR/MR, with the SHA on the default branch: a squash or a rebase
 changes it. Until then, tell the user what waits. A done ticket or a closed issue proves nothing.
 
+Write as an automated team ("Director fixed this"), never as a person ("I will look at it"). `director-github` puts its note at the top of a reply, and
+Director adds a line to what you post with `gh`. Never remove either.
+
 Start with the result. Link the short SHA to the full commit, and the version to its release. Say what caused it, what changed and how to
 update. Say what you reproduced and tested, on what, and what is not verified. Never claim that a platform works when nobody tried it.
 

@@ -45,6 +45,8 @@ are told to follow them, but nothing blocks one that does not:
 - The lead asks before the actions below, unless you allow them in [Decisions](decisions.md).
 - With **Ask** or **Local**, the lead does not push by itself. See [Integration](integration.md).
 
+What agents write on Git, GitHub and GitLab goes out under your name. Director [signs it as automated](integration.md#what-your-team-signs).
+
 For a protection that cannot be forgotten, use the tool that owns the thing: protect your main branch on GitHub or GitLab, and keep production
 keys off the computer where agents run.
 
@@ -132,7 +134,7 @@ When it is on, Director posts in [its issue tracker](https://github.com/leo-klin
 - **After a crash,** a report has the versions of Director, Herdr and your system, the agent, the command, the type of error and the places in Director's code. It has no error message, no path and nothing from your project.
 - **The lead can describe a fault** in three short lines. Director refuses a text with a path, an email address, a link, a likely secret or a name from your project. This filter cannot recognize every private detail.
 
-Director looks for the same fault first, and opens three issues a day at most. It uses the account `gh` is signed in to, and never asks you for a key.
+Each issue ends with a line that says it was automated with Director. Director looks for the same fault first, and opens three issues a day at most. It uses the account `gh` is signed in to, and never asks you for a key.
 
 To stop, turn it off. The reports not sent yet for this project are deleted. The issues already published stay public.
 

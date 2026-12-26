@@ -119,7 +119,7 @@ fi
 
 if [[ $action = install || $action = check ]]; then
   herdr-app check "$here/mods/director"
-  for cmd in director-{accounts,acp,agents,chat,connect,dev,github,issue,local,open,restart-lead,status,statusline,team,ticket,update,watch,workflow} herdr-director; do
+  for cmd in director-{accounts,acp,agents,chat,connect,dev,github,issue,local,open,restart-lead,sign,status,statusline,team,ticket,update,watch,workflow} herdr-director; do
     tool="$here/mods/director/bin/$cmd"
     [[ -f $tool && -r $tool && ! -L $tool ]] || { echo "Missing, linked or unreadable tool: $tool" >&2; exit 1; }
   done

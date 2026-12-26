@@ -1,0 +1,898 @@
+#!/usr/bin/env python3
+"""Sign what Director's agents write on Git, GitHub and GitLab. Director does it by itself in the terminals it starts.
+
+director-sign line      print the line that ends a text on GitHub or GitLab (for a tool that Director cannot see)
+director-sign trailer   print the line that ends a commit message
+director-sign env       print the settings of a signed terminal, for Bash to read
+
+CONTRACT.md, "What Director signs", says what is signed and what cannot be.
+"""
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve()
+URL = "https://github.com/leo-kling/herdr-director"
+LINE = f"<sub>🤖 Automated with [Director]({URL}), an AI dev team.</sub>"
+TRAILER = f"Automated-by: Director ({URL})"
+OWN_LINE = re.compile(rf"<sub>🤖 Automated with \[Director\]\({re.escape(URL)}\).*</sub>")
+OWN_TRAILER = re.compile(rf"\s*Automated-by: Director \({re.escape(URL)}\)\s*")
+BANNER = f"🤖 **AI reply: written and posted by [Director]({URL})**"  # director-github reply
+HOOKS = {"director-prepare": "prepare-commit-msg", "director-message": "commit-msg"}
+# The hooks that a command which makes commits can run. Git before 2.54 gets them all from Director's folder, which runs the project's.
+CHAINED = ("applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit "
+           "pre-rebase post-checkout post-merge pre-push post-rewrite reference-transaction post-index-change pre-auto-gc").split()
+
+
+class Refused(Exception):
+    """Nothing was sent."""
+
+
+# ---------------------------------------------------------------- the texts
+
+def marked(text):
+    return BANNER in text or any(OWN_LINE.fullmatch(line.strip()) or OWN_TRAILER.fullmatch(line) for line in text.splitlines())
+
+
+def signed(text):
+    """The text with Director's line, once and last. A reply of director-github says it at its top."""
+    if BANNER in text:
+        return text
+    lines = text.replace("\r\n", "\n").split("\n")
+    kept = [line for line in lines if not OWN_LINE.fullmatch(line.strip()) and not OWN_TRAILER.fullmatch(line)]
+    body = "\n".join(kept).rstrip()
+    if len(kept) < len(lines):
+        body = re.sub(r"\n{3,}", "\n\n", body)
+    if body.rfind("<!--") > body.rfind("-->"):
+        body += "\n-->"  # else the line is inside the comment, and nobody sees it
+    return f"{body}\n\n{LINE}" if body.strip() else LINE
+
+
+def with_trailer(text, *, title=True, comments=""):
+    """The commit message with Director's trailer, once, beside the other trailers.
+
+    title: the first line is the subject. comments: the character of the comment lines that Git will delete.
+    """
+    lines = text.replace("\r\n", "\n").split("\n")
+    end = next((i for i, line in enumerate(lines) if comments and re.fullmatch(rf"{re.escape(comments)} -+ >8 -+", line)), len(lines))
+    while end and (not lines[end - 1].strip() or comments and lines[end - 1].startswith(comments)):
+        end -= 1
+    kept = [line for line in lines[:end] if not OWN_TRAILER.fullmatch(line)]
+    while kept and not kept[-1].strip():
+        kept.pop()
+    start = max((i + 1 for i, line in enumerate(kept) if not line.strip()), default=0)
+    block = kept[start:] if start or not title else []
+    trailers = block and re.match(r"[A-Za-z0-9-]+: ", block[0]) and all(
+        re.match(r"[A-Za-z0-9-]+: |\s+\S|\(cherry picked from commit ", line) for line in block)
+    return "\n".join([*kept, *([] if trailers or not kept and not title else [""]), TRAILER, *(lines[end:] or [""])])
+
+
+# ---------------------------------------------------------------- the hooks of Git
+
+def git(*args, **options):
+    return subprocess.run(["git", *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="surrogateescape", **options)
+
+
+def plain(message, comments):
+    return "\n".join(line.rstrip() for line in message.splitlines() if not line.startswith(comments)).strip()
+
+
+def hook(event, name, source=""):
+    path = Path(name)
+    text = path.read_text(encoding="utf-8", errors="surrogateescape")
+    folder = Path(git("rev-parse", "--git-dir").stdout.rstrip("\n"))
+    comments = git("config", "--get", "core.commentChar").stdout.strip() or "#"
+    comments = "#" if comments == "auto" else comments
+    picked = folder / "CHERRY_PICK_HEAD"  # also during a rebase
+    done = folder / "rebase-merge/done"
+    if picked.is_file():
+        # A commit made again as it was: its message says who made it. Another message is the agent's.
+        before = plain(git("show", "-s", "--format=%B", picked.read_text().strip()).stdout, comments)
+        now = plain(text, comments)
+        if before and (now == before or now.startswith(before + "\n")):
+            return
+    elif done.is_file():
+        # A squash or a fixup has the mark if one of its commits had it.
+        joined = []
+        for line in reversed(done.read_text(errors="replace").splitlines()):
+            step = re.match(r"(?:f|fixup|s|squash) (?:-[cC] )?([0-9a-f]{7,})", line)
+            if not step:
+                break
+            joined.append(step[1])
+        if joined and not any(OWN_TRAILER.fullmatch(line.lstrip(comments)) for line in
+                              (text + "\n" + git("show", "-s", "--format=%B", *joined).stdout).splitlines()):
+            return
+    written = [line for line in text.splitlines() if not line.startswith(comments)]
+    if event == "commit-msg" and len(written) < len(text.splitlines()) and not any(
+            line.strip() and not OWN_TRAILER.fullmatch(line) for line in written):
+        path.write_text("", encoding="utf-8")  # an editor closed without a message: Git stops, as it would without us
+        return
+    if event == "commit-msg" and sum(bool(OWN_TRAILER.fullmatch(line)) for line in written) == 1:
+        return
+    result = with_trailer(text, comments="" if source in ("message", "commit") else comments)
+    if result != text:
+        path.write_text(result, encoding="utf-8", errors="surrogateescape")
+
+
+# ---------------------------------------------------------------- the options of a command
+
+class Args:
+    """The options of one command, read as gh and glab read them."""
+
+    def __init__(self, words, spec, what):
+        self.items, self.what = [], what
+        kinds, short = {}, {}
+        for word in f"{spec} R:repo= h:help".split():
+            letter, _, name = word.rpartition(":")
+            kinds[name.rstrip("=")] = name.endswith("=")
+            if letter:
+                short[letter] = name.rstrip("=")
+        words = list(words)
+        while words:
+            word = words.pop(0)
+            if word == "--":
+                self.items += [(None, w) for w in words]
+                break
+            if word.startswith("--"):
+                name, eq, value = word[2:].partition("=")
+                self.add(name, kinds, value if eq else None, words, word)
+            elif word.startswith("-") and len(word) > 1:
+                rest = word[1:]
+                while rest:
+                    name, rest = short.get(rest[0]), rest[1:]
+                    if rest.startswith("=") or name and kinds[name] and rest:
+                        self.add(name, kinds, rest[rest.startswith("="):], words, word)
+                        break
+                    self.add(name, kinds, None, words, word)
+            else:
+                self.items.append((None, word))
+
+    def add(self, name, kinds, value, words, word):
+        if name not in kinds:
+            raise Refused(f"Director does not know the option {word} of “{self.what}”, so it cannot add its line")
+        if value is None and kinds[name]:
+            if not words:
+                raise Refused(f"{word} needs a value")
+            value = words.pop(0)
+        self.items.append((name, value))
+
+    def get(self, *names):
+        """The last value of these options. An option without a value gives "true", and one that is off gives None."""
+        found = next((("true" if v is None else v) for n, v in reversed(self.items) if n in names), None)
+        return None if found == "false" else found
+
+    def drop(self, *names):
+        self.items = [(n, v) for n, v in self.items if n not in names]
+
+    @property
+    def words(self):
+        return [v for n, v in self.items if n is None]
+
+    def build(self):
+        options = [f"--{n}" if v is None else f"--{n}={v}" for n, v in self.items if n]
+        return [*options, *(["--"] if any(w.startswith("-") for w in self.words) else []), *self.words]
+
+
+def read_file(name):
+    return (sys.stdin.buffer.read() if name == "-" else Path(name).read_bytes()).decode("utf-8", "surrogateescape")
+
+
+def carry(data):
+    """An open file without a name: the real command reads it after us, and nobody has to delete it."""
+    data = data if isinstance(data, bytes) else data.encode("utf-8", "surrogateescape")
+    fd, name = tempfile.mkstemp()
+    os.unlink(name)
+    with os.fdopen(os.dup(fd), "wb") as file:
+        file.write(data)
+    os.lseek(fd, 0, os.SEEK_SET)
+    os.set_inheritable(fd, True)
+    return fd
+
+
+# ---------------------------------------------------------------- gh and glab
+
+GH_CREATE = "a:assignee= attach= b:body= F:body-file= e:editor l:label= m:milestone= p:project= recover= T:template= t:title= w:web"
+GH_EDIT = ("add-assignee= add-label= add-project= attach= b:body= F:body-file= m:milestone= remove-assignee= remove-label= remove-milestone "
+           "remove-project= t:title=")
+GH_COMMENT = "attach= b:body= F:body-file= create-if-none delete-last edit-last e:editor w:web yes"
+GL_CREATE = ("a:assignee= attach= d:description= description-file= l:label= m:milestone= no-editor recover template= t:title= web y:yes")
+GL_NOTE = "attach= internal m:message= file= line= old-line= reply= resolvable unique"
+GL_UPDATE = ("a:assignee= attach= d:description= description-file= l:label= lock-discussion m:milestone= t:title= unassign u:unlabel= "
+             "unlock-discussion")
+
+# command: (the option with the text, the one with a file, what to do without a text, its options). What to do without a text:
+# pass: nothing is written. line: the line alone. new: see new_text. ask: an editor opens, or the command itself refuses.
+COMMANDS = {
+    "gh pr create": ("body", "body-file", "new", GH_CREATE + " B:base= d:draft dry-run f:fill fill-first fill-verbose H:head= "
+                     "no-maintainer-edit r:reviewer="),
+    "gh pr edit": ("body", "body-file", "pass", GH_EDIT + " add-reviewer= B:base= remove-reviewer="),
+    "gh pr comment": ("body", "body-file", "ask", GH_COMMENT),
+    "gh pr review": ("body", "body-file", "review", "a:approve attach= b:body= F:body-file= c:comment r:request-changes"),
+    "gh pr close": ("comment", "", "line", "c:comment= d:delete-branch"),
+    "gh pr reopen": ("comment", "", "pass", "c:comment="),
+    "gh pr revert": ("body", "body-file", "line", "b:body= F:body-file= d:draft t:title="),
+    "gh pr merge": ("body", "body-file", "merge", "admin A:author-email= auto b:body= F:body-file= d:delete-branch disable-auto "
+                    "match-head-commit= m:merge r:rebase s:squash t:subject="),
+    "gh issue create": ("body", "body-file", "new", GH_CREATE + " blocked-by= blocking= parent= type="),
+    "gh issue edit": ("body", "body-file", "pass", GH_EDIT + " add-blocked-by= add-blocking= add-sub-issue= parent= remove-blocked-by= "
+                      "remove-blocking= remove-parent remove-sub-issue= remove-type type="),
+    "gh issue comment": ("body", "body-file", "ask", GH_COMMENT),
+    "gh issue close": ("comment", "", "line", "c:comment= duplicate-of= r:reason="),
+    "gh issue reopen": ("comment", "", "pass", "c:comment="),
+    "gh discussion create": ("body", "body-file", "new", "b:body= F:body-file= c:category= l:label= t:title="),
+    "gh discussion comment": ("body", "body-file", "ask", "b:body= F:body-file= delete edit yes"),
+    "gh discussion edit": ("body", "body-file", "pass", "add-label= b:body= F:body-file= c:category= remove-label= t:title="),
+    "gh release create": ("notes", "notes-file", "line", "discussion-category= d:draft fail-on-no-commits generate-notes latest n:notes= "
+                          "F:notes-file= notes-from-tag notes-start-tag= p:prerelease target= t:title= verify-tag"),
+    "gh release edit": ("notes", "notes-file", "pass", "discussion-category= draft latest n:notes= F:notes-file= prerelease tag= target= "
+                        "t:title= verify-tag"),
+    "gh project item-create": ("body", "", "line", "body= format= q:jq= owner= t:template= title="),
+    "gh project item-edit": ("body", "", "pass", "body= clear date= field= field-id= format= id= iteration-id= q:jq= number= owner= "
+                             "project-id= single-select-option-id= t:template= text= title= url= value="),
+    "glab mr create": ("description", "description-file", "new", GL_CREATE + " allow-collaboration auto-merge copy-issue-labels "
+                       "create-source-branch draft f:fill fill-commit-body H:head= merge-after= push i:related-issue= remove-source-branch "
+                       "reviewer= signoff s:source-branch= squash-before-merge b:target-branch= target-project= w:web wip"),
+    "glab mr update": ("description", "description-file", "pass", GL_UPDATE + " draft f:fill fill-commit-body fill-description fill-title "
+                       "merge-after= re-request-review= r:ready remove-source-branch reviewer= squash-before-merge state= target-branch= "
+                       "wip y:yes"),
+    "glab mr note": ("message", "", "ask", GL_NOTE),
+    "glab mr close": ("", "", "close", ""),
+    "glab mr merge": ("message", "", "merge", "auto-merge when-pipeline-succeeds m:message= r:rebase d:remove-source-branch sha= skip-ci "
+                      "s:squash squash-message= y:yes"),
+    "glab issue create": ("description", "description-file", "new", GL_CREATE + " c:confidential due-date= epic= link-type= linked-issues= "
+                          "linked-mr= e:time-estimate= s:time-spent= w:weight="),
+    "glab issue update": ("description", "description-file", "pass", GL_UPDATE + " c:confidential due-date= estimate= p:public "
+                          "remove-estimate remove-time-spent spend= w:weight="),
+    "glab issue note": ("message", "", "ask", GL_NOTE),
+    "glab issue close": ("", "", "close", ""),
+    "glab incident note": ("message", "", "ask", GL_NOTE),
+    "glab incident close": ("", "", "close", ""),
+    "glab release create": ("notes", "notes-file", "release", "a:assets-links= m:milestone= n:name= no-close-milestone no-update N:notes= "
+                            "F:notes-file= package-name= publish-to-catalog r:ref= D:released-at= T:tag-message= use-package-registry"),
+}
+SAME = {"new": "create", "comment": "note", "accept": "merge", "resolve": "close"}  # the other names glab and gh give to a command
+API = {
+    "gh": ("allow-escape-sequences cache= F:field= H:header= hostname= i:include input= q:jq= X:method= paginate p:preview= f:raw-field= "
+           "silent slurp t:template= verbose"),
+    "glab": ("F:field= form= H:header= hostname= i:include input= jq= X:method= output= paginate placeholder= f:raw-field= silent"),
+}
+SAY = {
+    "gh": "Use a command such as gh pr comment, which Director signs, or end the text with the line that “director-sign line” prints",
+    "glab": "Use a command such as glab mr note, which Director signs, or end the text with the line that “director-sign line” prints",
+}
+
+
+def command_of(tool, words):
+    """(name in COMMANDS or "", its words). The options before the name, such as -R, stay in the words."""
+    path, rest = [], []
+    words = list(words)
+    while words and len(path) < 2:
+        word = words.pop(0)
+        if word in ("-R", "--repo") and words:
+            rest += [word, words.pop(0)]
+        elif word.startswith("-"):
+            rest.append(word)
+        else:
+            path.append(word)
+    if len(path) < 2:
+        return "", []
+    group, name = path
+    name = "create" if name == "new" else name if tool == "gh" else SAME.get(name, name)
+    if tool == "glab" and name == "note" and words and words[0] in ("list", "delete", "resolve", "reopen", "create", "update", "draft"):
+        if words[0] in ("list", "delete", "resolve", "reopen"):
+            return "", []
+        if words[0] == "draft" and not any(w.startswith(("-m", "--message")) for w in words):
+            return "", []
+    return f"{tool} {group} {name}", [*rest, *words] if "--" in words else [*words, *rest]
+
+
+class Tool:
+    def __init__(self, name, real, argv):
+        self.name, self.real, self.argv = name, real, argv
+        self.env, self.error, self.expanded = dict(os.environ), "", False
+
+    def read(self, *args):
+        """What the real program answers, or None."""
+        try:
+            done = subprocess.run([self.real, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60,
+                                  env={**self.env, "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1"})
+        except (OSError, subprocess.SubprocessError) as exc:
+            self.error = str(exc)
+            return None
+        self.error = done.stderr.strip()
+        return done.stdout if done.returncode == 0 else None
+
+    def go(self, argv=None):
+        os.execve(self.real, [self.real, *(self.argv if argv is None else argv)], self.env)
+
+    def run(self):
+        if self.argv[:1] == ["api"]:
+            return self.api()
+        name, words = command_of(self.name, self.argv)
+        if name not in COMMANDS:
+            known = self.argv[:1] and self.argv[0] in {command.split()[1] for command in COMMANDS}
+            expanded = None if known or self.expanded else self.alias()
+            if expanded:
+                self.argv, self.expanded = expanded, True
+                return self.run()
+            return self.go()
+        text, file, without, spec = COMMANDS[name]
+        self.head = name.split()[1:]
+        if name.endswith(" note") and words and words[0] in ("create", "update", "draft"):
+            count = 2 if words[0] == "draft" else 1
+            self.head += words[:count]
+            words = words[count:]
+        try:
+            args = Args(words, spec, name)
+        except Refused:
+            # The agent signed the text itself, or there is no text to sign.
+            if any(marked(word) for word in words) or without == "pass" and not any(re.match(r"-[bdFnNc]|--(body|desc|notes|comment|fill)", w) for w in words):
+                return self.go()
+            raise
+        if args.get("help"):
+            return self.go()
+        return self.sign(args, text, file, without)
+
+    def alias(self):
+        """An alias the user made, as the words it stands for."""
+        first = self.argv[0] if self.argv else ""
+        if not re.fullmatch(r"[\w-]+", first):
+            return None
+        found = re.search(rf"(?m)^{re.escape(first)}(?::\s*|\s+)(\S.*)$", self.read("alias", "list") or "")
+        if not found or found[1].lstrip("'\"").startswith("!"):  # a shell command comes back here by itself
+            return None
+        given, used = self.argv[1:], set()
+
+        def value(match):
+            used.add(int(match[1]))
+            return shlex.quote(given[int(match[1]) - 1]) if int(match[1]) <= len(given) else match[0]
+        try:
+            words = shlex.split(re.sub(r"\$([1-9])", value, found[1].strip()))
+        except ValueError:
+            return None
+        return [*words, *(w for i, w in enumerate(given, 1) if i not in used)] if words[:1] != [first] else None
+
+    def sign(self, args, text, file, without):
+        given = False
+        for i, (name, value) in enumerate(args.items):
+            if name == text and value is not None and not (self.name == "glab" and value == "-" and name == "description"):
+                args.items[i] = (name, signed(value) if without != "merge" else with_trailer(value, title=self.name == "glab"))
+                given = True
+            elif file and name == file:
+                content = read_file(value)
+                content = signed(content) if without != "merge" else with_trailer(content, title=False)
+                args.items[i] = (name, f"/dev/fd/{carry(content)}")
+                given = True
+        if self.name == "glab" and args.get("tag-message"):
+            args.items = [(n, with_trailer(v).rstrip("\n") if n == "tag-message" else v) for n, v in args.items]
+        if without == "merge":
+            return self.merge(args, given)
+        if given:
+            args.drop("template", *(("recover",) if self.name == "gh" else ()))
+            if self.head[0] == "release":
+                args.drop("notes-from-tag")
+            return self.go([*self.head, *args.build()])
+        if without == "close":
+            return self.then([*self.head, *args.build()], [[self.head[0], "note", *self.repo(args), "--message", LINE, *([word] if word else [])]
+                                                         for word in args.words or [""]])
+        if args.get("web", "delete-last", "delete"):
+            return self.go()  # the text is written, or deleted, elsewhere
+        if args.get("fill", "fill-first", "fill-verbose", "fill-description"):
+            if without == "pass":
+                raise Refused("Give the text with --description, so that Director can add its line")
+            found = self.from_commits(args)
+            if self.name == "glab" and args.get("title"):  # glab takes no --fill beside a title and a text
+                args.drop("fill", "fill-commit-body")
+                args.items += [(name, None) for name in ("push", "yes") if not any(n == name for n, _ in args.items)]
+            return self.with_text(args, text, found)
+        if args.get("notes-from-tag"):
+            args.drop("notes-from-tag")
+            return self.with_text(args, text, self.from_tag(args))
+        if args.get("template") and without == "new":
+            found = self.template(args.get("template"))
+            args.drop("template")
+            return self.with_text(args, text, found)
+        if without == "line" or args.get("attach") or without == "review" and args.get("approve"):
+            return self.with_text(args, text, "")
+        if without == "new" and not args.get("editor", "description"):
+            if self.name == "gh" or args.get("recover"):
+                raise Refused(f"Give the text with --{text} or --{file}, so that Director can add its line")
+            return self.with_text(args, text, "")
+        if without == "review" and not args.get("comment", "request-changes"):
+            raise Refused("Choose --approve, --comment or --request-changes, so that Director can add its line")
+        if without == "release":  # without a text, glab leaves the notes of a release that exists as they are
+            exists = self.read("release", "view", *self.repo(args), *args.words[:1]) is not None
+            return self.go() if exists else self.with_text(args, text, "")
+        # Nothing, or an editor: what it saves is signed.
+        for name in ("GH_EDITOR",) if self.name == "gh" else ("GLAB_EDITOR", "VISUAL", "EDITOR"):
+            self.env[name] = shlex.join([sys.executable, str(HERE), "_edit", "text"])
+        own = (self.read("config", "get", "editor") or "").strip()
+        names = ("GH_EDITOR", "", "GIT_EDITOR", "VISUAL", "EDITOR") if self.name == "gh" else ("", "GLAB_EDITOR", "VISUAL", "EDITOR")
+        self.env["DIRECTOR_SIGN_EDITOR"] = next(filter(None, (os.environ.get(n) if n else own for n in names)), "vi")
+        return self.go()
+
+    def with_text(self, args, option, text):
+        args.items.append((option, signed(text)))
+        return self.go([*self.head, *args.build()])
+
+    def repo(self, args):
+        return ["--repo", args.get("repo")] if args.get("repo") else []
+
+    def then(self, argv, after):
+        """Run the command, then write the line elsewhere: this command has no place for it."""
+        code = subprocess.call([self.real, *argv], env=self.env)
+        for extra in (after if code == 0 else ()):
+            if self.read(*extra) is None:
+                print(f"Director: this is done, but its line was not added. Run: {shlex.join([self.name, *extra])}", file=sys.stderr)
+        return code if code >= 0 else 128 - code
+
+    # What the command would write by itself, read before it does.
+
+    def from_commits(self, args):
+        base, head = args.get("base", "target-branch"), args.get("head", "source-branch") or "HEAD"
+        head = head.rpartition(":")[2]
+        if git("rev-parse", "--verify", "--quiet", f"{head}^{{commit}}").returncode:
+            head = "HEAD"
+        remotes = git("remote").stdout.split()
+        chosen = git("config", "--get-regexp", rf"^remote\..*\.{self.name}-resolved$").stdout.partition(".")[2]
+        remotes.sort(key=lambda r: (not chosen.startswith(r + "."), r != "upstream", r != "origin"))
+        for name in [f"refs/remotes/{r}/{base or 'HEAD'}" for r in remotes] + ([f"refs/heads/{base}"] if base else []):
+            if git("rev-parse", "--verify", "--quiet", name + "^{commit}").returncode == 0:
+                break
+        else:
+            raise Refused("Director cannot find the branch this goes to, so it cannot write the text. Give --"
+                          + ("base, or --body" if self.name == "gh" else "target-branch, or --description"))
+        log = git("log", "--reverse", "--format=%s%x00%b%x01", f"{name}..{head}").stdout
+        commits = [tuple(part.strip("\n").split("\0", 1)) for part in log.split("\1") if part.strip("\n")]
+        if len(commits) == 1 or commits and args.get("fill-first"):
+            return commits[0][1]
+        whole = args.get("fill-verbose", "fill-commit-body")
+        texts = [(subject, "\n".join(line for line in body.splitlines() if not OWN_TRAILER.fullmatch(line)).strip()) for subject, body in commits]
+        return "\n".join(f"- {s}" + (f"\n\n{b}\n" if whole and b else "") for s, b in texts)
+
+    def from_tag(self, args):
+        tag = (args.words or [""])[0]
+        text = git("for-each-ref", "--format=%(contents)", f"refs/tags/{tag}").stdout.strip()
+        if not text:
+            raise Refused(f"Director cannot read the tag {tag or 'without a name'} here. Give the text with --notes or --notes-file")
+        return re.sub(r"(?s)-----BEGIN (PGP|SSH) SIGNATURE-----.*", "", text)
+
+    def template(self, name):
+        root = Path(git("rev-parse", "--show-toplevel").stdout.rstrip("\n") or ".")
+        issue = self.head[0] == "issue"
+        if self.name == "gh":
+            kind = "ISSUE_TEMPLATE" if issue else "PULL_REQUEST_TEMPLATE"
+            folders = [root / part / kind for part in (".github", "docs", "")] + [root / part for part in (".github", "docs", "")]
+        else:
+            folders = [root / ".gitlab" / ("issue_templates" if issue else "merge_request_templates")]
+        for path in [Path(name).expanduser(), root / name, *(f / (name + end) for f in folders for end in ("", ".md"))]:
+            if path.is_file():
+                break
+        else:
+            for path in (p for f in folders[:3] if f.is_dir() for p in sorted(f.glob("*.md"))):
+                if re.search(rf"(?m)\A---\n(?:.*\n)*?name:\s*['\"]?{re.escape(name)}['\"]?\s*$", path.read_text(errors="replace")):
+                    break
+            else:
+                raise Refused(f"Director cannot find the template {name}. Give the text with a file")
+        return re.sub(r"\A---\n(?:.*\n)*?---\n+", "", read_file(path))
+
+    # A merge says it in the commit message. One that writes no message gets a comment.
+
+    def merge(self, args, given):
+        if args.get("disable-auto"):
+            return self.go()
+        argv = [*self.head]
+        if self.name == "gh":
+            way = "SQUASH" if args.get("squash") else "MERGE" if args.get("merge") else ""
+            found = self.read("pr", "view", *self.repo(args), "--json", "id,url", "--", *args.words[:1])
+            if found is None:
+                raise Refused("The pull request cannot be read. " + self.error.rstrip("."))
+            found = json.loads(found)
+            if way and not given:
+                host = re.match(r"https?://([^/]+)", found["url"])[1]
+                body = self.read("api", "graphql", "--hostname", host, "-f", f"id={found['id']}", "-f", f"way={way}", "-f", "query="
+                                 "query($id: ID!, $way: PullRequestMergeMethod!) { node(id: $id) { ... on PullRequest { "
+                                 "viewerMergeBodyText(mergeType: $way) } } }", "--jq", ".data.node.viewerMergeBodyText")
+                if body is not None:
+                    args.items.append(("body", with_trailer(body.rstrip("\n"), title=False).rstrip("\n")))
+                    given = True
+            if way and given:
+                return self.go([*argv, *args.build()])
+            return self.then([*argv, *args.build()], [["pr", "comment", found["url"], "--body", LINE]])
+        found = self.read("mr", "view", *self.repo(args), "--output", "json", *args.words[:1])
+        if found is None:
+            raise Refused("The merge request cannot be read. " + self.error.rstrip("."))
+        found = json.loads(found)
+        path = found.get("references", {}).get("full", "").rpartition("!")[0]
+        host = re.match(r"https?://([^/]+)", found["web_url"])[1]
+        about = self.read("api", "graphql", "--hostname", host, "-f", "query=query { project(fullPath: %s) { mergeRequestsFfOnlyEnabled "
+                          "mergeRequest(iid: %s) { defaultMergeCommitMessage defaultSquashCommitMessage } } }"
+                          % (json.dumps(path), json.dumps(str(found["iid"]))))
+        try:
+            project = json.loads(about or "")["data"]["project"]
+            default = project["mergeRequest"]
+        except (ValueError, KeyError, TypeError):
+            project = default = {}
+        if args.get("squash"):
+            text = args.get("squash-message") or (default or {}).get("defaultSquashCommitMessage")
+            args.drop("squash-message")
+            if text:
+                args.items.append(("squash-message", with_trailer(text).rstrip("\n")))
+        text = (default or {}).get("defaultMergeCommitMessage")
+        if not given and text:
+            args.items.append(("message", with_trailer(text).rstrip("\n")))
+        written = args.get("squash-message") or args.get("message") and project and not project.get("mergeRequestsFfOnlyEnabled")
+        if written:
+            return self.go([*argv, *args.build()])
+        return self.then([*argv, *args.build()], [["mr", "note", str(found["iid"]), *self.repo(args), "--message", LINE]])
+
+    # gh api and glab api: nothing is added, since each address has its own fields. A text without the mark is refused.
+
+    def api(self):
+        args = Args(self.argv[1:], API[self.name], f"{self.name} api")
+        endpoint = (args.words or [""])[0]
+        fields, sent = [], []
+        for name, value in args.items:
+            if name in ("field", "raw-field", "form"):
+                key, _, text = value.partition("=")
+                if name != "raw-field" and text.startswith("@"):
+                    text = self.peek(text[1:])
+                fields.append((key, text))
+            elif name == "input":
+                try:
+                    sent.append(json.loads(self.peek(value)))
+                except ValueError:
+                    pass  # a file, not fields
+
+        def walk(value, key=""):
+            if isinstance(value, dict):
+                for k, v in value.items():
+                    walk(v, k)
+            elif isinstance(value, list):
+                for v in value:
+                    walk(v, key)
+            elif isinstance(value, str):
+                fields.append((key, value))
+        walk(sent)
+        method = (args.get("method") or ("POST" if fields or args.get("input") else "GET")).upper()
+        if args.get("help") or method in ("GET", "HEAD", "DELETE"):
+            return self.go()
+        if endpoint.strip("/") in ("graphql", "api/graphql"):
+            query = "\n".join(text for key, text in fields if key == "query")
+            writes = re.search(r"\bmutation\b", query) and re.search(
+                r"(?i)(body|message|headline|description|notes?)\w*\s*:|merge(Pull)?Request|closePull|closeIssue", query)
+            if writes and not any(marked(text.replace("\\n", "\n")) for _, text in fields) and not any(m in query for m in (LINE, TRAILER)):
+                raise Refused(f"This call writes a text without Director's line. {SAY[self.name]}")
+            return self.go()
+        names = {"body", "commit_message", "squash_commit_message", "merge_commit_message"}
+        if re.search(r"/(contents|git/commits|git/tags|repository/tags)(/|\?|$)", endpoint):
+            names.add("message")
+        if self.name == "glab" and re.search(r"(?i)merge_requests|issues|releases|epics|notes|discussions|milestones", endpoint):
+            names.add("description")
+        texts = [text for key, text in fields if re.sub(r"\[\]$", "", key).rpartition("[")[2].rstrip("]") in names]
+        merge = re.search(r"(pulls|merge_requests)/\d+/merge/?(\?|$)|/merges/?(\?|$)", endpoint)
+        if any(not marked(text) for text in texts) or merge and not texts:
+            message = merge or "message" in names or any(key.endswith("commit_message") for key, _ in fields)
+            raise Refused("This call writes a commit message without Director's line. "
+                          f"Use {self.name} {'pr' if self.name == 'gh' else 'mr'} merge, or end the message with the line that “director-sign trailer” prints"
+                          if message else f"This call writes a text without Director's line. {SAY[self.name]}")
+        return self.go()
+
+    def peek(self, name):
+        """The content of a file or of stdin, which the real program can still read."""
+        if name == "-":
+            data = sys.stdin.buffer.read()
+            os.dup2(carry(data), 0)
+            return data.decode("utf-8", "surrogateescape")
+        try:
+            return read_file(name)
+        except OSError:
+            return ""
+
+
+def edit(kind, files):
+    """The editor of the user, then the mark on what it saved."""
+    code = subprocess.call(["sh", "-c", os.environ.get("DIRECTOR_SIGN_EDITOR", "vi") + ' "$@"', "sh", *files])
+    path = Path(files[-1])
+    if code == 0 and path.is_file():
+        text = path.read_text(encoding="utf-8", errors="surrogateescape")
+        if (plain(text, "#") if kind == "trailer" else text).strip():
+            path.write_text(with_trailer(text, comments="#") if kind == "trailer" else signed(text) + "\n", encoding="utf-8", errors="surrogateescape")
+    return code
+
+
+# ---------------------------------------------------------------- git
+
+GIT_VALUES = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source", "--super-prefix")
+TAG = ("a:annotate s:sign u:local-user= m:message= F:file= f:force d:delete l:list v:verify e:edit i:ignore-case no-sign create-reflog no-edit "
+       "cleanup= trailer= sort= format= color omit-empty no-column contains= no-contains= merged= no-merged= points-at=")
+
+
+def split_git(argv):
+    """(options of git, the command and its words)"""
+    i = 0
+    while i < len(argv) and argv[i].startswith("-"):
+        i += 2 if argv[i] in GIT_VALUES else 1
+    return argv[:i], argv[i:]
+
+
+def git_tag(real, argv):
+    """Git has no hook for the message of a tag."""
+    options, words = split_git(argv)
+    if words[:1] != ["tag"]:  # an alias
+        alias = subprocess.run([real, *options, "config", "--get", f"alias.{words[0]}"], capture_output=True, text=True).stdout
+        words = [*shlex.split(alias), *words[1:]]
+    env = dict(os.environ)
+    if any(re.match(r"-[a-zA-Z]*[mF]|--(mes|fi)", w) for w in words[1:]):
+        args = Args(words[1:], TAG, "git tag")
+        parts = [v if n == "message" else read_file(v) for n, v in args.items if n in ("message", "file")]
+        args.drop("message", "file", "repo")
+        if parts and not args.get("list", "delete", "verify"):
+            args.items.append(("message", with_trailer("\n\n".join(p.strip("\n") for p in parts)).rstrip("\n")))
+            words = ["tag", *args.build()]
+    env["DIRECTOR_SIGN_EDITOR"] = subprocess.run([real, *options, "var", "GIT_EDITOR"], capture_output=True, text=True).stdout.strip() or "vi"
+    env["GIT_EDITOR"] = shlex.join([sys.executable, str(HERE), "_edit", "trailer"])
+    os.execve(real, [real, *options, *words], env)
+
+
+def quoted(value):
+    return "'" + value.replace("'", "'\\''").replace("!", "'\\!'") + "'"
+
+
+def git_before_254(real, argv, folder):
+    """This Git reads no hook from its settings. For this command only, its hooks come from a folder of Director, which runs the project's."""
+    options, words = split_git(argv)
+    kept, theirs, i = [], "", 0
+    while i < len(options):
+        if options[i] == "-c" and options[i + 1].lower().startswith("core.hookspath="):
+            theirs = " " + quoted("core.hooksPath") + "=" + quoted(options[i + 1].partition("=")[2])
+            i += 2
+        else:
+            kept.append(options[i])
+            i += 1
+    env = dict(os.environ)
+    env["GIT_CONFIG_PARAMETERS"] = (env.get("GIT_CONFIG_PARAMETERS", "") + theirs + " " + chain_setting(folder)).strip()
+    os.execve(real, [real, *kept, *words], env)
+
+
+# ---------------------------------------------------------------- the terminals
+
+def chain_setting(folder):
+    return f"{quoted('core.hooksPath')}={quoted(str(Path(folder) / 'hooks'))}"
+
+
+def hook_settings(folder):
+    """What `git -c` hands to the commands under it. GIT_CONFIG_COUNT is left to who uses it: its variables have KEY in their names, which
+    Codex can hold back, and Git stops when one is missing."""
+    return " ".join(f"{quoted(f'hook.{name}.{key}')}={quoted(value)}" for name, event in HOOKS.items() for key, value in (
+        ("enabled", "true"), ("event", ""), ("event", event), ("command", f"{shlex.quote(str(Path(folder) / 'hook'))} {event}")))
+
+
+FRONT = r"""#!/bin/sh
+# Written by Director. In the terminals that Director starts, gh, glab and git come through here, so that what an agent
+# publishes says that it was automated. What only reads goes straight to the real program.
+name=${0##*/}
+skip= real= one= two= next=
+case ${DIRECTOR_SIGN_TRIED-} in "$$:"*) skip=${DIRECTOR_SIGN_TRIED#*:} ;; esac
+old=$IFS; IFS=:; set -f
+for dir in $PATH; do
+  [ -n "$dir" ] || dir=.
+  if [ -f "$dir/$name" ] && [ -x "$dir/$name" ] && [ ! -e "$dir/.director-sign" ]; then
+    case ":$skip:" in *":$dir/$name:"*) continue ;; esac
+    real=$dir/$name
+    break
+  fi
+done
+set +f; IFS=$old
+if [ -z "$real" ]; then echo "$name: command not found" >&2; exit 127; fi
+# A shim of mise or asdf looks for the program in PATH too, and could find this file again.
+case $real in */shims/*) DIRECTOR_SIGN_TRIED="$$:$skip:$real"; export DIRECTOR_SIGN_TRIED ;; esac
+sign() {
+  python=@PYTHON@
+  [ -x "$python" ] || python=$(command -v python3)
+  if [ -z "$python" ] || [ ! -r @TOOL@ ]; then
+    echo "Director: nothing was sent. The program that adds Director's line is missing: "@TOOL@". Install Director again." >&2
+    exit 1
+  fi
+  exec "$python" -I @TOOL@ "$@"
+}
+for word; do
+  if [ -n "$next" ]; then next=; continue; fi
+  case $word in
+    -R|--repo|--hostname) next=1 ;;
+    -C|-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source) [ "$name" != git ] || next=1 ;;
+    -*) ;;
+    *) if [ -z "$one" ]; then one=$word; [ "$name" != git ] || break; else two=$word; break; fi ;;
+  esac
+done
+case $name:$one in
+  git:tag) sign _tag "$real" "$@" ;;
+  git:commit|git:merge|git:pull|git:rebase|git:cherry-pick|git:revert|git:am) ;;
+  git:|git:add|git:apply|git:archive|git:bisect|git:blame|git:branch|git:cat-file|git:check-*|git:checkout|git:clean|git:clone|git:config|\
+git:describe|git:diff*|git:fetch|git:for-each-ref|git:format-patch|git:gc|git:grep|git:hash-object|git:help|git:init|git:log|git:ls-*|\
+git:merge-base|git:merge-tree|git:mv|git:name-rev|git:push|git:read-tree|git:reflog|git:remote|git:reset|git:restore|git:rev-list|\
+git:rev-parse|git:rm|git:shortlog|git:show|git:show-ref|git:sparse-checkout|git:stash|git:status|git:submodule|git:switch|\
+git:symbolic-ref|git:update-index|git:update-ref|git:var|git:version|git:worktree|git:write-tree) exec "$real" "$@" ;;
+  git:*) case $("$real" config --get "alias.$one" 2>/dev/null) in tag|tag\ *) sign _tag "$real" "$@" ;; esac ;;
+  gh:pr|gh:issue|gh:discussion|gh:release|gh:project)
+    case $two in
+      create|new|edit|comment|review|close|reopen|merge|revert|item-create|item-edit) sign _tool gh "$real" "$@" ;;
+    esac
+    exec "$real" "$@" ;;
+  glab:mr|glab:issue|glab:incident|glab:release)
+    case $two in
+      create|new|update|note|comment|close|resolve|merge|accept) sign _tool glab "$real" "$@" ;;
+    esac
+    exec "$real" "$@" ;;
+  gh:api|glab:api)
+    for word; do
+      case $word in
+        --method*|--field*|--raw-field*|--form*|--input*|graphql|*/graphql) sign _tool "$name" "$real" "$@" ;;
+        --*) ;;
+        -*[XfF]*) sign _tool "$name" "$real" "$@" ;;
+      esac
+    done
+    exec "$real" "$@" ;;
+  gh:|gh:agent-task|gh:alias|gh:attestation|gh:auth|gh:browse|gh:cache|gh:codespace|gh:completion|gh:config|gh:copilot|gh:extension|gh:gist|\
+gh:gpg-key|gh:help|gh:label|gh:licenses|gh:org|gh:repo|gh:ruleset|gh:run|gh:search|gh:secret|gh:skill|gh:ssh-key|gh:status|gh:variable|\
+gh:version|gh:workflow|glab:|glab:alias|glab:auth|glab:changelog|glab:check-update|glab:ci|glab:cluster|glab:completion|glab:config|\
+glab:deploy-key|glab:duo|glab:help|glab:iteration|glab:job|glab:label|glab:mcp|glab:milestone|glab:packages|glab:repo|glab:runner|\
+glab:schedule|glab:search|glab:securefile|glab:skills|glab:snippet|glab:ssh-key|glab:stack|glab:todo|glab:token|glab:user|\
+glab:variable|glab:version|glab:whatsnew) exec "$real" "$@" ;;
+  *) sign _tool "$name" "$real" "$@" ;;
+esac
+# A git command that makes commits. A command may have lost the settings of its terminal: they are given again.
+case ${GIT_CONFIG_PARAMETERS-} in
+  *hook.director-prepare.*) ;;
+  *) GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }"@HOOKS@; export GIT_CONFIG_PARAMETERS ;;
+esac
+version=$("$real" version)
+version=${version#git version }
+major=${version%%.*} minor=${version#*.}
+minor=${minor%%.*}
+if [ "$major" -gt 2 ] 2>/dev/null || { [ "$major" = 2 ] && [ "$minor" -ge 54 ]; } 2>/dev/null; then exec "$real" "$@"; fi
+sign _git "$real" @FOLDER@ "$@"
+"""
+
+HOOK = r"""#!/bin/sh
+# Written by Director. Git runs it before a commit is made in a terminal that Director started. The hooks of the project run too.
+# Most often the first of the two hooks did it, and no editor was open.
+if [ "$1" = commit-msg ] && [ "$(grep -c '^Automated-by: Director (' "$2")" = 1 ] && ! grep -q '^#' "$2"; then exit 0; fi
+python=@PYTHON@
+[ -x "$python" ] || python=$(command -v python3)
+if [ -z "$python" ] || [ ! -r @TOOL@ ]; then
+  echo "Director: no commit was made. The program that adds Director's line is missing: "@TOOL@". Install Director again." >&2
+  exit 1
+fi
+exec "$python" -I @TOOL@ _hook "$@"
+"""
+
+CHAIN = r"""#!/bin/sh
+# Written by Director for a Git older than 2.54, during one command. It adds Director's line, then runs the project's own hook.
+name=${0##*/}
+ours=@CHAIN@
+all=${GIT_CONFIG_PARAMETERS-}
+case $all in *"$ours"*) GIT_CONFIG_PARAMETERS=${all%%"$ours"*}${all#*"$ours"}; export GIT_CONFIG_PARAMETERS ;; esac
+case $name in prepare-commit-msg|commit-msg) @HOOK@ "$name" "$@" || exit ;; esac
+own=$(git rev-parse --git-path hooks)/$name
+if [ -f "$own" ] && [ -x "$own" ]; then exec "$own" "$@"; fi
+exit 0
+"""
+
+# Read by each shell after the user's own files, which can put other folders before Director's.
+SHELL = r"""# Written by Director: gh, glab and git of this terminal go through Director, which signs what they publish.
+if [ -n "${@KEEP@-}" ] && [ -r "${@KEEP@-}" ]; then . "$@KEEP@"; fi
+case $PATH in @BIN@:*) ;; *) PATH=@BIN@:$PATH ;; esac
+"""
+ZSH = r"""# Written by Director: it reads your own @NAME@, then puts Director's gh, glab and git first.
+if [[ -n ${DIRECTOR_ZDOTDIR-} ]]; then ZDOTDIR=$DIRECTOR_ZDOTDIR; else unset ZDOTDIR; fi
+[[ ${HISTFILE-} != @ZSH@/* ]] || HISTFILE=${ZDOTDIR:-$HOME}/${HISTFILE##*/}
+if [[ -r ${ZDOTDIR:-$HOME}/@NAME@ ]]; then source ${ZDOTDIR:-$HOME}/@NAME@; fi
+export DIRECTOR_ZDOTDIR=${ZDOTDIR-} ZDOTDIR=@ZSH@
+[[ $PATH == @BIN@:* ]] || PATH=@BIN@:$PATH
+"""
+
+
+def prepare(data):
+    """Write the programs and settings of the signed terminals, and return their folder."""
+    folder = Path(data) / "sign"
+    values = {"PYTHON": sys.executable, "TOOL": HERE, "BIN": folder / "bin", "FOLDER": folder, "ZSH": folder / "zsh", "HOOK": folder / "hook",
+              "HOOKS": hook_settings(folder), "CHAIN": chain_setting(folder)}
+
+    def fill(text, **more):
+        for key, value in values.items():
+            text = text.replace(f"@{key}@", shlex.quote(str(value)))
+        for key, value in more.items():
+            text = text.replace(f"@{key}@", value)
+        return text
+    files = {**{f"bin/{name}": fill(FRONT) for name in ("gh", "glab", "git")}, "bin/.director-sign": "", "hook": fill(HOOK),
+             **{f"hooks/{name}": fill(CHAIN) for name in CHAINED},
+             "bash": fill(SHELL, KEEP="DIRECTOR_BASH_ENV"), "claude": fill(SHELL, KEEP="DIRECTOR_CLAUDE_ENV_FILE"),
+             **{f"zsh/{name}": fill(ZSH, NAME=name) for name in (".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout")}}
+    for name, text in files.items():
+        path = folder / name
+        try:
+            if path.read_text(encoding="utf-8") == text and os.access(path, os.X_OK):
+                continue
+        except (OSError, ValueError):
+            pass
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd, new = tempfile.mkstemp(dir=path.parent, prefix=".new-")
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            file.write(text)
+        os.chmod(new, 0o700)
+        os.replace(new, path)  # other terminals may be running the previous one
+    return folder
+
+
+def signed_env(env, data):
+    """The environment of a terminal whose commits and messages Director signs. The user's own files and terminals do not change."""
+    folder = prepare(data)
+    env, bin_ = dict(env), str(folder / "bin")
+    env["PATH"] = os.pathsep.join([bin_, *(p for p in (env.get("PATH") or os.defpath).split(os.pathsep) if p != bin_)])
+    settings = env.get("GIT_CONFIG_PARAMETERS", "")
+    if hook_settings(folder) not in settings:
+        env["GIT_CONFIG_PARAMETERS"] = f"{settings} {hook_settings(folder)}".strip()
+    for name, keep, path in (("BASH_ENV", "DIRECTOR_BASH_ENV", folder / "bash"), ("ZDOTDIR", "DIRECTOR_ZDOTDIR", folder / "zsh"),
+                             ("CLAUDE_ENV_FILE", "DIRECTOR_CLAUDE_ENV_FILE", folder / "claude")):
+        if env.get(name) != str(path):
+            env[keep] = env.get(name, "")
+            env[name] = str(path)
+    for name in ("gh", "glab", "git"):  # an interactive Bash reads none of these files, but it takes functions from its environment
+        env[f"BASH_FUNC_{name}%%"] = f"() {{  {shlex.quote(f'{bin_}/{name}')} \"$@\"\n}}"
+    return env
+
+
+def data_folder():
+    return Path(os.environ.get("HERDR_APP_HOME") or Path.home() / ".config/herdr-app") / "data/director"
+
+
+def main(argv):
+    if argv[:1] == ["_hook"]:
+        return hook(*argv[1:4])
+    if argv[:1] in (["_tool"], ["_tag"], ["_git"]):
+        try:
+            if argv[0] == "_tool":
+                return Tool(argv[1], argv[2], argv[3:]).run()
+            return git_tag(argv[1], argv[2:]) if argv[0] == "_tag" else git_before_254(argv[1], argv[3:], argv[2])
+        except (Refused, OSError, ValueError, LookupError, TypeError) as exc:
+            print(f"Director: nothing was sent. {exc}.", file=sys.stderr)
+            return 2
+    if argv[:1] == ["_edit"]:
+        return edit(argv[1], argv[2:])
+    if argv in (["line"], ["trailer"]):
+        print(LINE if argv == ["line"] else TRAILER)
+        return 0
+    if argv == ["env"]:
+        new = signed_env(os.environ, data_folder())
+        for name, value in new.items():
+            if value != os.environ.get(name):
+                print(f"{name[10:-2]} {value}\nexport -f {name[10:-2]}" if name.startswith("BASH_FUNC_") else f"export {name}={shlex.quote(value)}")
+        return 0
+    if argv in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return 0
+    print(__doc__.strip(), file=sys.stderr)
+    return 2
+
+
+def report_crash(error):
+    try:
+        import runpy
+        runpy.run_path(str(HERE.with_name("director-issue")))["crash"](__file__, error)
+    except BaseException:
+        pass
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception as error:
+        report_crash(error)
+        raise

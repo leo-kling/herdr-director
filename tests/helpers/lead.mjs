@@ -1,7 +1,7 @@
 // Shared by tests/lead_*.test.mjs. Only fake engines, tools and hc in temporary projects.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { moduleSource } from "../director-host.js";
@@ -75,6 +75,7 @@ else:
 `);
   for (const name of ["ticket", "statusline", "restart-lead", "issue"])
     writeFileSync(bin + "/director-" + name, 'print("' + name + '")');
+  copyFileSync(devTool.replace(/dev$/, "sign"), bin + "/director-sign");
   writeFileSync(bin + "/director-accounts", `import json
 print(json.dumps({"codex": [{"dir": ${JSON.stringify(account)}, "label": "work"}]}))
 `);

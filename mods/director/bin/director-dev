@@ -2720,8 +2720,9 @@ NAMES_SHOWN = 10
 
 
 def git_run(cwd: Path | str, *args: str, stdin: str | None = None) -> tuple[int, str, str]:
-    """Bytes in between: a file name can hold anything but NUL."""
-    res = subprocess.run(["git", "-C", str(cwd), *args], input=None if stdin is None else os.fsencode(stdin),
+    """Bytes in between: a file name can hold anything but NUL. The commit of a merge says that Director made it."""
+    env = sibling("director-sign").signed_env(os.environ, SETTINGS_DIR) if args[0] == "merge" else None
+    res = subprocess.run(["git", "-C", str(cwd), *args], input=None if stdin is None else os.fsencode(stdin), env=env,
                          stdin=subprocess.DEVNULL if stdin is None else None, capture_output=True, check=False)
     return res.returncode, os.fsdecode(res.stdout), os.fsdecode(res.stderr).strip()
 
@@ -5774,6 +5775,8 @@ def cli():
         # hc run starts with the core's PATH. Make milestone commands available even with --no-bin.
         paths = [str(Path(__file__).resolve().parent), os.environ.get("PATH", os.defpath), os.environ.pop("DIRECTOR_PATH", "")]
         os.environ["PATH"] = os.pathsep.join(filter(None, paths))
+        # Whatever the agent is, its commits and what it posts say that they were automated.
+        os.environ.update(sibling("director-sign").signed_env(os.environ, SETTINGS_DIR))
         feed_exec(sys.argv[2], sys.argv[3:])
     # Ended by the caller's time limit or its closed terminal: exit normally, so the previous report is restored or its
     # new name printed.

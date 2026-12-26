@@ -14,6 +14,10 @@ def pytest_configure(config):
     config.add_cleanup(home.cleanup)
     env = pytest.MonkeyPatch()
     config.add_cleanup(env.undo)
+    kept = unsigned(os.environ)
+    for name in set(os.environ) - set(kept):
+        env.delenv(name)
+    env.setenv("PATH", kept["PATH"])
     env.setenv("HERDR_APP_HOME", home.name)
     env.setenv("XDG_CACHE_HOME", home.name + "/cache")  # compiled code too (cached.py)
 
@@ -27,6 +31,14 @@ def _no_inherited_terminal(monkeypatch, tmp_path):
         monkeypatch.delenv("DIRECTOR_" + key, raising=False)
     for name in ("HC_TERMINAL_ID", "HC_SCOPE"):
         monkeypatch.delenv(name, raising=False)
+
+
+def unsigned(env):
+    """The environment without what a Director terminal adds: there, each commit of a test would get Director's trailer."""
+    names = ("GIT_CONFIG_PARAMETERS", "BASH_ENV", "ZDOTDIR", "CLAUDE_ENV_FILE")
+    kept = {k: v for k, v in env.items() if not (k in names and ("/sign/" in v or "hook.director-" in v) or k.startswith(("DIRECTOR_SIGN_", "BASH_FUNC_")))}
+    kept["PATH"] = os.pathsep.join(p for p in env.get("PATH", os.defpath).split(os.pathsep) if not os.path.exists(os.path.join(p, ".director-sign")))
+    return kept
 
 
 @pytest.fixture

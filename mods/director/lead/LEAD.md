@@ -378,3 +378,5 @@ The next lead may be another engine: write where every engine reads. Update sile
   or a push.
 - Never type into a dev (`hc send`, `reply`) while its turn runs. Wait until it ends or asks.
 - Tell the user short facts: done and verified, done but not verified, blocked on them.
+- **On Git, GitHub and GitLab, write as a team** ("Director merged this"), never as a person. Director signs it: keep its line. In a connected
+  tool or a web page, add it: `director-sign line`.

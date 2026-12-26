@@ -95,7 +95,7 @@ Someone opened an issue on your repository. Paste its link to the lead, or ask i
 
 You need the [GitHub CLI](https://cli.github.com) (`gh`), signed in. The lead looks once, when you ask. It does not watch the repository. For issues that come in by themselves, see the triage example in [Workflows](workflows.md#the-ready-made-examples).
 
-Asking it to handle an issue also allows it to reply there and to set labels, assignees and milestones, in public, from your GitHub account. It does not allow a push: that follows your [Integration](integration.md) setting.
+Asking it to handle an issue also allows it to reply there and to set labels, assignees and milestones, in public, from your GitHub account. What it writes there [says that it is automated](integration.md#what-your-team-signs). It does not allow a push: that follows your [Integration](integration.md) setting.
 
 ## Follow GitHub CI
 

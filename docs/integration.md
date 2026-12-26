@@ -50,6 +50,26 @@ The ticket stays **In review** until the branch is merged. The lead does not mer
 > [!NOTE]
 > We have not tried **Branches** and **Open PR/MR** from start to end on a real project yet, on GitHub or GitLab. Read the first branch and request yourself.
 
+## What your team signs
+
+Your team works from your Git name and your GitHub or GitLab account. So that nobody takes its work for yours, Director signs what the lead and the devs write. No setting turns it off.
+
+| What | How it is signed |
+| --- | --- |
+| Commits, merges and annotated tags | A last line in the message: `Automated-by: Director (https://github.com/leo-kling/herdr-director)`. The other lines, such as `Co-Authored-By`, stay. |
+| Pull and merge requests, issues, comments, reviews and releases | A small last line: "🤖 Automated with Director, an AI dev team." |
+| Closing a request or an issue without a word | A comment with that line |
+
+- **Your own terminals do not change.** Director signs only in the terminals of the lead and of the devs. It writes nothing in your Git settings, your shell files or your project, and the Git hooks of your project
+  still run.
+- **The commits of other people keep their message** when an agent only moves them, with a rebase or a cherry-pick.
+- **The tests of your project are signed too.** If one makes a commit and compares the whole message, it can fail when an agent runs it. Let that test start Git by its full path, such as `/usr/bin/git`, and without the variable `GIT_CONFIG_PARAMETERS`.
+
+**What has no signature:** labels, assignees, titles, a push, and a merge that waits in a merge queue. There is no place to write it, or GitHub writes the message.
+
+**Where it stops:** Director signs what goes through `git`, `gh` and `glab`. An agent that starts `gh` by its full path, or that posts with another program, is not signed by Director. The lead is told to add the line itself then,
+and nothing blocks one that does not.
+
 ## What these settings do not do
 
 They are instructions to the lead. Director does not block Git commands. If your main branch must never receive a direct push, protect it on GitHub or GitLab too.

@@ -15,6 +15,7 @@ from pathlib import Path
 import platform
 import pwd
 import re
+import runpy
 import secrets
 import socket
 import stat
@@ -42,6 +43,7 @@ COMMANDS = {
     "connect": "providers list show add set rm on off check found call",
     "workflow": "status setup start stop remove use list show save edit on off rm copy export run runs run-show cancel retry open examples example "
                 "commands bridge",
+    "sign": "line trailer env",
     "local": "status models plan setup pause resume cancel use try ensure stop rm work watch",
     "watch": "scan observe ack release ci",
     "status": "defaults models --profile",
@@ -593,7 +595,7 @@ def issue(key, item):
         target += " · " + item["error"]
         if item.get("engine"):
             lines.append("Engine: " + item["engine"])
-    lines.append("Director fingerprint: " + key)
+    lines += ["Director fingerprint: " + key, runpy.run_path(str(HERE.with_name("director-sign")))["LINE"]]
     return {"title": "[Auto issue] " + target, "body": "\n\n".join(lines)}
 
 

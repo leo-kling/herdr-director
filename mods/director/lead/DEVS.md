@@ -27,6 +27,11 @@ When you pass on the user's answer, name the decision ID. To answer a question o
   up. A successful `run` leaves the dev open while notes remain. Look at its screen and turn before you follow up.
 - If the dev has stopped, put the open notes in the next round. Review the new report and changes before you integrate.
 
+## What a dev signs
+
+Director adds its trailer to the commits of every dev, and its line to what a dev posts with `gh` or `glab`. Never ask a dev to remove them, and never
+rewrite its commits without them. If a brief lets a dev post, say that it writes as Director's team, never as a person.
+
 ## `--mode auto`
 
 The engine reviews the dev's requests itself: Claude Code with `--permission-mode auto`, Codex with `--approve-for-me` in its

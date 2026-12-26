@@ -41,6 +41,8 @@ Copy them from an example.
   answered with.
 - What comes from outside (an issue, a web page, a log) goes in `task` or `detail`, as data. If a stranger wrote it, put an `ask` before a
   `dev`.
+- Director does not see what a step posts on GitHub or GitLab, even in a `command`. End its text with what `director-sign line` prints, and write it as an
+  automated team, never as a person.
 - A workflow never merges, pushes or deploys. Its dev leaves a branch and a ticket in `review`, for you to review as usual.
 
 ## Tickets that a workflow follows

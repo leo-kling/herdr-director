@@ -291,7 +291,7 @@ def test_mod_fault_fingerprint_changes_with_director_version(app):
     app.manifest.write_text('{"version":"1.2.4","mode":"copy"}')
     app.run("_mod", "board", "TypeError", "codex")
     posts = app.posted(2)
-    assert posts[0]["body"].split()[-1] != posts[1]["body"].split()[-1]
+    assert posts[0]["body"] != posts[1]["body"].replace("1.2.4", "1.2.3")
 
 
 def test_non_git_project_keeps_its_name_private_and_accepts_the_public_repo(app):
@@ -314,7 +314,7 @@ def test_missing_cli_offline_queued_then_public_post_and_no_duplicates(app):
     app.run("_check", "--wait")
     post, = app.posted(1)
     assert "    Board **stops** updating" in post["body"] and "Herdr 2.3.4" in post["body"]
-    key = post["body"].split("fingerprint: ")[1]
+    key = post["body"].split("fingerprint: ")[1].split()[0]
     assert key in app.calls.read_text() and "Cards disappear" not in app.calls.read_text()
     assert app.state()["seen"] == [key] and not app.state()["pending"]
     app.report()
