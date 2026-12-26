@@ -64,14 +64,16 @@ export class LocalPart {
     this.addAgent(cx);
     cx.notify();
   }
-  // The last step of an accepted setup: the agent that uses the model.
+  // The last step of an accepted setup: the agent that uses the model. One that was already there starts once, on the new model.
   addAgent(cx) {
     const { page, now } = this;
     if (!going || !now || now.setup || this.busy || page.busy || !page.list) return;
     const { agent } = going;
     going = null;
     this.change = false;
-    if (agent && this.works() && !this.added()) page.add(cx, LOCAL, ["add", LOCAL_ID], agent);
+    if (!this.works()) return;
+    if (this.added()) page.check(cx, LOCAL);
+    else if (agent) page.add(cx, LOCAL, ["add", LOCAL_ID], agent);
   }
 
   // change: another model in place of the one set up.

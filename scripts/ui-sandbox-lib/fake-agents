@@ -162,8 +162,8 @@ else:
         at = args.index("--install")
         install(args[1], args[at + 1])
         del args[at:at + 2]
-    if args[:2] == ["add", LOCAL["id"]]:
-        args = ["add", "--custom", LOCAL["name"], "--", sys.executable, str(Path(__file__).with_name("fake-acp")), "demo-local"]
+    if args[:2] == ["check", LOCAL["id"]]:  # the real one starts the model
+        args = ["report", LOCAL["id"], "--version", LOCAL["version"], "--ok", "--options", "{}"]
     done = real("--json", *args)
     sys.stdout.write(done.stdout)
     sys.stderr.write(done.stderr)

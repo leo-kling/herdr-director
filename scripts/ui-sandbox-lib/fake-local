@@ -56,6 +56,9 @@ def load():
 
 def save(now):
     STATE.write_text(json.dumps(now))
+    real = HOME / "data/director/local/local.json"  # where director-agents looks whether a model is set up
+    real.parent.mkdir(parents=True, exist_ok=True)
+    real.write_text(json.dumps({"mode": now.get("mode")}))
     return now
 
 
@@ -138,14 +141,15 @@ def main(command, *args):
             fail("demo: " + ", ".join(NEW + SET_UP), 2)
         now = {"scenario": scenario}
         if scenario in SET_UP:
-            # Its agent comes with it. Already added from the time before, the command refuses: nothing to do.
-            for verb in ("add", "check"):
-                subprocess.run([sys.executable, str(Path(__file__).with_name("fake-agents")), verb, "local-model"], capture_output=True, check=False)
             model = local.listed()["models"][0]
             now.update(mode="managed", model=model, context=65536, trial=TRIAL, users=["Dev #2"] if scenario == "used" else [],
                        state={"used": "ready", "died": "failed", "crowded": "stopped"}.get(scenario, scenario),
                        problem="The local model stopped. ggml_metal: out of memory" if scenario == "died" else None)
         save(now)
+        if scenario in SET_UP:
+            # Its agent comes with it. Already added from the time before, the command refuses: nothing to do.
+            for verb in ("add", "check"):
+                subprocess.run([sys.executable, str(Path(__file__).with_name("fake-agents")), verb, "local-model"], capture_output=True, check=False)
         return None
     if command == "models":
         time.sleep(0.4)

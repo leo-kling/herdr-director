@@ -246,12 +246,25 @@ test("Change model shows the others, never the one in use", async () => {
   h.now = { ...ready, model: little };
   await h.look();
   assert.match(h.text(), /It fixed the small example in 42 s\..*Little 4B, by Acme/s);
-  assert.deepEqual(h.agents, [], "its agent was already added");
+  assert.deepEqual(h.agents, ["check local-model"], "its agent was already added");
   const failed = host({ now: { ...ready, trial: { ok: false, seconds: 9, problem: "It did not call the tools correctly." } } });
   assert.match(await failed.open(true), /You use Big 9B.*It did not pass the small task here\./);
   // With another model than the recommended one, the recommended one is proposed.
   const other = host({ now: { ...ready, model: little } });
   assert.match(await other.open(true), /Recommended\..*Big 9B, by Acme/s);
+});
+
+test("an agent left without a model is ready again after a setup", async () => {
+  const row = { id: "local-model", engine: "acp:local-model", name: "Local model", source: "registry", version: "2.6.0", latest: "2.6.0", state: "missing", problem: "No local model is set up on this computer." };
+  const h = host({ added: [row] });
+  await h.open();
+  await h.press("local-set-up");
+  h.now = ready;
+  h.added = [{ ...row, state: "ready", problem: null }]; // what director-agents says from now on
+  await h.look();
+  assert.deepEqual(h.agents, ["check local-model"]);
+  assert.match(h.text(), /Works on this computer.*Use in this project/s);
+  assert.doesNotMatch(h.text(), /No model is set up/);
 });
 
 test("removing waits for the dev that uses it, then takes the model and its agent", async () => {
