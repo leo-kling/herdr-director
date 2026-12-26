@@ -1244,7 +1244,7 @@ test("every control a Director view draws has a focus handle, a tab stop and a n
   const groupKey = el => ["radio_button", "tab"].includes(el.role) && [...h.interactive].find(key => key.id === el.id?.replace(el.role === "tab" ? /-[a-z]+$/ : /-\d+$/, "") + "-key");
   const option = el => el.on_click && groupKey(el);
   // A field takes the keyboard itself. Its frame, the page and the shortcut around it only listen.
-  const field = el => !el.on_click && (!el.id || ["director-note", "director-root", "connections-page", "s-dev-max", "s-dev-command", "s-accent-hex"].includes(el.id));
+  const field = el => !el.on_click && (!el.id || ["director-note", "director-root", "connections-page", "s-dev-max", "s-dev-caches", "s-disk-free", "s-dev-command", "s-accent-hex"].includes(el.id));
   const pointerOnly = { bar: [/^director-notice$/, /^director-project$/, /^director-new-ticket$/, /^director-settings$/], head: [],
     "settings agents": [/^s-agent-codex$/] };
   const optionsOf = { "settings general": [/^s-tag-\d$/, /^s-section-lead$/], "settings lead": [/^s-lead-engine-\d$/, /^s-lead-mode-\d$/],

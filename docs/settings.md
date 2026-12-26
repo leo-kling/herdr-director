@@ -20,13 +20,14 @@ Each change is saved at once. There is no button to press. If a change cannot be
 | Connect a database or another tool | **Connections** | [Connections](connections.md) |
 | Change the accent color | **Appearance** | [Below](#appearance) |
 | See every shortcut | **Keyboard** | [Below](#keyboard) |
+| Choose how much of the disk stays free | **Disk** | [Below](#disk) |
 | Read what changed, or report a problem | **Changelog** | [Below](#changelog) |
 | Open Director by itself when you open a project | **Startup** | [Below](#startup) |
 
 The list has two groups. The top of each page says which one it belongs to:
 
 - **This project**: **General**, **Tech lead**, **Autonomy**, **Automation**, **Dev team** and **Agents**. A change there applies to one project, the one whose name you see.
-- **Global**: **Startup**, **Appearance**, **Connections**, **Keyboard** and **Changelog**. A change there applies to Director in every project.
+- **Global**: **Startup**, **Disk**, **Appearance**, **Connections**, **Keyboard** and **Changelog**. A change there applies to Director in every project.
 
 **Agents** has a part of each. You add an agent once, for every project. Then each project chooses to use it or not. On the page of an agent you added, the rows are under **In this project** and **In every project**.
 
@@ -47,6 +48,7 @@ The lead is the agent you talk to. The devs are the agents it gives work to.
 | **Spread load across providers** | On |
 | **Auto issue** | Off |
 | **Open Director with each project** | Off |
+| **Keep free** | 20 GB |
 
 ## The sections with no guide of their own
 
@@ -65,6 +67,28 @@ The lead is the agent you talk to. The devs are the agents it gives work to.
 **Open Director with each project** opens the Director tab by itself when you open a project. It is off at first. To choose otherwise for one project, go to **General** in that project.
 
 When it is on, the page says if it works, or that something it needs was missing and that Director put it back. If it cannot work, the page says why.
+
+### Disk
+
+Each dev works in its own copy of the project. The files that tools build there can take a lot of room: tens of GB for some projects.
+
+**Keep free** is the free space you want on your disk, in GB. It is 20 at first. Just before a dev starts, if less is free, Director deletes what the tools can build again in the copies where nobody works. It begins with the oldest work and stops when there is enough room.
+
+- **It never deletes code**, nor a file that Git knows or would show you. It also leaves alone your own folder of the project, a copy with a dev, a paused ticket, and what changed in the last 15 minutes.
+- **The next build in that copy takes longer**, because it starts again from the beginning. A comment on the ticket says what was emptied.
+- **If there is still not enough room**, the dev starts anyway. The bar says how much is free and what takes the most room.
+- To turn it off, type 0.
+
+Some tools mark their folder, such as Rust with `target`: Director finds these alone. For another tool, go to **Dev team** and write the name of its folder in **Folders your tools can build again**, such as `build` or `web/.next`. Put a comma between two names. Name only folders that a command makes again: this list is for one project.
+
+To see what each copy takes, or to make room now, ask the lead. It runs these, and so can you:
+
+```bash
+director-dev worktree ls --size          # what each copy takes. It can last a minute
+director-dev worktree clean --dry-run    # what would be deleted
+director-dev worktree clean              # deletes until there is enough room
+director-dev worktree clean fix-cart     # empties this copy, even when there is enough room
+```
 
 ### Appearance
 

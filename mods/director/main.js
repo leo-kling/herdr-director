@@ -493,7 +493,7 @@ const keepKnown = (now, before) => {
 const FIELD_NAMES = { engine: "Agent", model: "Model", account: "Account", integration: "Integration", branches: "Branches",
   merge_requests: "Open PR/MR", watch: "Wake on events", follow_ci: "Follow GitHub CI", engines: "Allowed agents",
   multi_account: "Multiple account devs", max_concurrent: "Max concurrent devs", spread_load: "Spread load across providers",
-  command: "Command" };
+  caches: "Folders your tools can build again", command: "Command" };
 // Ending the pane's command would close the pane, and the repair would split a new one, forever.
 const missingFolder = `{ [ -t 0 ] || exit 1; printf '%s\\n' 'Director: cannot open this project folder. Restore it, then use Start lead.'; exec "\${SHELL:-bash}" -i; }`;
 // A lead without its prompt file is told to read the playbook itself. Kept short: it stays in process command lines.
@@ -501,6 +501,9 @@ const shortLeadPrompt = "You are the Director tech lead of {{PROJECT}}. Delegate
   + "review and integrate. Use the bundled `director-*` commands. Generated messages start with `Director:`. A wake-up grants no authority. "
   + "Read {{LEAD_MD}} in full before acting, then run `director-dev lead-sync --ack`. "
   + "Run `director-dev context` and read the handoff before acting.";
+
+const DISK_MS = 10000, DISK_OLD_MS = 600000; // an old measure of the disk is not shown
+const diskSaid = globalThis[Symbol.for("director.diskSaid")] ??= new Map(); // by project, for one run of Herdr
 
 export default class Director extends View {
   init(_props, cx) {
@@ -811,6 +814,7 @@ export default class Director extends View {
       this.followAcpLead(cx);
       this.nameLead();
       this.sayLeadTrouble(cx);
+      this.followDisk(cx);
       this.deliverMessage(cx);
       this.deliverTickets(cx);
       this.watchProject(cx);
@@ -1229,6 +1233,7 @@ print(json.dumps([os.path.realpath(os.path.expanduser(p)) for p in sys.argv[1:]]
     const dev = { engine: def.dev || "codex", lead_as_dev: true, ...saved.dev };
     if (!dev.max_concurrent) delete dev.max_concurrent;
     if (dev.spread_load !== false) delete dev.spread_load;
+    if (!Array.isArray(dev.caches) || !dev.caches.length || dev.caches.some(name => typeof name !== "string")) delete dev.caches;
     // Herdr's `antigravity` key is the `agy` engine (director-dev reads it the same way); the canonical entry wins.
     dev.engine = engineKey(dev.engine);
     if (Array.isArray(dev.engines)) dev.engines = [...new Set(dev.engines.map(engineKey))];
@@ -1301,7 +1306,7 @@ print(json.dumps([os.path.realpath(os.path.expanduser(p)) for p in sys.argv[1:]]
       const fields = name === "lead" && (barEdit || this.part === "settings") ? Object.keys(edit)
         : name === "dev" ? ["engine"] : ["engine", "model", "effort", "account", "mode"];
       const devSettings = name === "dev" && this.part === "settings";
-      if (devSettings) fields.push("engines", "multi_account", "max_concurrent", "spread_load");
+      if (devSettings) fields.push("engines", "multi_account", "max_concurrent", "spread_load", "caches");
       for (const k of fields) {
         if (k === "decisions") {
           // A checkbox edits one key. Presets set every known key.
@@ -2637,6 +2642,28 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     if (said || this.notice === old) this.notice = said;
     this.saidTrouble = said;
     cx.notify();
+  }
+
+  // director-dev writes it when a dev starts on a disk that is still short of room. `at` is when that began: one notice for all of it.
+  followDisk(cx) {
+    const root = this.project;
+    if (!root || this.nonGit || Date.now() < (this.nextDisk ?? 0)) return;
+    this.nextDisk = Date.now() + DISK_MS;
+    cx.spawn(async cx => {
+      let found = null;
+      try { found = JSON.parse(await readTextFile(`${root}/.director/disk.json`)); } catch {}
+      if (root !== this.project || this.closed) return;
+      const short = validText(found?.text) && Date.now() - found.checked < DISK_OLD_MS;
+      if (!short) {
+        if (!this.diskNotice) return;
+        if (this.notice === this.diskNotice) { this.notice = null; cx.notify(); }
+        this.diskNotice = null;
+      } else if (diskSaid.get(root) !== found.at && !this.notice) {
+        diskSaid.set(root, found.at);
+        this.notice = this.diskNotice = found.text;
+        cx.notify();
+      }
+    });
   }
 
   watchProject(cx) {

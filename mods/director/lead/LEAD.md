@@ -209,7 +209,8 @@ director-dev worktree add <slug>     # prints the paths, what it copied and what
 It makes `.director/worktrees/<slug>` on the branch `director/<slug>`, from `<base>` (or `--base REF`), and the run folder
 `.director/runs/<slug>`. It keeps `.director/` out of Git and copies the local files that Git ignores and the project needs, such as
 `.env`. For what is missing, it names the project's own command: run it in the copy. Review and integration use the same `<base>`.
-`director-dev worktree ls` lists the copies and what is not merged.
+`director-dev worktree ls` lists the copies and what is not merged. When the disk is short, `worktree ls --size` shows what each one
+takes, and `worktree clean` empties the build caches of the copies at rest, never code. Director does it by itself before a dev starts.
 
 The dev works and commits only there, and never pushes.
 

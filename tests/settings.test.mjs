@@ -50,7 +50,7 @@ test("the section list is one tab stop with arrows, and a menu in the header und
 const EVERYWHERE = "Applies to Director in every project.", HERE = "Applies to this project: project.";
 test("the list has two groups, and each page says once, at its top, what it applies to", async () => {
   const s = await settingsHost({ h: host({ startup: standIn().tools }) }), at = label => s.h.labels.indexOf(label);
-  const pages = { [HERE]: ["general", "lead", "autonomy", "automation", "dev", "agents"], [EVERYWHERE]: ["startup", "appearance", "connections", "keyboard", "changelog"] };
+  const pages = { [HERE]: ["general", "lead", "autonomy", "automation", "dev", "agents"], [EVERYWHERE]: ["startup", "disk", "appearance", "connections", "keyboard", "changelog"] };
   s.render();
   assert.deepEqual(Object.keys(s.h.controls).filter(id => id.startsWith("s-section-") && id !== "s-section-key").map(id => id.slice(10)), Object.values(pages).flat());
   assert.deepEqual([at("project") - at("This project"), at("Every project") - at("Global")], [1, 1], "under the name of each group");
@@ -79,7 +79,7 @@ test("the narrow list and the command menu name the same groups and sections", a
   const groups = new Map();
   for (const { id, label, section } of h.commands(view)) if (section?.startsWith("Settings · ")) groups.set(section, [...groups.get(section) || [], label]);
   assert.deepEqual([...groups], [["Settings · This project", ["General", "Tech lead", "Autonomy", "Automation", "Dev team", "Agents"]],
-    ["Settings · Global", ["Startup", "Appearance", "Connections", "Keyboard", "Changelog"]]]);
+    ["Settings · Global", ["Startup", "Disk", "Appearance", "Connections", "Keyboard", "Changelog"]]]);
   const s = await settingsHost({ h });
   s.popup.sw = 500;
   s.click("s-section");
@@ -683,6 +683,63 @@ test("Follow GitHub CI opts in per project and only a fixed CI hint reaches the 
   assert.ok(calls.some(args => args[0] === "ci"));
   assert.deepEqual([...h.keys[0]], ["send", term.address,
     "Director: event — re-check T-68 ci-failed (see ticket for check and link). No new authorization."]);
+});
+
+// ── Disk ──
+const limitFile = "/app/data/director/disk.json";
+test("Keep free is 20 GB at first, saves a whole number for every project, and 0 turns it off", async () => {
+  const s = await settingsHost({ section: "disk" }), input = s.field("s-disk-free"), project = s.h.files[state];
+  assert.equal(input.value(), "20");
+  for (const invalid of ["", "-1", "1.5", "lots", "1e3"]) {
+    input.type(invalid);
+    input.submit({}, s.h.cx);
+    await s.done();
+    assert.match(s.error("s-disk-free"), /whole number of GB/, invalid);
+    assert.equal(s.h.files[limitFile], undefined);
+  }
+  for (const value of [50, 0]) {
+    input.type(String(value));
+    input.submit({}, s.h.cx);
+    await s.done();
+    assert.equal(s.error("s-disk-free"), undefined);
+    assert.deepEqual(JSON.parse(s.h.files[limitFile]), { version: 1, keep_free_gb: value });
+  }
+  assert.equal(s.h.files[state], project, "no project is changed");
+  s.go("general");
+  s.go("disk");
+  await s.h.drain();
+  assert.equal(s.field("s-disk-free").value(), "0");
+});
+
+test("a limit that cannot be read is said, and typing it again repairs it", async () => {
+  const s = await settingsHost({ section: "disk", prepare: h => { h.files[limitFile] = "{"; } }), input = s.field("s-disk-free");
+  assert.match(s.text(), /cannot be read, so nothing is deleted/);
+  assert.equal(input.value(), "");
+  input.type("30");
+  input.submit({}, s.h.cx);
+  await s.done();
+  assert.doesNotMatch(s.text(), /cannot be read/);
+  assert.equal(JSON.parse(s.h.files[limitFile]).keep_free_gb, 30);
+});
+
+test("the folders to build again are saved for the project, and a name outside it is refused", async () => {
+  const s = await settingsHost({ project: { dev: { extra: true } }, section: "dev" }), input = s.field("s-dev-caches"), initial = s.h.files[state];
+  for (const invalid of ["/tmp", "~/x", "../other", "a/../../b", ".git", "web/.GIT", ".director", "*/build"]) {
+    input.type("build, " + invalid);
+    input.submit({}, s.h.cx);
+    await s.done();
+    assert.match(s.error("s-dev-caches"), /is not a folder of the project/, invalid);
+    assert.equal(s.h.files[state], initial);
+  }
+  input.type(" build/, ./web/.next,build ,");
+  input.submit({}, s.h.cx);
+  assert.deepEqual((await s.done()).dev, { extra: true, caches: ["build", "web/.next"] });
+  assert.equal(input.value(), "build, web/.next");
+  input.type("");
+  input.submit({}, s.h.cx);
+  assert.deepEqual((await s.done()).dev, { extra: true });
+  const broken = await settingsHost({ project: { dev: { caches: "build" } }, section: "dev" });
+  assert.equal(broken.field("s-dev-caches").value(), "");
 });
 
 // ── Dev team ──

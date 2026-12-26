@@ -106,6 +106,13 @@ Your version of Claude Code or Codex does not offer it, or you start it through 
 The dev works in a copy, which has only what Git holds and [a few local files](mise.md#files-that-git-does-not-hold). List the others in `.worktreeinclude`.
 If the versions of the tools differ, [give the project its own](mise.md).
 
+**"Only 5 GB free, under the limit of 20 GB…"**
+Your disk is nearly full. Director has already emptied what it could in the copies where nobody works, and the devs still start. The message names the copy that takes the most room: ask the lead if it is still needed. If it says that the
+room is taken elsewhere, the space is used by something else on your computer, such as other projects or the trash. To change the limit, go to **Settings → Disk**.
+
+**A build takes much longer than the last time.**
+The disk was short of room, so Director may have emptied the files of the last build in that copy. The ticket has a comment that says so. See [Disk](settings.md#disk).
+
 ## The screen
 
 **A column is missing or has an odd size.**

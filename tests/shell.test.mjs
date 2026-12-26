@@ -1364,3 +1364,28 @@ test("the keyboard page lists every key the pages listen to, and no other", asyn
   for (const [title, chords] of listed) for (const chord of chords)
     assert.ok(all.has(chord) || all.has(held(chord)), `${title}: ${chord} does nothing`);
 });
+
+test("a disk that stays short is said once in the bar, and no more once there is room", async () => {
+  const h = host(), { view } = await h.main(), file = "/project/.director/disk.json", words = "Only 5 GB free, under the limit of 20 GB: the copy cart takes the most room in this project, 41 GB.";
+  const look = async (at, checked = h.now) => { h.now += 10000; h.files[file] = at && JSON.stringify({ at, checked, text: words }); h.tick(500, 1); await h.drain(); };
+  view.notice = null;
+  await look(null);
+  assert.equal(view.notice, null);
+  await look(1);
+  assert.equal(view.notice, words);
+  h.labels.length = 0;
+  view.render(h.cx);
+  assert.ok(h.labels.some(label => label.startsWith("Only 5 GB")), h.labels.join());
+  view.notice = null; // Dismiss
+  for (let i = 0; i < 3; i++) await look(1);
+  assert.equal(view.notice, null, "not at each look");
+  await look(2);
+  assert.equal(view.notice, words, "another time");
+  await look(null);
+  assert.equal(view.notice, null, "it goes away by itself");
+  await look(3, h.now - 3600000);
+  assert.equal(view.notice, null, "an old measure proves nothing");
+  view.notice = "Something else";
+  await look(4);
+  assert.equal(view.notice, "Something else");
+});

@@ -3,7 +3,7 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
 import { EVERY_PROJECT, engineReview, modelPicker, dateTime } from "./terms.js";
-import { props, settings, shared, setShared, closeOverlay } from "herdr";
+import { closeOverlay, exec, props, readTextFile, setShared, settings, shared, writeTextFile } from "herdr";
 import { acpAgents, button, createInput, data, engineIcon, focusKey, groupHeader, iconButton, input, keycap, keyRouter, line, modeInk, popover, row, rowText, rowTitle, segmented, select, settingGroup, settingRow, smallButton, text, toggle, typing, uiIcon, viewport } from "./components.js";
 import { buttonSize, radius } from "./director.js";
 import { dialogBox } from "./dialogs.js";
@@ -12,7 +12,7 @@ import { accentPicker } from "./picker.js";
 import { layoutAction } from "./layout.js";
 import { answerOffer } from "./offer.js";
 import { acpCatalog, asksModel, hostedModel } from "./agents.js";
-import { BASIC_MODES, CHANGELOG_LINKS, DECISION_PRESETS, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, accountDefaults, acpEngine, base, catalogKey, concrete, decisionEnabled, decisionLevel, defaultChoice, fullEngine, integrationOf, integrationTip, issuePrefs, issueTool, launcherWarning, leadEngine, leadRow, live, loadChangelog, modelNote, programs, projectTag, projectTags, tilde, updates, validDevLimit, validText } from "./common.js";
+import { BASIC_MODES, CHANGELOG_LINKS, DECISION_PRESETS, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, accountDefaults, acpEngine, base, catalogKey, concrete, decisionEnabled, decisionLevel, defaultChoice, fullEngine, integrationOf, integrationTip, issuePrefs, issueTool, launcherWarning, leadEngine, leadRow, live, loadChangelog, modelNote, programs, projectTag, projectTags, settingsDir, tilde, updates, validDevLimit, validText } from "./common.js";
 
 let nextIssueCheck = 0;
 const SAVED_MS = 1500;        // how long "Saved" stays
@@ -24,7 +24,7 @@ const copy = value => JSON.parse(JSON.stringify(value));
 // openSettings(section, target) takes these names, and an agent's key as the target.
 export const SECTIONS = [
   ["This project", [["general", "General"], ["lead", "Tech lead"], ["autonomy", "Autonomy"], ["automation", "Automation"], ["dev", "Dev team"], ["agents", "Agents"]]],
-  ["Global", [["startup", "Startup"], ["appearance", "Appearance"], ["connections", "Connections"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]],
+  ["Global", [["startup", "Startup"], ["disk", "Disk"], ["appearance", "Appearance"], ["connections", "Connections"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]],
 ];
 const sectionName = Object.fromEntries(SECTIONS.flatMap(([, items]) => items));
 const isGlobal = key => SECTIONS[1][1].some(([name]) => name === key);
@@ -147,7 +147,7 @@ const allowedEngines = (view, dev) => {
   return list.includes(dev.engine) ? list : [...list, dev.engine];
 };
 export function showSettings(view) {
-  const draft = { ...copy(view.draftBase), tag: view.tagBase, issue: view.issueSaved, startup: { ...view.startup } }, before = view.draft;
+  const draft = { ...copy(view.draftBase), tag: view.tagBase, issue: view.issueSaved, startup: { ...view.startup }, keepFree: view.keepFree }, before = view.draft;
   if (view.engines) {
     if (!view.engines.some(row => row.key === draft.dev.engine)) draft.dev.engine = view.engines.find(row => row.default).key;
     draft.dev.engines = allowedEngines(view, draft.dev);
@@ -161,6 +161,8 @@ export function showSettings(view) {
     if (field && !typed && !settingSays(view, id)?.error && field.value() !== value) field.set_value(value);
   };
   show("s-dev-max", ({ dev }) => String(dev.max_concurrent ?? ""));
+  show("s-dev-caches", ({ dev }) => (dev.caches || []).join(", "));
+  show("s-disk-free", ({ keepFree }) => String(keepFree ?? ""));
   if (view.commandKey) show("s-dev-command", ({ dev }) => dev.agents[view.commandKey]?.command || "");
 }
 // Reads what is saved now, after a change made elsewhere or a save that failed.
@@ -191,7 +193,7 @@ function markSetting(view, id, state) {
   else view.settingState.delete(id);
   return state;
 }
-/* Saves one field. id: the row that says "Saved" or what went wrong. apply(draft) makes the change on { lead, dev, tag, issue, startup }.
+/* Saves one field. id: the row that says "Saved" or what went wrong. apply(draft) makes the change on { lead, dev, tag, issue, startup, keepFree }.
  * lead: the fields of the lead to write. write: another way to save. Without both, the dev settings are written.
  * One at a time, in order: each one merges into what the one before has written. */
 function saveSetting(view, cx, id, apply, { lead, write } = {}) {
@@ -245,6 +247,15 @@ function saveLimit(view, cx) {
   markSetting(view, id, null);
   if (value !== view.draft.dev.max_concurrent) saveSetting(view, cx, id, ({ dev }) => { dev.max_concurrent = value; });
 }
+// Paths in the project, as director-dev reads them (disk.py): never the project itself, Git's folder or a place outside.
+const cacheFolders = words => words.split(",").map(name => name.trim().replace(/^(\.\/+)+|\/+$/g, "")).filter(Boolean);
+const badFolder = name => /^[/~]|[*?\0]/.test(name) || name.split("/").some((part, i) => ["..", ".", ".git", ...i ? [] : [".director"]].includes(part.toLowerCase()));
+function saveCaches(view, cx) {
+  const id = "s-dev-caches", folders = [...new Set(cacheFolders(view.directorInputs.get(id).value()))], bad = folders.find(badFolder);
+  if (bad) { markSetting(view, id, { error: `“${bad}” is not a folder of the project. Type names such as build or web/.next.` }); cx.notify(); return; }
+  markSetting(view, id, null);
+  if (folders.join() !== (view.draft.dev.caches || []).join()) saveSetting(view, cx, id, ({ dev }) => { dev.caches = folders.length ? folders : undefined; });
+}
 function saveCommand(view, cx) {
   const key = view.commandKey, command = view.directorInputs.get("s-dev-command")?.value().trim();
   if (key && command != null && command !== (view.draft.dev.agents[key]?.command || "")) saveAgent(view, cx, "s-dev-command", key, { command });
@@ -253,6 +264,8 @@ function saveCommand(view, cx) {
 function saveTyped(view, cx) {
   if (!view.draft || view.settingsError) return;
   if (view.directorTyping === "s-dev-max") saveLimit(view, cx);
+  if (view.directorTyping === "s-dev-caches") saveCaches(view, cx);
+  if (view.directorTyping === "s-disk-free") saveKeepFree(view, cx);
   if (view.directorTyping === "s-dev-command") saveCommand(view, cx);
 }
 // A save on its way ends first. Herdr drops the answers of a closed view.
@@ -266,6 +279,8 @@ export function initSettings(view, cx) {
   const P = props() || {};
   view.keys = keyRouter(view, cx, { page: { escape: cx => leaveAgent(view, cx) } });
   createInput(view, "s-dev-max", { placeholder: "No limit", onSubmit: (_, cx) => saveLimit(view, cx), onBlur: (_, cx) => { if (!view.closed) saveLimit(view, cx); } });
+  createInput(view, "s-dev-caches", { placeholder: "build, web/.next", onSubmit: (_, cx) => saveCaches(view, cx), onBlur: (_, cx) => { if (!view.closed) saveCaches(view, cx); } });
+  createInput(view, "s-disk-free", { onSubmit: (_, cx) => saveKeepFree(view, cx), onBlur: (_, cx) => { if (!view.closed) saveKeepFree(view, cx); } });
   view.section = null;
   view.engines = known.engines.get(view.folder());
   view.accounts = known.accounts;
@@ -286,6 +301,7 @@ function openSection(view, cx, section, target) {
   if (key === "changelog" && !updates.loading && !updates.releases?.length) cx.spawn(() => loadChangelog(view));
   if (key === "agents" && target) showAgent(view, cx, target);
   if (key === "startup") refreshStartup(view, cx);
+  if (key === "disk") refreshKeepFree(view, cx);
   view.pageScroll?.scroll_to_item(0);
   cx.notify();
 }
@@ -461,6 +477,41 @@ function startupHere(view, t) {
     startupUnread(view, t) || opens && state === "blocked" && problem && note(t, problem, t.danger));
 }
 
+// ── Free space: disk.json, read by director-dev (disk.py). It empties nothing while the file cannot be read ──
+const KEEP_FREE = 20, keepFreePath = () => `${settingsDir()}/disk.json`;
+async function readKeepFree() {
+  const text = await readTextFile(keepFreePath()), value = text === null ? KEEP_FREE : JSON.parse(text)?.keep_free_gb;
+  if (!Number.isFinite(value) || value < 0) throw new Error();
+  return value;
+}
+function refreshKeepFree(view, cx) {
+  cx.spawn(async cx => {
+    try { Object.assign(view, { keepFree: await readKeepFree(), keepFreeUnread: false }); } catch { Object.assign(view, { keepFree: null, keepFreeUnread: true }); }
+    if (view.closed) return;
+    if (view.draft) showSettings(view);
+    cx.notify();
+  });
+}
+function saveKeepFree(view, cx) {
+  const id = "s-disk-free", words = view.directorInputs.get(id).value().trim(), value = Number(words);
+  if (!words && view.keepFreeUnread) return; // nothing typed yet
+  if (!/^\d{1,6}$/.test(words)) { markSetting(view, id, { error: "Type a whole number of GB, or 0 to turn this off." }); cx.notify(); return; }
+  markSetting(view, id, null);
+  if (value === view.draft.keepFree) return;
+  saveSetting(view, cx, id, draft => { draft.keepFree = value; }, { write: async () => {
+    try {
+      await exec("mkdir", ["-p", settingsDir()]);
+      await writeTextFile(keepFreePath(), JSON.stringify({ version: 1, keep_free_gb: value }) + "\n", await readTextFile(keepFreePath()));
+    } catch { throw new Error("Your choice was not saved. Try again."); }
+    Object.assign(view, { keepFree: value, keepFreeUnread: false });
+  } });
+}
+const diskPage = (view, t) => ({ parts: [group(t, null, [
+  field(view, t, "s-disk-free", "Keep free", "In GB. When less is free, Director deletes what tools can build again in the copies where no dev works, before it starts a dev. It never deletes code. 0 turns this off.",
+    div().w(96).child(input(t, view, "s-disk-free", { label: "Keep free, in GB", error: Boolean(view.settingState?.get("s-disk-free")?.error) })),
+    view.keepFreeUnread && caution(t, "The saved number cannot be read, so nothing is deleted. Type it again.")),
+])] });
+
 function general(view, t) {
   const { tag, issue } = view.draft, status = issue !== view.issueSaved ? "" : issue ? view.issueStatus || "Checking GitHub…" : "";
   const saveTag = (key, cx) => saveSetting(view, cx, "s-tag", draft => { draft.tag = key; }, { write: async () => {
@@ -621,6 +672,10 @@ function devTeam(view, t) {
       field(view, t, "s-dev-multi-allow", "Allow multiple account devs", read ? "Then choose an account on the page of each agent." : "Turn on “I have read and understood” first.",
         toggle(t, "s-dev-multi-allow", "Allow multiple account devs", on, saveMulti("s-dev-multi-allow", (value, before) => before?.ack_at ? { ...before, enabled: value } : before), !read, true)),
     ], { about: "Not recommended." }),
+    group(t, null, [
+      field(view, t, "s-dev-caches", "Folders your tools can build again", "Director may empty them in the devs’ copies when the disk is nearly full. Put a comma between two names. Leave it empty if you are not sure: tools such as Rust mark theirs, and Director finds those alone.",
+        div().w(view.pageNarrow ? "100%" : 240).child(input(t, view, "s-dev-caches", { label: "Folders your tools can build again", mono: true, error: Boolean(view.settingState?.get("s-dev-caches")?.error) }))),
+    ]),
     ...warningsOf(view, false).map(words => caution(t, words)),
   ] };
 }
@@ -794,9 +849,9 @@ function changelog(view, t) {
 }
 
 // ── The dialog ──
-const PAGES = { general, lead: techLead, autonomy, automation, dev: devTeam, agents, startup, keyboard, changelog,
+const PAGES = { general, lead: techLead, autonomy, automation, dev: devTeam, agents, startup, disk: diskPage, keyboard, changelog,
   appearance: (view, t) => ({ parts: [group(t, null, [accentRow(view, t), layoutRow(view, t)])] }) };
-const NEEDS_FILE = ["general", "lead", "autonomy", "automation", "dev", "agents", "startup"], NEEDS_AGENTS = ["dev", "agents"];
+const NEEDS_FILE = ["general", "lead", "autonomy", "automation", "dev", "agents", "startup", "disk"], NEEDS_AGENTS = ["dev", "agents"];
 
 function sectionPage(view, t, cx) {
   const key = view.section, blocked = NEEDS_FILE.includes(key) && (view.settingsError || (!view.draft && "loading"))

@@ -28,7 +28,8 @@ is the source of truth for settings, commands and labels.
     director-dev decisions [--json]          (what the lead decides alone in this project)
     director-dev worktree add <slug> [--base REF] [--branch NAME] [--json] (make a dev's working copy)
     director-dev worktree remove <slug> [--into REF] [--force] (remove it once its work is merged)
-    director-dev worktree ls [--json]        (the copies of this project and their state)
+    director-dev worktree ls [--size] [--json] (the copies of this project and their state)
+    director-dev worktree clean [SLUG...] [--dry-run] [--json] (delete the build caches of copies at rest)
     director-dev ls    [--all]               (devs of the current repository; --all: every project)
     director-dev name  <name>                (prints the terminal name: dr-..., <= 32 chars)
 
@@ -51,6 +52,8 @@ worktree  add makes .director/worktrees/<slug> on director/<slug> from the main 
        the project. remove refuses while a dev runs there, with uncommitted changes, or with commits that are neither
        in the base nor in --into. --force loses changes and commits, but never removes a copy where a dev runs.
        When --into names the copy's own branch, the branch stays.
+       clean deletes build caches, never code, in copies where nothing runs, until the disk has the free space of Settings > Disk.
+       With slugs, it empties these whatever the free space. start, run and give do the same before a dev starts, if the disk is short.
 inbox  list notes. From a director/<slug> branch --mine marks pending notes read. Use --done N after handling.
 start  sends no brief: it prints the ask command to run next on stderr. start and run exit 2 for a --cwd in the project's main
        folder when the slug has a copy.
@@ -186,7 +189,8 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager, suppress
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -2321,6 +2325,14 @@ def ticket_api() -> ModuleType | SimpleNamespace:
     return sibling("director-ticket")
 
 
+@lru_cache(maxsize=None)
+def disk() -> ModuleType:
+    """disk.py of the mod. A copy of this command in another folder takes the installed one."""
+    folders = (Path(__file__).resolve().parents[1], SETTINGS_DIR.parents[1] / "mods/director")
+    mod = next((folder for folder in folders if (folder / "disk.py").is_file()), folders[1])
+    return runpy.run_path(str(mod / "cached.py"))["load"](str(mod / "disk.py"))
+
+
 # ---------------------------------------------------------------- shared lead context
 
 CONTEXT_BYTES = 8192
@@ -3125,12 +3137,242 @@ def worktree_rows(root: Path) -> list[dict]:
     return rows
 
 
+SIZES_AT_ONCE = 3
+SIZES_S = 5.0  # before a dev starts, the copies are measured for this long at most
+
+
+def copy_folder(root: Path, slug: str) -> Path:
+    """The copy itself. Not a link, nor a folder behind one."""
+    with disk().opened(root, f".director/worktrees/{slug}"):
+        return root / ".director/worktrees" / slug
+
+
+def cache_names(root: Path) -> list[str]:
+    """The folders that the project says its tools can build again."""
+    found = _load_json(STATE)
+    dev = _for_root((found or {}).get("projects"), str(root)).get("dev")
+    names = dev.get("caches", []) if isinstance(dev, dict) else []
+    if found is None or not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        raise ValueError(f"Cannot read the list of folders to empty in {STATE}. Nothing is emptied until it is repaired.")
+    return names
+
+
+def copy_sizes(root: Path, slugs: list[str], names: list[str], until: float = math.inf) -> dict[str, dict]:
+    api = disk()
+
+    def one(slug):
+        seen, sizes = set(), {}
+        try:
+            work = copy_folder(root, slug)
+            sizes = {name: api.measure(work / name, seen=seen, until=until) for name in api.find(work, names)[0]}
+            rest = api.measure(work, seen=seen, without=[str(work / name) for name in sizes], until=until)
+        except (api.Keep, OSError):
+            return {"size": None, "caches": [], "size_complete": False}
+        every = [rest, *sizes.values()]
+        return {"size": sum(found.size for found in every), "caches": [{"path": name, "size": found.size} for name, found in sizes.items()],
+                "size_complete": all(found.complete for found in every)}
+    with ThreadPoolExecutor(SIZES_AT_ONCE) as pool:
+        return dict(zip(slugs, pool.map(one, slugs)))
+
+
+def last_work(work: Path) -> float:
+    """When the branch or the index of a copy last moved."""
+    with suppress(OSError, ValueError):
+        home = git_out(work, "rev-parse", "--absolute-git-dir").rstrip("\n")
+        return max(os.stat(path).st_mtime for path in (f"{home}/logs/HEAD", f"{home}/index") if os.path.exists(path))
+    return 0.0
+
+
+def check_rest(root: Path, slug: str) -> None:
+    """Raise Keep unless nobody works in this copy. What cannot be read counts as somebody."""
+    api = disk()
+    try:
+        busy = slug in devs_by_copy(root)
+    except (RuntimeError, OSError, KeyError):
+        raise api.Keep("Director cannot tell whether a dev runs there") from None
+    if busy:
+        raise api.Keep("a dev runs there")
+    try:
+        mine = [t for t in ticket_rows(str(root)) if t.get("dev") == slug]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        raise api.Keep("Director cannot read the tickets") from None
+    for item in mine:
+        if item.get("paused_at"):
+            raise api.Keep(f"{item['id']} is paused")
+        if item.get("activity"):
+            raise api.Keep(f"the lead is at work on {item['id']}")
+    api.check_programs(root / ".director/worktrees" / slug)
+
+
+@contextmanager
+def at_rest(root: Path, slug: str) -> Iterator[None]:
+    """No dev of the project starts, and no give or land touches this copy, while a cache moves."""
+    lock = task_home(root) / f"{slug}.lock"
+    with number_lock(str(root)):
+        check_rest(root, slug)
+        try:
+            with only_one(lock, "") if lock.exists() else nullcontext():
+                yield
+        except NotReady:
+            raise disk().Keep("a command works on it") from None
+
+
+def shown(path: str) -> str:
+    """The name of a folder on one line. A disk can hold names that no terminal can print."""
+    return " ".join(printable_text(path).split()).encode("utf-8", "replace").decode()
+
+
+def tell_ticket(root: Path, slug: str, caches: list[dict]) -> None:
+    done = " and ".join(f"{shown(row['path'])} ({disk().said(row['size'])})" for row in caches)
+    try:
+        for item in ticket_rows(str(root)):
+            if item.get("dev") == slug:
+                ticket(str(root), "comment", item["id"], f"To free disk space, Director emptied {done} in this copy. "
+                                                         "The code was not touched. The next build makes it again and takes longer.")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
+        log.warning("The ticket of %s could not say that its caches were emptied: %s", slug, exc)
+
+
+def empty_copy(root: Path, slug: str, names: list[str], data: dict, enough: Callable[[], bool]) -> None:
+    """The caches of one copy, until there is enough room. What stays is in data["kept"], with the reason."""
+    api, kept, done = disk(), [], []
+    try:
+        work = copy_folder(root, slug)
+        check_rest(root, slug)
+        if not data["dry_run"]:
+            api.finish(work, kept)
+        caches, others = api.find(work, names)
+        kept += others
+        for name in caches:
+            if enough():
+                break
+            try:
+                size = api.look(work, name).size if data["dry_run"] else api.empty(work, name, lambda: at_rest(root, slug))
+                done.append({"slug": slug, "path": name, "size": size})
+                data["cleaned"].append(done[-1])
+            except api.Keep as exc:
+                kept.append((name, str(exc)))
+    except api.Keep as exc:
+        kept.append(("", str(exc)))
+    finally:
+        data["kept"] += [{"slug": slug, "path": name, "reason": reason} for name, reason in kept]
+        if done and not data["dry_run"]:
+            tell_ticket(root, slug, done)
+
+
+def short_of_room(root: Path, data: dict, names: list[str]) -> str:
+    """One sentence: what is free, and what takes the most room."""
+    said = disk().said
+    line = f"Only {said(data['free'])} free, under the limit of {said(data['limit'])}: "
+    sizes = {slug: row for slug, row in copy_sizes(root, list(copies(root)), names, time.monotonic() + SIZES_S).items() if row["size"]}
+    total, complete = sum(row["size"] for row in sizes.values()), all(row["size_complete"] for row in sizes.values())
+    if complete and total < data["limit"] - data["free"]:
+        return line + (f"the copies of this project take only {said(total)}, so the room is taken elsewhere on this computer." if sizes else
+                       "this project has no copy, so the room is taken elsewhere on this computer.")
+    slug = max(sizes, key=lambda slug: sizes[slug]["size"], default="")
+    if not slug:
+        return line + "Director could not measure the copies of this project."
+    return line + f"the copy {slug} takes the most room in this project, {'' if sizes[slug]['size_complete'] else 'at least '}{said(sizes[slug]['size'])}."
+
+
+def tell_screen(root: Path, text: str) -> None:
+    """.director/disk.json is the notice of the bar. `at` stays the same as long as the disk is short: the same trouble is shown once."""
+    path = root / ".director/disk.json"
+    if not text:
+        with suppress(OSError):
+            path.unlink()
+        return
+    before = _read_json(path).get("at")
+    now = int(time.time() * 1000)
+    with suppress(OSError, ValueError), ticket_folder(root / ".director") as folder:
+        folder.write("disk.json", json.dumps({"at": before if type(before) is int else now, "checked": now, "text": text}) + "\n")
+
+
+def make_room(root: Path, slugs: list[str], dry_run: bool = False, spare: Iterable[str] = ()) -> dict:
+    """Empty the caches of copies at rest, the oldest work first, until the disk has the room the user wants.
+
+    slugs: only these, and whatever the free space. spare: the copies of the dev that starts."""
+    api = disk()
+    place = root / ".director/worktrees"
+    place = place if place.is_dir() else root
+    limit = api.keep_free(SETTINGS_DIR)
+    data = {"free": api.free(place), "limit": limit, "dry_run": dry_run, "cleaned": [], "kept": [], "short": ""}
+    if not slugs and data["free"] >= limit:
+        if not dry_run:
+            tell_screen(root, "")
+        return data
+    names = cache_names(root)
+
+    def enough():
+        room = api.free(place) + (sum(row["size"] for row in data["cleaned"]) if dry_run else 0)
+        return not slugs and room >= limit
+    SETTINGS_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with only_one(SETTINGS_DIR / "disk.lock", "Another cleaning is at work."):
+        for slug in slugs or sorted(set(copies(root)) - set(spare), key=lambda slug: last_work(root / ".director/worktrees" / slug)):
+            if enough():
+                break
+            empty_copy(root, slug, names, data, enough)
+        data["free"] = api.free(place)
+        if data["free"] < limit and not dry_run:
+            data["short"] = short_of_room(root, data, names)
+    if not dry_run:
+        tell_screen(root, data["short"])
+    return data
+
+
+def room_lines(data: dict) -> list[str]:
+    said, verb = disk().said, "Would empty" if data["dry_run"] else "Emptied"
+    lines = [f"{verb} {shown(row['path'])} in {row['slug']}: {said(row['size'])}." for row in data["cleaned"]]
+    if data["cleaned"] and not data["dry_run"]:
+        lines.append("No code was touched. The next build there makes them again.")
+    return lines
+
+
+def room_to_start(root: str, name: str, cwd: str) -> None:
+    """Before a dev starts. Whatever happens here, the dev starts."""
+    try:
+        home = Path(root) / ".director/worktrees"
+        data = make_room(Path(root), [], spare=[name, *(Path(cwd).relative_to(home).parts[:1] if Path(cwd).is_relative_to(home) else ())])
+        for line in filter(None, [*room_lines(data), data["short"]]):
+            log.info("%s", line)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        log.warning("Director could not make room on the disk: %s", exc)
+
+
+def clean_copies(root: Path, names: list[str], dry_run: bool) -> dict:
+    slugs = list(dict.fromkeys(ticket_api().validate_slug(name) for name in names))
+    unknown = next((slug for slug in slugs if slug not in copies(root)), "")
+    if unknown:
+        raise ValueError(f"No copy named {unknown}. See director-dev worktree ls.")
+    return make_room(root, slugs, dry_run)
+
+
+def print_room(data: dict) -> None:
+    said = disk().said
+    for line in room_lines(data):
+        print(line)
+    for row in data["kept"]:
+        print(f"Kept {shown(row['path']) + ' in ' if row['path'] else ''}{row['slug']}: {printable_text(row['reason'])}.")
+    if data["short"]:
+        print(data["short"])
+    elif not data["limit"]:
+        print(f"{said(data['free'])} free. Cleaning is off in Settings > Disk: name a copy to empty its caches anyway.")
+    else:
+        print(f"{said(data['free'])} free. The limit is {said(data['limit'])}."
+              + ("" if data["cleaned"] or data["kept"] else " Nothing to do: name a copy to empty its caches anyway."))
+
+
 def print_copies(rows: list[dict]) -> None:
+    said = disk().said if any("size" in row for row in rows) else None
     for row in rows:
         changes = "folder missing" if row["changes"] is None else f"{row['changes']} uncommitted" if row["changes"] else "clean"
         work = "base missing" if row["commits"] is None else (
             f"{row['commits']} not in {row['base']}" if row["commits"] else f"all in {row['base']}")
-        print(row["slug"], f"dev {row['dev']}", changes, work, row["branch"] or "detached", row["path"], sep="\t")
+        sizes = []
+        if "size" in row:
+            sizes = ["size unknown"] if row["size"] is None else [("" if row["size_complete"] else "at least ") + said(row["size"]),
+                                                                  said(sum(cache["size"] for cache in row["caches"])) + " in caches"]
+        print(row["slug"], f"dev {row['dev']}", changes, work, *sizes, row["branch"] or "detached", row["path"], sep="\t")
 
 
 def worktree_command(args: argparse.Namespace) -> int:
@@ -3142,8 +3384,13 @@ def worktree_command(args: argparse.Namespace) -> int:
         print(f"Removed the copy {data['path']}" + (f" and the branch {data['removed']}" if data["removed"] else "")
               + (f". The branch {data['kept']} stays" if data["kept"] else "") + ".")
         return 0
+    elif args.action == "clean":
+        show, data = print_room, clean_copies(root, args.names, args.dry_run)
     else:
         show, data = print_copies, worktree_rows(root)
+        if args.size:
+            sizes = copy_sizes(root, [row["slug"] for row in data], cache_names(root))
+            data = [{**row, **sizes[row["slug"]]} for row in data]
     if args.json:
         print(json.dumps(data))
     else:
@@ -3163,7 +3410,13 @@ def worktree_parser(sub) -> None:
     remove.add_argument("--into", default="", metavar="REF",
                         help="another branch that has the work. The copy's own branch: keep it")
     remove.add_argument("--force", action="store_true", help="lose uncommitted changes and unmerged commits")
-    for p in (add, actions.add_parser("ls", description="List the copies and their state.")):
+    clean = actions.add_parser("clean", description="Delete the build caches of copies where nothing runs, never their code. "
+                               "Without a name: only until the disk has the free space chosen in Settings > Disk.")
+    clean.add_argument("names", nargs="*", metavar="slug", help="empty these, whatever the free space")
+    clean.add_argument("--dry-run", action="store_true", help="say what would go, and delete nothing")
+    ls = actions.add_parser("ls", description="List the copies and their state.")
+    ls.add_argument("--size", action="store_true", help="also measure each copy and its caches. This can take a minute")
+    for p in (add, ls, clean):
         p.add_argument("--json", action="store_true")
 
 
@@ -3750,6 +4003,7 @@ def start(name: str, cwd: str, task: str = "", effort: str | None = None, model:
                 devs = []  # a preview outside Herdr still works
             spec = spread_spec(name, cwd, root, mode, options, devs, crew)
         return preview(run_args(name, cwd, spec, task, root, member=choice.id))
+    room_to_start(root, name, cwd)
     with number_lock(root):
         # Picked under the slot lock, so the next start counts this dev. All projects share a plan.
         devs = list_devs() if options else None

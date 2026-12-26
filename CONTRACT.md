@@ -128,6 +128,7 @@ once and alone: it merges that field into the current project, keeps unknown key
                 },
                 "lead_as_dev": true,
                 "spread_load": false,
+                "caches": ["build", "web/.next"],
                 "multi_account": { "enabled": true, "ack_at": "2026-12-17T13:20:00Z" } }
     }
   }
@@ -1690,9 +1691,41 @@ reason on stderr, 2 for a wrong option. Outside Git and beside a bare repository
 - Then removes the copy and its branch. `--into` naming that same branch keeps it. Another branch checked out in the copy is
   kept too. Never removes the run folder.
 
-`director-dev worktree ls [--json]` prints one line per copy: slug, state of its dev, uncommitted files, commits its base does not
+`director-dev worktree ls [--size] [--json]` prints one line per copy: slug, state of its dev, uncommitted files, commits its base does not
 have, branch and path. JSON fields: `slug`, `path`, `branch`, `base`, `dev` (`none`, `unknown` or a dev state), `changes`
 (null when the folder is missing) and `commits` (null when the base is gone).
+
+`--size` measures each copy, three at a time, and adds two columns before the branch: the whole copy and its caches. This can take a minute. JSON fields: `size` in
+bytes (null when it could not be measured), `caches` (`[{path, size}]`) and `size_complete` (false when a folder could not be read). A file with several names counts
+once for each copy. Links are not followed and other disks are not entered. Without `--size`, nothing is measured and the output is as before.
+
+### Free space: `director-dev worktree clean`
+
+`director-dev worktree clean [SLUG...] [--dry-run] [--json]` deletes the build caches of copies at rest, never code. Without a slug it does something only when the disk
+that holds the copies has less free space than the limit, takes the copy whose branch or index moved longest ago first, and stops once there is enough. With slugs, it
+empties these copies whatever the free space. `start`, `run` and `give` do the same without a slug before a new dev starts, and leave out the copy of that dev.
+
+**The limit** is for the whole computer: `data/director/disk.json`, `{"version": 1, "keep_free_gb": 20}`, written by **Settings → Disk → Keep free**. Without the file it is
+20. 0 turns the cleaning off, except for the copies you name. 1 GB is 1,000,000,000 bytes. If this file or `state.json` cannot be read, nothing is deleted.
+
+**A cache** is a folder of `.director/worktrees/<slug>/` that meets all of these. In doubt it stays, and the answer says why:
+
+- Git ignores the folder itself and all it holds, and neither the index nor HEAD has a file in it.
+- It has a valid [CACHEDIR.TAG](https://bford.info/cachedir/), as Cargo's `target/` does, or `state.json` → `projects[<root>].dev.caches` names it. That list has paths in the
+  project, such as `["build", "web/.next"]`, without wildcards. `..`, an absolute path, `.git` and `.director` are refused. `node_modules` and a Python environment (`pyvenv.cfg`) need the list, even with a tag.
+- No part of its path is a link. It holds no Git repository, no other disk and no folder that the user cannot read or change.
+- Nothing was written in it in the last 15 minutes, and no `.cargo-lock` in it is held.
+
+**A copy at rest** has no live dev, no open ticket that is paused or has an `activity`, no other command of Director at work on it, and no program of this user whose folder is in it. When Herdr,
+the tickets or the system do not answer, the copy is left alone. Programs of other users are not seen.
+
+**Deleting.** The folder is first moved to `.director/cleaning/<its path, quoted>/moved` in the same copy, under the lock that a dev start takes. Then everything is checked again: it goes back if something changed, else it is
+renamed to `delete` and deleted. A cleaning that was stopped is undone (`moved`) or finished (`delete`) by the next one that comes to this copy. One cleaning runs at a time on the computer (`data/director/disk.lock`).
+
+**What it says.** One line for each cache and for each thing left alone, and a comment on the open tickets of the copy. JSON: `free`, `limit` (bytes), `dry_run`, `cleaned` (`[{slug, path, size}]`), `kept`
+(`[{slug, path, reason}]`, `path` empty for a whole copy) and `short`: one sentence with the free space and what takes the most room, empty when there is enough. Copies are measured for 5 seconds at most
+for it. A new dev starts all the same: `start`, `run` and `give` print it on stderr. The sentence is also in `.director/disk.json`, `{at, checked, text}`, until there is room. The bar reads it every 10 seconds, shows
+it once for each `at`, and not when `checked` is more than 10 minutes old. Exit 0 when done, also when everything was left alone, 1 when refused, 2 when another cleaning is at work.
 
 ## Give a task, land it: `director-dev give` and `director-dev land`
 
