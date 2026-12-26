@@ -25,7 +25,7 @@ Look in this order:
 ## Install and open
 
 **Director is not in New tab.**
-Search for `Director` in Herdr's command palette. If you added Director from Herdr's gallery, also clone the repository and run `./install.sh`: it adds the menu entry,
+Search for `Director` in Herdr's command palette. If you added Director from Herdr's gallery, also run [the line of the guide](getting-started.md#1-install): it adds the menu entry,
 the editor's shortcuts and the skills for Claude Code.
 
 **The installer says a tool is missing.**
@@ -139,13 +139,13 @@ Write the full path of mise in that step. `command -v mise` shows it. See [One t
 
 ## Still stuck
 
-These commands change nothing. Run them in your project, and in your Director clone for the last one:
+These commands change nothing. Run them in your project:
 
 ```bash
 director-dev ls              # the devs that are running
 director-dev engines         # the agents Director can use
 director-ticket list         # the tickets
-./install.sh --check         # is the clone complete?
+herdr-director doctor        # what is there and what is missing
 ```
 
 If the shell does not find `director-dev`, use its full path: `~/.config/herdr-app/mods/director/bin/director-dev`.

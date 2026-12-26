@@ -21,7 +21,7 @@ import sys
 
 LIST = "docs/docs.json"
 SITE = "https://leok.dev/director/docs/"
-CODE = ("install.sh", "mods/director/", "migration/", "hooks/", "skill/")
+CODE = ("install.sh", "get.sh", "mods/director/", "migration/", "hooks/", "skill/")
 SETTINGS, MENU = "mods/director/settings.js", "mods/director/commands.js"
 SHOWN = 12  # problems, so the answer fits on one screen
 
@@ -93,7 +93,7 @@ def covers(globs, path):
 
 
 def is_code(path):
-    return path == "install.sh" or path.startswith(CODE[1:])
+    return path in CODE[:2] or path.startswith(CODE[2:])
 
 
 # ---------------------------------------------------------------- the list itself

@@ -3,7 +3,6 @@
 This guide takes you from nothing to a first finished ticket. After each step it says what you should see, and what to
 do if you see something else.
 
-- [Before you start](#before-you-start)
 - [1. Install](#1-install)
 - [2. Open Director](#2-open-director)
 - [3. Choose your agents](#3-choose-your-agents)
@@ -12,34 +11,43 @@ do if you see something else.
 - [Stop for the day](#stop-for-the-day)
 - [What to try next](#what-to-try-next)
 
-## Before you start
+## 1. Install
 
-Run these commands in a terminal. Each one must print a version.
+You need a Mac with an Apple chip, or Linux. Open the app called **Terminal**, paste this line and press Enter:
 
 ```bash
-herdr-app --version
-hc --version
-git --version        # 2.31 or later
-python3 --version    # 3.9 or later
-claude --version     # or: codex --version
+curl -fsSL https://raw.githubusercontent.com/leo-kling/herdr-director/main/get.sh | sh
 ```
 
-- `herdr-app` and `hc` come with Herdr. If one is not found, install Herdr from [its download page](https://herdr.dev/download/), then open a new terminal.
-- One of [Claude Code](https://claude.com/claude-code) and the [Codex CLI](https://github.com/openai/codex) is enough. Open it once by itself to check that you are signed in.
-- You need macOS or Linux, with Bash. Herdr also runs on Windows, but Director does not. WSL may work: nobody has tested it.
+It first looks at what your computer has. Then it says what it will install and from where, and asks one question: type `y` and press Enter to go on.
+**Nothing is changed before you say yes.** It then installs what is missing:
 
-Director is free. The lead and each dev are separate sessions that use the plans you already have, so several devs reach a limit sooner than one
-agent. If you pay by use, with an API key for example, each session adds to your bill. [Usage limits](choosing-agents.md#usage-limits) says how to hold them back.
-
-Choose a project that is a Git repository, on this computer. Director does not work in Herdr's remote spaces.
-For a first try, take a project you know well, with your own work committed.
+- **Git and Python**, two tools that Director uses. On a Mac, a window from Apple opens: click **Install**, and wait until it has finished. On Linux, the line stops and
+  gives you the command to type.
+- **[Herdr](https://herdr.dev)**, the app where your agents run, with Herdr's own installer.
+- **Director**, in the folder `~/.local/share/herdr-director`. Keep this folder: updates go through it.
 
 > [!IMPORTANT]
 > **By default, agents run commands without asking and without a sandbox.** The lead, the agent you talk to, starts that way as soon as you open the
 > Director tab in step 2. You can only change it once the tab is open. Until your first request, the lead only reads its own instructions, so
 > [choose to be asked first](#to-be-asked-first) before you type one.
 
-## 1. Install
+**You should see** `Director … is installed`, then what to do next. It offers to open Herdr.
+
+If it stops, read its last line: it says why. Then paste the same line again. It goes on from where it was.
+
+**You have no coding agent yet?** That is fine. Director can [add one](choosing-agents.md#add-another-agent) from its settings once it is open. To be the lead,
+[Claude Code](https://claude.com/claude-code) and the [Codex CLI](https://github.com/openai/codex) are the two we tested: one is enough. Open it once by itself to check that you are signed in.
+Director can also set up [a model that runs on your computer](local-models.md), for small tasks. That model cannot lead.
+
+Director is free. The lead and each dev are separate sessions that use the plans you already have, so several devs reach a limit sooner than one
+agent. If you pay by use, with an API key for example, each session adds to your bill. [Usage limits](choosing-agents.md#usage-limits) says how to hold them back.
+
+### I already have Herdr
+
+Paste the same line. It sees your Herdr, leaves it as it is and only adds Director. If you have Director too, it updates it.
+
+To do it yourself, you need Herdr 0.1.21 or later, Git 2.31 or later and Python 3.9 or later. Then:
 
 ```bash
 git clone https://github.com/leo-kling/herdr-director.git
@@ -47,27 +55,31 @@ cd herdr-director
 ./install.sh
 ```
 
-**You should see** a list of the installed files, then this line:
+**You should see** a list of the installed files, then `Open it in Herdr: New tab -> Director`. Keep the `herdr-director` folder.
 
-```text
-Open it in Herdr: New tab -> Director (or search Director in the palette).
-```
-
-Keep the `herdr-director` folder. Updates and the uninstall go through it.
-
-**If you see something else:**
+### If you see something else
 
 | Message | What to do |
 | --- | --- |
+| `Director needs: git` or `python3` | On Linux, type the command it gives, then paste the line again. |
+| `Git … is too old` or `Python … is too old` | Update it, then paste the line again. |
+| `Herdr … is too old` | Open Herdr and update it, then paste the line again. |
+| `Herdr is not finished` or `was never opened` | Open Herdr once: it installs its last part. Then paste the line again. |
+| `Herdr needs a Mac with an Apple chip` | Herdr has no version for Macs with an Intel processor. |
+| `Director does not run on Windows` | Director runs on macOS and Linux only. WSL may work: nobody has tested it. |
+| `There is no terminal to ask you in` | Paste the line in a terminal. In a script, end it with `sh -s -- --yes`: it then asks nothing. |
 | `Nothing was changed. Missing:` | Install or update the tools it lists, then run `./install.sh` again. |
-| `these paths exist and were not installed by Director` | Look at the files it names. To move them to a backup folder and go on, run `./install.sh --backup`. |
-| `Optional: add … to your PATH` | Nothing to do. You need it only to run the `director-…` commands in your own terminal. |
-| `Auto-update is off` | Nothing to do. The bar tells you when there is a new version. |
-| `Codex CLI not found` or `Claude Code not found` | One of them is enough. You choose it in [step 3](#3-choose-your-agents). |
+| `these paths exist and were not installed by Director` | Look at the files it names. To move them to a backup folder and go on, run `./install.sh --backup` in the `herdr-director` folder. |
+| `Optional: add … to your PATH` | Nothing to do. You need it only to run Director's commands in your own terminal. |
+
+To see what is there and what is missing at any time, run `~/.local/bin/herdr-director doctor`. It changes nothing.
 
 ## 2. Open Director
 
 A space is Herdr's place for one project: it keeps a folder, its terminals and its agents together.
+
+Choose a project that is a Git repository, on this computer. Director does not work in Herdr's remote spaces.
+For a first try, take a project you know well, with your own work committed.
 
 1. In Herdr, click **+** beside **Spaces**, at the top left. A terminal opens. Type `cd` and the path of your project, such as `cd ~/code/acme-shop`, and press Enter.
    The space takes the name of the folder.

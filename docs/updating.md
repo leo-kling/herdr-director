@@ -30,9 +30,16 @@ The bar says why. The clone below is the `herdr-director` folder you installed f
 | `Update deferred` | A message is being sent, or an agent is busy. Wait a moment and click **Update** again. |
 | `Could not fetch updates` | Check your connection, and that `git fetch` works in the clone. |
 
+## If a package manager installed Director
+
+Then Director cannot update itself. When a version is out, the bar says **Director v… is out**. Click it, then **Copy the command**, and paste the command in a terminal.
+Then choose **Restart lead** in the project menu.
+
 ## Update by hand
 
-In the clone:
+Run `~/.local/bin/herdr-director update`. It does the same as the button.
+
+Or, in the clone:
 
 ```bash
 git pull --ff-only && ./install.sh
@@ -70,7 +77,8 @@ Then click the project's name in the bar and choose **Restart lead**. The bar of
 | `~/.config/herdr-app/mods/director/` | Director itself |
 | `~/.config/herdr-app/data/director/` | Your settings, conversations, backups and the list of installed files |
 | `~/.config/herdr-app/programs.json` and `keys.json` | The **New tab** entry and the editor's shortcuts |
-| `~/.local/bin/director-…` | The commands, for your own terminal. `--no-bin` leaves them out |
+| `~/.local/bin/herdr-director` and `director-…` | The commands, for your own terminal. `--no-bin` leaves them out |
+| `~/.local/share/herdr-director/` | The clone, if you installed with one line. Otherwise it is where you put it |
 | `~/.claude/skills/director/` and `director-issues/` | Two skills for Claude Code. They are linked into your other Claude accounts too |
 
 If you edited one of these files, the installer copies it to `data/director/backup/` before it replaces it.
@@ -91,17 +99,20 @@ Do this in order: after step 3, the commands of step 2 are gone.
 
    `remove` keeps the data of your workflows in Docker. Add `--data-too` to delete it for good. If you use an n8n of your own, turn the workflows off there.
    If you installed with `--no-bin`, these commands are in `~/.config/herdr-app/mods/director/bin/`.
-3. In the clone, run:
+3. Run:
 
    ```bash
-   ./install.sh --uninstall
+   ~/.local/bin/herdr-director uninstall
    ```
+
+   With `--no-bin`, run `./install.sh --uninstall` in the clone.
 
 It removes the files it installed, the **New tab** entry, the shortcuts and what opens Director with each project. **These stay:**
 
 - Your settings and backups, in `~/.config/herdr-app/data/director/`. Agents you added are there too, in `acp/bin/` and
   `acp/npm/`, with the Node.js and mise that Director installed for them, in `runtimes/`. They can be large.
 - n8n and the secrets of your connections, if you skipped step 2. n8n keeps running, with its workflows.
+- The clone, and Herdr. You can delete the clone. If a package manager installed Director, use it to remove the package.
 - Installed files that you edited.
 - A small cache, in `~/.cache/director/`.
 - In each project: the `.director/` folder, with its tickets and the devs' copies, and the `director/…` branches.

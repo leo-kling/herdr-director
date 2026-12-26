@@ -23,8 +23,9 @@ def main():
     commands = {"mods/director/bin/director-" + name for name in baseline["commands"]}
     # Commands added after the migration baseline.
     commands.update("mods/director/bin/director-" + name for name in ("issue", "github", "team", "agents", "acp", "chat", "connect", "workflow", "local"))
+    commands.add("mods/director/bin/herdr-director")
     require({p for p in index if p.startswith("mods/director/bin/")} == commands, "unexpected tool inventory")
-    for path in commands | {"install.sh", "scripts/ui-sandbox", "scripts/release", "scripts/check-release", "scripts/check-docs", "scripts/check-push",
+    for path in commands | {"install.sh", "get.sh", "scripts/ui-sandbox", "scripts/release", "scripts/check-release", "scripts/check-docs", "scripts/check-push",
                             "hooks/auto-update", "hooks/commit-msg-docs", "hooks/pre-push"}:
         require(index.get(path) == "100755", f"missing regular executable {path}")
     for path in ("skill/director/SKILL.md", "skill/director-issues/SKILL.md",

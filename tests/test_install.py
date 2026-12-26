@@ -562,7 +562,7 @@ def test_engine_advice_and_opening_instructions(clone, engines, advice):
     result = c.install(PATH=str(c.home))
     assert result.stdout.splitlines()[-1] == "Open it in Herdr: New tab -> Director (or search Director in the palette)."
     if not engines:
-        assert "Warning: neither Claude Code nor the Codex CLI" in result.stderr and advice in result.stderr
+        assert "Neither Claude Code nor the Codex CLI" in result.stdout and advice in result.stdout
     else:
         assert not result.stderr
         if advice:
@@ -641,7 +641,7 @@ def test_no_bin(clone):
     assert not any(c.tools.iterdir())
     assert manifest(c)["options"] == {"bin": False}
     assert (c.app / "mods/director/bin/director-dev").is_file()
-    assert all(p.name.startswith("director-") for p in (c.app / "mods/director/bin").iterdir() if p.is_file())
+    assert all("director" in p.name for p in (c.app / "mods/director/bin").iterdir() if p.is_file())
 
 
 def test_overlapping_destination_is_refused(clone):
@@ -876,8 +876,8 @@ def test_uninstall_keeps_a_changed_menu_entry(clone):
     assert "left in place" in result.stdout
 
 
-TOOLS = ("accounts", "acp", "agents", "chat", "connect", "dev", "github", "issue", "local", "open", "restart-lead", "status",
-         "statusline", "team", "ticket", "update", "watch", "workflow")
+TOOLS = ("herdr-director", *("director-" + name for name in (
+    "accounts", "acp", "agents", "chat", "connect", "dev", "github", "issue", "local", "open", "restart-lead", "status", "statusline", "team", "ticket", "update", "watch", "workflow")))
 
 
 @pytest.mark.parametrize("flags", [[], ["--link"]])
@@ -891,9 +891,9 @@ def test_director_commands_install_rerun_and_remove(clone, flags):
     assert manifest(c)["files"] == first
     paths = {e["path"] for e in first}
     for directory in (c.tools, c.app / "mods/director/bin"):
-        assert {p.name for p in directory.iterdir() if p.is_file()} == {"director-" + cmd for cmd in TOOLS}
+        assert {p.name for p in directory.iterdir() if p.is_file()} == set(TOOLS)
         for cmd in TOOLS:
-            tool = directory / ("director-" + cmd)
+            tool = directory / cmd
             assert os.access(tool, os.X_OK)
             assert tool.read_bytes() == (c.repo / "mods/director/bin" / tool.name).read_bytes()
             assert str(c.tools / tool.name) in paths
@@ -1216,7 +1216,7 @@ def test_rollback_verifies_both_copies_before_publishing(clone):
 
 def change_every_tool(c):
     c.git("checkout", "-q", "next")
-    for tool in (c.repo / "mods/director/bin").glob("director-*"):
+    for tool in (c.repo / "mods/director/bin").glob("*director*"):
         tool.write_text(tool.read_text() + "\n# next release\n")
     c.git("commit", "-qam", "change every tool")
 
@@ -1268,7 +1268,7 @@ def test_killed_update_is_finished_by_the_next_install(clone, point):
     result = c.install()
     assert "skipped" not in result.stderr
     assert {p: v for p, v in payload(c).items() if p.parent == c.tools} == {
-        c.tools / p.name: p.read_bytes() for p in (c.repo / "mods/director/bin").glob("director-*")}
+        c.tools / p.name: p.read_bytes() for p in (c.repo / "mods/director/bin").glob("*director*")}
     assert (c.skills / "director/LEAD.md").read_text() == "new lead"
     assert not leftovers(c)
     # The previous copy is complete, never a mix of both releases.
@@ -1335,7 +1335,7 @@ def test_uninstall_and_rollback_after_a_killed_update(clone, action):
     change_every_tool(c)
     c.install()
     (c.repo / "mods/director/main.js").write_text("// third")
-    for tool in (c.repo / "mods/director/bin").glob("director-*"):
+    for tool in (c.repo / "mods/director/bin").glob("*director*"):
         tool.write_text(tool.read_text() + "\n# third release\n")
     c.git("commit", "-qam", "third")
     interrupt(c, "SIGKILL", 6)
@@ -1594,7 +1594,7 @@ def test_old_attempt_never_takes_a_command_after_no_bin(clone):
     saved = c.home / "saved"
     shutil.copytree(attempt, saved, symlinks=True)
     c.install("--no-bin")
-    assert not list(c.tools.glob("director-*"))
+    assert not list(c.tools.glob("*director*"))
     shutil.copytree(saved, attempt, symlinks=True)  # an earlier installer kept it after a failure
     mine = c.tools / "director-dev"
     shutil.copy2(c.repo / "mods/director/bin/director-dev", mine)
@@ -1608,16 +1608,16 @@ def test_killed_return_of_the_commands_is_finished_or_undone(clone, flags):
     c = clone
     c.install("--no-bin")
     interrupt(c, "SIGKILL", 6)
-    assert list(c.tools.glob("director-*"))
+    assert list(c.tools.glob("*director*"))
     assert "skipped" not in c.install(*flags).stderr
-    assert bool(list(c.tools.glob("director-*"))) is not bool(flags) and not leftovers(c)
+    assert bool(list(c.tools.glob("*director*"))) is not bool(flags) and not leftovers(c)
 
 
 def test_commands_are_announced_only_if_one_was_added(clone):
     c = clone
     c.install("--no-bin")
     c.tools.mkdir(exist_ok=True)
-    tools = [c.tools / p.name for p in (c.repo / "mods/director/bin").glob("director-*")]
+    tools = [c.tools / p.name for p in (c.repo / "mods/director/bin").glob("*director*")]
     for tool in tools:
         tool.write_text("mine")
     assert "commands were added" not in c.install().stdout

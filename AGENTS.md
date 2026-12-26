@@ -13,19 +13,18 @@ You do not change this repository. Use these sources, not your memory:
 **Tell the user this before you install:** by default, the agents that Director starts run commands without asking and without a sandbox.
 [To be asked first](docs/getting-started.md#to-be-asked-first) says how to change it. Wait for their yes.
 
-1. Check what is there: `herdr-app --version`, `hc --version`, `git --version` (2.31 or later), `python3 --version` (3.9 or later), and `claude --version` or `codex --version`.
-   macOS or Linux only. If something is missing, say so and let the user install it.
-2. Run this. Skip the first two lines if you are already in the clone:
+1. macOS with an Apple chip, or Linux. Run this. It looks at what is there, installs Herdr if it is missing, then Director. Without `--yes` it asks its question in a terminal,
+   which you may not have:
 
    ```bash
-   git clone https://github.com/leo-kling/herdr-director.git
-   cd herdr-director
-   ./install.sh
+   curl -fsSL https://raw.githubusercontent.com/leo-kling/herdr-director/main/get.sh | sh -s -- --yes
    ```
 
-3. It worked if the output says `Open it in Herdr: New tab -> Director`. If it stops, nothing was changed: read its message, then
-   [the table of messages](docs/getting-started.md#1-install). Do not add `--backup` without asking: it moves the user's files.
-4. Tell the user to keep the folder, open a space on their project in Herdr, choose **New tab → Director**, and read
+2. If it stops, its last line says why. A missing tool on Linux needs `sudo`: give the user the command it prints. The other messages are in
+   [the table](docs/getting-started.md#if-you-see-something-else). The same line goes on from where it was.
+3. It worked if it says `Director … is installed`. `~/.local/bin/herdr-director doctor` says what is there and what is missing.
+   Do not run `./install.sh --backup` without asking: it moves the user's files.
+4. Tell the user to keep the folder `~/.local/share/herdr-director`, open a space on their project in Herdr, choose **New tab → Director**, and read
    [step 3](docs/getting-started.md#3-choose-your-agents) if they have only one of Claude Code and Codex.
 
 To update or uninstall: [docs/updating.md](docs/updating.md).

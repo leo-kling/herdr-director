@@ -54,6 +54,18 @@ done
 # Absolute destinations: they are recorded in the manifest and the hook state.
 for var in herdr bin skills; do [[ ${!var} = /* ]] || printf -v "$var" '%s/%s' "$PWD" "${!var}"; done
 
+# A package (brew, mise, dnf) is not a clone. PACKAGED holds the command that updates it: CONTRACT.md, "Director from a package".
+package=
+if [[ ! -e $here/.git && -f $here/PACKAGED ]]; then
+  IFS= read -r package < "$here/PACKAGED" || true
+  if [[ $mode = --link || $hooks = yes ]]; then
+    echo "Nothing was changed: --link and --hooks need a clone, and $here is a package." >&2
+    exit 1
+  fi
+  [[ -n $package && ${#package} -le 200 && $package != *[[:cntrl:]]* ]] || { echo "Nothing was changed: $here/PACKAGED must hold one command." >&2; exit 1; }
+  package="$package && herdr-director setup"
+fi
+
 # Everything needed is checked before anything is changed.
 missing=()
 need() { command -v "$1" >/dev/null 2>&1 || missing+=("$1: $2"); }
@@ -107,8 +119,8 @@ fi
 
 if [[ $action = install || $action = check ]]; then
   herdr-app check "$here/mods/director"
-  for cmd in accounts acp agents chat connect dev github issue local open restart-lead status statusline team ticket update watch workflow; do
-    tool="$here/mods/director/bin/director-$cmd"
+  for cmd in director-{accounts,acp,agents,chat,connect,dev,github,issue,local,open,restart-lead,status,statusline,team,ticket,update,watch,workflow} herdr-director; do
+    tool="$here/mods/director/bin/$cmd"
     [[ -f $tool && -r $tool && ! -L $tool ]] || { echo "Missing, linked or unreadable tool: $tool" >&2; exit 1; }
   done
   for doc in skill/{director,director-issues}/SKILL.md mods/director/lead/{LEAD,AWAY,BRANCHES,CI,DEVS,INVESTIGATIONS,ISSUES,TEAM,WORKFLOWS}.md; do
@@ -116,14 +128,14 @@ if [[ $action = install || $action = check ]]; then
     [[ -f $path && -r $path && ! -L $path ]] || { echo "Missing, linked or unreadable file: $path" >&2; exit 1; }
   done
   [ "$action" = check ] && exit 0
-  chmod +x "$here"/mods/director/bin/director-*
+  for tool in "$here"/mods/director/bin/*director*; do [[ -x $tool ]] || chmod +x "$tool"; done
 fi
 
 # Older updaters pass only --link / --no-bin. Keep explicit overrides for manual moves.
 if [[ $action = install && -f $herdr/data/director/install.json ]]; then
   {
     IFS= read -r -d '' saved_bin && IFS= read -r -d '' saved_skills || exit 1
-  } < <(python3 -I - "$herdr/data/director/install.json" <<'PY'
+  } < <(python3 -IB - "$herdr/data/director/install.json" <<'PY'
 import json, os, sys
 from pathlib import Path
 try:
@@ -153,11 +165,12 @@ fi
 
 # Files and JSON entries, planned in full (ownership, collisions, JSON validity) before the first change.
 # -I: the folder the user is in may hold a json.py or shutil.py of its own.
-python3 -I - "$action" "$here" "$herdr" "$bin" "$skills" "$mode" "$tools" "$backup" <<'PY'
+# -B: a package's folder gets no __pycache__.
+python3 -IB - "$action" "$here" "$herdr" "$bin" "$skills" "$mode" "$tools" "$backup" "$package" <<'PY'
 import ctypes, errno, fcntl, hashlib, json, os, re, runpy, shutil, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 
-action, here, herdr, bindir, skills, mode, tools, backup = sys.argv[1:9]
+action, here, herdr, bindir, skills, mode, tools, backup, package = sys.argv[1:10]
 here, herdr, bindir, skills = Path(here), Path(herdr), Path(bindir), Path(skills)
 data = herdr / "data/director"
 manifest = data / "install.json"
@@ -281,6 +294,9 @@ def copy_payload(src, dest, *, clean=False):
         shutil.copytree(src, dest, symlinks=True, ignore=ignore)
     else:
         shutil.copy2(src, dest, follow_symlinks=False)
+    for path in [dest, *(dest.rglob("*") if dest.is_dir() and not dest.is_symlink() else ())]:
+        if not path.is_symlink() and not path.stat().st_mode & 0o200:  # a package's files may be read-only
+            path.chmod(path.stat().st_mode | 0o200)
 
 
 def exchange(a, b):
@@ -495,7 +511,8 @@ if action == "install":
     targets.append(("mods/director", herdr / "mods/director", mod))
     targets.append(("data/director/migration", data / "migration", here / "migration"))
     if tools == "yes":
-        for tool in sorted((mod / "bin").glob("director-*")):
+        # herdr-director comes with a package, on the PATH: a copy here would hide its next version.
+        for tool in sorted((mod / "bin").glob("director-*")) + ([] if package else [mod / "bin/herdr-director"]):
             targets.append((f"bin/{tool.name}", bindir / tool.name, tool))
     targets.append(("data/director/lead", data / "lead", mod / "lead"))
 
@@ -554,7 +571,7 @@ def wanted(src):
 plan, conflicts, observed = [], [], {}
 for label, dest, src in targets:
     rec = owned.get(str(dest))
-    if label.startswith("bin/director-") and os.path.lexists(dest) and (
+    if label.startswith("bin/") and os.path.lexists(dest) and (
             not rec or rec.get("label") != label or rec.get("fp") != fingerprint(dest)):
         print(f"  {dest} already exists or was edited: command skipped", file=sys.stderr)
         owned.pop(str(dest), None)
@@ -565,7 +582,7 @@ for label, dest, src in targets:
         # The mod is installed as one directory. A foreign command here would shadow the lead's PATH.
         previous = (rec or {}).get("fp", {}).get("files", {})
         for name, value in cur["files"].items():
-            if name.startswith("bin/director-") and previous.get(name) != value:
+            if name.startswith(("bin/director-", "bin/herdr-director")) and previous.get(name) != value:
                 if (src / name).is_file() and value == digest(src / name):
                     continue  # The same bundled command in a gallery copy.
                 fail(f"{dest / name} is unmanaged. Skipping this install to keep the mod intact.")
@@ -732,6 +749,8 @@ can_rollback = (action == "install" and not link and old and old.get("mode") == 
 
 
 def git(*args):
+    if not (here / ".git").exists():  # Git would answer for a checkout around this folder, such as Homebrew's
+        return ""
     try:
         r = subprocess.run(["git", "-C", str(here), *args], capture_output=True, text=True, timeout=5)
         return r.stdout.strip() if r.returncode == 0 else ""
@@ -792,9 +811,13 @@ def save():
     info["schema"] = 3
     if old and old.get("recovery"):
         info["recovery"] = old["recovery"]
+    if package:
+        info["package"] = package
     info["destinations"] = {"bin": str(bindir), "skills": str(skills)}
     if action == "rollback":
         info = {**old, **record["release"], "files": list(state.values())}
+        if "package" not in record["release"]:
+            info.pop("package", None)
         info.pop("rollback", None)
     elif can_rollback:
         if changes:
@@ -824,7 +847,7 @@ def prepare():
         changes.append(dict(label=label, path=str(dest), parent=str(dest.parent.resolve()),
                             before=observed[dest], after=want, entry=owned.get(str(dest))))
     release = {k: v for k, v in (old or {}).items() if k in (
-        "version", "commit", "commit_date", "source", "dirty", "mode", "installed_at", "options", "destinations")}
+        "version", "commit", "commit_date", "source", "dirty", "mode", "installed_at", "options", "destinations", "package")}
     # Written before anything moves: after a kill or a power cut, it proves which paths are Director's.
     write_atomic(transaction / "previous.json", json.dumps(dict(release=release, changes=changes, links=links)))
     for i, (label, dest, src, want, step) in enumerate(steps):
@@ -1108,7 +1131,7 @@ case "$hooks" in
         disable_hooks
         echo "  Auto-update is now opt-in and was turned off here: ./install.sh --hooks turns it back on."
       fi
-    else
+    elif [ -z "$package" ]; then
       echo "  Auto-update is off (./install.sh --hooks to reinstall on git pull)."
     fi ;;
 esac
@@ -1116,7 +1139,7 @@ if [ "$tools" = yes ]; then
   case ":$PATH:" in *":$bin:"*) ;; *) echo "Optional: add $bin to your PATH to run director-dev and the other tools from your shell." ;; esac
 fi
 if ! command -v codex >/dev/null && ! command -v claude >/dev/null; then
-  echo "Warning: neither Claude Code nor the Codex CLI was found. Install one and sign in to it. If it is Claude Code alone, open it in Settings -> Agents and click Use by default. If it is Codex alone, choose it in Settings -> Tech lead." >&2
+  echo "Neither Claude Code nor the Codex CLI was found. Install one and sign in to it, or add another agent in Settings -> Agents -> Add agent. If it is Claude Code alone, open it in Settings -> Agents and click Use by default. If it is Codex alone, choose it in Settings -> Tech lead."
 elif ! command -v codex >/dev/null; then
   echo "Codex CLI not found. Claude Code is enough: in Settings -> Agents, open Claude Code and click Use by default."
 elif ! command -v claude >/dev/null; then

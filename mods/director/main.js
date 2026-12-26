@@ -68,7 +68,7 @@ import { readProposal } from "./proposal.js";
 import { COVER_MAX, dropCover, endCover, holdKeyboard, launcherCover, loaderPane, startCover } from "./cover.js";
 import { followOffer } from "./offer.js";
 import { followStartup, initStartup } from "./startup.js";
-import { CHECK_SHOWN_MS, appKeys, askUpdate, leadRoles, releaseNotes, updateQuestion, updateResult } from "./commands.js";
+import { CHECK_SHOWN_MS, appKeys, askUpdate, leadRoles, releaseNotes, updateQuestion, updateResult, byHandDetail } from "./commands.js";
 const FEED = "Director";                     // feed pane name: "Director" or "Director · <task>"
 const OLD_HEAD = { lead: ["🧑‍💼 Tech Lead Dev", "🧑‍🦱 Tech Lead Dev"], feed: ["🧑‍💻 Dev Team", "Dev Team"] };
 // Panes of New tab launcher copies still open. A main copy born from one must never take that pane as its bar:
@@ -160,7 +160,7 @@ async function refreshInstall() {
   if (changed && info?.version && !updates.busy && updates.check?.current !== info.version) {
     // Drop an offer for the previous version. An open Changelog needs fresh notes on the next check.
     if (updates.releases || updates.loading) updates.releases = [];
-    updates.check = updates.latest = updates.result = updates.loading = null;
+    updates.check = updates.latest = updates.byHand = updates.result = updates.loading = null;
     nextUpdateCheck = 0;
   }
   installation = info;
@@ -195,14 +195,20 @@ function watchUpdates(view, cx) {
   redraw();
 }
 
+// latest: what the Update button installs. byHand: a newer version of a package, which only its own tool can install.
+function takeCheck(check) {
+  updates.check = check;
+  updates.latest = check?.available === true && !check.error ? check.latest : null;
+  updates.byHand = check?.command && !check.error ? { version: check.latest, command: check.command } : null;
+}
+
 async function checkUpdates(view) {
   const previous = updates.check;
   let check;
   try { check = await updateTool("check"); } catch {} // No bar warning for an unavailable update service.
   if (updates.busy || previous !== updates.check) return; // A click superseded this read.
-  updates.check = check;
-  updates.latest = check?.available === true && !check.error ? check.latest : null;
-  if (updates.latest) updates.result = null;
+  takeCheck(check);
+  if (updates.latest || updates.byHand) updates.result = null;
   redraw();
   // changelog may fetch origin. Reuse its notes while the CLI returns the same cached check.
   const fresh = check?.checked_at !== previous?.checked_at || check?.latest !== previous?.latest;
@@ -225,12 +231,11 @@ function checkNow(view, cx) {
     updates.checking = false;
     if (updates.busy) return redraw();
     if (check) {
-      updates.check = check;
-      updates.latest = check.available === true && !check.error ? check.latest : null;
+      takeCheck(check);
       error = check.error || null;
     }
     const at = Date.now();
-    const result = updates.latest ? null : error
+    const result = updates.latest || updates.byHand ? null : error
       ? { ok: false, at, tip: error.replace(/^director-update:\s*/, "") }
       : { ok: true, at, tip: `Checked ${clock(Number.isInteger(check?.checked_at) ? check.checked_at * 1000 : at)}` };
     updates.result = result;
@@ -315,10 +320,7 @@ function followUpdate(view, cx) {
     updates.view = null;
     updates.failed = !done;
     updates.notice = done ? `Updated to v${check.current}. Restart the lead to use it.` : "The update did not finish. Try again.";
-    if (check) {
-      updates.check = check;
-      updates.latest = check.available === true && !check.error ? check.latest : null;
-    }
+    if (check) takeCheck(check);
     if (done) updates.releases = null;
     redraw();
     if (done) await loadChangelog(view);
@@ -4091,6 +4093,8 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       const result = updateResult();
       if (result) return badge(t, result.ok ? "✓ Up to date" : "Check failed", result.ok ? t.working : t.danger)
         .id("director-check").tooltip(result.tip);
+      if (updates.byHand) return this.actionButton(t, "director-copy-update", `Copy the command for v${updates.byHand.version}`, byHandDetail(),
+        cx => cx.write_to_clipboard(updates.byHand.command), "ghost");
       return this.actionButton(t, "director-check", "Check for updates", "Check for updates", cx => checkNow(this, cx), "ghost").text_color(t.secondary);
     }
     return line(0).items_end().child(this.actionButton(t, "director-update", `Update to v${version}`, releaseNotes() || "Pull and reinstall Director",

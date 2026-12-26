@@ -88,6 +88,8 @@ export const AUTONOMY = "director-autonomy";
 
 // The answer to a check for updates shows for a few seconds. The notes are those of the versions not installed yet.
 export const CHECK_SHOWN_MS = 5000;
+// Director from a package: only the package's own tool can install the next version.
+export const byHandDetail = () => `Your package manager updates Director. Paste this in a terminal:\n${updates.byHand.command}`;
 export const updateResult = () => updates.result && Date.now() - updates.result.at < CHECK_SHOWN_MS ? updates.result : null;
 export const releaseNotes = () => (updates.releases || []).filter(r => r.new && r.entries.length)
   .map(r => [`v${r.version}`, ...r.entries.map(entry => `• ${entry}`)].join("\n")).join("\n\n");

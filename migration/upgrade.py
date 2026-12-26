@@ -19,7 +19,9 @@ HERE = Path(__file__).resolve().parent
 SOURCE = HERE.parent
 STAGED = HERE.name.startswith("retry-") and SOURCE.name == ".director-migration"
 UPDATER = HERE / "updater" if STAGED else SOURCE / "mods/director/bin/director-update"
-journal.owned(UPDATER)
+# A package can belong to root (dnf). Then nobody else can change it, and it is as safe as the user's own file.
+if STAGED or UPDATER.lstat().st_uid or UPDATER.is_symlink() or UPDATER.stat().st_mode & 0o022:
+    journal.owned(UPDATER)
 api = runpy.run_path(str(UPDATER))
 
 

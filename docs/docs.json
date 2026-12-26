@@ -10,7 +10,7 @@
     "getting-started": {
       "title": "Getting started",
       "summary": "Install Director and finish a first ticket.",
-      "covers": ["install.sh", "mods/director/mod.json", "mods/director/bin/director-open", "mods/director/main.js", "mods/director/settings.js", "mods/director/dialogs.js", "mods/director/startup.js", "mods/director/offer.js"]
+      "covers": ["get.sh", "install.sh", "mods/director/bin/herdr-director", "mods/director/mod.json", "mods/director/bin/director-open", "mods/director/main.js", "mods/director/settings.js", "mods/director/dialogs.js", "mods/director/startup.js", "mods/director/offer.js"]
     },
     "how-it-works": {
       "title": "How it works",
@@ -85,7 +85,7 @@
     "updating": {
       "title": "Updating",
       "summary": "Update, go back, uninstall.",
-      "covers": ["install.sh", "hooks/auto-update", "mods/director/main.js", "mods/director/settings.js", "mods/director/bin/director-update", "skill/**"]
+      "covers": ["install.sh", "mods/director/bin/herdr-director", "hooks/auto-update", "mods/director/main.js", "mods/director/settings.js", "mods/director/bin/director-update", "skill/**"]
     },
     "troubleshooting": {
       "title": "Troubleshooting",

@@ -1,0 +1,475 @@
+"""get.sh, herdr-director and Director from a package: a private home, stand-ins for Herdr and curl, no network."""
+import json
+import os
+import pty
+import select
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+REPOSITORY = "https://github.com/leo-kling/herdr-director.git"
+WARNING = "run commands without asking you, and without a sandbox"
+HERDR_APP = """case "$1" in
+  --version) echo "herdr-app ${HERDR_VERSION:-0.1.21}" ;;
+  check) test -f "$2/mod.json" ;;
+  "") echo opened >> "$HOME/opened" ;;
+esac"""
+
+
+def script(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\n" + body + "\n")
+    path.chmod(0o755)
+
+
+def tree(folder):
+    """Every path under it, with what it holds."""
+    return {str(p.relative_to(folder)): None if p.is_dir() else p.read_bytes() for p in folder.rglob("*")}
+
+
+@pytest.fixture(scope="session")
+def published(tmp_path_factory):
+    """The repository on GitHub: v1.0.0, v1.0.1, then a commit that no release has yet."""
+    seed = tmp_path_factory.mktemp("published") / "herdr-director"
+    seed.mkdir()
+    env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL="test@example.org",
+               GIT_COMMITTER_NAME="Test", GIT_COMMITTER_EMAIL="test@example.org")
+
+    def git(*args):
+        subprocess.run(["git", "-c", "maintenance.auto=false", *args], cwd=seed, env=env, capture_output=True, check=True)
+
+    git("init", "-q", "-b", "main")
+    for name in ("mods", "skill", "hooks", "migration"):
+        shutil.copytree(ROOT / name, seed / name, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
+    for name in ("install.sh", "get.sh", "LICENSE"):
+        shutil.copy2(ROOT / name, seed)
+    for version in ("1.0.0", "1.0.1"):
+        (seed / "VERSION").write_text(version + "\n")
+        (seed / "CHANGELOG.md").write_text(f"# Changelog\n\n## [{version}] - 2026-12-26\n\n- Something new\n")
+        git("add", ".")
+        git("commit", "-qm", version)
+        git("tag", "-a", "v" + version, "-m", version)
+    (seed / "not-released").write_text("")
+    git("add", ".")
+    git("commit", "-qm", "later")
+    return seed
+
+
+@pytest.fixture
+def computer(tmp_path, published):
+    home, tools = tmp_path / "home", tmp_path / "tools"
+    home.mkdir()
+    tools.mkdir()
+    (tools / "python3").symlink_to(sys.executable)
+    (tools / "git").symlink_to(shutil.which("git"))
+    script(tools / "uname", 'case "$1" in -s) echo "${SYSTEM:-Linux}" ;; -m) echo "${MACHINE:-x86_64}" ;; esac')
+    script(tools / "sysctl", "echo ${APPLE_CHIP:-0}")
+    script(tools / "sudo", 'echo "$@" >> "$HOME/sudo"')
+    # Herdr's own installer, as it leaves things.
+    script(tmp_path / "herdr-installer", f"""[ ! -e "$HOME/herdr-fails" ] || {{ echo 'herdr: download failed' >&2; exit 1; }}
+mkdir -p "$HOME/.local/bin"
+cp "{tmp_path}/herdr-app" "$HOME/.local/bin/herdr-app"
+printf '#!/bin/sh\\necho hc 0.1.23\\n' > "$HOME/.local/bin/hc"
+chmod +x "$HOME/.local/bin/hc" """)
+    script(tmp_path / "herdr-app", HERDR_APP)
+    script(tools / "curl", f"""echo "$@" >> "$HOME/downloads"
+[ ! -e "$HOME/offline" ] || exit 6
+[ "$1 $2 $3" = "-fsSL https://releases.herdr.dev/app/install.sh -o" ] && cp "{tmp_path}/herdr-installer" "$4" """)
+    settings = tmp_path / "gitconfig"
+    settings.write_text(f'[url "{published}"]\n\tinsteadOf = {REPOSITORY}\n')
+    env = dict(HOME=str(home), PATH=f"{tools}:/usr/bin:/bin", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(settings), TMPDIR=str(tmp_path),
+               DIRECTOR_TEST_APPLICATIONS=str(tmp_path / "Applications"), GIT_ALLOW_PROTOCOL="file")
+
+    def run(*command, stdin=None, **extra):
+        """Without a terminal at all."""
+        return subprocess.run(command, input=stdin, cwd=home, env={**env, **extra}, capture_output=True, text=True, start_new_session=True)
+
+    def talk(command, *answers, stdin=None, **extra):
+        """In a terminal, with something else on stdin, as after `curl |`. Each answer waits for a question."""
+        terminal, side = pty.openpty()
+        file = tmp_path / "stdin"
+        file.write_text(stdin or "")
+        owner = "import fcntl, os, sys, termios; fcntl.ioctl(1, termios.TIOCSCTTY, 0); os.execvp(sys.argv[1], sys.argv[1:])"
+        with file.open() as pipe:
+            child = subprocess.Popen([sys.executable, "-c", owner, *command], stdin=pipe, stdout=side, stderr=side, cwd=home,
+                                     env={**env, **extra}, start_new_session=True)
+        os.close(side)
+        said, asked, answers, end = "", 0, list(answers), time.monotonic() + 30
+        while time.monotonic() < end:
+            if not select.select([terminal], [], [], 0.2)[0]:
+                continue
+            try:
+                chunk = os.read(terminal, 65536)
+            except OSError:  # Linux says so when the other side is gone. macOS reads nothing.
+                break
+            if not chunk:
+                break
+            said += chunk.decode(errors="replace")
+            question = said[asked:].rstrip()
+            if question.endswith(("[y/N]", "press Enter here.")):
+                asked = len(said)
+                # The last question is only asked where there is a desktop.
+                os.write(terminal, (answers.pop(0) if answers and "Open Herdr now?" not in question else "n").encode() + b"\n")
+        else:
+            child.kill()
+        code = child.wait()
+        os.close(terminal)
+        assert not answers, said
+        return SimpleNamespace(returncode=code, said=said.replace("\r\n", "\n"))
+
+    text = (ROOT / "get.sh").read_text()
+
+    def get(*answers, flags=(), **extra):
+        """The line of the guide: the script comes on stdin."""
+        file = tmp_path / "piped.sh"
+        file.write_text(text)
+        if answers:
+            return talk(["sh", "-c", f'cat "{file}" | sh -s -- "$@"', "sh", *flags], *answers, **extra)
+        done = run("sh", "-s", "--", *flags, stdin=text, **extra)
+        return SimpleNamespace(returncode=done.returncode, said=done.stdout + done.stderr)
+
+    app = home / ".config/herdr-app"
+    return SimpleNamespace(home=home, tools=tools, app=app, run=run, talk=talk, get=get, tmp=tmp_path, folder=home / ".local/share/herdr-director",
+                           manifest=lambda: json.loads((app / "data/director/install.json").read_text()),
+                           give_herdr=lambda: run("sh", str(tmp_path / "herdr-installer")).check_returncode())
+
+
+# ---------------------------------------------------------------- get.sh
+
+def test_from_nothing_one_yes_installs_herdr_then_director(computer):
+    c = computer
+    done = c.get("y")
+    assert done.returncode == 0, done.said
+    before, after = done.said.split("Go on? [y/N]")
+    assert WARNING in " ".join(before.split()) and "to-be-asked-first" in before
+    assert "Herdr            missing" in before and "https://releases.herdr.dev/app/install.sh" in before and str(c.folder) in before
+    assert "Installing Herdr" in after and "Director 1.0.1 is installed" in after and "No coding agent yet, and that is fine" in after
+    assert "Beside Spaces" in after and "choose Director" in after
+    assert (c.home / "downloads").read_text().count("\n") == 1 and not (c.home / "sudo").exists()
+    assert c.manifest()["version"] == "1.0.1" and c.manifest()["source"] == str(c.folder.resolve()) and "package" not in c.manifest()
+    # The last release, not what main has since, and a clone that can update itself.
+    assert not (c.folder / "not-released").exists()
+    assert c.run("git", "-C", str(c.folder), "rev-parse", "--abbrev-ref", "HEAD@{upstream}").stdout.strip() == "origin/main"
+    assert (c.home / ".local/bin/herdr-director").is_file()
+    assert not list(c.tmp.glob("tmp.*"))
+
+
+@pytest.mark.parametrize("answer", ["n", "", "maybe"])
+def test_anything_but_yes_changes_nothing(computer, answer):
+    done = computer.get(answer)
+    assert done.returncode == 1 and "Nothing was changed." in done.said
+    assert tree(computer.home) == {}
+
+
+def test_without_a_terminal_it_refuses_unless_yes(computer):
+    c = computer
+    done = c.get()
+    assert done.returncode == 1 and "no terminal" in done.said and "--yes" in done.said and tree(c.home) == {}
+    done = c.get(flags=["--yes"])
+    assert done.returncode == 0 and WARNING in " ".join(done.said.split()), done.said
+    assert c.manifest()["version"] == "1.0.1" and not (c.home / "opened").exists()
+
+
+def test_someone_who_has_herdr_only_gets_director(computer):
+    c = computer
+    c.give_herdr()
+    done = c.get("y")
+    assert done.returncode == 0 and "install Herdr" not in done.said and "Herdr            0.1.21" in done.said, done.said
+    assert not (c.home / "downloads").exists()
+
+
+def test_a_director_already_there_is_updated_where_it_is(computer, published):
+    c = computer
+    c.give_herdr()
+    mine = c.home / "code/my clone"
+    mine.parent.mkdir()
+    c.run("git", "clone", "-q", str(published), str(mine)).check_returncode()
+    c.run("git", "-C", str(mine), "reset", "-q", "--hard", "v1.0.0").check_returncode()
+    c.run("bash", str(mine / "install.sh"), "--no-bin", PATH=f"{c.home}/.local/bin:{c.tools}:/usr/bin:/bin").check_returncode()
+    assert c.manifest()["version"] == "1.0.0"
+    done = c.get("yes")
+    assert done.returncode == 0 and "updated from 1.0.0 to 1.0.1" in done.said and "Director         1.0.0" in done.said, done.said
+    assert c.manifest()["source"] == str(mine.resolve()) and c.manifest()["options"] == {"bin": False}
+    assert not c.folder.exists()
+    assert "up to date: 1.0.1" in c.get("y").said
+
+
+def test_a_director_whose_folder_is_gone_is_installed_again(computer):
+    c = computer
+    c.get("y")
+    shutil.rmtree(c.folder)
+    done = c.get("y")
+    assert done.returncode == 0 and "Director         missing" in done.said and (c.folder / ".git").is_dir(), done.said
+
+
+def test_the_same_line_goes_on_after_a_stop(computer):
+    c = computer
+    (c.home / "herdr-fails").touch()
+    done = c.get("y")
+    assert done.returncode == 1 and "Herdr is not installed" in done.said and not c.folder.exists()
+    (c.home / "herdr-fails").unlink()
+    # Stopped during the download of Director, then once it was complete.
+    (c.folder.parent / "herdr-director.part/.git").mkdir(parents=True)
+    assert c.get("y").returncode == 0 and not (c.folder.parent / "herdr-director.part").exists()
+    shutil.rmtree(c.app)
+    done = c.get("y")
+    assert done.returncode == 0 and "Downloading" not in done.said and c.manifest()["version"] == "1.0.1", done.said
+
+
+def test_a_download_cut_anywhere_runs_nothing(computer):
+    c = computer
+    text = (ROOT / "get.sh").read_text()
+    assert text.endswith('\nmain "$@"\n')
+    lines = text.splitlines(keepends=True)
+    for end in range(0, len(lines), 7):
+        c.run("sh", "-s", "--", "--yes", stdin="".join(lines[:end]))
+    c.run("sh", "-s", "--", "--yes", stdin=text[:-len(' "$@"\n') - 1])
+    assert tree(c.home) == {}
+
+
+@pytest.mark.parametrize("env, words", [
+    (dict(SYSTEM="MINGW64_NT-10.0"), "does not run on Windows"),
+    (dict(SYSTEM="FreeBSD"), "macOS and Linux only"),
+    (dict(MACHINE="riscv64"), "no version for this processor (riscv64)"),
+    (dict(SYSTEM="Darwin", MACHINE="x86_64"), "Intel processor"),
+])
+def test_a_computer_that_cannot_run_it_gets_one_sentence(computer, env, words):
+    c = computer
+    script(c.tools / "xcode-select", "exit 0")
+    done = c.get(flags=["--yes"], **env)
+    assert done.returncode == 1 and words in done.said and "Nothing was changed." in done.said and done.said.count("\n") == 1, done.said
+    assert tree(c.home) == {}
+
+
+def test_a_mac_with_an_apple_chip_under_rosetta_goes_on(computer):
+    script(computer.tools / "xcode-select", "exit 0")
+    assert "Go on?" in computer.get("n", SYSTEM="Darwin", MACHINE="x86_64", APPLE_CHIP="1").said
+
+
+def test_sudo_is_refused(computer):
+    script(computer.tools / "id", "echo 0")
+    done = computer.get(flags=["--yes"], SUDO_USER="you")
+    assert done.returncode == 1 and "without sudo" in done.said and tree(computer.home) == {}
+
+
+@pytest.mark.parametrize("manager, words", [
+    ("apt-get", "sudo apt-get update && sudo apt-get install -y git"), ("dnf", "sudo dnf install -y git"),
+    ("pacman", "sudo pacman -S --needed git"), ("zypper", "sudo zypper install -y git")])
+def test_linux_names_the_exact_command_for_a_missing_tool_and_stops(computer, manager, words):
+    c = computer
+    # Only what the script itself needs, so the computer's own Git and package manager are out of sight.
+    tools = c.tmp / "bare"
+    tools.mkdir()
+    for name in ("sh", "bash", "sed", "head", "cut", "id", "cat", "mktemp", "dirname", "python3"):
+        (tools / name).symlink_to(shutil.which(name))
+    shutil.copy(c.tools / "uname", tools)
+    script(tools / manager, "echo no >> $HOME/ran")
+    done = c.get(flags=["--yes"], PATH=str(tools))
+    assert done.returncode == 1 and words + "\n" in done.said and "Nothing was changed." in done.said, done.said
+    assert tree(c.home) == {}
+
+
+@pytest.mark.parametrize("tool, says, words", [("git", "git version 2.25.1", "Git 2.25.1 is too old"), ("python3", "Python 3.8.10", "Python 3.8.10 is too old")])
+def test_a_tool_too_old_is_named(computer, tool, says, words):
+    c = computer
+    (c.tools / tool).unlink()
+    script(c.tools / tool, f"echo '{says}'")
+    done = c.get(flags=["--yes"])
+    assert done.returncode == 1 and words in done.said and tree(c.home) == {}
+
+
+@pytest.mark.parametrize("version, fine", [("0.1.20", False), ("0.1.21", True), ("0.1.30", True), ("0.2.0", True), ("1.0.0", True)])
+def test_a_herdr_too_old_is_not_touched(computer, version, fine):
+    c = computer
+    c.give_herdr()
+    before = tree(c.home)
+    done = c.get("n", HERDR_VERSION=version) if fine else c.get(flags=["--yes"], HERDR_VERSION=version)
+    assert ("Go on?" in done.said) == fine and ("too old" in done.said) == (not fine), done.said
+    assert tree(c.home) == before
+
+
+def test_a_mac_herdr_never_opened_is_not_installed_twice(computer):
+    c = computer
+    script(c.tools / "xcode-select", "exit 0")
+    (c.tmp / "Applications/Herdr.app").mkdir(parents=True)
+    done = c.get(flags=["--yes"], SYSTEM="Darwin", MACHINE="arm64")
+    assert done.returncode == 1 and "open it once" in done.said and tree(c.home) == {}
+
+
+def test_a_folder_that_is_not_director_is_left_alone(computer):
+    c = computer
+    c.folder.mkdir(parents=True)
+    (c.folder / "mine.txt").write_text("mine")
+    before = tree(c.home)
+    done = c.get(flags=["--yes"])
+    assert done.returncode == 1 and "is not Director" in done.said and tree(c.home) == before
+
+
+def mac_without_tools(c):
+    """Apple's window installs Git and Python when the user says so: here, at once."""
+    ready = c.home / "apple-tools"
+    script(c.tools / "xcode-select", f'case "$1" in -p) test -e "{ready}" ;; --install) [ -e "$HOME/closed" ] || touch "{ready}" ;; esac')
+    for tool in ("git", "python3"):
+        (c.tools / tool).unlink()
+    # The first ones on the PATH are those of /usr/bin, which on a Mac without the tools open a window.
+    return ready
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/git").exists(), reason="Apple's own Git and Python")
+def test_a_mac_without_git_opens_apples_window_then_goes_on(computer):
+    c = computer
+    mac_without_tools(c)
+    (c.home / "closed").touch()
+    done = c.get("y", "", SYSTEM="Darwin", MACHINE="arm64")
+    assert done.returncode == 1 and "Git and Python   missing" in done.said and "not ready yet" in done.said, done.said
+    assert not c.folder.exists() and not (c.home / "downloads").exists()
+    (c.home / "closed").unlink()
+    done = c.get("y", "", SYSTEM="Darwin", MACHINE="arm64")
+    assert done.returncode == 0 and c.manifest()["version"] == "1.0.1", done.said
+
+
+# ---------------------------------------------------------------- a package, and herdr-director
+
+@pytest.fixture
+def package(computer, published):
+    """What brew, mise or dnf leave: no clone, nothing writable, inside a folder that is itself a Git checkout, as Homebrew's is."""
+    c = computer
+    c.give_herdr()
+    prefix = c.tmp / "prefix"
+    folder = prefix / "Cellar/herdr-director/1.0.0"
+    shutil.copytree(published, folder, symlinks=True, ignore=shutil.ignore_patterns(".git", "not-released"))
+    (folder / "VERSION").write_text("1.0.0\n")
+    (folder / "PACKAGED").write_text("brew upgrade herdr-director\n")
+    for args in (["init", "-q"], ["-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-q", "--allow-empty", "-m", "brew"]):
+        c.run("git", "-C", str(prefix), *args).check_returncode()
+    (c.tools / "herdr-director").symlink_to(folder / "mods/director/bin/herdr-director")
+    for path in [folder, *folder.rglob("*")]:
+        path.chmod(path.stat().st_mode & ~0o222)
+    before = tree(folder)
+    c.package = folder
+    yield c
+    now = tree(folder)
+    for path in [folder, *folder.rglob("*")]:
+        path.chmod(path.stat().st_mode | 0o200)
+    assert now == before, "Director wrote in the package's folder"
+
+
+UPGRADE = "brew upgrade herdr-director && herdr-director setup"
+
+
+def updater(c, *args):
+    return c.run("python3", str(c.app / "mods/director/bin/director-update"), *args)
+
+
+def test_setup_from_a_read_only_package_then_every_command(package):
+    c = package
+    done = c.talk(["herdr-director", "setup"], "y")
+    assert done.returncode == 0 and WARNING in " ".join(done.said.split()) and "Director 1.0.0 is installed" in done.said, done.said
+    info = c.manifest()
+    assert info["package"] == UPGRADE and info["commit"] == "" and info["source"] == str(c.package.resolve())
+    assert not (c.home / ".local/bin/herdr-director").exists() and (c.home / ".local/bin/director-dev").is_file()
+    assert all(p.stat().st_mode & 0o200 for p in (c.app / "mods/director").rglob("*"))
+
+    check = json.loads(updater(c, "check", "--max-age", "0").stdout)
+    assert (check["available"], check["latest"], check["command"], check["error"]) == (False, "1.0.1", UPGRADE, None)
+    assert json.loads(updater(c, "check").stdout) == check  # the saved answer is good
+    assert json.loads(updater(c, "changelog").stdout)["latest"] == "1.0.1"
+    for refused in (updater(c, "apply"), c.run("herdr-director", "update")):
+        assert refused.returncode == 1 and UPGRADE in refused.stderr
+    assert c.manifest() == info
+
+    doctor = c.run("herdr-director", "doctor")
+    assert doctor.returncode == 0 and "Director 1.0.0, from" in doctor.stdout and UPGRADE in doctor.stdout, doctor.stdout + doctor.stderr
+    # Installed twice: the copies of the first time are replaced.
+    assert c.run("herdr-director", "setup", "--yes").returncode == 0
+    done = c.run("herdr-director", "uninstall", "--yes")
+    assert done.returncode == 0 and "tool that installed the package" in done.stdout, done.stdout + done.stderr
+    assert not (c.app / "mods/director").exists() and not (c.app / "data/director/install.json").exists()
+
+
+def test_an_upgrade_that_deletes_the_old_folder_still_says_what_to_type(package):
+    c = package
+    c.run("herdr-director", "setup", "--yes").check_returncode()
+    path = c.app / "data/director/install.json"
+    info = c.manifest()
+    path.write_text(json.dumps({**info, "source": str(c.tmp / "gone")}))
+    check = json.loads(updater(c, "check", "--max-age", "0").stdout)
+    assert check["command"] == UPGRADE and check["error"] is None
+    path.write_text(json.dumps({**info, "version": "1.0.1"}))
+    check = json.loads(updater(c, "check").stdout)
+    assert check["command"] is None and check["latest"] == "1.0.1" and not check["available"]
+
+
+def test_get_never_adds_a_clone_beside_a_package(package):
+    c = package
+    c.run("herdr-director", "setup", "--yes").check_returncode()
+    done = c.get("y")
+    assert done.returncode == 1 and UPGRADE in done.said and not c.folder.exists()
+
+
+def test_a_package_replaces_a_clone_and_goes_back(package):
+    c = package
+    assert c.get("y").returncode == 0
+    assert (c.home / ".local/bin/herdr-director").is_file()
+    done = c.run("herdr-director", "setup", "--yes")
+    assert done.returncode == 0 and c.manifest()["package"] == UPGRADE, done.stderr
+    assert not (c.home / ".local/bin/herdr-director").exists()
+    assert c.run("bash", str(c.package / "install.sh"), "--rollback").returncode == 0
+    assert "package" not in c.manifest() and c.manifest()["source"] == str(c.folder.resolve())
+
+
+@pytest.mark.parametrize("flag", ["--link", "--hooks"])
+def test_a_package_refuses_what_needs_a_clone(package, flag):
+    done = package.run("bash", str(package.package / "install.sh"), flag)
+    assert done.returncode == 1 and "need a clone" in done.stderr and not package.app.exists()
+
+
+def test_setup_asks_and_says_what_is_missing(computer, published):
+    c = computer
+    command = str(published / "mods/director/bin/herdr-director")
+    done = c.run(command, "setup", "--yes")
+    assert done.returncode == 1 and "Herdr is missing. Run: curl -fsSL https://releases.herdr.dev/app/install.sh | sh" in done.stderr
+    c.give_herdr()
+    before = tree(c.home)
+    done = c.run(command, "setup")
+    assert done.returncode == 1 and "no terminal" in done.stderr and tree(c.home) == before
+    assert "Nothing was changed." in c.talk([command, "setup"], "n").said and tree(c.home) == before
+    doctor = c.run(command, "doctor")
+    assert doctor.returncode == 1 and "missing  Director is not installed" in doctor.stdout and "ok       Herdr 0.1.21" in doctor.stdout
+    assert c.run(command, "uninstall", "--yes").stderr == "Director is not installed.\n"
+
+
+def test_the_installed_command_updates_checks_and_removes_the_clone(computer):
+    c = computer
+    c.get("y")
+    command = str(c.home / ".local/bin/herdr-director")
+    assert "up to date: 1.0.1" in c.run(command, "update").stdout
+    script(c.home / ".local/bin/claude", "exit 0")
+    doctor = c.run(command, "doctor")
+    assert doctor.returncode == 0 and "Agents: Claude Code" in doctor.stdout, doctor.stdout
+    shutil.move(c.folder, c.home / "moved")
+    doctor = c.run(command, "doctor")
+    assert doctor.returncode == 1 and "is gone" in doctor.stdout
+    shutil.move(c.home / "moved", c.folder)
+    assert "Nothing was changed." in c.talk([command, "uninstall"], "n").said
+    done = c.run(command, "uninstall", "--yes")
+    assert done.returncode == 0 and str(c.folder) in done.stdout and "director-workflow remove" in done.stdout, done.stderr
+    assert not (c.app / "mods/director").exists() and c.folder.is_dir()
+
+
+def test_open_starts_herdr_only_where_there_is_a_desktop(computer):
+    c = computer
+    c.give_herdr()
+    if sys.platform != "darwin":
+        assert "no desktop" in c.run(str(ROOT / "mods/director/bin/herdr-director"), "open").stderr
+    c.run(str(ROOT / "mods/director/bin/herdr-director"), "open", DISPLAY=":0").check_returncode()
+    end = time.monotonic() + 10
+    while not (c.home / "opened").exists() and time.monotonic() < end:
+        time.sleep(0.05)
+    assert (c.home / "opened").read_text() == "opened\n"

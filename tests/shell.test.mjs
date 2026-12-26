@@ -1059,6 +1059,35 @@ test("a found release turns Check for updates into Update to vX in the bar and t
   assert.ok(!h.updates.includes("apply"));
 });
 
+test("Director from a package: the bar and the Changelog give the command and never an Update button", async () => {
+  const h = await updateHost(), copied = [], command = "brew upgrade herdr-director && herdr-director setup";
+  h.cx.write_to_clipboard = text => copied.push(text);
+  h.check = { current: "0.1.3", latest: "0.1.5", checked_at: 1, available: false, command, error: null };
+  await h.poll(4000);
+  const popup = await h.settings(), noUpdate = labels => assert.ok(!labels.some(label => /^Update( to v|$)/.test(label)), labels.join(" | "));
+  let labels = h.render();
+  assert.ok(labels.includes("Director v0.1.5 is out"));
+  noUpdate(labels);
+  h.click("director-notice");
+  labels = h.render();
+  assert.ok(labels.some(label => label.includes(command)));
+  noUpdate(labels);
+  h.click("director-copy-update");
+  h.render(popup);
+  h.click("s-section-changelog");
+  await h.drain();
+  labels = h.render(popup);
+  assert.ok(labels.includes("Copy the command for v0.1.5"));
+  noUpdate(labels);
+  h.click("director-copy-update");
+  assert.deepEqual(copied, [command, command]);
+  assert.ok(!h.updates.includes("apply"));
+  // Installed by hand since: nothing is out any more.
+  h.check = { current: "0.1.5", latest: "0.1.5", checked_at: 2, available: false, command: null, error: null };
+  await h.poll(3700000);
+  assert.ok(!h.render().includes("Director v0.1.5 is out"));
+});
+
 test("Autonomy saves only this project's level and refreshes open dialogs without a restart", async () => {
   const h = host();
   const project = { lead: { watch: false, extra: 7 }, dev: { engine: "codex", model: "legacy" } };

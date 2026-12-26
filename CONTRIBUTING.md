@@ -16,7 +16,7 @@ How to change Director and send your change. An agent that works here starts wit
 
 ## Your first change
 
-You need [Herdr](https://herdr.dev) and what [Getting started](docs/getting-started.md#before-you-start) lists. Then:
+You need [Herdr](https://herdr.dev) and what [Getting started](docs/getting-started.md#i-already-have-herdr) lists. Then:
 
 1. **Clone.** Fork the repository on GitHub, then `git clone` your fork. Take the whole history: some tests need it.
 2. **Link.** `mise run link`. Herdr now runs Director from your clone, in place of the one you installed: keep the clone. Git checks the guides when you commit and push.

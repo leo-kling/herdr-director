@@ -22,16 +22,16 @@
 
 ## Install
 
-You need macOS or Linux, [Herdr](https://herdr.dev), Git 2.31 or later, Python 3.9 or later, and [Claude Code](https://claude.com/claude-code) or the
-[Codex CLI](https://github.com/openai/codex), signed in.
+You need a Mac with an Apple chip, or Linux. Paste this line in a terminal:
 
 ```bash
-git clone https://github.com/leo-kling/herdr-director.git
-cd herdr-director
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/leo-kling/herdr-director/main/get.sh | sh
 ```
 
-Keep this folder: updates go through it. If you installed Director under its earlier name, read [the upgrade guide](docs/UPGRADING.md) **before you pull**.
+It says what it will install and from where, then asks before it changes anything. If you do not have Herdr, it installs it with Herdr's own installer. If you do, it only adds Director.
+You can add a coding agent later, from Director. [Step by step](https://leok.dev/director/docs/getting-started/), or [with Git](docs/getting-started.md#i-already-have-herdr).
+
+If you installed Director under its earlier name, read [the upgrade guide](docs/UPGRADING.md) **before you pull**.
 
 ## Your first request
 
@@ -53,7 +53,7 @@ Keep this folder: updates go through it. If you installed Director under its ear
 
 - **Guides:** <https://leok.dev/director/docs/>. To read them offline, they are also in [docs/](docs/README.md).
 - **Update:** click **Update to v…** when the bar shows it. [Updating](https://leok.dev/director/docs/updating/)
-- **Uninstall:** stop the agents, then run `./install.sh --uninstall`. [Do these steps first](https://leok.dev/director/docs/updating/#uninstall)
+- **Uninstall:** stop the agents, then run `~/.local/bin/herdr-director uninstall`. [Do these steps first](https://leok.dev/director/docs/updating/#uninstall)
 - **Something is wrong:** [Troubleshooting](https://leok.dev/director/docs/troubleshooting/), or [open an issue](https://github.com/leo-kling/herdr-director/issues/new).
 - **Contribute:** [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Agents:** read <https://leok.dev/director/llms.txt> to install or use Director, [AGENTS.md](AGENTS.md) to change it.

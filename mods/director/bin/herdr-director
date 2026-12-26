@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Set up, update, check, open or remove Director. For people: the other commands are for agents."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True  # never write in a package's folder
+HERDR = (0, 1, 21)
+HERDR_LINE = "curl -fsSL https://releases.herdr.dev/app/install.sh | sh"
+GUIDE = "https://leok.dev/director/docs/getting-started/"
+WARNING = f"""By default, the agents that Director starts run commands without asking you, and without a sandbox.
+To be asked first: {GUIDE}#to-be-asked-first"""
+APP = Path(os.environ.get("HERDR_APP_HOME") or Path.home() / ".config/herdr-app").absolute()
+DATA = APP / "data/director"
+# Herdr and most agents install there. A terminal opened before that does not look there yet.
+PATH = os.pathsep.join([os.environ.get("PATH", os.defpath), str(Path.home() / ".local/bin")])
+
+
+class Stop(Exception):
+    pass
+
+
+def manifest() -> dict:
+    try:
+        value = json.loads((DATA / "install.json").read_bytes())
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def source() -> Path:
+    """The clone or the package. A copy in ~/.local/bin or in the mod asks install.json."""
+    here = Path(__file__).resolve().parents[3]
+    if (here / "install.sh").is_file():
+        return here
+    saved = manifest().get("source")
+    if isinstance(saved, str) and (Path(saved) / "install.sh").is_file():
+        return Path(saved)
+    raise Stop(f"The folder Director was installed from is gone{f': {saved}' if saved else ''}. Install Director again: {GUIDE}")
+
+
+def find(program: str) -> str | None:
+    return shutil.which(program, path=PATH)
+
+
+def version_of(program: str, *args: str) -> tuple[int, ...]:
+    """(2, 50, 1), or () when it is not there or does not answer."""
+    path = find(program)
+    # Without its tools, macOS has stand-ins for Git that open a window.
+    if not path or (sys.platform == "darwin" and path.startswith("/usr/bin/")
+                    and subprocess.run(["xcode-select", "-p"], capture_output=True).returncode):
+        return ()
+    try:
+        said = subprocess.run([path, *(args or ["--version"])], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ()
+    found = re.search(r"\d+(?:\.\d+)+", said)
+    return tuple(map(int, found[0].split("."))) if found else ()
+
+
+def dotted(version: tuple) -> str:
+    return ".".join(map(str, version))
+
+
+def needs() -> list[tuple[bool, str]]:
+    """What Director needs: (there, one line)."""
+    lines = [(sys.version_info >= (3, 9), f"Python {dotted(sys.version_info[:3])}" + (
+        "" if sys.version_info >= (3, 9) else " is too old. Director needs 3.9 or later."))]
+    git = version_of("git")
+    lines.append((git >= (2, 31), f"Git {dotted(git)}" + ("" if git >= (2, 31) else " is too old. Director needs 2.31 or later.") if git
+                  else "Git is missing. " + ("Run: xcode-select --install" if sys.platform == "darwin" else "Install it with your package manager.")))
+    herdr = version_of("herdr-app")
+    lines.append((herdr >= HERDR, f"Herdr {dotted(herdr)}" + ("" if herdr >= HERDR else f" is too old. Update it to {dotted(HERDR)} or later.") if herdr
+                  else f"Herdr is missing. Run: {HERDR_LINE}"))
+    if herdr:
+        core = version_of("hc")
+        lines.append((bool(core), f"Herdr's terminals (hc {dotted(core)})" if core
+                      else "hc, a part of Herdr, is missing. Open Herdr once: it installs it."))
+    return lines
+
+
+def agents() -> list[str]:
+    found = [name for name, program in (("Claude Code", "claude"), ("Codex", "codex"), ("Antigravity", "agy")) if find(program)]
+    try:
+        added = json.loads((DATA / "acp/agents.json").read_bytes())["agents"]
+        found += [agent.get("name") or agent["id"] for agent in added]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return found
+
+
+NO_AGENT = """No coding agent yet, and that is fine. In Director, open Settings -> Agents -> Add agent: Director can add one there.
+It can also set up a model that runs on this computer, for small tasks. That model cannot lead."""
+
+
+def agree(question: str, yes: bool) -> None:
+    if yes:
+        return
+    try:
+        with open("/dev/tty", "r+b", buffering=0) as terminal:
+            terminal.write(f"{question} [y/N] ".encode())
+            answer = terminal.readline().decode(errors="replace").strip().lower()
+    except OSError:
+        raise Stop("There is no terminal to ask you in. Run it in a terminal, or add --yes. Nothing was changed.") from None
+    if answer not in ("y", "yes"):
+        raise Stop("Nothing was changed.")
+
+
+def install(folder: Path, *flags: str) -> None:
+    """Its list of files is for a failure only. What it says on stderr is for the user."""
+    done = subprocess.run(["bash", str(folder / "install.sh"), *flags], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
+                          errors="replace", env={**os.environ, "PATH": PATH})
+    if done.returncode:
+        raise Stop(f"{done.stdout.strip()}\nDirector is not installed. The lines above say why.")
+
+
+def can_open() -> bool:
+    return sys.platform == "darwin" or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def open_herdr() -> None:
+    program = find("herdr-app")
+    if not program:
+        raise Stop(f"Herdr is missing. Run: {HERDR_LINE}")
+    if not can_open():
+        raise Stop("There is no desktop here to open Herdr on.")
+    bundle = next((str(p) for p in Path(program).resolve().parents if p.suffix == ".app"), None)
+    # A Herdr already open brings its window to the front.
+    command = ["open", bundle] if sys.platform == "darwin" and bundle else [program]
+    subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True, env={**os.environ, "PATH": PATH})
+
+
+def setup(args) -> None:
+    folder, saved = source(), manifest()
+    missing = [line for there, line in needs() if not there]
+    if missing:
+        raise Stop("Nothing was changed. First:\n" + "\n".join(f"  {line}" for line in missing))
+    version = (folder / "VERSION").read_text().strip()
+    if not args.asked:
+        print(f"Director {version} will be added to Herdr, from {folder}.\n\n{WARNING}\n")
+        agree("Add Director to Herdr?", args.yes)
+    flags = ["--link"] if saved.get("mode") == "link" and (folder / ".git").exists() else []
+    if (saved.get("options") or {}).get("bin") is False:
+        flags.append("--no-bin")
+    install(folder, *flags)
+    print(f"\nDirector {version} is installed.\n")
+    if not agents():
+        print(NO_AGENT + "\n")
+    print("""What to do next:
+  1. Open Herdr. Beside Spaces, click +, then type cd and the folder of your project.
+  2. Click + at the end of the tabs and choose Director.
+  3. Tell the lead, on the left, what you want.""")
+    print(f"The guide: {GUIDE}")
+    if can_open() and not args.yes:
+        print()
+        try:
+            agree("Open Herdr now?", False)
+        except Stop:
+            return
+        open_herdr()
+
+
+def update(args) -> None:
+    done = subprocess.run([sys.executable, str(APP / "mods/director/bin/director-update"), "apply"], stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", env={**os.environ, "PATH": PATH})
+    if done.returncode:
+        raise Stop(re.sub(r"^director-update: ", "", done.stderr.strip()) if manifest() else "Director is not installed. Run: herdr-director setup")
+    result = json.loads(done.stdout)
+    if result["from"] == result["to"]:
+        print(f"Director is up to date: {result['to']}.")
+    else:
+        print(f"Director is updated from {result['from']} to {result['to']}.\n"
+              "In each open project, click its name in the bar and choose Restart lead.")
+
+
+def uninstall(args) -> None:
+    saved = manifest()
+    if not saved:
+        raise Stop("Director is not installed.")
+    folder, tools = source(), APP / "mods/director/bin"
+    print(f"""Before you remove Director:
+  - In each open project, click its name in the bar and choose Exit Director.
+  - If you used workflows, stop the n8n that Director started: {tools / 'director-workflow'} remove
+  - If you used connections, remove them: {tools / 'director-connect'} list, then rm and the ID.
+
+These stay: your settings in {DATA}, the .director folder of each project, and Herdr.
+""")
+    agree("Remove Director from Herdr?", args.yes)
+    install(folder, "--uninstall")
+    print("Director is removed from Herdr.")
+    print("To remove its files too, use the tool that installed the package." if saved.get("package")
+          else f"Its files are still in {folder}. You can delete that folder.")
+
+
+def doctor(args) -> None:
+    lines, saved, tool = needs(), manifest(), APP / "mods/director/bin/director-update"
+    if not saved:
+        lines.append((False, "Director is not installed. Run: herdr-director setup"))
+    elif not tool.is_file():
+        lines.append((False, "Director's files are missing in Herdr. Run: herdr-director setup"))
+    else:
+        origin = saved.get("source") or ""
+        lines.append((True, f"Director {runpy.run_path(str(tool))['installed_version'](DATA, saved)}, from {origin}"))
+        if saved.get("package"):
+            lines.append((True, f"Updates: {saved['package']}"))
+        elif not (Path(origin) / ".git").exists():
+            lines.append((False, f"Updates: {origin or 'its folder'} is not a clone, or is gone. Install Director again: {GUIDE}"))
+    for there, line in lines:
+        print(f"{'ok     ' if there else 'missing'}  {line}")
+    found = agents()
+    print("ok       Agents: " + ", ".join(found) if found else "note     No coding agent. Add one in Director: Settings -> Agents -> Add agent.")
+    if not all(there for there, _ in lines):
+        raise SystemExit(1)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="herdr-director", description=__doc__)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("setup", help="add Director to Herdr")
+    p.add_argument("--yes", action="store_true", help="ask nothing")
+    p.add_argument("--asked", action="store_true", help=argparse.SUPPRESS)
+    sub.add_parser("update", help="install the new version")
+    p = sub.add_parser("uninstall", help="remove Director from Herdr")
+    p.add_argument("--yes", action="store_true", help="ask nothing")
+    sub.add_parser("doctor", help="say what is there and what is missing")
+    sub.add_parser("open", help="open Herdr")
+    args = parser.parse_args()
+    try:
+        {"setup": setup, "update": update, "uninstall": uninstall, "doctor": doctor, "open": lambda _: open_herdr()}[args.cmd](args)
+    except Stop as stop:
+        print(stop, file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\nStopped. Run the same command to go on.", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

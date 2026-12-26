@@ -1,0 +1,217 @@
+#!/bin/sh
+# Install Director, and Herdr if it is not there:
+#
+#   curl -fsSL https://raw.githubusercontent.com/leo-kling/herdr-director/main/get.sh | sh
+#
+# It looks at what this computer has, says what it will install and from where, then asks one question.
+# Nothing is changed before you say yes. It never uses sudo. Run it again after a stop: it goes on.
+#   --yes    ask nothing (to pass it: curl ... | sh -s -- --yes)
+# Everything is in functions, and the last line starts them: a download cut in the middle runs nothing.
+set -eu
+
+repository=https://github.com/leo-kling/herdr-director.git
+herdr_installer=https://releases.herdr.dev/app/install.sh
+guide=https://leok.dev/director/docs/getting-started/
+line='curl -fsSL https://raw.githubusercontent.com/leo-kling/herdr-director/main/get.sh | sh'
+
+say() { printf '%s\n' "$@"; } # one line for each argument
+stop() { say "$*" >&2; exit 1; }
+there() { command -v "$1" >/dev/null 2>&1; }
+
+ask() { # the script itself arrives on stdin, so the answer comes from the terminal
+  [ "$yes" = no ] || return 0
+  printf '%s [y/N] ' "$1" > /dev/tty
+  IFS= read -r answer < /dev/tty || answer=
+  case "$answer" in y | Y | yes | Yes | YES) ;; *) return 1 ;; esac
+}
+
+at_least() { # at_least 2.50.1 2 31
+  major=${1%%.*} rest=${1#*.}
+  minor=${rest%%.*}
+  [ "$major" -gt "$2" ] || { [ "$major" -eq "$2" ] && [ "$minor" -ge "$3" ]; }
+}
+
+number() { sed -n 's/^[^0-9]*\([0-9][0-9]*\.[0-9][0-9.]*\).*/\1/p' | head -n 1; }
+
+# ---- What is there
+
+look_system() {
+  [ -n "${HOME:-}" ] || stop "HOME is not set, so there is no place to install Director. Nothing was changed."
+  if [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ]; then
+    stop "Run this line without sudo: Director is installed for you, not for the whole computer. Nothing was changed."
+  fi
+  case "$(uname -s)" in
+    Darwin) system=macos ;;
+    Linux) system=linux ;;
+    MINGW* | MSYS* | CYGWIN*) stop "Director does not run on Windows, only on macOS and Linux. Nothing was changed." ;;
+    *) stop "Director runs on macOS and Linux only. Nothing was changed." ;;
+  esac
+}
+
+look_tools() { # wanted: the missing ones. old: those that are too old
+  wanted='' old=''
+  # Without Apple's tools, git and python3 are stand-ins that open a window when they run.
+  if [ "$system" = macos ] && ! xcode-select -p >/dev/null 2>&1; then
+    for tool in git python3; do
+      case "$(command -v "$tool" || true)" in '' | /usr/bin/*) wanted="$wanted $tool" ;; esac
+    done
+  fi
+  for tool in git python3 bash; do
+    case "$wanted" in *" $tool"*) continue ;; esac
+    if ! there "$tool"; then wanted="$wanted $tool"; continue; fi
+    [ "$tool" != bash ] || continue
+    version=$("$tool" --version 2>&1 | number)
+    case "$tool" in
+      git) at_least "${version:-0.0}" 2 31 || old="Git ${version:-?} is too old: Director needs 2.31 or later." ;;
+      python3) at_least "${version:-0.0}" 3 9 || old="${old:+$old }Python ${version:-?} is too old: Director needs 3.9 or later." ;;
+    esac
+  done
+}
+
+look_herdr() { # herdr: its version, or nothing
+  herdr=''
+  if there herdr-app; then
+    herdr=$(herdr-app --version 2>/dev/null | number)
+    at_least "${herdr:-0.0}" 0 2 || { at_least "${herdr:-0.0}" 0 1 && [ "$(printf '%s' "$herdr" | cut -d. -f3)" -ge 21 ]; } ||
+      stop "Herdr ${herdr:-?} is too old: Director needs 0.1.21 or later. Update Herdr, then run this line again. Nothing was changed."
+    there hc || stop "Herdr is not finished: open it once, then run this line again. Nothing was changed."
+    return
+  fi
+  for app in "$HOME/Applications/Herdr.app" "${DIRECTOR_TEST_APPLICATIONS:-/Applications}/Herdr.app"; do
+    if [ "$system" = macos ] && [ -e "$app" ]; then
+      stop "Herdr is on this Mac but was never opened: open it once, then run this line again. Nothing was changed."
+    fi
+  done
+  machine=$(uname -m)
+  # Rosetta says x86_64 on a Mac with an Apple chip.
+  if [ "$system" = macos ] && [ "$machine" = x86_64 ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" != 1 ]; then
+    stop "Herdr needs a Mac with an Apple chip, and this one has an Intel processor. Nothing was changed."
+  fi
+  case "$machine" in
+    x86_64 | amd64 | arm64 | aarch64) ;;
+    *) stop "Herdr has no version for this processor ($machine). Nothing was changed." ;;
+  esac
+}
+
+look_director() { # director: the version Herdr has. Its folder must still be there, or it is a package
+  director=''
+  if [ -f "$app_home/data/director/install.json" ] && [ -f "$app_home/mods/director/bin/director-update" ] && there python3 &&
+    case "$wanted" in *python3*) false ;; esac; then
+    director=$(python3 -I - "$app_home/data/director/install.json" <<'PY' || true
+import json, os, sys
+info = json.load(open(sys.argv[1], "rb"))
+if info.get("package") or os.path.exists(os.path.join(info.get("source") or "", ".git")):
+    print(info.get("version") or "?")
+PY
+    )
+  fi
+}
+
+is_ours() { [ -e "$folder/.git" ] && [ -f "$folder/install.sh" ] && [ -f "$folder/mods/director/mod.json" ]; }
+
+# ---- What to do
+
+linux_tools() { # the exact command, for the user to run
+  if there apt-get; then say "sudo apt-get update && sudo apt-get install -y$wanted"
+  elif there dnf; then say "sudo dnf install -y$wanted"
+  elif there pacman; then say "sudo pacman -S --needed$(printf '%s' "$wanted" | sed 's/python3/python/')"
+  elif there zypper; then say "sudo zypper install -y$wanted"
+  else say "your package manager, for:$wanted"; fi
+}
+
+screen() {
+  say "" "Director adds a team of coding agents to Herdr, an app where they run."
+  say "" "On this computer:"
+  case "$wanted" in *git* | *python3*) say "  Git and Python   missing" ;; *) say "  Git and Python   ready" ;; esac
+  say "  Herdr            ${herdr:-missing}"
+  say "  Director         ${director:-missing}"
+  say "" "This will:"
+  [ -z "$wanted" ] || say "  - open Apple's window that installs Git and Python (Command Line Tools, from Apple)"
+  [ -n "$herdr" ] || say "  - install Herdr with its own installer, from $herdr_installer"
+  if [ -n "$director" ]; then say "  - look for a newer Director and install it"
+  elif is_ours; then say "  - add Director to Herdr, from $folder"
+  else say "  - download Director from github.com/leo-kling/herdr-director to $folder, and add it to Herdr"; fi
+  say "" "Good to know: by default, the agents that Director starts run commands without asking you, and without a sandbox."
+  say "To be asked first: ${guide}#to-be-asked-first" ""
+}
+
+apple_tools() {
+  xcode-select --install >/dev/null 2>&1 || true
+  say "Apple's window is open. Click Install and wait until it says that the software was installed."
+  if [ "$yes" = no ]; then
+    printf 'Then press Enter here. ' > /dev/tty
+    IFS= read -r answer < /dev/tty || true
+  fi
+  look_tools
+  [ -z "$wanted$old" ] || stop "Git and Python are not ready yet. When Apple's window is done, run the same line again: $line"
+}
+
+get_herdr() {
+  say "Installing Herdr..."
+  curl -fsSL "$herdr_installer" -o "$temporary/herdr.sh" || stop "Herdr's installer did not download. Check your connection, then run the same line again."
+  sh "$temporary/herdr.sh" || stop "Herdr is not installed: the lines above say why. Then run the same line again."
+  { there herdr-app && there hc; } || stop "Herdr is not finished: open it once, then run the same line again."
+}
+
+get_director() {
+  look_director
+  if [ -n "$director" ]; then
+    tool=$app_home/mods/director/bin/herdr-director
+    if [ -f "$tool" ]; then python3 "$tool" update || exit 1
+    else python3 "$app_home/mods/director/bin/director-update" apply >/dev/null || exit 1; say "Director is up to date."; fi
+    return
+  fi
+  if ! is_ours; then
+    say "Downloading Director (about 30 MB)..."
+    mkdir -p "$(dirname "$folder")"
+    rm -rf "${folder:?}.part"
+    git clone --quiet --branch main "$repository" "$folder.part" || stop "Director did not download. Check your connection, then run the same line again."
+    # The last release, on main: what main has after it is not tested yet.
+    release=$(git -C "$folder.part" describe --tags --abbrev=0 --match 'v[0-9]*')
+    git -C "$folder.part" reset --quiet --hard "$release"
+    mv "$folder.part" "$folder"
+  fi
+  if [ "$yes" = yes ]; then set -- --yes; else set --; fi
+  python3 "$folder/mods/director/bin/herdr-director" setup --asked "$@" || exit 1
+}
+
+main() {
+  yes=no
+  for option in "$@"; do
+    case "$option" in
+      --yes) yes=yes ;;
+      -h | --help) say "Installs Director, and Herdr if it is not there. --yes: ask nothing." "The guide: $guide"; exit 0 ;;
+      *) stop "Unknown option: $option. The only one is --yes." ;;
+    esac
+  done
+  look_system
+  # Herdr installs there, and a terminal opened before does not look there yet.
+  PATH=$PATH:$HOME/.local/bin
+  export PATH
+  app_home=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
+  folder=${XDG_DATA_HOME:-$HOME/.local/share}/herdr-director
+  if [ "$yes" = no ] && ! (: < /dev/tty) 2>/dev/null; then
+    stop "There is no terminal to ask you in. Run this line in a terminal, or end it with: sh -s -- --yes. Nothing was changed."
+  fi
+  look_tools
+  if [ "$system" = linux ] && [ -n "$wanted" ]; then
+    stop "Director needs:$wanted. Install with: $(linux_tools)
+Then run this line again. Nothing was changed."
+  fi
+  [ -z "$old" ] || stop "$old Update, then run this line again. Nothing was changed."
+  look_herdr
+  look_director
+  if [ -z "$director" ] && [ -e "$folder" ] && ! is_ours; then
+    stop "$folder is already there and is not Director. Move it, then run this line again. Nothing was changed."
+  fi
+  screen
+  ask "Go on?" || stop "Nothing was changed."
+  temporary=$(mktemp -d)
+  trap 'rm -rf "$temporary"' EXIT
+  trap 'say ""; stop "Stopped. To go on, run the same line again."' INT TERM HUP
+  [ -z "$wanted" ] || apple_tools
+  [ -n "$herdr" ] || get_herdr
+  get_director
+}
+
+main "$@"

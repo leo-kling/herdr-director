@@ -21,6 +21,7 @@ TAG = re.compile(rf"refs/tags/v({VERSION})")
 HEADING = re.compile(rf"## \[({VERSION})\] - (\d{{4}}-\d{{2}}-\d{{2}})")
 COMMIT_PREFIX = re.compile(r"(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(?:\([^)]+\))?!?:\s+", re.I)
 COMMIT_SUFFIX = re.compile(r"(?:^|\s+)\([0-9a-f]{7,64}\)$", re.I)
+REPOSITORY = "https://github.com/leo-kling/herdr-director.git"  # for a package, which has no remote of its own
 ERROR_MAX_AGE = 600  # a failed check (offline, asleep) must not hide a release for a day
 ERRORS = (OSError, ValueError, subprocess.TimeoutExpired)
 
@@ -133,9 +134,9 @@ def unfinished(result: dict, source: str, current: str, base: list | None) -> bo
             and result.get("source") == source and result.get("current") == current)
 
 
-def cached(path: Path, source: str, current: str, base: list | None = None) -> dict:
+def cached(path: Path, source: str, current: str, base: list | None = None, package: str | None = None) -> dict:
     result = read_json(path)
-    if result.get("source") != source or result.get("current") != current:
+    if result.get("source") != source or result.get("current") != current or ("command" in result) != bool(package):
         return {}
     if not isinstance(result.get("checked_at"), int) or not isinstance(result.get("available"), bool):
         return {}
@@ -146,16 +147,20 @@ def cached(path: Path, source: str, current: str, base: list | None = None) -> d
         return result if isinstance(error, str) and error and not result["available"] else {}
     if error is not None or not current or not isinstance(latest, str) or not re.fullmatch(VERSION, latest):
         return {}
+    if package:
+        newer = version_key(latest) > version_key(current)
+        return result if not result["available"] and result["command"] == (package if newer else None) else {}
     pending = unfinished(result, source, current, base)
     if result.get("install_pending") and not pending:
         return {}
     return result if result["available"] == (pending or version_key(latest) > version_key(current)) else {}
 
 
-def check(path: Path, source: str, current: str, max_age: int, base: list | None = None) -> dict:
+def check(path: Path, source: str, current: str, max_age: int, base: list | None = None, package: str | None = None) -> dict:
+    """package: the command that updates it, when Director comes from a package. Then nothing here can."""
     pending = unfinished(read_json(path), source, current, base)
     if max_age > 0:
-        previous = cached(path, source, current, base)
+        previous = cached(path, source, current, base, package)
         if previous.get("error"):
             max_age = min(max_age, ERROR_MAX_AGE)
         if previous and 0 <= int(time.time()) - previous["checked_at"] < max_age:
@@ -164,19 +169,26 @@ def check(path: Path, source: str, current: str, max_age: int, base: list | None
               "available": False, "source": source, "error": None}
     if pending:
         result.update(install_pending=True, install_base=base)
+    if package:
+        result["command"] = None
     try:
-        require_clone(source)
+        if not package:
+            require_clone(source)
         if not current:
             raise ValueError("Missing or invalid version in install.json")
         try:
-            refs = git(source, "ls-remote", "--tags", "origin", "v*")
+            # An upgrade may have deleted the package's folder: ask from one that is always there.
+            refs = git(*(("/", "ls-remote", "--tags", REPOSITORY) if package else (source, "ls-remote", "--tags", "origin")), "v*")
         except ValueError:
-            raise ValueError("Could not read release tags from origin. Check the remote and connection.") from None
+            raise ValueError("Could not read the releases on GitHub. Check your connection." if package else
+                             "Could not read release tags from origin. Check the remote and connection.") from None
         versions = [m[1] for ref in refs.splitlines() if (m := TAG.fullmatch(ref.partition("\t")[2]))]
         if not versions:
             raise ValueError("No vX.Y.Z releases found on origin")
         latest = max(versions, key=version_key)
-        result.update(latest=latest, available=pending or version_key(latest) > version_key(current))
+        newer = version_key(latest) > version_key(current)
+        result.update({"latest": latest, "command": package if newer else None} if package
+                      else {"latest": latest, "available": pending or newer})
     except ERRORS as exc:
         result["error"] = str(exc)
     try:
@@ -211,15 +223,15 @@ def sections(text: str, current: str) -> dict:
     return releases
 
 
-def changelog(path: Path, source: str, current: str, base: list | None = None) -> dict:
-    latest = cached(path, source, current, base).get("latest") or current
+def changelog(path: Path, source: str, current: str, base: list | None = None, package: str | None = None) -> dict:
+    latest = cached(path, source, current, base, package).get("latest") or current
     releases = {}
     if source and os.path.isabs(source):
         try:
             releases = sections((Path(source) / "CHANGELOG.md").read_text(encoding="utf-8"), current)
         except ERRORS:
             pass
-        if current and version_key(latest) > version_key(current):
+        if current and not package and version_key(latest) > version_key(current):
             try:
                 require_clone(source)
                 turn = os.open(source, os.O_RDONLY)
@@ -571,6 +583,9 @@ def main() -> int:
         return 1
     manifest = read_json(data / "install.json")
     source = manifest.get("source")
+    package = manifest.get("package")
+    if not isinstance(package, str):
+        package = None
     current = installed_version(data, manifest)
     if not isinstance(source, str):
         source = ""
@@ -579,9 +594,11 @@ def main() -> int:
     path = data / "update.json"
     try:
         if args.cmd == "check":
-            result = check(path, source, current, args.max_age, install_base(manifest))
+            result = check(path, source, current, args.max_age, install_base(manifest), package)
         elif args.cmd == "changelog":
-            result = changelog(path, source, current, install_base(manifest))
+            result = changelog(path, source, current, install_base(manifest), package)
+        elif package:
+            raise ValueError(f"Director comes from a package. To update it, run this in a terminal: {package}")
         else:
             result = apply(path, source, current, manifest, gate_fd, lock_fd)
     except ERRORS as exc:

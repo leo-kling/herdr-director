@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { focused, settings, theme, window } from "herdr";
 import { commandMenu, directorMark, hover, iconButton, keyText, line, menu, modeIcon, popover, popoverOpen, pressable, smallButton, statusIcon, text, toastLayer, transition, uiIcon } from "./components.js";
-import { AUTONOMY, appPages, awayState, commands, leadRoles, newTicket, openAway, openSearch, pageState, pickCommands, releaseNotes, updateQuestion, updateResult } from "./commands.js";
+import { AUTONOMY, appPages, awayState, commands, leadRoles, newTicket, openAway, openSearch, pageState, pickCommands, releaseNotes, updateQuestion, updateResult, byHandDetail } from "./commands.js";
 import { radius, size, type } from "./director.js";
 import { DECISION_PRESETS, INTEGRATIONS, autonomyTip, base, changedPlaybookCopy, decisionLevel, engineIn, integrationOf, outsideGit, redraw, toolPath, unverified, updates } from "./common.js";
 import { awayTime } from "./dialogs.js";
@@ -163,6 +163,8 @@ function barNotices(view, roles, lead) {
   if (proposal) found.push(proposal);
   if (updates.latest && !updates.busy) add("update", `Update to v${updates.latest}`, { short: "Update", icon: "push", calm: true, detail: releaseNotes() || "Downloads and installs the new version.",
     actions: [["update", "Update", cx => view.installUpdate(cx)]] });
+  if (updates.byHand) add("update-by-hand", `Director v${updates.byHand.version} is out`, { short: "New version", icon: "push", calm: true, detail: byHandDetail(),
+    actions: [["copy-update", "Copy the command", cx => cx.write_to_clipboard(updates.byHand.command)]] });
   if (offered) found.push(offered);
   return found;
 }
