@@ -13,6 +13,8 @@ checksum   another file than expected                    stopped    the install 
 disk       not enough room                               old        this system is too old for Node.js
 changed    the plan changed since it was shown, once     noplan     the plan itself fails, once
 pi         ready, but its second program needs a sign-in update     an update that cannot be installed
+
+OpenClaw always starts without its Gateway, so it fails.
 """
 import json
 import os
@@ -67,6 +69,11 @@ def rows():
 LOCAL = {"id": "local-model", "name": "Local model", "version": "2.6.0"}
 OPENCODE = {"name": "agent", "title": "OpenCode", "version": "2.6.0", "source": "github.com", "url": "https://github.com/anomalyco/opencode",
             "download": 52_000_000, "disk": 148_000_000, "also": None}
+
+
+OPENCLAW = {"id": "openclaw", "engine": "acp:openclaw", "name": "OpenClaw", "source": "registry", "version": "", "latest": "2026.12.21", "follow": True,
+            "state": "failed", "problem": "It needs its gateway running, and nothing answers at 127.0.0.1:18789. Start the gateway, then try again.",
+            "hold": None, "needs": [], "waits_until": None, "options": None, "added_at": "2026-12-26T10:00:00Z"}
 
 
 def plan(agent):
@@ -129,6 +136,10 @@ def listed(answer):
     for row in answer["agents"]:
         if row["launch"] == "uvx" and row["id"] != "fast-agent":
             row.update(launch="npx", command=row["command"].replace("uvx ", "node ", 1).replace("==", "@", 1) + "  (from npm)")
+    if state().get("openclaw"):
+        answer["added"].append(OPENCLAW)
+        for row in answer["agents"]:
+            row["added"] = row["added"] or row["id"] == OPENCLAW["id"]
     for row in answer["added"]:
         if row["id"] == LOCAL["id"]:
             row.update(source="registry", version=LOCAL["version"], latest=LOCAL["version"])
@@ -162,6 +173,12 @@ else:
         at = args.index("--install")
         install(args[1], args[at + 1])
         del args[at:at + 2]
+    if args[1:2] == [OPENCLAW["id"]]:  # nothing of it is downloaded
+        save(openclaw=args[0] != "rm")
+        if args[0] in ("check", "retry"):
+            fail(OPENCLAW["problem"])
+        print(json.dumps(OPENCLAW))
+        sys.exit()
     if args[:2] == ["check", LOCAL["id"]]:  # the real one starts the model
         args = ["report", LOCAL["id"], "--version", LOCAL["version"], "--ok", "--options", "{}"]
     done = real("--json", *args)

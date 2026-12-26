@@ -87,7 +87,7 @@ export function directorHost(element, shared = () => null, viewport = { height: 
     pickFiles: async () => null, exec: async () => ({ code: 1 }), readTextFile: async () => null,
     appHome: () => "/app", ...host });
   const local = load("local", null, { ...tokens, ...components, ...terms, div: element, h_flex: element, v_flex: element, pickFiles: async () => null, exec: async () => ({ code: 1 }), appHome: () => "/app", ...host });
-  const agents = load("agents", "({ AgentsPart, acpCatalog, acpDefaults, addRows, agentsCommand, splitCommand })", {
+  const agents = load("agents", "({ AgentsPart, acpCatalog, acpDefaults, addRows, agentsCommand, asksModel, hostedModel, splitCommand })", {
     ...tokens, ...components, ...terms, ...local, div: element, h_flex: element, v_flex: element, v_virtual_list: (id, count, sizes, key, render) =>
       element().id(id).children(render({ start: 0, end: count })), Scrollbar: { vertical: () => element() }, Input: { new: element },
     VirtualListScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) }, InputState: { new: () => ({ on() {}, value: () => "", blur() {}, release() {} }) },

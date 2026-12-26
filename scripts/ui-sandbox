@@ -42,7 +42,8 @@ start   installs Director with ./install.sh --link --no-bin into a private HERDR
         or added agent.
         In `open settings`, a stand-in for director-agents (fake-agents) plays the install of an agent: --install SCENARIO
         chooses how it goes (first, second, offline, checksum, disk… see fake-agents), --add presses the button and --then the next one.
-        --local SCENARIO opens the Local model page on a stand-in for director-local (new, small, full, cut… see fake-local).
+        --local SCENARIO opens the Local model page on a stand-in for director-local (new, small, full, cut… see fake-local). --local real asks the
+        real director-local what this computer can run and what a setup would download. It sets nothing up.
         --then then presses its buttons in order: set-up,pause.
         --wide / --demo start at that size. A newer Director release is published to the sandbox's update
         source, so the bar shows "Update to v…"; --up-to-date publishes none (the bar shows Check for updates).

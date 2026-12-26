@@ -303,6 +303,8 @@ export const engineIn = (p) => {
   return (acpEngine(found) ? acpLeads[p.terminal] : found) ?? null;
 };
 export const BASIC_MODES = { yolo: "Auto-approve", safe: "Ask first" };
+// An added agent decides itself what it asks, and some never do.
+export const PASS_ON = "Pass on its questions";
 export const settingsDir = () => `${appHome()}/data/director`;
 export const awayActive = m => Boolean(m && m.stopped_at == null && m.until * 1000 > Date.now());
 export const awayLimit = (limit, m) => awayActive(m) ? Math.min(limit || Infinity, m.max_concurrent) : limit;

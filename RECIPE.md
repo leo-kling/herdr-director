@@ -273,11 +273,12 @@ agent's key.
     account is one read-only line.
   - **Basic support**: permissions and an optional command. A basic default disables **⇄ Swap**, which gives the reason.
   - **ACP agents** show their state above the usual settings, with the button that helps, and **In every project** below.
-- **Add agent** (`agents.js`): search by name, description and publisher. What can be added comes first, then **Already built in**,
+- **Add agent** (`agents.js`): search by name, description and publisher. What can be added comes first (an agent the user installs from its website reads **Not installed**), then **Already built in**,
   then **Cannot run on this machine** with the reason. ↑, ↓ and Enter work from the search field and **Esc** goes back. The next
   page goes from there to a ready agent: publisher, license, exact command and **What will be installed** (each part with its version, source and
   size), then one button in a foot that stays on screen. The foot shows the progress with **Cancel**, or what failed with **Continue** or
-  **Try again**. An install goes on when the page or Settings closes. Then come the first start, **Sign in** and **Use in this project**.
+  **Try again**. An install goes on when the page or Settings closes. Then come the first start, **Sign in**, the model when there are several, and **Use in this project**.
+  An agent outside the public registry says so. What it needs first shows before **Add** and again when it does not start.
   - **Local model** (`local.js`) is its own row above that list, marked **Experimental**. One page proposes one model for this computer: what it
     is good at and not for, speed, download, memory, whether we tested it, and **What will be installed**. The other models and **I already have a
     model** (a server that runs here, or a file) are folded below. **Download and set up** starts it. The foot has the time left, **Pause** and

@@ -839,6 +839,10 @@ test("Settings gives an ACP agent its own model, effort and permissions", async 
   await h.drain();
   s.render();
   assert.ok(h.labels.some(label => /Turn on Allowed to use it/.test(label)), "adding it does not allow it yet");
+  assert.ok(h.labels.includes("Choose its model below first."), "no model is used without a choice");
+  s.set("s-dev-allowed", true);
+  assert.ok(!popup.draft.dev.engines.includes("acp:opencode"));
+  assert.deepEqual(s.options("s-dev-mode"), ["Auto-approve", "Pass on its questions"]);
   assert.ok(popup.agentsPart.directorFocus.has("agents-check"), "Tab keeps its place on the agent's own buttons");
   s.click("s-dev-model");
   assert.ok(h.labels.includes("201 more. Type to narrow the list."));
@@ -854,7 +858,7 @@ test("Settings gives an ACP agent its own model, effort and permissions", async 
   const head = h.init({ ...space, part: "head", slot: "feed" });
   await h.drain();
   assert.equal(head.engineName("acp:opencode"), "OpenCode");
-  assert.equal(head.accessOf({ engine: "acp:opencode", mode: "safe" }).label, "Ask first");
+  assert.equal(head.accessOf({ engine: "acp:opencode", mode: "safe" }).label, "Pass on its questions", "some agents never ask");
   assert.deepEqual([...head.teamEngines(head.roles()).map(row => row.key)], ["codex", "acp:opencode"]);
   // The file read every few minutes has no state: the last one stays.
   acp.state = "missing";

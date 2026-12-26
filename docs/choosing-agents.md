@@ -67,7 +67,8 @@ This setting decides whether an agent stops to ask before it runs a command.
 **Ask first** depends on each agent:
 
 - On Antigravity, it uses Antigravity's own mode, which runs edits and safe commands without asking.
-- An agent you added decides itself what it asks about, and some never ask. Director only passes on its questions. This is not a sandbox.
+- On an agent you added, this choice is named **Pass on its questions**. The agent decides itself what it asks about, and some never ask. This is not a sandbox.
+- OpenClaw, in its own "ask" mode, refuses to run Python tests by itself, without asking you. That mode is one of OpenClaw's settings, not of Director's.
 
 The settings of [Decisions](decisions.md#choose-what-the-lead-decides-alone) are something else. They say what the lead should bring to you. Permissions say what an agent can run.
 
@@ -76,11 +77,15 @@ The settings of [Decisions](decisions.md#choose-what-the-lead-decides-alone) are
 Many agents speak the Agent Client Protocol (ACP), a common language between agents and tools.
 
 1. Go to **Settings → Agents** and press **Add agent**.
-2. Search for it. The list comes from the public ACP registry, and nothing is installed yet.
-3. Read the page. It names the publisher and says what will be installed, from where and how big. Many agents need Node.js: Director then installs its own copy, only for its agents. Yours does not change.
+2. Search for it. The list comes from the public ACP registry, and nothing is installed yet. Crush, Hermes, oh-my-pi and OpenClaw are not in that registry: Director adds them, and their page says so.
+3. Read the page. It names the publisher and says what will be installed, from where and how big. Many agents need Node.js: Director then installs its own copy, only for its agents. Yours does not change. Two cases need you first:
+   - Director cannot install Hermes. Press **Open its website**, install it from there, then come back and press **Look again**.
+   - OpenClaw works through its Gateway, a program that must already run. **Open its page** says how to set it up.
 4. Press **Install and add**, or **Add** when nothing must be installed. **This runs code from that publisher, with your rights, now and at each update.** You can leave the page while it installs. **Cancel** stops it, and nothing is added.
 5. Director starts the agent once, without a task, to see what it offers. If it says **Sign-in needed**, press **Sign in**. It uses your own account or API key.
-6. When it says **Ready**, press **Use in this project**.
+6. If it offers several models, choose one. Then press **Use in this project**.
+
+**Some models run on their provider's servers, and the text of your project goes there.** This is true of OpenCode's own models, whose names start with `opencode/`, even without an account: the page says so. For other models, Director does not know where they run. Ask their provider.
 
 ![The page of an agent to add: its publisher, what will be installed with the sizes, and the button Install and add](screenshots/add-agent.png)
 

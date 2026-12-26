@@ -15,7 +15,7 @@ restarts, it still runs with the old choice. [Step by step](getting-started.md#t
 | Choice | What happens |
 | --- | --- |
 | **Auto-approve** (the default) | The agent acts without asking. |
-| **Ask first** | The agent uses its own rules for asking. You answer the lead's questions, and the lead answers the devs'. |
+| **Ask first** | The agent uses its own rules for asking. You answer the lead's questions, and the lead answers the devs'. On an agent you added, it is named **Pass on its questions**: some never ask. |
 | **Engine review** (devs on Claude Code or Codex) | Claude Code or Codex reviews the requests itself. The lead answers those that remain. |
 
 The lead takes a new choice only when it restarts: click the project's name in the bar and choose **Restart lead**. A red shield at the top of **Tech lead**
@@ -48,7 +48,7 @@ keys off the computer where agents run.
 
 ## Programs that Director installs
 
-An agent added from the registry is a program of its publisher. **It runs with your rights, like the other agents.** Some also need Node.js. Director then installs its own,
+An agent you add is a program of its publisher. **It runs with your rights, like the other agents.** Some also need Node.js. Director then installs its own,
 in its data folder, and does not touch the Node.js or mise you may have.
 
 - **Nothing is installed before you accept.** The page says what, from where, and how big when that is known.

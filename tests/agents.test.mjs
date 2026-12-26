@@ -493,3 +493,61 @@ test("an install that fails while another agent is on screen says so on its own 
   await settle();
   assert.ok(texts(h.draw()).includes("OpenCode was not added") && texts(h.draw()).includes("No connection."));
 });
+
+// What director-agents says of the agents the public registry does not list: CONTRACT.md, "outside", "requires" and "get".
+const HERMES = entry("hermes", { name: "Hermes", version: "", outside: true, requires: "", launch: "", command: "", available: false,
+  reason: "Hermes is not on this computer. Install it from its own page, then look again.", get: "https://hermes.example.com/install" });
+const OPENCLAW = entry("openclaw", { name: "OpenClaw", outside: true, get: "", requires: "Set up OpenClaw and start its Gateway first. Its page says how." });
+
+test("an agent that Director cannot install opens its website, then Look again finds it", async () => {
+  const h = host([entry("kiro", { available: false, reason: "No version for this machine." }), HERMES]), links = [];
+  let page = await h.choose("hermes");
+  assert.deepEqual(h.part.rows.map(row => row.title || row.id), ["hermes", "Cannot run on this machine (1)", "kiro"], "it can run here, once installed");
+  assert.match(texts(page).join(" "), /Director\. It is not in the public registry\..*Install Hermes first/);
+  assert.ok(!byId(page, "agents-add"), "nothing to add yet");
+  byId(page, "agents-get").calls.on_click[0]({}, { ...cx, open_url: url => links.push(url) });
+  assert.deepEqual(links, ["https://hermes.example.com/install"]);
+  await h.press(page, "agents-look");
+  assert.match(texts(page = h.draw()).join(" "), /Hermes is still not found Finish its install/);
+  h.agents = [{ ...HERMES, available: true, reason: "", get: "", launch: "local", local: "/opt/bin/hermes acp", command: "/opt/bin/hermes acp" }];
+  await h.press(page, "agents-look");
+  page = h.draw();
+  assert.ok(!byId(page, "agents-use"), "one copy only: nothing to choose");
+  assert.match(texts(page).join(" "), /Adding Hermes runs this program with your rights/);
+  await h.press(page, "agents-add");
+  assert.deepEqual(h.writes(), [["add", "hermes", "--json"], ["check", "hermes", "--json"]]);
+});
+
+test("what an agent needs first is said before Add, and again when it does not start", async () => {
+  const h = host([OPENCLAW, entry("opencode")]);
+  let page = await h.choose("openclaw");
+  assert.ok(texts(page).includes(OPENCLAW.requires) && byId(page, "agents-first"));
+  h.fail = verb => verb === "check" && "it needs its gateway running, and nothing answers at 127.0.0.1:18789.";
+  await h.press(page, "agents-add");
+  assert.match(texts(page = h.draw()).join(" "), /It did not start.*nothing answers.*Set up OpenClaw and start its Gateway first/);
+  h.added = [row("openclaw", { state: "failed", problem: "It needs its gateway running." })];
+  await h.part.read();
+  assert.ok(texts(h.part.status(h.t, "acp:openclaw", "OpenClaw", {})).includes(OPENCLAW.requires), "also in its settings");
+  h.added = [row("openclaw")];
+  await h.part.read();
+  assert.ok(!texts(h.part.status(h.t, "acp:openclaw", "OpenClaw", {})).includes(OPENCLAW.requires), "not once it works");
+  assert.ok(!texts(await h.choose("opencode")).some(text => /public registry\.$/.test(text)), "nor for an agent of the registry");
+});
+
+test("an agent with several models waits for a choice, and says where a model runs only when it is known", async () => {
+  const models = [{ id: "opencode/big-pickle", name: "Big Pickle" }, { id: "lab/deep", name: "Deep" }], sent = /runs on OpenCode’s servers/;
+  const h = host(undefined, [row("opencode", { options: { models, model: "opencode/big-pickle" } })]);
+  await h.part.read();
+  h.part.view = "confirm";
+  h.part.picked = "opencode";
+  assert.match(texts(h.draw()).join(" "), /Choose its model/);
+  assert.equal(byId(h.draw(), "agents-use").calls.on_click, undefined, "no model, no use");
+  h.part.model = { key: "acp:opencode", id: "lab/deep" };
+  assert.ok(!sent.test(texts(h.draw()).join(" ")), "where it runs is not known");
+  h.part.model.id = "opencode/big-pickle";
+  assert.match(texts(h.draw()).join(" "), sent);
+  await h.press(h.draw(), "agents-use");
+  assert.deepEqual(h.owner.saved[0].dev.agents, { "acp:opencode": { model: "opencode/big-pickle" } });
+  assert.deepEqual(h.owner.saved[0].dev.engines, ["claude", "acp:opencode"]);
+  assert.equal(h.hostedModel("acp:goose", "opencode/big-pickle"), "", "another agent may give that name to something else");
+});

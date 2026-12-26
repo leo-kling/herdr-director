@@ -10,7 +10,7 @@ import { dialogBox } from "./dialogs.js";
 import { accentHex, accentHSV, accentKey, defaultAccent, parseAccent, presets } from "./accent.js";
 import { accentPicker } from "./picker.js";
 import { layoutAction } from "./layout.js";
-import { acpCatalog } from "./agents.js";
+import { acpCatalog, asksModel, hostedModel } from "./agents.js";
 import { BASIC_MODES, CHANGELOG_LINKS, DECISION_PRESETS, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, accountDefaults, acpEngine, base, catalogKey, concrete, decisionEnabled, decisionLevel, defaultChoice, fullEngine, integrationOf, integrationTip, issuePrefs, issueTool, launcherWarning, leadEngine, leadRow, live, loadChangelog, modelNote, programs, projectTag, projectTags, tilde, updates, validDevLimit, validText } from "./common.js";
 
 let nextIssueCheck = 0;
@@ -443,8 +443,9 @@ function engineRows(view, t, cx, role, R, engine, change) {
   // An agent offers what it said at its last start. A saved choice it has dropped since stays, so it can be changed.
   const lost = acp ? [R.model && !picker.rows.has(R.model) && R.model, R.effort && !picker.levels.includes(R.effort) && R.effort].filter(Boolean) : [];
   // Local lists take a moment: the menu says Loading, without a line that comes and goes. agy asks its server.
+  const sent = acp && hostedModel(engine, R.model || defaults.modelId);
   if (offered) rows.push(field(view, t, id + "-model", "Model", acp || (engine === "agy" ? !catalog.loading && listed : catalog.loading || listed) ? "" : modelNote(engine, catalog, picker.selected), model,
-    lost.length && caution(t, `Not offered by this agent now: ${lost.join(", ")}. ${role === "dev" ? "Devs use" : "The lead uses"} its default instead.`)));
+    lost.length && caution(t, `Not offered by this agent now: ${lost.join(", ")}. ${role === "dev" ? "Devs use" : "The lead uses"} its default instead.`) || sent && caution(t, sent)));
   if (levels) rows.push(field(view, t, id + "-effort", terms.effort, "", effort));
   if (acp && !offered && !levels) rows.push(line(0).py(12).child(note(t, acpAgents.get(engine)?.state === "sign_in" ? "Its models and efforts show here once you sign in and check again."
     : acpAgents.get(engine)?.options?.checked_at ? "This agent offers no choice of model or effort." : "Its models and efforts show here after the first check.")));
@@ -458,7 +459,7 @@ function engineRows(view, t, cx, role, R, engine, change) {
 }
 function modeRow(view, t, role, R, engine, label, model, row, change) {
   const id = `s-${role}-mode`, modes = view.modeChoices(engine);
-  const options = modes.map(m => ({ value: m.value, label: BASIC_MODES[m.value], tip: m.label }));
+  const options = modes.map(m => ({ value: m.value, label: acpEngine(engine) ? m.label : BASIC_MODES[m.value], tip: m.label }));
   const review = engineReview(engine), reviewed = role === "dev" && leadEngine(engine) && !model?.auto_unavailable && row?.installed && row.auto_flags?.length;
   if (reviewed) options.push({ value: "auto", label: review.label, tip: `${engine} ${row.auto_flags.join(" ")}` });
   const now = modes.find(m => m.value === R.mode), words = (now ? now.tip : review.tip).replace(/^(--[\w-]+): (\w)(.*)$/, (_, flag, first, rest) => `${first.toUpperCase()}${rest} (${flag}).`)
@@ -582,12 +583,14 @@ const support = key => acpEngine(key) ? ["Agent Client Protocol", "Runs over the
   : fullEngine(key) ? ["Full support", key === "agy" ? "Model, effort, permissions, session status and usage. One account." : "Model, effort, account, session status and usage."]
   : ["Basic support", "Activity only. No model, effort, detailed session status or usage."];
 // The default is always allowed.
+const choosesFirst = ({ dev }, key) => !dev.engines.includes(key) && asksModel(acpAgents.get(key)?.options, dev.agents[key]?.model);
 function allowAgent(view, t, id, { key, name, installed }) {
-  const { dev } = view.draft, allowed = dev.engines.includes(key);
-  return toggle(t, id, `Allow ${name}`, allowed, (value, cx) => saveSetting(view, cx, id, ({ dev }) => {
+  const { dev } = view.draft, allowed = dev.engines.includes(key), first = choosesFirst(view.draft, key), page = view.selectedAgent === key;
+  // From the list, its page opens: the model is chosen there.
+  return toggle(t, id, `Allow ${name}`, allowed, (value, cx) => first ? view.showAgent(key, cx) : saveSetting(view, cx, id, ({ dev }) => {
     const list = allowedEngines(view, dev);
     dev.engines = value ? [...new Set([...list, key])] : list.filter(other => other !== key || other === dev.engine);
-  }), dev.engine === key || (!installed && !allowed), true);
+  }), dev.engine === key || (!installed && !allowed) || first && page, true);
 }
 function agentRow(view, t, about, last) {
   const { key, name, installed } = about, { dev } = view.draft, id = "s-dev-allow-" + key, said = view.settingState?.get(id);
@@ -611,11 +614,11 @@ function agentsList(view, t) {
 }
 function agentPage(view, t, cx, about) {
   const { key, name, installed, yolo_flags } = about, { dev } = view.draft, agent = dev.agents[key], acp = acpEngine(key), [kind, tip] = support(key);
-  const isDefault = dev.engine === key, allowed = dev.engines.includes(key), change = (cx, id, edit) => saveAgent(view, cx, id, key, edit);
+  const isDefault = dev.engine === key, allowed = dev.engines.includes(key), first = choosesFirst(view.draft, key), change = (cx, id, edit) => saveAgent(view, cx, id, key, edit);
   const rows = [
-    field(view, t, "s-dev-allowed", "Allowed", isDefault ? "The default agent is always allowed." : installed || allowed ? "The lead may start devs on it, in this project." : "Install it first.", allowAgent(view, t, "s-dev-allowed", about)),
+    field(view, t, "s-dev-allowed", "Allowed", isDefault ? "The default agent is always allowed." : first && installed ? "Choose its model below first." : installed || allowed ? "The lead may start devs on it, in this project." : "Install it first.", allowAgent(view, t, "s-dev-allowed", about)),
     !about.only_named && field(view, t, "s-dev-default", "Default agent", isDefault ? "New devs run on it unless the lead chooses another." : "",
-      isDefault ? text(t, "Default", "control", t.secondary) : button(t, view, "s-dev-default", "Use by default", !installed ? null : (_, cx) => saveSetting(view, cx, "s-dev-default", ({ dev }) => {
+      isDefault ? text(t, "Default", "control", t.secondary) : button(t, view, "s-dev-default", "Use by default", !installed || first ? null : (_, cx) => saveSetting(view, cx, "s-dev-default", ({ dev }) => {
         dev.engines = [...new Set([...allowedEngines(view, dev), key])];
         Object.assign(dev, { engine: key }, dev.agents[key]);
       }))),

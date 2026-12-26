@@ -58,7 +58,7 @@ import { DecisionsPart, leftAnswers } from "./decisions.js";
 import { TeamPart, teamPath } from "./team.js";
 import { WorkflowsPart, wakeBridge } from "./workflows.js";
 import { EditorPart } from "./editor.js";
-import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, LOCAL_MODEL, MOD, MODULE, PROJECT, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectTag, readLeads, readNotes, redraw, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
+import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, LOCAL_MODEL, MOD, MODULE, PASS_ON, PROJECT, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectTag, readLeads, readNotes, redraw, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
 import { exitCurrent, exitDevs, exitProject, initExit, leadRunning, leaveSignIn, loadAway, needsSignIn, openExit, renderAway, renderExit, initAway } from "./dialogs.js";
 import { applyAccent, refreshIssues, renderSettings, finishSettings, initSettings, modelControls, reloadSettings, showAgent, showSettings, takeSettings } from "./settings.js";
 import { devBanner, initInbox, initNewTicket, leadAccountDir, pollDevCards, renderHead, renderInbox, shownDev, teamAccount, teamEngines } from "./overview.js";
@@ -3889,7 +3889,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     const { lead, dev } = roles;
     const devDefault = engines.find(e => e.default)?.key || dev.engine;
     const agent = key => view.agentSettings(key, dev, engines.find(e => e.key === key)?.settings);
-    const approvals = key => ({ yolo: "auto-approve", safe: "asks before acting", auto: "engine review" })[agent(key).mode] ?? agent(key).mode;
+    const approvals = key => ({ yolo: "auto-approve", safe: acpEngine(key) ? "passes on its questions" : "asks before acting", auto: "engine review" })[agent(key).mode] ?? agent(key).mode;
     const rows = key => {
       if (acpEngine(key)) return acpCatalog(key);
       const account = view.teamAccount(key, roles), id = catalogKey(key, account);
@@ -3975,7 +3975,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
   modeChoices(engine) {
     if (acpEngine(engine)) return [
       { value: "yolo", label: BASIC_MODES.yolo, tip: "Director accepts what the agent asks, one time each. The agent decides what it asks: this is not a sandbox." },
-      { value: "safe", label: BASIC_MODES.safe, tip: "The dev waits for the lead each time the agent asks. The agent decides what it asks: this is not a sandbox." },
+      { value: "safe", label: PASS_ON, tip: "The dev waits for the lead each time the agent asks. Some agents never ask: this is not a sandbox." },
     ];
     if (!fullEngine(engine)) return [
       { value: "yolo", label: BASIC_MODES.yolo, tip: "Adds known auto-approval flags when available" },

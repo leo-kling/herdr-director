@@ -15,6 +15,7 @@ checksum   another file than expected, once   fails      the model does not pass
 ready      set up, running                    asleep     set up, asleep
 stopped    set up, stopped                    used       set up, a dev uses it
 died       set up, it ended during work       crowded    set up and stopped, other apps use the memory
+real       this computer: the real director-local answers models, plan and status, and nothing can be set up
 """
 import json
 import os
@@ -137,8 +138,8 @@ def main(command, *args):
     now = load()
     if command == "demo":
         scenario = args[0]
-        if scenario not in NEW + SET_UP:
-            fail("demo: " + ", ".join(NEW + SET_UP), 2)
+        if scenario not in NEW + SET_UP + ["real"]:
+            fail("demo: " + ", ".join(NEW + SET_UP + ["real"]), 2)
         now = {"scenario": scenario}
         if scenario in SET_UP:
             model = local.listed()["models"][0]
@@ -151,6 +152,11 @@ def main(command, *args):
             for verb in ("add", "check"):
                 subprocess.run([sys.executable, str(Path(__file__).with_name("fake-agents")), verb, "local-model"], capture_output=True, check=False)
         return None
+    if now["scenario"] == "real":
+        if command not in ("models", "plan", "status"):
+            fail("Only models, plan and status are real here.", 2)
+        tool = HOME / "mods/director/bin/director-local"
+        sys.exit(subprocess.run([sys.executable, str(tool), command, *args, "--json"], check=False).returncode)
     if command == "models":
         time.sleep(0.4)
         here = computer(now["scenario"])

@@ -9,7 +9,7 @@ import { appHome, closeOverlay, exec, props, run as herdr, settings } from "herd
 import { ago } from "./terms.js";
 import { LOCAL, LocalPart, megabytes, sizeSoFar, toolCommand } from "./local.js";
 import { buttonSize, radius } from "./director.js";
-import { acpAgents, badge, button, createInput, data, emptyState, engineIcon, initControls, input, line, progressBar, releaseControls, row, rowText, rowTitle, segmented, settingGroup, settingRow, smallButton, syncControls, text, toggle, uiIcon, statusIcon } from "./components.js";
+import { acpAgents, badge, button, createInput, data, emptyState, engineIcon, initControls, input, line, progressBar, releaseControls, row, rowText, rowTitle, segmented, select, settingGroup, settingRow, smallButton, syncControls, text, toggle, uiIcon, statusIcon } from "./components.js";
 
 const ROW = 44, HEADING = 36, COLUMN = 640, FIRST_START_MS = 600000; // the first start can download the agent
 const PLAN_MS = 120000, FOLLOW_MS = 600; // npm lists the dependencies of an agent for its plan
@@ -49,6 +49,12 @@ export function acpDefaults(key) {
     effort: options?.effort || "", effortSource: "agent", accountLabel: "", accountDir: "" };
 }
 
+// Several models and none chosen: the user chooses before the agent works in a project.
+export const asksModel = (options, chosen) => texts(options?.models).length > 1 && !texts(options.models).some(m => m.id === chosen);
+// OpenCode's own models, such as opencode/big-pickle, run on its servers. Where any other model runs is not known here, so nothing says it.
+export const hostedModel = (key, model) => key === "acp:opencode" && String(model || "").startsWith("opencode/")
+  ? "This model runs on OpenCode’s servers: the text of this project goes there." : "";
+
 // One line of text to the exact words to run. No shell reads it: quotes only keep a word together.
 export function splitCommand(line) {
   const words = [];
@@ -79,8 +85,8 @@ function addRows(agents, query) {
   const named = a => words.length && `${a.id} ${a.name}`.toLowerCase().split(/[^a-z0-9]+/).some(word => word.startsWith(words[0])) ? 0 : 1;
   found.sort((a, b) => named(a) - named(b));
   const group = (title, rows) => rows.length ? [...(title ? [{ title: `${title} (${rows.length})` }] : []), ...rows] : [];
-  return [...group("", found.filter(a => !a.native && (a.available || a.added))), ...group("Already built in", found.filter(a => a.native)),
-    ...group("Cannot run on this machine", found.filter(a => !a.native && !a.available && !a.added))];
+  return [...group("", found.filter(a => !a.native && (a.available || a.added || a.get))), ...group("Already built in", found.filter(a => a.native)),
+    ...group("Cannot run on this machine", found.filter(a => !a.native && !a.available && !a.added && !a.get))];
 }
 
 export class AgentsPart {
@@ -276,11 +282,14 @@ export class AgentsPart {
     else going = null;
   }
   // Settings saves one change at a time: this one waits for those on their way.
-  useHere(cx, key) {
+  // model: the one just chosen on this page, if any.
+  useHere(cx, key, model) {
     const { owner } = this;
     this.run(cx, key, "use", null, { work: async () => {
       if (owner.settingEdits?.length) await owner.settingsSaved;
-      await owner.saveRoles({ dev: { ...owner.draftBase.dev, engines: [...new Set([...owner.draft.dev.engines, key])] } });
+      const { dev } = owner.draftBase;
+      await owner.saveRoles({ dev: { ...dev, engines: [...new Set([...owner.draft.dev.engines, key])],
+        ...model && { agents: { ...dev.agents, [key]: { ...dev.agents?.[key], model } } } } });
     } });
   }
   pick(row, cx) {
@@ -291,7 +300,7 @@ export class AgentsPart {
   }
   show(cx, id) {
     const same = this.busy?.key === "acp:" + id, about = this.known(id);
-    Object.assign(this, { view: "confirm", picked: id }, same ? {} : { local: false, needs: null, error: this.error?.key === "acp:" + id ? this.error : null });
+    Object.assign(this, { view: "confirm", picked: id, missed: false }, same ? {} : { local: false, needs: null, error: this.error?.key === "acp:" + id ? this.error : null });
     if (!same && about?.available && !about.native) cx.spawn(cx => this.plan(cx, id));
     cx.notify();
   }
@@ -371,7 +380,7 @@ export class AgentsPart {
     const page = v_flex().w_full().flex_1().min_h(0).gap(12).child(v_flex().flex_none().gap(6)
       .child(input(t, this, "agents-search", { label: "Search agents", icon: "search" }))
       .when(!query || "local model llama ollama".includes(query.toLowerCase()), el => el.child(this.localRow(t)))
-      .child(this.note(t, "From the public ACP registry. Nothing is installed until you add an agent."))
+      .child(this.note(t, "From the public ACP registry, and a few that Director adds. Nothing is installed until you add an agent."))
       .when(problem && list?.agents.length, el => el.child(this.strip(t, t.attention, "",
         `Showing the list${list.registry.fetched_at ? ` from ${ago(list.registry.fetched_at)}` : " last read"}. ${problem}`, [again()]))));
     if (!list?.agents.length) page.child(v_flex().flex_1().items_center().justify_center().child(problem && !this.reading
@@ -403,12 +412,12 @@ export class AgentsPart {
   heading(t, { title }) { return line(0).h(HEADING).w_full().px(12).pb(4).items_end().child(this.note(t, title)); }
   // Rows of a lazy list take no handler. The list reports the click, the search field keeps the keyboard.
   row(t, about, on) {
-    const off = !about.available && !about.added && !about.native;
+    const off = !about.available && !about.added && !about.native && !about.get;
     return row(t, this, "agents-row-" + about.id, { active: on, ring: false, height: ROW })
       .child(engineIcon(t, "acp:" + about.id, 20).when(off, el => el.opacity(0.6)))
       .child(rowTitle(t, about.name || about.id, off ? t.secondary : t.text).flex_none().max_w("45%"))
       .child(rowText(t, off ? about.reason || "Not available for this machine." : about.description || publisher(about) || "", off ? t.attention : t.muted).flex_1().min_w(0))
-      .child(rowText(t, this.busy?.key === "acp:" + about.id && this.busy.label === "install" ? "Installing" : about.added ? "Added" : about.native ? "Built in" : about.version || "", about.added ? t.secondary : t.muted).flex_none());
+      .child(rowText(t, this.busy?.key === "acp:" + about.id && this.busy.label === "install" ? "Installing" : about.added ? "Added" : about.native ? "Built in" : about.get ? "Not installed" : about.version || "", about.added ? t.secondary : t.muted).flex_none());
   }
 
   fact(t, label, value) {
@@ -417,32 +426,58 @@ export class AgentsPart {
   }
   confirm(t) {
     const about = this.known(this.picked);
-    if (!about) return { body: [this.note(t, "This agent is no longer in the registry.", t.secondary, "control")] };
-    const by = publisher(about), local = this.local && about.local, name = about.name || about.id;
+    if (!about) return { body: [this.note(t, "This agent is no longer in the list.", t.secondary, "control")] };
+    const by = publisher(about), found = about.launch === "local", local = this.local && about.local, name = about.name || about.id;
     const how = { binary: "A program, downloaded once per version", npx: "An npm package, installed once in Director’s folder", uvx: "A Python package, run with uvx" }[about.launch];
     const head = line(16).w_full().items_start().child(engineIcon(t, "acp:" + about.id, 40))
       .child(v_flex().flex_1().min_w(0).gap(4).child(this.note(t, about.description || name, t.text, "body")).child(data(t, about.version || "", 12).text_color(t.muted)));
     const facts = v_flex().w_full().gap(10)
       .child(this.fact(t, "Publisher", line(4).flex_wrap().child(this.note(t, by || "Not named", t.text, "control")).children(this.links(t, about, "agents-confirm"))))
-      .when(about.license, el => el.child(this.fact(t, "License", about.license)));
+      .when(about.license, el => el.child(this.fact(t, "License", about.license)))
+      .when(about.outside, el => el.child(this.fact(t, "Listed by", "Director. It is not in the public registry.")));
     if (!about.native && about.available) facts.child(this.fact(t, "Account", "Its own. If it needs a sign-in or an API key, Director says so once it is added."));
     if (about.native) return { body: [head, facts, this.note(t, `Director already runs ${name} in its own terminal, with full support. There is nothing to add.`, t.text, "control")] };
     const key = "acp:" + about.id, busy = this.busy?.key === key ? this.busy : null, added = this.added(key);
     if (busy?.label === "check" || added && !this.lacks(added)) return { body: [head, this.status(t, key, name, {}), facts,
       ...busy?.label === "check" ? [] : [line(0).child(button(t, this, "agents-settings", "Model and other settings", (_e, cx) => { this.view = null; this.owner.showAgent(key, cx); cx.notify(); }, "ghost").ml(-12))]] };
+    if (about.get) return { body: [head, facts, this.missing(t, about, name)] };
     if (!about.available) return { body: [head, facts, this.strip(t, t.attention, "Cannot run on this machine", about.reason || "")] };
-    if (about.local && !added) facts.child(this.fact(t, "Use", line(0).child(segmented(t, this, "agents-use", { label: "Use", value: local ? "local" : "registry", disabled: Boolean(busy),
+    if (about.local && !found && !added) facts.child(this.fact(t, "Use", line(0).child(segmented(t, this, "agents-use", { label: "Use", value: local ? "local" : "registry", disabled: Boolean(busy),
       options: [{ value: "registry", label: `Registry version ${about.version}` }, { value: "local", label: "The copy on this machine" }],
       onChange: value => { this.local = value === "local"; this.error = null; } }))));
     const plan = !local && this.needs?.id === about.id ? this.needs : null, items = busy?.items || plan?.items || [];
     if (!about.local && how && !items.length && !plan?.loading) facts.child(this.fact(t, "Install", how));
     if (!local && about.launch === "binary") facts.child(this.fact(t, "Checksum", about.checksum ? "Published. Each download is checked against it." : "Not published. Director remembers the first one it sees for a version."));
-    const body = [head, facts, ...items.length ? [this.parts(t, items, busy)] : [],
+    const body = [head, ...this.first(t, about), facts, ...items.length ? [this.parts(t, items, busy)] : [],
       v_flex().w_full().gap(6).child(this.note(t, "Director will run")).child(this.commandBox(t, local ? about.local : about.command || ""))];
     if (busy?.label === "install") return { body, foot: [this.progress(t, name, busy)] };
-    const rights = this.note(t, local ? `Adding ${name} runs this program with your rights on this machine. It follows its own updates.`
+    const rights = this.note(t, local || found ? `Adding ${name} runs this program with your rights on this machine. It follows its own updates.`
       : `Adding ${name} runs code published by ${by || "someone the registry does not name"}, with your rights on this machine, now and at each update.`, t.attention);
     return { body, foot: this.last(t, about, name, local, plan, busy, added, rights) };
+  }
+  // What must be there first and that Director does not install, such as a program of the agent that must already run.
+  first(t, about) {
+    return about?.requires ? [this.strip(t, t.attention, "", about.requires, host(about.website)
+      ? [smallButton(t, this, "agents-first", "Open its page", (_e, cx) => cx.open_url(about.website), "secondary", null, { tip: about.website })] : [])] : [];
+  }
+  // An agent that only its own installer can put here: the user does it, then Director finds it.
+  missing(t, about, name) {
+    return this.strip(t, t.attention, this.missed ? `${name} is still not found` : `Install ${name} first`,
+      this.missed ? "Finish its install, then look again." : "Director cannot install it for you. Its website says how. Then come back here and look again.",
+      [smallButton(t, this, "agents-get", "Open its website", (_e, cx) => cx.open_url(about.get), this.missed ? "secondary" : "primary", null, { tip: about.get }),
+        smallButton(t, this, "agents-look", "Look again", this.reading ? null : (_e, cx) => this.lookAgain(cx, about.id), this.missed ? "primary" : "secondary", null, { loading: Boolean(this.reading) })]);
+  }
+  lookAgain(cx, id) {
+    cx.spawn(async cx => {
+      const reading = this.read();
+      cx.notify();
+      await reading;
+      if (this.view === "confirm" && this.picked === id) {
+        if (this.known(id)?.available) this.show(cx, id);
+        else this.missed = true;
+      }
+      cx.notify();
+    });
   }
   // The end of the page: what went wrong, if anything, and the one button that goes on.
   last(t, about, name, local, plan, busy, added, rights) {
@@ -515,7 +550,8 @@ export class AgentsPart {
       if (state === "missing") return this.strip(t, t.attention, "No model is set up", problem || "", [act("local", "Set it up", cx => this.localModel.open(cx), "primary")]);
     }
     // A first start that failed says why instead of "not checked yet".
-    if (state === "new" && this.error?.key === key) return this.strip(t, t.danger, "It did not start", this.error.text, [check("Check again")]);
+    const about = this.known(id), first = ["new", "failed"].includes(state) ? this.first(t, about) : [];
+    if (state === "new" && this.error?.key === key) return v_flex().w_full().gap(8).child(this.strip(t, t.danger, "It did not start", this.error.text, [check("Check again")])).children(first);
     const ways = texts(options.sign_in).filter(m => m.id).map(m => m.name || m.id), allowed = this.owner.draft?.dev.engines;
     const meanwhile = version && version !== latest ? ` New devs run ${version} meanwhile.` : "";
     // hold names exactly what is shown and comes with the list: until then, nothing can be accepted unseen.
@@ -526,6 +562,7 @@ export class AgentsPart {
         : "It uses your own account or API key, and offers no sign-in from here. Sign in with its own command in a terminal, then check again."),
       [...ways.length ? [act("sign-in", "Sign in", cx => this.signIn(cx, key, name), "primary")] : [], check("Check again")]],
       missing: this.lacks(row) ? [t.attention, "Something must be installed first", problem || "Director can do it for you.", [act("needs", "See what", cx => this.show(cx, id), "primary")]]
+        : about?.get ? [t.danger, "Not on this computer", problem || "", [act("get", "Open its website", cx => cx.open_url(about.get)), check("Look again")]]
         : [t.danger, "Cannot run on this machine", problem || "", [check("Check again")]],
       new: [t.text, "Not checked yet", "A check starts it once, without a task, to see its models and whether it needs sign-in.", [check("Check now", "primary")]],
     }[state] || [];
@@ -533,10 +570,22 @@ export class AgentsPart {
     const off = allowed && !allowed.includes(key), unused = !title && off && ["confirm", "local"].includes(this.view);
     const error = this.error?.key === key && this.strip(t, t.danger, "", this.error.text);
     const box = title ? this.strip(t, color, title, words, actions)
-      : unused ? this.strip(t, t.working, "Ready", `The lead can start devs on ${name} once you use it in this project.`, [act("use", "Use in this project", cx => this.useHere(cx, key), "primary")])
+      : unused ? this.useBox(t, key, name, options, act)
       : line().w_full().child(div().size(6).flex_none().rounded_full().bg(t.working))
         .child(this.note(t, `Ready${options.checked_at ? ` · checked ${ago(options.checked_at)}` : ""}${off ? ". Turn on Allowed to use it in this project." : allowed ? " · used in this project" : ""}`, t.secondary, "control").flex_1()).child(check("Check again", "ghost").mr(-8));
-    return v_flex().w_full().gap(8).child(box).when(error, el => el.child(error));
+    return v_flex().w_full().gap(8).child(box).children(first).when(error, el => el.child(error));
+  }
+  // The last step of an added agent: its model when it offers several, then this project.
+  useBox(t, key, name, options, act) {
+    const models = texts(options.models), saved = this.owner.draft.dev.agents?.[key]?.model, asks = asksModel(options, saved);
+    const model = asks ? this.model?.key === key ? this.model.id : "" : saved || models[0]?.id;
+    const use = act("use", "Use in this project", cx => this.useHere(cx, key, asks ? model : ""), "primary", asks && !model), sent = hostedModel(key, model);
+    const box = asks ? v_flex().w_full().px(12).py(12).gap(12).rounded(radius.card).bg(t.tile).role("status")
+      .child(v_flex().gap(2).child(this.note(t, "Choose its model", t.text, "control").font_medium()).child(this.note(t, `The devs of this project on ${name} use it. You can change it later.`)))
+      .child(line(8).flex_wrap().child(select(t, this, "agents-model", { label: "Model", value: model, placeholder: "Choose a model", width: 280, disabled: Boolean(this.busy),
+        items: models.map(m => ({ id: m.id, label: m.name || m.id, keywords: m.id, tip: m.id })), onPick: ({ id }, cx) => { this.model = { key, id }; cx.notify(); } })).child(use))
+      : this.strip(t, t.working, "Ready", `The lead can start devs on ${name} once you use it in this project.`, [use]);
+    return sent ? v_flex().w_full().gap(8).child(box).child(this.note(t, sent, t.attention)) : box;
   }
   // A basic engine's own page: what it depends on, and the ACP agent of the same product when there is one.
   basic(t, key, name) {
@@ -545,7 +594,7 @@ export class AgentsPart {
     const go = (label, click) => [smallButton(t, this, "agents-twin", label, (_e, cx) => click(cx))];
     if (added) return this.strip(t, t.text, `Use ${added.name} over ACP instead`, `You already added it. It always shows its state and can offer models. ${limits}`,
       go("Open it", cx => this.owner.showAgent("acp:" + added.id, cx)));
-    if (twins.length) return this.strip(t, t.text, "Better over ACP", `The registry has ${twins.map(row => row.name).join(" and ")}, which always shows its state and can offer models. ${limits}`,
+    if (twins.length) return this.strip(t, t.text, "Better over ACP", `Director can add ${twins.map(row => row.name).join(" and ")}, which always shows its state and can offer models. ${limits}`,
       go("See it", cx => twins.length === 1 ? this.pick(twins[0], cx) : this.open(cx, key)));
     return this.strip(t, t.text, "", limits + (unknown ? " The ACP registry may have a better one." : ""), unknown ? go("Look for it", cx => this.open(cx, key)) : []);
   }
@@ -555,13 +604,13 @@ export class AgentsPart {
     const box = v_flex().w_full().child(text(t, "In every project", "section", t.text).font_semibold().pb(4));
     if (!row) return box.child(this.failed ? this.note(t, this.failed, t.danger) : this.note(t, "Loading…"));
     const set = (...args) => cx => this.run(cx, key, "set", ["set", id, ...args]), local = key === LOCAL;
-    const source = { local: "Your copy on this machine", custom: "Your command" }[row.source] || "From the registry";
+    const source = { local: "Your copy on this machine", custom: "Your command" }[row.source] || (known?.outside ? "From its publisher" : "From the registry");
     const rows = [...local ? this.localModel.rows(t, narrow) : [], settingRow(t, { label: local ? "Version of its agent" : "Version", hint: `${source}${latest && version && latest !== version ? ` · ${latest} available` : ""}`, narrow,
       control: version ? data(t, version, 12).text_color(t.text) : this.note(t, "Known after the first check") })];
     if (row.source === "registry") rows.push(settingRow(t, { label: "Update automatically", narrow,
-      hint: row.follow !== false ? "Each new dev starts on the latest version in the registry. Running devs keep theirs." : `Stays on ${version || "the last version that worked"}.`,
+      hint: row.follow !== false ? `Each new dev starts on the latest version ${known?.outside ? "that Director lists" : "in the registry"}. Running devs keep theirs.` : `Stays on ${version || "the last version that worked"}.`,
       control: toggle(t, "agents-follow", "Update automatically", row.follow !== false, (value, cx) => set("--follow", value ? "yes" : "no")(cx), busy, true) }));
-    if (known?.local || row.source === "local") rows.push(settingRow(t, { label: "Use", narrow, control: segmented(t, this, "agents-source", { label: "Use", value: row.source, disabled: busy,
+    if (known?.launch !== "local" && !known?.get && (known?.local || row.source === "local")) rows.push(settingRow(t, { label: "Use", narrow, control: segmented(t, this, "agents-source", { label: "Use", value: row.source, disabled: busy,
       options: [{ value: "registry", label: "Registry version" }, { value: "local", label: "The copy on this machine" }], onChange: (value, cx) => set("--source", value)(cx) }) }));
     const command = row.source === "local" ? known?.local : row.command || known?.command;
     const waits = row.source === "registry" && row.latest && row.latest !== row.version; // the registry's command is the next one
