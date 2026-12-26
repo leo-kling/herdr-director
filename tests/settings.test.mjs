@@ -802,6 +802,19 @@ test("a basic agent's command saves when its field is left, clears to the redact
   assert.ok(second.released);
 });
 
+test("the local model is never the default, and has only its permissions to choose", async () => {
+  const { h, popup, render } = await settingsHost({ section: "agents", engines: [CODEX] });
+  const page = async named => {
+    h.engines = [CODEX, { key: "acp:local-model", name: "Local model", support: "acp", installed: true, allowed: true, ...named, supports: { model: true, effort: true, account: false },
+      settings: { model: "", effort: "", mode: "yolo" }, acp: { id: "local-model", version: "1.0.0", latest: "1.0.0", state: "ready", problem: null, options: { checked_at: "2026-12-26T10:00:00Z", models: [{ id: "m", name: "M" }], model: "m", efforts: [{ id: "low" }], effort: "low" } } }];
+    await popup.agentsChanged(h.cx, "acp:local-model");
+    const labels = render();
+    return ["Allowed", "Use by default", "Model", "Effort", "Permissions"].filter(label => labels.includes(label));
+  };
+  assert.deepEqual(await page({ only_named: true }), ["Allowed", "Permissions"]);
+  assert.deepEqual(await page({}), ["Allowed", "Use by default", "Model", "Effort", "Permissions"]);
+});
+
 test("Settings gives an ACP agent its own model, effort and permissions", async () => {
   const acp = { id: "opencode", version: "1.0.0", latest: "1.0.0", state: "ready", problem: null, options: { checked_at: "2026-12-24T10:00:00Z",
     models: Array.from({ length: 300 }, (_, i) => ({ id: `lab/model-${i}`, name: `Model ${i}` })), model: "lab/model-0", efforts: [{ id: "low" }, { id: "high" }], effort: "low" } };

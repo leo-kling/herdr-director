@@ -25,7 +25,7 @@ Gemini CLI is not listed, because Antigravity replaces it.
 ## Choose the agents
 
 - **The lead:** **Settings → Tech lead**. Choose the agent, the model, the effort and the permissions. Beside Claude Code and Codex, the list shows the agents that are on this computer. A running lead keeps its old settings until you choose **Restart lead** in the project menu.
-- **The devs:** **Settings → Agents**. Open an agent, turn on **Allowed**, and set its model and effort. **Use by default** makes it the first choice.
+- **The devs:** **Settings → Agents**. Open an agent, turn on **Allowed**, and set its model and effort. **Use by default** makes it the first choice. The [local model](local-models.md) cannot be the default, and its page has no model or effort for one project.
 - **To exchange them:** **Swap lead and devs**, in the project menu. It works when the dev's agent can lead, and not while the devs use **Engine review**.
 
 Changes for devs apply to the next dev. Running devs keep their settings.

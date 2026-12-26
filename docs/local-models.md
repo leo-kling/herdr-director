@@ -20,7 +20,7 @@ An agent normally uses a model on somebody else's computers, with a plan or a ke
 
 ![The page of the local model: the model proposed, what it is good at, its size, and the button Download and set up](screenshots/local-model.png)
 
-Then ask your lead for it by name: "Give this ticket to the local model." It is never chosen by itself, and it does one ticket at a time.
+Then ask your lead for it by name: "Give this ticket to the local model." It is never chosen by itself and cannot be the default agent. It does one ticket at a time.
 
 **The model runs on your computer. The agent that uses it runs with your rights, and it can still reach the network.** Read [Safety](safety.md).
 

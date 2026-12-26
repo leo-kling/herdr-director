@@ -614,13 +614,15 @@ function agentPage(view, t, cx, about) {
   const isDefault = dev.engine === key, allowed = dev.engines.includes(key), change = (cx, id, edit) => saveAgent(view, cx, id, key, edit);
   const rows = [
     field(view, t, "s-dev-allowed", "Allowed", isDefault ? "The default agent is always allowed." : installed || allowed ? "The lead may start devs on it, in this project." : "Install it first.", allowAgent(view, t, "s-dev-allowed", about)),
-    field(view, t, "s-dev-default", "Default agent", isDefault ? "New devs run on it unless the lead chooses another." : "",
+    !about.only_named && field(view, t, "s-dev-default", "Default agent", isDefault ? "New devs run on it unless the lead chooses another." : "",
       isDefault ? text(t, "Default", "control", t.secondary) : button(t, view, "s-dev-default", "Use by default", !installed ? null : (_, cx) => saveSetting(view, cx, "s-dev-default", ({ dev }) => {
         dev.engines = [...new Set([...allowedEngines(view, dev), key])];
         Object.assign(dev, { engine: key }, dev.agents[key]);
       }))),
-  ];
-  if (fullEngine(key) || acp) rows.push(...engineRows(view, t, cx, "dev", agent, key, change).rows);
+  ].filter(Boolean);
+  // The local model: the lead names it for a ticket, and its model is chosen below, for every project.
+  if (about.only_named) rows.push(modeRow(view, t, "dev", agent, key, view.termsFor(key).mode, null, about, change));
+  else if (fullEngine(key) || acp) rows.push(...engineRows(view, t, cx, "dev", agent, key, change).rows);
   else rows.push(modeRow(view, t, "dev", agent, key, "Mode", null, about, change),
     field(view, t, "s-dev-command", "Command", `Leave it empty for the usual command. ${yolo_flags?.length ? `${BASIC_MODES.yolo} adds ${yolo_flags.join(" ")}.` : `${BASIC_MODES.yolo} has no effect until you add the agent’s own flag here.`}`,
       div().w(view.pageNarrow ? "100%" : 280).child(input(t, view, "s-dev-command", { label: "Command", mono: true }))));
