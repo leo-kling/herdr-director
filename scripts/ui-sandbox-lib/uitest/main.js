@@ -15,6 +15,7 @@ import { appKeys } from "./commands.js";
 import { DECISION_PRESETS, INTEGRATIONS, decisionLevel } from "./common.js";
 import Director from "./director-main.js";
 import { WorkflowsPart, cli, workflowCommand } from "./workflows.js";
+import { agentsCli } from "./agents.js";
 
 const updates = globalThis[Symbol.for("director.updates")] ??= {};
 
@@ -56,8 +57,9 @@ export default class UiTest extends Director {
     }
     if (P.part === "workflows") return this.initWorkflows(P, cx);
     if (P.part === "exit") return this.initExitDemo(P, cx);
-    super.init(p, cx);
     this.uitest = P.uitest || {};
+    if (P.part === "settings") agentsCli.path = this.uitest.agentsCli;
+    super.init(p, cx);
     if (P.part === "board") this.initPages(P, cx);
     cx.timer.every(300, (cx) => this.drive(cx));
   }
@@ -220,9 +222,14 @@ export default class UiTest extends Director {
         if (u.search) { part.input.search.set_value(u.search); part.filter(); }
         if (u.agents === "custom") part.view = "custom";
         else if (u.agents !== "list") part.pick(part.known(u.agents), cx);
-        if (u.add) part.add(cx, "acp:" + u.agents, ["add", u.agents]);
         cx.notify();
       }
+      if (u.add && this.pickSet && !this.addSet && part.needs?.items && !part.needs.loading) {
+        this.addSet = true;
+        part.add(cx, "acp:" + u.agents, ["add", u.agents], part.needs);
+      }
+      if (u.then === "stop" && part.busy?.now) part.stop(cx);
+      if (u.then === "use" && this.addSet && !part.busy && !this.useSet) { this.useSet = true; part.useHere(cx, "acp:" + u.agents); }
     }
     if (this.part === "main") {
       this.syncPage(cx);

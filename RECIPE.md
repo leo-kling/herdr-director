@@ -271,7 +271,9 @@ agent's key.
   - **ACP agents** show their state above the usual settings, with the button that helps, and **In every project** below.
 - **Add agent** (`agents.js`): search by name, description and publisher. What can be added comes first, then **Already built in**,
   then **Cannot run on this machine** with the reason. ↑, ↓ and Enter work from the search field and **Esc** goes back. The next
-  page shows the publisher, license, checksum and exact command before **Add**.
+  page goes from there to a ready agent: publisher, license, exact command and **What will be installed** (each part with its version, source and
+  size), then one button in a foot that stays on screen. The foot shows the progress with **Cancel**, or what failed with **Continue** or
+  **Try again**. An install goes on when the page or Settings closes. Then come the first start, **Sign in** and **Use in this project**.
 - **Connections** (`connections.js`) keeps **Save** and **Cancel** on its form: a half-typed connection is not a setting.
 - **Auto issue** defaults off for each project. A paused status keeps it on and explains the remedy.
 

@@ -12,7 +12,7 @@ Usage: scripts/ui-sandbox start [--no-devs] [--empty] [--wide|--demo] [--up-to-d
        scripts/ui-sandbox page overview|decisions|board|chat|team|workflows   turn the page in the Director tab
        scripts/ui-sandbox layout                   Reset the layout, in the Director tab
        scripts/ui-sandbox open gallery | open settings [--section NAME] [--accent HEX] [--agent KEY] [--models lead|dev] [--changelog]
-       scripts/ui-sandbox open settings --agents list|ID|custom [--search TEXT] [--add]   the Add agent page
+       scripts/ui-sandbox open settings --agents list|ID|custom [--search TEXT] [--install SCENARIO] [--add [--then stop|use]]   the Add agent page
        scripts/ui-sandbox open settings --connections [list|add|PROVIDER|NAME] [--bottom]   the Connections page
        scripts/ui-sandbox open form T-n|new | open tickets|board [--board|--list] [--done] [--set JSON]
        scripts/ui-sandbox open team [--teammate ID|new|lead [--picture FILE] [--popover ID] [--bottom] | --menu ID | --import]
@@ -40,6 +40,8 @@ start   installs Director with ./install.sh --link --no-bin into a private HERDR
         Settings → Connections (seed-connections, fake-tools), on loopback, with invented keys kept in the sandbox. --no-devs leaves the Devs list empty (start them later with `devs start`).
         --empty is a first start: a folder without Git, and no ticket, dev, teammate, conversation, connection
         or added agent.
+        In `open settings`, a stand-in for director-agents (fake-agents) plays the install of an agent: --install SCENARIO
+        chooses how it goes (first, second, offline, checksum, disk… see fake-agents), --add presses the button and --then the next one.
         --wide / --demo start at that size. A newer Director release is published to the sandbox's update
         source, so the bar shows "Update to v…"; --up-to-date publishes none (the bar shows Check for updates).
         On a Mac the window opens behind the others and does not take the focus, also with restart, size and view.
@@ -488,14 +490,16 @@ reset_layout() {
 open_harness() { # settings [--agent KEY] [--changelog] | form T-n|new | tickets|board [--board|--list] [--done] [--set JSON]
   # [--width PX] [--height FRACTION]; --set passes a tickets view patch, e.g. '{"onlyNow": true}'.
   [[ -f $sb/space.id ]] || die "not started"
-  python3 - "$home/data/director-uitest/next.json" "$(cat "$sb/space.id")" "$project" "$lib/fake-workflow" "$@" <<'PY'
+  python3 - "$home/data/director-uitest/next.json" "$(cat "$sb/space.id")" "$project" "$lib/fake-workflow" "$lib/fake-agents" "$@" <<'PY'
 import json, sys
-path, space, folder, cli, what, *rest = sys.argv[1:]
+path, space, folder, cli, agents, what, *rest = sys.argv[1:]
 if what not in ("settings", "form", "tickets", "board", "decisions", "team", "chat", "workflows", "gallery", "away", "exit"):
     sys.exit("open: settings, form, tickets, board, decisions, team, chat, workflows, away, exit or gallery")
 spec = {"space": space, "folder": folder, "view": what if what in ("settings", "board", "decisions", "team", "chat", "workflows", "gallery", "away", "exit") else "files"}
 if what == "workflows":
     spec["cli"] = cli
+if what == "settings":
+    spec["agentsCli"] = agents
 if what == "form":
     target = rest.pop(0) if rest and not rest[0].startswith("--") else "new"
     spec["form"] = None if target == "new" else target
@@ -506,6 +510,8 @@ while rest:
     elif flag == "--connections": spec["connections"] = rest.pop(0) if rest and not rest[0].startswith("--") else "list"
     elif flag == "--search": spec["search"] = rest.pop(0)
     elif flag == "--add": spec["add"] = True
+    elif flag == "--install": spec["install"] = rest.pop(0)
+    elif flag == "--then": spec["then"] = rest.pop(0)
     elif flag == "--popover": spec["popover"] = rest.pop(0)
     elif flag == "--accent": spec["accent"] = rest.pop(0)
     elif flag == "--models": spec["models"] = rest.pop(0)
@@ -537,6 +543,8 @@ while rest:
     else: sys.exit(f"open: unknown option {flag}")
 open(path, "w").write(json.dumps(spec) + "\n")
 PY
+  local scenario; scenario="$(json 'd.get("install", "")' < "$home/data/director-uitest/next.json")"
+  if [[ -n $scenario ]]; then sx python3 "$lib/fake-agents" demo "$scenario" || die "unknown scenario: $scenario"; fi
   run_harness
 }
 

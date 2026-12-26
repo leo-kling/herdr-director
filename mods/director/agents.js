@@ -8,9 +8,14 @@ import { v_flex, v_virtual_list, Scrollbar, VirtualListScrollHandle } from "gpui
 import { appHome, closeOverlay, exec, props, run as herdr, settings } from "herdr";
 import { ago } from "./terms.js";
 import { buttonSize, radius } from "./director.js";
-import { acpAgents, button, createInput, data, emptyState, engineIcon, initControls, input, line, releaseControls, row, rowText, rowTitle, segmented, settingGroup, settingRow, smallButton, syncControls, text, toggle, uiIcon, statusIcon } from "./components.js";
+import { acpAgents, button, createInput, data, emptyState, engineIcon, initControls, input, line, progressBar, releaseControls, row, rowText, rowTitle, segmented, settingGroup, settingRow, smallButton, syncControls, text, toggle, uiIcon, statusIcon } from "./components.js";
 
 const ROW = 44, HEADING = 36, COLUMN = 640, FIRST_START_MS = 600000; // the first start can download the agent
+const PLAN_MS = 120000, FOLLOW_MS = 600; // npm lists the dependencies of an agent for its plan
+const ONLY_HERE = { mise: "Fetches Node.js. Only for Director’s agents.", node: "Runs the agent. Only for Director’s agents." };
+export const agentsCli = { path: null }; // the UI sandbox puts its stand-in here
+// The install started last: {id, hash, items}. When Settings closes, it goes on but nobody hears its end: the next Settings takes it up.
+let going = null;
 const message = e => String(e?.message ?? e).slice(0, 300);
 const texts = list => (Array.isArray(list) ? list : []).filter(item => item && typeof item === "object" && typeof item.id === "string");
 const host = url => /^https?:\/\/([^/?#]+)/.exec(url || "")?.[1] || "";
@@ -18,14 +23,25 @@ const publisher = row => (row.authors || []).map(name => String(name).replace(/\
 
 async function agentsCommand(args, timeout = 20000, run = exec) {
   const at = args.indexOf("--"), end = at < 0 ? args.length : at; // what follows -- belongs to a custom command
-  const r = await run("env", [`HERDR_APP_HOME=${appHome()}`, "python3", `${appHome()}/mods/director/bin/director-agents`,
+  const r = await run("env", [`HERDR_APP_HOME=${appHome()}`, "python3", agentsCli.path || `${appHome()}/mods/director/bin/director-agents`,
     ...args.slice(0, end), "--json", ...args.slice(end)], { timeout });
   if (r?.code === 0) return r.stdout;
   const error = new Error((r?.stderr || "").trim().split("\n").at(-1).replace(/^director-agents(?: \w+)?: (?:error: )?/, "")
     || `director-agents stopped with code ${r?.code}.`);
-  error.code = r?.code;
+  Object.assign(error, { code: r?.code, silent: !r?.stderr?.trim() });
   throw error;
 }
+
+// Herdr ends a command after ten minutes. The finished parts stay, so the same command goes on from there.
+async function installCommand(args) {
+  for (let tries = 1; ; tries++) {
+    try { return await agentsCommand(args, FIRST_START_MS); } catch (e) { if (tries === 3 || e.code != null || !/took longer than/.test(message(e))) throw e; }
+  }
+}
+const megabytes = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+const costs = ({ download, disk }) => [download && `${megabytes(download)} to download`, disk && `${megabytes(disk)} on disk`].filter(Boolean).join(", ");
+// Room for everything, and for the largest download while it is unpacked.
+const room = ({ items, disk = 0 }) => disk + Math.max(0, ...items.map(item => item.download || 0));
 
 // What an agent offers, in the shape the model and effort pickers read for every other engine.
 // One agent can offer hundreds of models: they are read once per answer, not at each draw.
@@ -147,9 +163,12 @@ export class AgentsPart {
     cx.spawn(async cx => {
       await this.read();
       cx.notify();
+      await this.takeUp(cx);
       if (this.failed || !this.list?.registry.fetched_at || this.list.registry.stale) this.refresh(cx);
     });
   }
+  // An install and a first start go on without this page. The other changes are short.
+  held() { return this.busy && !["install", "check"].includes(this.busy.label); }
   leave(cx) {
     const back = this.view !== "list" && this.view;
     this.view = back ? "list" : null;
@@ -160,16 +179,19 @@ export class AgentsPart {
 
   // ── Changing ──
   // key: the engine shown as busy. One command at a time: they all write the same file.
-  run(cx, key, label, args, { timeout, done } = {}) {
+  run(cx, key, label, args, { timeout, done, failed, work = () => agentsCommand(args, timeout) } = {}) {
     if (this.busy) return;
-    this.busy = { key, label };
+    const busy = this.busy = { key, label };
     this.error = this.removing = null;
     cx.notify();
     cx.spawn(async cx => {
       try {
-        const answer = await agentsCommand(args, timeout);
+        const answer = await work();
         await done?.(answer, cx);
-      } catch (e) { this.error = { key: this.busy.key, text: message(e) }; } // the agent now on screen
+      } catch (e) {
+        this.error = { key: this.busy.key, text: message(e), code: e.code, silent: e.silent }; // the agent now on screen
+        if (this.busy === busy) await failed?.(cx, busy);
+      }
       await this.read();
       await this.owner.agentsChanged(cx);
       this.busy = null;
@@ -185,23 +207,96 @@ export class AgentsPart {
     cx.notify();
   }
   check(cx, key) { this.run(cx, key, "check", ["check", key.slice(4)], { timeout: FIRST_START_MS }); }
-  // Adding ends with the first start, on the agent's own settings: it is what says which models it has.
-  add(cx, key, args) {
-    this.run(cx, key, "add", args, { timeout: FIRST_START_MS, done: async (answer, cx) => {
-      let engine = key;
-      try { const row = JSON.parse(answer); engine = row.engine || (row.id ? "acp:" + row.id : key); } catch {}
-      this.busy = { key: engine, label: "check" };
-      await this.read();
-      await this.owner.agentsChanged(cx, engine);
-      this.view = null;
-      cx.notify();
-      await agentsCommand(["check", engine.slice(4)], FIRST_START_MS);
+  // Adding ends with the first start: it is what says which models the agent has and whether it needs a sign-in.
+  // The page of an agent of the registry stays, from the install to the last button. A custom one goes on to its settings.
+  add(cx, key, args, plan) {
+    const custom = key === "custom", install = Boolean(plan?.items.length);
+    if (this.busy) return;
+    if (install) going = { id: plan.id, hash: plan.hash, items: plan.items };
+    const all = install ? [...args, "--install", plan.hash] : args;
+    this.run(cx, key, install ? "install" : "add", all, { timeout: FIRST_START_MS, ...install && { work: () => installCommand(all) },
+      failed: async (cx, busy) => {
+        if (install) going = null;
+        if (busy.stopping) this.error.stopped = true;
+        else if (install && this.error.silent) this.error.text = "The install was ended before it was done.";
+        // What is left to install, unless the page of another agent is open by now.
+        if (this.needs?.id === key.slice(4) && !args.includes("--local")) await this.plan(cx, key.slice(4));
+      },
+      done: async (answer, cx) => {
+        let engine = key;
+        going = null;
+        try { const row = JSON.parse(answer); engine = row.engine || (row.id ? "acp:" + row.id : key); } catch {}
+        this.busy = { key: engine, label: "check" };
+        await this.read();
+        await this.owner.agentsChanged(cx, custom ? engine : undefined);
+        if (custom) this.view = null;
+        cx.notify();
+        await agentsCommand(["check", engine.slice(4)], FIRST_START_MS);
+      } });
+    if (install) this.follow(cx, Object.assign(this.busy, { items: plan.items }));
+  }
+  // What adding an agent would install. Asked when its page opens, and again after a failure: the finished parts stay.
+  async plan(cx, id) {
+    const turn = this.planTurn = (this.planTurn || 0) + 1, old = this.needs?.id === id && this.needs, before = old ? old.count : 0;
+    this.needs = { id, items: old ? old.items : [], loading: true, count: before };
+    cx.notify();
+    let found;
+    try {
+      const answer = JSON.parse(await agentsCommand(["plan", id], PLAN_MS));
+      found = { ...answer, id, items: (Array.isArray(answer.items) ? answer.items : []).filter(item => item?.name) };
+    } catch (e) { found = { items: [], error: message(e) }; }
+    if (turn !== this.planTurn) return;
+    this.needs = { ...found, id, count: Math.max(before || 0, found.items.length) }; // count: how many parts the first plan had
+    cx.notify();
+  }
+  follow(cx, busy) {
+    cx.spawn(async cx => {
+      while (this.busy === busy) {
+        try { busy.now = JSON.parse(await agentsCommand(["runtimes"])).installing || busy.now; } catch {} // the install itself says what fails
+        cx.notify();
+        await cx.sleep(FOLLOW_MS);
+      }
+    });
+  }
+  // Asked again until the install ends: between two parts there is nothing to stop.
+  stop(cx) {
+    const { busy } = this;
+    if (busy?.label !== "install" || busy.stopping) return;
+    busy.stopping = true;
+    cx.notify();
+    cx.spawn(async cx => {
+      while (this.busy === busy) {
+        try { await agentsCommand(["runtimes", "--stop"]); } catch {}
+        await cx.sleep(FOLLOW_MS);
+      }
+    });
+  }
+  // An install that an earlier Settings started. The same command waits for it, then uses what it installed.
+  async takeUp(cx) {
+    if (!going || this.busy) return;
+    const mine = going, now = await agentsCommand(["runtimes"]).then(answer => JSON.parse(answer).installing, () => null);
+    if (this.busy || going !== mine) return;
+    if (now && !this.added("acp:" + mine.id)) this.add(cx, "acp:" + mine.id, ["add", mine.id], mine);
+    else going = null;
+  }
+  // Settings saves one change at a time: this one waits for those on their way.
+  useHere(cx, key) {
+    const { owner } = this;
+    this.run(cx, key, "use", null, { work: async () => {
+      if (owner.settingEdits?.length) await owner.settingsSaved;
+      await owner.saveRoles({ dev: { ...owner.draftBase.dev, engines: [...new Set([...owner.draft.dev.engines, key])] } });
     } });
   }
   pick(row, cx) {
-    if (!row || row.title || this.busy) return;
+    if (!row || row.title) return;
     if (row.added) { this.view = null; this.owner.showAgent("acp:" + row.id, cx); }
-    else Object.assign(this, { view: "confirm", picked: row.id, local: false, error: null });
+    else this.show(cx, row.id);
+    cx.notify();
+  }
+  show(cx, id) {
+    const same = this.busy?.key === "acp:" + id, about = this.known(id);
+    Object.assign(this, { view: "confirm", picked: id }, same ? {} : { local: false, needs: null, error: this.error?.key === "acp:" + id ? this.error : null });
+    if (!same && about?.available && !about.native) cx.spawn(cx => this.plan(cx, id));
     cx.notify();
   }
   addCustom(cx) {
@@ -237,13 +332,13 @@ export class AgentsPart {
     const pad = this.owner.pageNarrow ? 16 : 32, list = this.view === "list";
     const title = { list: "Add an agent", confirm: this.known(this.picked)?.name || "Add an agent", custom: "Custom agent" }[this.view];
     const head = v_flex().w_full().gap(12)
-      .child(line(0).child(smallButton(t, this, "agents-back", list ? "Agents" : "All agents", this.busy ? null : (_e, cx) => this.leave(cx), "ghost",
+      .child(line(0).child(smallButton(t, this, "agents-back", list ? "Agents" : "All agents", this.held() ? null : (_e, cx) => this.leave(cx), "ghost",
         uiIcon(t, "back", buttonSize.smallIcon), { tip: "Back (Esc)" }).ml(-8)))
       .child(line(12).w_full().child(text(t, title, "title", t.text).font_semibold().flex_1().min_w(0).truncate()).when(list, el => el.child(this.freshness(t))));
     const page = (el, ...children) => el.w_full().max_w(COLUMN + 2 * pad).px(pad).pt(24).children(children);
     const root = v_flex().id("agents-page").flex_1().min_h(0).min_w(0).items_center()
       .on_key_down((e, cx) => {
-        if (e.key === "escape" && !this.busy) { cx.stop_propagation(); this.leave(cx); return; }
+        if (e.key === "escape" && !this.held()) { cx.stop_propagation(); this.leave(cx); return; }
         const step = this.view === "list" && { down: 1, up: -1 }[e.key];
         if (!step) return;
         cx.stop_propagation();
@@ -252,8 +347,13 @@ export class AgentsPart {
         if (this.rows[at]) { this.at = at; this.scroll.scroll_to_item(at, "center"); cx.notify(); }
       });
     if (list) root.child(page(v_flex().flex_1().min_h(0).gap(16), head, this.browse(t)));
-    else root.child(v_flex().id("agents-form").w_full().flex_1().min_h(0).overflow_y_scrollbar().items_center()
-      .child(page(v_flex().flex_none().pb(32).gap(20), head, ...this.view === "confirm" ? this.confirm(t) : this.custom(t))));
+    else {
+      const { body, foot } = this.view === "confirm" ? this.confirm(t) : { body: this.custom(t) };
+      root.child(v_flex().id("agents-form").w_full().flex_1().min_h(0).overflow_y_scrollbar().items_center().child(page(v_flex().flex_none().pb(32).gap(20), head, ...body)));
+      // What goes on, what failed and the button stay on screen, however long the page is.
+      if (foot) root.child(v_flex().id("agents-foot").w_full().flex_none().items_center().border_t_1().border_color(t.divider)
+        .child(v_flex().w_full().max_w(COLUMN + 2 * pad).px(pad).py(16).gap(12).children(foot)));
+    }
     syncControls(this, cx);
     return root;
   }
@@ -299,7 +399,7 @@ export class AgentsPart {
       .child(engineIcon(t, "acp:" + about.id, 20).when(off, el => el.opacity(0.6)))
       .child(rowTitle(t, about.name || about.id, off ? t.secondary : t.text).flex_none().max_w("45%"))
       .child(rowText(t, off ? about.reason || "Not available for this machine." : about.description || publisher(about) || "", off ? t.attention : t.muted).flex_1().min_w(0))
-      .child(rowText(t, about.added ? "Added" : about.native ? "Built in" : about.version || "", about.added ? t.secondary : t.muted).flex_none());
+      .child(rowText(t, this.busy?.key === "acp:" + about.id && this.busy.label === "install" ? "Installing" : about.added ? "Added" : about.native ? "Built in" : about.version || "", about.added ? t.secondary : t.muted).flex_none());
   }
 
   fact(t, label, value) {
@@ -308,29 +408,72 @@ export class AgentsPart {
   }
   confirm(t) {
     const about = this.known(this.picked);
-    if (!about) return [this.note(t, "This agent is no longer in the registry.", t.secondary, "control")];
+    if (!about) return { body: [this.note(t, "This agent is no longer in the registry.", t.secondary, "control")] };
     const by = publisher(about), local = this.local && about.local, name = about.name || about.id;
-    const how = { binary: "A program, downloaded once per version", npx: "An npm package, run with npx", uvx: "A Python package, run with uvx" }[about.launch];
+    const how = { binary: "A program, downloaded once per version", npx: "An npm package, installed once in Director’s folder", uvx: "A Python package, run with uvx" }[about.launch];
     const head = line(16).w_full().items_start().child(engineIcon(t, "acp:" + about.id, 40))
       .child(v_flex().flex_1().min_w(0).gap(4).child(this.note(t, about.description || name, t.text, "body")).child(data(t, about.version || "", 12).text_color(t.muted)));
     const facts = v_flex().w_full().gap(10)
       .child(this.fact(t, "Publisher", line(4).flex_wrap().child(this.note(t, by || "Not named", t.text, "control")).children(this.links(t, about, "agents-confirm"))))
       .when(about.license, el => el.child(this.fact(t, "License", about.license)));
     if (!about.native && about.available) facts.child(this.fact(t, "Account", "Its own. If it needs a sign-in or an API key, Director says so once it is added."));
-    if (about.native) return [head, facts, this.note(t, `Director already runs ${name} in its own terminal, with full support. There is nothing to add.`, t.text, "control")];
-    if (!about.available) return [head, facts, this.strip(t, t.attention, "Cannot run on this machine", about.reason || "")];
-    if (about.local) facts.child(this.fact(t, "Use", line(0).child(segmented(t, this, "agents-use", { label: "Use", value: local ? "local" : "registry",
+    if (about.native) return { body: [head, facts, this.note(t, `Director already runs ${name} in its own terminal, with full support. There is nothing to add.`, t.text, "control")] };
+    const key = "acp:" + about.id, busy = this.busy?.key === key ? this.busy : null, added = this.added(key);
+    if (busy?.label === "check" || added && !this.lacks(added)) return { body: [head, this.status(t, key, name, {}), facts,
+      ...busy?.label === "check" ? [] : [line(0).child(button(t, this, "agents-settings", "Model and other settings", (_e, cx) => { this.view = null; this.owner.showAgent(key, cx); cx.notify(); }, "ghost").ml(-12))]] };
+    if (!about.available) return { body: [head, facts, this.strip(t, t.attention, "Cannot run on this machine", about.reason || "")] };
+    if (about.local && !added) facts.child(this.fact(t, "Use", line(0).child(segmented(t, this, "agents-use", { label: "Use", value: local ? "local" : "registry", disabled: Boolean(busy),
       options: [{ value: "registry", label: `Registry version ${about.version}` }, { value: "local", label: "The copy on this machine" }],
-      onChange: value => { this.local = value === "local"; } }))));
-    else if (how) facts.child(this.fact(t, "Install", how));
+      onChange: value => { this.local = value === "local"; this.error = null; } }))));
+    const plan = !local && this.needs?.id === about.id ? this.needs : null, items = busy?.items || plan?.items || [];
+    if (!about.local && how && !items.length && !plan?.loading) facts.child(this.fact(t, "Install", how));
     if (!local && about.launch === "binary") facts.child(this.fact(t, "Checksum", about.checksum ? "Published. Each download is checked against it." : "Not published. Director remembers the first one it sees for a version."));
-    const busy = this.busy?.label === "add";
-    return [head, facts,
-      v_flex().w_full().gap(6).child(this.note(t, "Director will run")).child(this.commandBox(t, local ? about.local : about.command || "")),
-      this.strip(t, t.attention, "", local ? `Adding ${name} runs this program with your rights on this machine. It follows its own updates.`
-        : `Adding ${name} runs code published by ${by || "someone the registry does not name"}, with your rights on this machine, now and at each update.`),
-      ...(this.error ? [this.note(t, this.error.text, t.danger, "control").role("alert")] : []),
-      this.actions(t, button(t, this, "agents-add", busy ? "Adding…" : `Add ${name}`, this.busy ? null : (_e, cx) => this.add(cx, "acp:" + about.id, ["add", about.id, ...(local ? ["--local"] : [])]), "primary"), busy)];
+    const body = [head, facts, ...items.length ? [this.parts(t, items, busy)] : [],
+      v_flex().w_full().gap(6).child(this.note(t, "Director will run")).child(this.commandBox(t, local ? about.local : about.command || ""))];
+    if (busy?.label === "install") return { body, foot: [this.progress(t, name, busy)] };
+    const rights = this.note(t, local ? `Adding ${name} runs this program with your rights on this machine. It follows its own updates.`
+      : `Adding ${name} runs code published by ${by || "someone the registry does not name"}, with your rights on this machine, now and at each update.`, t.attention);
+    return { body, foot: this.last(t, about, name, local, plan, busy, added, rights) };
+  }
+  // The end of the page: what went wrong, if anything, and the one button that goes on.
+  last(t, about, name, local, plan, busy, added, rights) {
+    const key = "acp:" + about.id, error = this.error?.key === key && this.error, other = this.busy && !busy;
+    const again = label => button(t, this, "agents-plan", label, this.busy ? null : (_e, cx) => { this.error = null; cx.spawn(cx => this.plan(cx, about.id)); }, "primary");
+    const go = label => button(t, this, "agents-add", label, this.busy || !local && (!plan || plan.loading) ? null
+      : (_e, cx) => this.add(cx, key, ["add", about.id, ...local ? ["--local"] : []], plan), "primary");
+    if (busy) return [rights, this.actions(t, go("Adding…"), true)];
+    if (!local && (!plan || plan.loading)) return [rights, this.working(t, "Looking at what it needs…"), this.actions(t, go(`Add ${name}`))];
+    if (plan?.error) return [this.strip(t, t.danger, "Director cannot tell what it needs", plan.error), this.actions(t, again("Try again"))];
+    if (plan?.items.length && plan.free != null && room(plan) > plan.free)
+      return [this.strip(t, t.danger, "There is not enough space on this disk", `It needs ${megabytes(room(plan))}, ${megabytes(plan.free)} are free. Make some room, then check again.`), this.actions(t, again("Check again"))];
+    const some = plan && plan.items.length < plan.count, install = plan?.items.length; // some parts are done
+    const label = error && error.code !== 4 && !error.stopped ? some ? "Continue" : "Try again" : install ? added ? "Install" : `Install and add ${name}` : `Add ${name}`;
+    const kept = some ? " The parts already installed stay." : "";
+    return [...error ? [error.stopped ? this.strip(t, t.text, "", `Stopped. Nothing was added.${kept}`)
+      : this.strip(t, t.danger, `${name} was not added`, error.text + kept).role("alert")] : [],
+      ...other ? [this.note(t, "Director is busy with another agent. You can add this one after it.", t.secondary, "control")] : [],
+      rights, this.actions(t, go(label))];
+  }
+  // An added agent that waits for something Director can install.
+  lacks(row) { return row.state === "missing" && row.needs?.length > 0; }
+  parts(t, items, busy) {
+    const at = busy ? Math.max(0, items.findIndex(item => item.name === busy.now?.name)) : -1, sum = key => items.reduce((all, item) => all + (item[key] || 0), 0);
+    const unknown = items.some(item => !item.download && !item.disk), total = costs({ download: sum("download"), disk: sum("disk") });
+    const box = v_flex().w_full().px(12).rounded(radius.card).bg(t.tile).children(items.map((item, i) => line(12).w_full().items_start().py(10)
+      .when(i > 0, el => el.border_t_1().border_color(t.divider))
+      .child(v_flex().flex_1().min_w(0).gap(2).child(this.note(t, `${item.title || item.name} ${item.version || ""}`.trim(), t.text, "control").font_medium())
+        .child(this.note(t, `From ${item.source || host(item.url)}${item.also ? `, with ${item.also.name} ${item.also.version}` : ""}. ${ONLY_HERE[item.name] || ""}`.trim()).id("agents-from-" + item.name).when(item.url, el => el.tooltip(item.url))))
+      .child(this.note(t, busy && i < at ? "Installed" : busy && i === at ? "Installing" : costs(item) || "Size not known yet", busy && i === at ? t.text : t.secondary).flex_none().max_w("50%"))));
+    return v_flex().w_full().gap(6).child(text(t, "What will be installed", "control", t.text).font_medium()).child(box)
+      .child(this.note(t, `${total ? `About ${total}${unknown ? ", plus the agent" : ""}. ` : ""}The install goes in Director’s own folder and changes nothing else.`));
+  }
+  progress(t, name, { items, now, stopping }) {
+    const at = items.findIndex(item => item.name === now?.name), size = now?.total ? ` · ${Math.round((now.done || 0) / 1e6)} of ${megabytes(now.total)}` : "";
+    const words = stopping ? "Stopping…" : at < 0 ? "Getting ready…" : `${at + 1} of ${items.length} · ${now.title || items[at].title}${size}`;
+    return v_flex().w_full().gap(10).child(line(12).w_full().child(this.working(t, words).flex_1().min_w(0))
+      .child(button(t, this, "agents-stop", "Cancel", stopping ? null : (_e, cx) => this.stop(cx))))
+      .when(now?.total, el => el.child(progressBar(t, Math.round(100 * (now.done || 0) / now.total))))
+      .child(this.note(t, `You can leave this page: the install goes on. ${name} then starts once, to see what it offers.`));
   }
   actions(t, main, busy) {
     return line().flex_wrap().child(main).child(button(t, this, "agents-cancel", "Cancel", busy ? null : (_e, cx) => this.leave(cx), "ghost"));
@@ -355,6 +498,7 @@ export class AgentsPart {
     const check = (label, variant) => act("check", label, cx => this.check(cx, key), variant);
     const apply = (verb, ...args) => cx => this.run(cx, key, verb, [verb, id, ...args], { timeout: FIRST_START_MS });
     if (busy === "check") return this.working(t, `Starting ${name} once to see what it offers. The first start can take a few minutes.`);
+    if (busy === "install") return this.progress(t, name, this.busy);
     if (busy) return this.working(t, "Applying…");
     // A first start that failed says why instead of "not checked yet".
     if (state === "new" && this.error?.key === key) return this.strip(t, t.danger, "It did not start", this.error.text, [check("Check again")]);
@@ -367,13 +511,17 @@ export class AgentsPart {
       sign_in: [t.attention, "Sign-in needed", problem || (ways.length ? `It uses your own account or API key. Sign in opens a terminal with what it offers: ${ways.join(", ")}.`
         : "It uses your own account or API key, and offers no sign-in from here. Sign in with its own command in a terminal, then check again."),
       [...ways.length ? [act("sign-in", "Sign in", cx => this.signIn(cx, key, name), "primary")] : [], check("Check again")]],
-      missing: [t.danger, "Cannot run on this machine", problem || "", [check("Check again")]],
+      missing: this.lacks(row) ? [t.attention, "Something must be installed first", problem || "Director can do it for you.", [act("needs", "See what", cx => this.show(cx, id), "primary")]]
+        : [t.danger, "Cannot run on this machine", problem || "", [check("Check again")]],
       new: [t.text, "Not checked yet", "A check starts it once, without a task, to see its models and whether it needs sign-in.", [check("Check now", "primary")]],
     }[state] || [];
+    // The agent's own settings have the Allowed switch below: the button is for the page that adds it.
+    const off = allowed && !allowed.includes(key), unused = !title && off && this.view === "confirm";
     const error = this.error?.key === key && this.strip(t, t.danger, "", this.error.text);
     const box = title ? this.strip(t, color, title, words, actions)
+      : unused ? this.strip(t, t.working, "Ready", `The lead can start devs on ${name} once you use it in this project.`, [act("use", "Use in this project", cx => this.useHere(cx, key), "primary")])
       : line().w_full().child(div().size(6).flex_none().rounded_full().bg(t.working))
-        .child(this.note(t, `Ready${options.checked_at ? ` · checked ${ago(options.checked_at)}` : ""}${allowed && !allowed.includes(key) ? ". Turn on Allowed to use it in this project." : ""}`, t.secondary, "control").flex_1()).child(check("Check again", "ghost").mr(-8));
+        .child(this.note(t, `Ready${options.checked_at ? ` · checked ${ago(options.checked_at)}` : ""}${off ? ". Turn on Allowed to use it in this project." : allowed ? " · used in this project" : ""}`, t.secondary, "control").flex_1()).child(check("Check again", "ghost").mr(-8));
     return v_flex().w_full().gap(8).child(box).when(error, el => el.child(error));
   }
   // A basic engine's own page: what it depends on, and the ACP agent of the same product when there is one.

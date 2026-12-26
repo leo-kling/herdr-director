@@ -9,7 +9,7 @@ import sys
 
 package = next((arg for arg in sys.argv[1:] if not arg.startswith("-")), "agent").split("==")[0]
 package = package[:1] + package[1:].split("@")[0]  # keeps the @ of a scope
-if package.endswith("-broken") or any(arg.endswith("@3.1.0") for arg in sys.argv):
+if package.endswith("-broken") or any(arg.endswith(("@3.1.0", "==3.1.0")) for arg in sys.argv):
     sys.exit("Error: this version needs a newer runtime.")
 models = [("swift", "Swift", "Fast, for small changes"), ("deep", "Deep", "Slower, for hard problems"), ("local/llama", "Llama (on this machine)", "")]
 if package.endswith("-many"):

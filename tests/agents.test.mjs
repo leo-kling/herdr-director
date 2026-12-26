@@ -31,22 +31,29 @@ class State {
   focus() {} blur() {} release() {}
 }
 let jobs = [];
-const cx = { notify() {}, focus_handle: () => ({ focus() {}, release() {} }), stop_propagation() {}, sleep: async () => {},
+const cx = { notify() {}, focus_handle: () => ({ focus() {}, release() {} }), stop_propagation() {}, sleep: () => new Promise(setImmediate),
   spawn(run) { jobs.push(Promise.resolve().then(() => run(cx))); } };
 const settle = async () => { while (jobs.length) { const now = jobs; jobs = []; await Promise.all(now); } };
 
 const entry = (id, extra = {}) => ({ id, name: id, description: "", version: "1.0.0", website: "https://example.com", repository: "", license: "MIT",
   authors: ["Acme <dev@example.com>"], launch: "npx", command: `npx -y ${id}@1.0.0`, checksum: false, available: true, reason: "", native: false, local: null, added: false, ...extra });
 function host(agents = [entry("opencode", { name: "OpenCode" })], added = []) {
-  const h = { registry: { fetched_at: new Date().toISOString(), stale: false, error: null }, agents, added, calls: [], tabs: [], closed: [], fail: () => null };
+  const h = { plan: { hash: "p0", items: [], download: 0, disk: 0, free: 80e9 }, installing: null, registry: { fetched_at: new Date().toISOString(), stale: false, error: null }, agents, added, calls: [], tabs: [], closed: [], fail: () => null };
   h.exec = async (command, argv) => {
     const [verb, ...args] = argv.slice(3);
     h.calls.push([verb, ...args]);
     const failure = h.fail(verb, args);
     if (failure) return { code: 1, stdout: "", stderr: `Traceback\ndirector-agents: ${failure}\n` };
+    if (verb === "plan") return { code: 0, stdout: JSON.stringify({ id: args[0], ...h.plan }) };
+    if (verb === "runtimes") {
+      if (args.includes("--stop")) h.stopped = true;
+      return { code: 0, stdout: JSON.stringify({ runtimes: [], installing: h.installing, disk: 0 }) };
+    }
+    const ended = args.includes("--install") && await h.during?.();
+    if (ended) return { code: ended.code ?? 1, stdout: "", stderr: ended.text ? `director-agents: ${ended.text}\n` : "" };
     if (verb === "list") return { code: 0, stdout: JSON.stringify({ registry: h.registry, agents: h.agents, added: h.added }) };
     const id = verb === "add" && args.includes("--custom") ? "our-agent" : args[0];
-    if (verb === "add") h.added = [...h.added, row(id, { state: "new" })];
+    if (verb === "add") h.added = [...h.added.filter(a => a.id !== id), row(id, { state: "new" })];
     if (verb === "check") h.added = h.added.map(a => a.id === id ? { ...a, state: "ready" } : a);
     if (verb === "rm") h.added = h.added.filter(a => a.id !== id);
     return { code: 0, stdout: JSON.stringify(h.added.find(a => a.id === id) || { id }) };
@@ -54,14 +61,17 @@ function host(agents = [entry("opencode", { name: "OpenCode" })], added = []) {
   Object.assign(h, directorHost(element, () => null, { height: 800, zoom: 1 }, { ui: { InputState: State }, exec: (...args) => h.exec(...args),
     herdr: (...args) => h.tabs.push(args), props: () => ({ overlay: "o1" }), closeOverlay: id => h.closed.push(id) }));
   h.t = { ...palette("dark"), ...h.directorTheme() };
-  h.owner = { changes: [], folder: () => "/work/acme-shop", async agentsChanged(_cx, key) { this.changes.push(key); }, showAgent(key) { this.shown = key; } };
+  h.owner = { changes: [], folder: () => "/work/acme-shop", async agentsChanged(_cx, key) { this.changes.push(key); }, showAgent(key) { this.shown = key; },
+    draft: { dev: { engines: ["claude"] } }, draftBase: { dev: { engine: "claude", engines: ["claude"], spread_load: true } },
+    saved: [], async saveRoles(roles) { this.saved.push(roles); this.draft = roles; } };
   h.part = new h.AgentsPart(h.owner);
   h.part.init(cx);
   h.draw = () => h.part.render(h.t, cx);
   h.press = async (root, id) => { byId(root, id).calls.on_click[0]({}, cx); await settle(); };
   h.open = async () => { h.part.open(cx); await settle(); return h.draw(); };
   h.about = (key = "acp:opencode", isDefault = false) => h.part.about(h.t, key, "OpenCode", {}, false, isDefault);
-  h.writes = () => h.calls.filter(([verb]) => verb !== "list");
+  h.writes = () => h.calls.filter(([verb]) => !["list", "plan", "runtimes"].includes(verb));
+  h.choose = async (id = "opencode") => { await h.open(); h.part.pick(h.part.rows.find(a => a.id === id), cx); await settle(); return h.draw(); };
   return h;
 }
 const row = (id, extra = {}) => ({ id, engine: "acp:" + id, name: id, source: "registry", version: "1.0.0", latest: "1.0.0", follow: true, state: "ready",
@@ -113,23 +123,20 @@ test("arrows skip the headings and Enter opens the highlighted agent", async () 
 
 test("one confirmation shows the command, the publisher and what adding means, then the agent is checked", async () => {
   const h = host();
-  await h.open();
-  h.part.pick(h.part.rows[0], cx);
-  const root = h.draw(), shown = texts(root);
+  const root = await h.choose(), shown = texts(root);
   for (const text of ["npx -y opencode@1.0.0", "Acme", "MIT", "Adding OpenCode runs code published by Acme, with your rights on this machine, now and at each update."])
     assert.ok(shown.includes(text), text);
   assert.deepEqual(h.writes(), []);
   await h.press(root, "agents-add");
   assert.deepEqual(h.writes(), [["add", "opencode", "--json"], ["check", "opencode", "--json"]]);
-  assert.equal(h.part.view, null);
-  assert.equal(h.owner.changes[0], "acp:opencode");
+  assert.equal(h.part.view, "confirm", "the page stays, for what is left to do");
+  assert.deepEqual(h.owner.changes, [undefined, undefined], "and the agent's settings do not take its place");
   assert.equal(h.part.added("acp:opencode").state, "ready");
 });
 
 test("the copy on this machine is a choice, never the default", async () => {
   const h = host([entry("opencode", { name: "OpenCode", local: "/opt/tools/opencode" })]);
-  await h.open();
-  h.part.pick(h.part.rows[0], cx);
+  await h.choose();
   await h.press(h.draw(), "agents-use-1");
   assert.ok(texts(h.draw()).includes("/opt/tools/opencode"));
   await h.press(h.draw(), "agents-add");
@@ -138,8 +145,7 @@ test("the copy on this machine is a choice, never the default", async () => {
 
 test("an agent that is added but does not start says so on its own page", async () => {
   const h = host();
-  await h.open();
-  h.part.pick(h.part.rows[0], cx);
+  await h.choose();
   h.fail = verb => verb === "check" ? "it closed at once." : null;
   await h.press(h.draw(), "agents-add");
   const shown = texts(h.part.status(h.t, "acp:opencode", "OpenCode", {}));
@@ -150,8 +156,7 @@ test("an agent that is added but does not start says so on its own page", async 
 
 test("a refused add stays on the confirmation with the reason", async () => {
   const h = host();
-  await h.open();
-  h.part.pick(h.part.rows[0], cx);
+  await h.choose();
   h.fail = verb => verb === "add" ? "the download does not match its checksum." : null;
   await h.press(h.draw(), "agents-add");
   assert.equal(h.part.view, "confirm");
@@ -248,9 +253,17 @@ test("Sign in opens the agent's own sign-in in a tab, over a closed dialog", asy
 test("a ready agent this project does not allow yet says what is left to do", async () => {
   const h = host(undefined, [row("opencode")]);
   await h.part.read();
-  const said = engines => { h.owner.draft = { dev: { engines } }; return texts(h.part.status(h.t, "acp:opencode", "OpenCode", {})).find(text => text.startsWith("Ready")); };
+  const strip = () => h.part.status(h.t, "acp:opencode", "OpenCode", {});
+  const said = engines => { h.owner.draft = { dev: { engines } }; return texts(strip()).find(text => text.startsWith("Ready")); };
   assert.equal(said(["claude"]), "Ready. Turn on Allowed to use it in this project.");
-  assert.equal(said(["claude", "acp:opencode"]), "Ready");
+  assert.ok(!byId(strip(), "agents-use"), "its settings have the switch below");
+  h.part.view = "confirm"; // the page that adds it has no switch
+  assert.equal(said(["claude"]), "Ready");
+  h.owner.draft = { dev: { engines: ["claude", "agy"] } }; // agy is on by default: the saved list does not name it
+  await h.press(strip(), "agents-use");
+  assert.deepEqual(h.owner.saved, [{ dev: { engine: "claude", engines: ["claude", "agy", "acp:opencode"], spread_load: true } }]);
+  assert.equal(said(["claude", "acp:opencode"]), "Ready · used in this project");
+  assert.ok(!byId(strip(), "agents-use"), "already used: no button");
 });
 
 test("a basic engine points to the ACP agent of the same product", async () => {
@@ -318,4 +331,148 @@ test("an icon with its own colors is drawn on a dark tile in the light theme, an
   const tile = appearance => h.engineIcon({ ...h.t, appearance }, "acp:kimi", 16).calls.bg;
   assert.deepEqual(tile("light"), [h.dark.tile]);
   assert.equal(tile("dark"), undefined);
+});
+
+// What an agent needs.
+const MISE = { name: "mise", title: "mise", version: "2026.12.19", source: "github.com", url: "https://github.com/jdx/mise/x", download: 66e6, disk: 183e6 };
+const NODE = { name: "node", title: "Node.js", version: "24.24.0", source: "nodejs.org", url: "https://nodejs.org/x", download: 53e6, disk: 200e6 };
+const AGENT = { name: "agent", title: "OpenCode", version: "1.0.0", source: "npm", url: "https://registry.npmjs.org/opencode", download: null, disk: null };
+const needs = (...items) => ({ hash: "p" + items.length, items, download: 0, disk: items.reduce((all, item) => all + (item.disk || 0), 0), free: 80e9 });
+
+test("the page says what will be installed, from where and how big, before anything is", async () => {
+  const h = host();
+  h.plan = needs(MISE, NODE, AGENT);
+  const shown = texts(await h.choose());
+  for (const text of ["What will be installed", "Node.js 24.24.0", "From nodejs.org. Runs the agent. Only for Director’s agents.", "53 MB to download, 200 MB on disk", "From npm.", "Size not known yet",
+    "About 119 MB to download, 383 MB on disk, plus the agent. The install goes in Director’s own folder and changes nothing else.", "Install and add OpenCode"]) assert.ok(shown.includes(text), text);
+  h.part.needs.items = [{ ...AGENT, also: { name: "orca-cli", version: "2.0.0" } }];
+  assert.ok(texts(h.draw()).includes("From npm, with orca-cli 2.0.0."), "a program that comes with it is named");
+  h.part.needs.items = h.plan.items;
+  assert.deepEqual(h.writes(), []);
+  await h.press(h.draw(), "agents-add");
+  assert.deepEqual(h.writes(), [["add", "opencode", "--install", "p3", "--json"], ["check", "opencode", "--json"]]);
+  assert.ok(byId(h.draw(), "agents-use"), "ready, with the last button on the same page");
+});
+
+test("an agent that needs nothing shows no list, and a plan that fails can be asked again", async () => {
+  const h = host();
+  assert.ok(!texts(await h.choose()).includes("What will be installed"));
+  h.fail = verb => verb === "plan" ? "The registry did not answer." : null;
+  const root = await h.choose();
+  assert.ok(texts(root).includes("The registry did not answer.") && !byId(root, "agents-add"));
+  h.fail = () => null;
+  await h.press(root, "agents-plan");
+  assert.ok(byId(h.draw(), "agents-add").calls.on_click);
+});
+
+test("the progress shows each part, the page can be left, and Cancel adds nothing", async () => {
+  const h = host();
+  h.plan = needs(MISE, NODE, AGENT);
+  await h.choose();
+  h.installing = { name: "node", title: "Node.js", version: "24.24.0", done: 21e6, total: 53e6 };
+  let seen;
+  h.during = async () => {
+    while (!h.part.busy.now) await new Promise(setImmediate);
+    seen = h.draw();
+    byId(seen, "agents-back").calls.on_click[0]({}, cx);
+    assert.ok(texts(h.draw()).includes("Installing"));
+    h.part.pick(h.part.rows[0], cx);
+    byId(h.draw(), "agents-stop").calls.on_click[0]({}, cx);
+    assert.ok(texts(h.draw()).includes("Stopping…"));
+    while (!h.stopped) await new Promise(setImmediate);
+    h.plan = needs(NODE, AGENT);
+    return { text: "Stopped. Nothing was added." };
+  };
+  await h.press(h.draw(), "agents-add");
+  assert.ok(texts(seen).includes("2 of 3 · Node.js · 21 of 53 MB") && texts(seen).includes("Installed"));
+  const root = h.draw();
+  assert.ok(texts(root).includes("Stopped. Nothing was added. The parts already installed stay."));
+  assert.ok(texts(root).includes("Install and add OpenCode") && !h.added.length);
+});
+
+test("each failure says why, and its button goes on from what is done", async () => {
+  const h = host();
+  h.plan = needs(MISE, NODE, AGENT);
+  await h.choose();
+  h.during = async () => ({ text: "Node.js could not be downloaded from nodejs.org: no connection." });
+  await h.press(h.draw(), "agents-add");
+  assert.ok(texts(h.draw()).includes("OpenCode was not added") && texts(h.draw()).includes("Try again"));
+  h.during = async () => { h.plan = needs(NODE, AGENT); return { code: 137 }; }; // killed: it says nothing
+  await h.press(h.draw(), "agents-add");
+  assert.ok(texts(h.draw()).includes("The install was ended before it was done. The parts already installed stay.") && texts(h.draw()).includes("Continue"));
+  h.during = async () => { h.plan = needs(AGENT); return { code: 4, text: "It changed." }; };
+  await h.press(h.draw(), "agents-add");
+  assert.ok(texts(h.draw()).some(text => text.startsWith("It changed.")) && texts(h.draw()).includes("Install and add OpenCode"));
+  h.during = null;
+  await h.press(h.draw(), "agents-add");
+  assert.deepEqual(h.writes().map(call => call[3]), ["p3", "p3", "p2", "p1", undefined], "always the plan on screen");
+  assert.equal(h.part.added("acp:opencode").state, "ready");
+});
+
+test("a full disk is said before the download", async () => {
+  const h = host();
+  h.plan = { ...needs(NODE, { ...AGENT, disk: 257e6 }), free: 120e6 };
+  const root = await h.choose();
+  assert.ok(texts(root).includes("It needs 510 MB, 120 MB are free. Make some room, then check again."));
+  assert.ok(!byId(root, "agents-add"));
+  h.plan = { ...h.plan, free: 80e9 };
+  await h.press(root, "agents-plan");
+  assert.ok(byId(h.draw(), "agents-add"));
+});
+
+test("an install longer than Herdr lets a command run goes on", async () => {
+  const h = host();
+  h.plan = needs(NODE, AGENT);
+  await h.choose();
+  let times = 0;
+  h.during = async () => { if (!times++) throw new Error("`herdr.exec`: env took longer than 600 s and was stopped"); };
+  await h.press(h.draw(), "agents-add");
+  assert.equal(times, 2);
+  assert.equal(h.part.added("acp:opencode").state, "ready");
+});
+
+test("an install that Settings left is taken up by the next Settings", async () => {
+  const h = host();
+  h.plan = needs(NODE, AGENT);
+  await h.choose();
+  h.installing = { name: "node", title: "Node.js", version: "24.24.0", done: 1, total: 2 };
+  h.during = () => new Promise(() => {}); // the answer that a closed view never gets
+  byId(h.draw(), "agents-add").calls.on_click[0]({}, cx);
+  jobs = [];
+  await new Promise(setImmediate);
+  let rows;
+  h.part.busy = null; // Herdr never wakes a closed view again
+  h.during = async () => { rows = texts(h.draw()); };
+  h.calls.length = 0;
+  h.part = new h.AgentsPart(h.owner);
+  h.part.init(cx);
+  await h.open();
+  assert.ok(rows.includes("Installing"));
+  assert.deepEqual(h.writes(), [["add", "opencode", "--install", "p2", "--json"], ["check", "opencode", "--json"]]);
+});
+
+test("an added agent whose Node.js is gone leads to what must be installed", async () => {
+  const h = host([entry("opencode", { name: "OpenCode", added: true })], [row("opencode", { state: "missing", needs: ["node"], problem: "It needs Node.js." })]);
+  h.plan = needs(NODE);
+  await h.part.read();
+  await h.press(h.part.status(h.t, "acp:opencode", "OpenCode", {}), "agents-needs");
+  assert.ok(texts(h.draw()).includes("Node.js 24.24.0") && texts(h.draw()).includes("Install"));
+  await h.press(h.draw(), "agents-add");
+  assert.equal(h.part.added("acp:opencode").state, "ready");
+});
+
+test("an install that fails while another agent is on screen says so on its own page only", async () => {
+  const h = host([entry("opencode", { name: "OpenCode" }), entry("goose")]);
+  h.plan = needs(NODE, AGENT);
+  await h.choose();
+  h.during = async () => {
+    h.part.pick(h.part.rows.find(a => a.id === "goose"), cx);
+    assert.ok(texts(h.draw()).some(text => /busy with another agent|Looking at/.test(text)));
+    return { text: "No connection." };
+  };
+  await h.press(h.draw(), "agents-add");
+  assert.ok(!texts(h.draw()).includes("No connection.") && texts(h.draw()).includes("Install and add goose"));
+  h.part.pick(h.part.rows.find(a => a.id === "opencode"), cx);
+  await settle();
+  assert.ok(texts(h.draw()).includes("OpenCode was not added") && texts(h.draw()).includes("No connection."));
 });

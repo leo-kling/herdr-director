@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""A stand-in for director-agents in the UI sandbox: nothing is downloaded or installed.
+
+`plan`, `add --install` and `runtimes` answer as CONTRACT.md says, from a scenario. Everything else is the installed
+director-agents, on the sandbox's own registry.
+
+    fake-agents demo SCENARIO     what the next plan and install do, from a computer with nothing
+
+first      mise, Node.js and the agent, then ready       second     only the agent: Node.js is there
+nothing    nothing to install                            slow       like first, a minute for each part
+offline    no connection                                 blocked    nodejs.org does not answer
+checksum   another file than expected                    stopped    the install is killed half way, once
+disk       not enough room                               old        this system is too old for Node.js
+changed    the plan changed since it was shown, once     noplan     the plan itself fails, once
+pi         ready, but its second program needs a sign-in update     an update that cannot be installed
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path(os.environ["HERDR_APP_HOME"])
+REAL = HOME / "mods/director/bin/director-agents"
+STATE = HOME / "data/director-uitest/agents.json"
+NOW = STATE.with_name("agents-install.json")
+SCENARIOS = "first second nothing slow offline blocked checksum stopped disk old changed noplan pi update".split()
+PARTS = [
+    {"name": "mise", "title": "mise", "version": "2026.12.19", "source": "github.com", "download": 65_660_196, "disk": 183_652_352,
+     "url": "https://github.com/jdx/mise/releases/download/v2026.12.19/mise-v2026.12.19-macos-arm64.tar.gz"},
+    {"name": "node", "title": "Node.js", "version": "24.24.0", "source": "nodejs.org", "download": 53_000_000, "disk": 200_000_000,
+     "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz"}]
+FAILS = {
+    "offline": "Node.js could not be downloaded from nodejs.org: no connection. Check the connection. A company network may block this address.",
+    "blocked": "Node.js could not be downloaded from nodejs.org: it did not answer. Check the connection. A company network may block this address.",
+    "checksum": "The download of Node.js is not the one Director expects. It was deleted.",
+    "old": "Node.js could not be installed: it needs macOS 13.5 or later.",
+}
+
+
+def fail(text, code=1):
+    print(f"director-agents: {text}", file=sys.stderr)
+    sys.exit(code)
+
+
+def state():
+    try:
+        return json.loads(STATE.read_text())
+    except OSError:
+        return {"scenario": "first", "done": [], "tries": 0}
+
+
+def save(**changes):
+    STATE.write_text(json.dumps({**state(), **changes}))
+
+
+def real(*args):
+    return subprocess.run([sys.executable, str(REAL), *args], capture_output=True, text=True, check=False)
+
+
+def rows():
+    return json.loads(real("list", "--json").stdout)
+
+
+def plan(agent):
+    now = state()
+    scenario, done = now["scenario"], now["done"]
+    row = next(r for r in rows()["agents"] if r["id"] == agent)
+    items = [part for part in PARTS if part["name"] not in done and scenario != "second"]
+    node = len(items) < 2 and "node" not in [part["name"] for part in items]
+    items.append({"name": "agent", "title": row["name"], "version": row["version"], "source": "npm",
+                  "url": f"https://www.npmjs.com/package/{agent}", "download": None, "disk": 310_000_000 if node else None,
+                  "also": {"name": "demo-cli", "version": "2.0.0"} if agent == "harness" else None})
+    if scenario == "nothing":
+        items = []
+    return {"id": agent, "name": row["name"], "version": row["version"], "hash": "after" if scenario == "changed" and now["tries"] else "before", "items": items,
+            "download": sum(i["download"] or 0 for i in items), "disk": sum(i["disk"] or 0 for i in items),
+            "free": 120_000_000 if scenario == "disk" else 80_000_000_000}
+
+
+def install(agent, accepted):
+    now, wanted = state(), plan(agent)
+    scenario, first = now["scenario"], not now["tries"]
+    save(tries=now["tries"] + 1)
+    if scenario == "changed" and first:
+        fail("What must be installed changed. Look at it again before you accept it.", 4)
+    if accepted != wanted["hash"]:
+        fail("What must be installed changed. Look at it again before you accept it.", 4)
+    steps = 240 if scenario == "slow" else 10
+    for item in wanted["items"]:
+        total = item["download"] or 0
+        NOW.write_text("{}")
+        for step in range(steps + 1):
+            if not NOW.exists():
+                fail("Stopped. Nothing was added.")
+            NOW.write_text(json.dumps({"name": item["name"], "title": item["title"], "version": item["version"], "done": total * step // steps, "total": total or None}))
+            time.sleep(0.25 if scenario == "slow" else 0.1)
+            if item["name"] == "node" and step == steps // 2:
+                if scenario in FAILS:
+                    NOW.unlink(missing_ok=True)
+                    fail(FAILS[scenario])
+                if scenario == "stopped" and first:
+                    NOW.unlink(missing_ok=True)
+                    os.kill(os.getpid(), 9)
+        if item["name"] != "agent":
+            save(done=[*state()["done"], item["name"]])
+    NOW.unlink(missing_ok=True)
+
+
+def installing():
+    try:
+        return json.loads(NOW.read_text()) or None
+    except (OSError, ValueError):
+        return None
+
+
+def listed(answer):
+    """The registry of the sandbox serves uvx packages, which need no Node.js. They are shown as the npm agents they stand for."""
+    scenario = state()["scenario"]
+    for row in answer["agents"]:
+        if row["launch"] == "uvx" and row["id"] != "fast-agent":
+            row.update(launch="npx", command=row["command"].replace("uvx ", "node ", 1).replace("==", "@", 1) + "  (from npm)")
+    for row in answer["added"]:
+        if scenario == "pi" and row["id"] == "many":
+            row.update(state="sign_in", problem="Pi needs its own sign-in.", options={"sign_in": [{"id": "pi", "name": "Sign in to Pi", "type": "agent"}]})
+        if scenario == "update" and row["id"] == "opencode":
+            row.update(state="failed", latest="2.7.0", problem="OpenCode 2.7.0 could not be installed: registry.npmjs.org did not answer.")
+    return answer
+
+
+args = [arg for arg in sys.argv[1:] if arg != "--json"]
+if args[0] == "demo":
+    if args[1] not in SCENARIOS:
+        fail("demo: " + ", ".join(SCENARIOS), 2)
+    NOW.unlink(missing_ok=True)
+    STATE.write_text(json.dumps({"scenario": args[1], "done": [], "tries": 0}))
+elif args[0] == "plan":
+    if state()["scenario"] == "noplan" and not state()["tries"]:
+        save(tries=1)
+        fail("registry.npmjs.org did not answer. Check the connection.")
+    time.sleep(0.5)
+    print(json.dumps(plan(args[1])))
+elif args[0] == "runtimes":
+    if "--stop" in args:
+        NOW.unlink(missing_ok=True)
+    print(json.dumps({"runtimes": [], "installing": installing(), "disk": 0}))
+elif args[0] == "list":
+    print(json.dumps(listed(json.loads(real(*args, "--json").stdout))))
+else:
+    if "--install" in args:
+        at = args.index("--install")
+        install(args[1], args[at + 1])
+        del args[at:at + 2]
+    done = real(*args, "--json")
+    sys.stdout.write(done.stdout)
+    sys.stderr.write(done.stderr)
+    sys.exit(done.returncode)

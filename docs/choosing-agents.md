@@ -56,11 +56,15 @@ The settings of [Decisions](decisions.md#choose-what-the-lead-decides-alone) are
 Many agents speak the Agent Client Protocol (ACP), a common language between agents and tools.
 
 1. Go to **Settings → Agents** and press **Add agent**.
-2. Search for it. The list comes from the public ACP registry, and nothing is installed yet. Some agents need Node.js or uv: the page says when one cannot run here.
-3. Read the page. It names the publisher and shows the command that will run.
-4. Press **Add**, followed by its name. **This runs code from that publisher, with your rights, now and at each update.** Director starts it once, without a task, to see what it offers.
-5. If it says **Sign-in needed**, press **Sign in**. It uses your own account or API key.
-6. Turn on **Allowed** to use it in this project.
+2. Search for it. The list comes from the public ACP registry, and nothing is installed yet.
+3. Read the page. It names the publisher and says what will be installed, from where and how big. Many agents need Node.js: Director then installs its own copy, only for its agents. Yours does not change.
+4. Press **Install and add**, or **Add** when nothing must be installed. **This runs code from that publisher, with your rights, now and at each update.** You can leave the page while it installs. **Cancel** stops it, and nothing is added.
+5. Director starts the agent once, without a task, to see what it offers. If it says **Sign-in needed**, press **Sign in**. It uses your own account or API key.
+6. When it says **Ready**, press **Use in this project**.
+
+![The page of an agent to add: its publisher, what will be installed with the sizes, and the button Install and add](screenshots/add-agent.png)
+
+If the install fails, the page says why. Press **Continue** or **Try again**: the parts already installed stay.
 
 A private agent works too: **Use a custom command**. The command is shown on its page, so do not put a key in it.
 
