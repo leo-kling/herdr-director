@@ -58,7 +58,7 @@ import { DecisionsPart, leftAnswers } from "./decisions.js";
 import { TeamPart, teamPath } from "./team.js";
 import { WorkflowsPart, wakeBridge } from "./workflows.js";
 import { EditorPart } from "./editor.js";
-import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, MOD, MODULE, PROJECT, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectTag, readLeads, readNotes, redraw, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
+import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, LOCAL_MODEL, MOD, MODULE, PROJECT, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectTag, readLeads, readNotes, redraw, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
 import { exitCurrent, exitDevs, exitProject, initExit, leadRunning, leaveSignIn, loadAway, needsSignIn, openExit, renderAway, renderExit, initAway } from "./dialogs.js";
 import { applyAccent, refreshIssues, renderSettings, finishSettings, initSettings, modelControls, reloadSettings, showAgent, showSettings, takeSettings } from "./settings.js";
 import { devBanner, initInbox, initNewTicket, leadAccountDir, pollDevCards, renderHead, renderInbox, shownDev, teamAccount, teamEngines } from "./overview.js";
@@ -1225,7 +1225,8 @@ print(json.dumps([os.path.realpath(os.path.expanduser(p)) for p in sys.argv[1:]]
     if (Array.isArray(dev.engines)) dev.engines = [...new Set(dev.engines.map(engineKey))];
     // A superseded agent (Gemini CLI) saved as default or allowed is ignored, as director-dev ignores it.
     const hidden = (key) => superseded(key, snapshot.config);
-    if (hidden(dev.engine)) dev.engine = validKey(def.dev) && !hidden(engineKey(def.dev)) ? engineKey(def.dev) : "codex";
+    const refused = key => hidden(key) || key === LOCAL_MODEL;
+    if (refused(dev.engine)) dev.engine = validKey(def.dev) && !refused(engineKey(def.dev)) ? engineKey(def.dev) : "codex";
     if (Array.isArray(dev.engines)) dev.engines = dev.engines.filter((key) => !hidden(key));
     if (object(dev.agents)) {
       const agents = { ...dev.agents };

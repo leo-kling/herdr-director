@@ -12,7 +12,7 @@ An agent normally uses a model on somebody else's computers, with a plan or a ke
 
 ## Set it up
 
-1. Go to **Settings → Agents**, press **Add agent**, then choose **Local model**, above the list.
+1. Go to **Settings → Agents**, press **Add agent**, then choose **Local model**, above the list. Or tell your lead "I want a model on my computer", and press **See it** in the notice it shows.
 2. Read the page. Director proposes one model for your computer and says how big it is, how much memory it uses and what will be installed.
 3. Press **Download and set up**. You can close Settings: the download goes on. **Pause** keeps what is downloaded. **Cancel** deletes it.
 4. Director then gives the model a small task, for 5 minutes at most. The page says **Works on this computer**, or why it did not work.

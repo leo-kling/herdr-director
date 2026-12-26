@@ -523,7 +523,8 @@ the reason as plain text, with **See it** (`openSettings("agents", null, id)`, t
   160 characters at most, without control characters.
 - A project has one proposal: a new one replaces it. It ends when the agent is added, after **No thanks**, or after a day.
 - **No thanks** counts for every project, until the user adds that agent. Until then `propose` exits 4 and says so.
-- The id `local` is reserved for the first page of the local model, to be opened in the same way. For now it exits 3.
+- The id `local` is the page of the [local model](#local-models), opened in the same way: "Your lead proposes a local model". It is in no list. It exits 5 only
+  when `director-local models` does, because this computer cannot run one, and 2 when `local-model` is already added. Adding `local-model` ends it.
 
 `outside` is true for an agent of `agents-extra.json`, and `requires` its sentence, else "". Show it before Add. An agent that Director does not
 install has no `version`. When it is found here, `launch` is `local`, a plain `add ID` uses it and `plan ID` has no items. When it is not,

@@ -52,6 +52,7 @@ things are the user's alone. Tell them, and never do them yourself:
   and tell the user once. Never run `director-agents accept`, `add`, `rm` or `set`: that code runs with the user's rights.
 - **A new agent.** When the user asks for one that is not added, or none allowed here can do the ticket, run `director-agents propose ID --why "<one
   short sentence>"` (`list --refresh` has the ids). The user adds it from Director's bar, or not: go on meanwhile. Exit 4: do not insist.
+  When the user asks for a model on their computer, propose `local`.
 
 **The local model (`acp:local-model`)** runs on the user's computer: slow, and good for small work only. Name it yourself, with `--engine acp:local-model`, for a small ticket that has a
 test and touches one to three files. It takes one dev at a time: on exit 75, wait or use another agent. A turn stops after 30 minutes, or when it goes in circles ("Stopped: it kept

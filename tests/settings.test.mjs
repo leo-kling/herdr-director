@@ -371,6 +371,17 @@ test("the lead's agent stays a choice of two until another one is on this comput
   assert.equal(s.h.clicks[s.named("s-lead-engine", "pi")], undefined, "an agent that cannot lead is not a choice");
 });
 
+test("the local model is not offered as the lead, and a file that names it as the default dev counts as none", async () => {
+  const named = { ...added("local-model", "Local model"), only_named: true };
+  const s = await leadHost([CODEX, CLAUDE, AGY, named]);
+  s.click("s-lead-engine");
+  assert.deepEqual(s.options("s-lead-engine"), ["Claude", "Codex", "Antigravity"]);
+  const saved = await leadHost([CODEX, CLAUDE, named], { dev: { engine: "acp:local-model", engines: ["acp:local-model", "claude"] } });
+  const { dev } = saved.popup.draftBase;
+  assert.equal(dev.engine, "codex");
+  assert.ok(dev.engines.includes("acp:local-model"), "a ticket or a teammate can still name it");
+});
+
 test("an untested lead says what it lacks once, before it is chosen", async () => {
   const s = await leadHost([CODEX, CLAUDE, AGY, added("opencode", "OpenCode")]);
   s.pick("s-lead-engine", "OpenCode");

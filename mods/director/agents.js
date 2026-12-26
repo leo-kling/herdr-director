@@ -155,7 +155,8 @@ export class AgentsPart {
     cx.notify();
     cx.spawn(async cx => {
       await this.read();
-      if (id) this.pick(this.known(id), cx);
+      if (id === "local") this.localModel.open(cx); // its page, not an agent of the list
+      else if (id) this.pick(this.known(id), cx);
       cx.notify();
       await this.localModel.look(cx);
       await this.takeUp(cx);

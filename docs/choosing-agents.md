@@ -86,7 +86,7 @@ Many agents speak the Agent Client Protocol (ACP), a common language between age
 
 If the install fails, the page says why. Press **Continue** or **Try again**: the parts already installed stay.
 
-You can also ask your lead: "I want Kimi as a dev." It cannot add an agent itself. A notice appears in the bar, with its reason. **See it** opens the page of that agent, and nothing is installed before you press the button there. **No thanks** ends it: your lead cannot propose that agent again until you add it yourself.
+You can also ask your lead: "I want Kimi as a dev", or "I want a model on my computer." It cannot add an agent itself. A notice appears in the bar, with its reason. **See it** opens the page of that agent, and nothing is installed before you press the button there. **No thanks** ends it: your lead cannot propose that agent again until you add it yourself.
 
 A private agent works too: **Use a custom command**. The command is shown on its page, so do not put a key in it.
 

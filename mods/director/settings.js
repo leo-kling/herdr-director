@@ -478,7 +478,7 @@ function engineEdit(view, engine) {
 }
 // The two that everybody can use stay side by side. With another agent on this computer it is a menu.
 function leadChoice(view, t, lead, pick) {
-  const here = !leadRow("claude") ? [] : (view.engines || []).filter(row => !leadEngine(row.key) && (row.installed || row.key === lead.engine));
+  const here = !leadRow("claude") ? [] : (view.engines || []).filter(row => !leadEngine(row.key) && !row.only_named && (row.installed || row.key === lead.engine));
   const options = LEAD_ENGINES.map(key => ({ value: key, label: view.engineName(key) }));
   if (!here.length && leadEngine(lead.engine)) return segmented(t, view, "s-lead-engine", { label: "Agent", value: lead.engine, options, onChange: pick });
   const keys = [...here.map(row => row.key), ...leadEngine(lead.engine) || here.some(row => row.key === lead.engine) ? [] : [lead.engine]];

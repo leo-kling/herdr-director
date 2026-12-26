@@ -82,6 +82,7 @@ SHARED_HOSTS = tuple((re.compile(host), re.compile(owner)) for host, owner in (
 # The local model of director-local is used through this agent of the registry, as an agent of its own. local_start() has its settings:
 # these two change together to use another one.
 LOCAL, LOCAL_AGENT, LOCAL_RUNS = "local-model", "opencode", "OpenCode"  # the last one is what the user reads before an install
+LOCAL_PAGE = "local"  # what a lead proposes: the page where the user sets it up, before the agent exists
 ANSWER_MS = 30 * 60 * 1000  # a model on this computer can take minutes to read a long conversation
 # Variables that change how programs load: an update may not start setting one by itself.
 LOADER_ENV = re.compile(r"PATH|HOME|(?:NODE_|NPM_|UV_|PYTHON|LD_|DYLD_).*|.*_PROXY|BASH_ENV|ENV|SHELL", re.I)
@@ -1365,7 +1366,7 @@ def add(store: Store, args: argparse.Namespace) -> dict:
         elif entry["id"] in taken:
             raise Invalid(f"{entry['name']} is already added.")
         saved["agents"].append(entry)
-    store.settle(entry["id"], False)
+    store.settle(LOCAL_PAGE if entry["id"] == LOCAL else entry["id"], False)
     return {**added_row(store, entry, copy), "revision": saved["revision"]}
 
 
@@ -1383,6 +1384,29 @@ def lead_project(store: Store) -> str:
     return root
 
 
+def local_row(store: Store) -> dict:
+    """What `propose local` offers: the page that sets up a model on this computer. It is no agent of the list."""
+    if any(a["id"] == LOCAL for a in store.read()["agents"]):
+        raise Invalid("The local model is already added.")
+    asked = subprocess.run([sys.executable, str(Path(__file__).resolve().with_name("director-local")), "--data", str(store.data), "models", "--json"],
+                           capture_output=True, text=True, timeout=60, check=False)
+    if asked.returncode == 5:  # anything else is for the page to say
+        raise CannotRun(asked.stderr.strip().rpartition("\n")[2].removeprefix("director-local: ") or "A local model cannot run on this computer.")
+    return {"name": "a local model"}
+
+
+def list_row(store: Store, agent: str) -> dict:
+    known_copy(store, agent)
+    row = next((a for a in listing(store, argparse.Namespace(refresh=False))["agents"] if a["id"] == agent), None)
+    if not row:  # known to Director, and not in the list of the Add page
+        raise Unknown(f"The Add page does not list {agent}.")
+    if row["native"] or row["added"]:
+        raise Invalid(row["reason"] if row["native"] else f"{row['name']} is already added.")
+    if not row["available"]:
+        raise CannotRun(row["reason"])
+    return row
+
+
 def propose(store: Store, args: argparse.Namespace) -> dict:
     """Ask the user to look at an agent. Only their click adds it."""
     if args.decline:
@@ -1392,14 +1416,7 @@ def propose(store: Store, args: argparse.Namespace) -> dict:
     if not 1 <= len(why) <= WHY_LENGTH:
         raise Invalid(f"--why needs one short sentence, {WHY_LENGTH} characters at most.")
     root = lead_project(store)
-    known_copy(store, args.id)
-    row = next((a for a in listing(store, argparse.Namespace(refresh=False))["agents"] if a["id"] == args.id), None)
-    if not row:  # known to Director, and not in the list of the Add page
-        raise Unknown(f"The Add page does not list {args.id}.")
-    if row["native"] or row["added"]:
-        raise Invalid(row["reason"] if row["native"] else f"{row['name']} is already added.")
-    if not row["available"]:
-        raise CannotRun(row["reason"])
+    row = local_row(store) if args.id == LOCAL_PAGE else list_row(store, args.id)
     with store.edit_proposals() as saved:
         if args.id in saved["declined"]:
             raise Refused(f"The user said no to {row['name']}. Do not propose it again: they can add it in Settings → Agents.")

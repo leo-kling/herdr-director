@@ -1463,7 +1463,7 @@ def test_adding_the_agent_ends_the_proposal_and_a_no_lasts_until_then(agents, le
 def test_what_cannot_be_proposed(agents, lead):
     agents.entry("claude-acp", "1.0.0", {"npx": {"package": "claude-acp@1.0.0"}})
     agents.entry("elsewhere", "1.0.0", {"binary": {"plan9-mips": {"archive": f"{agents.web.url}/x.tar.gz", "cmd": "./x"}}})
-    for name, why, code in (("demo", "", 2), ("demo", "x" * 161, 2), ("claude-acp", "ok", 2), ("nobody", "ok", 3), ("local", "ok", 3), ("elsewhere", "ok", 5)):
+    for name, why, code in (("demo", "", 2), ("demo", "x" * 161, 2), ("claude-acp", "ok", 2), ("nobody", "ok", 3), ("elsewhere", "ok", 5)):
         agents("propose", name, "--why", why, code=code)
     assert agents.raw("propose", "demo").returncode == 2
     assert not lead.file.exists()
@@ -1474,6 +1474,27 @@ def test_an_agent_that_the_add_page_does_not_show_cannot_be_proposed(agents, lea
     agents("list", "--refresh")
     assert "does not list local-model" in agents("propose", "local-model", "--why", "ok", code=3)
     assert not lead.file.exists()
+
+
+def test_the_local_model_is_proposed_by_its_page(agents, lead):
+    def computer(code, said=""):  # what director-local answers here
+        (agents.tools / "director-local").write_text(f"import sys\nsys.stderr.write({said!r})\nsys.exit({code})\n")
+    computer(5, "director-local: A local model needs a Mac with an Apple chip.\n")
+    assert agents.raw("propose", "local", "--why", "ok").stderr.strip().endswith(": A local model needs a Mac with an Apple chip.")
+    agents("propose", "local", "--why", "ok", code=5)
+    assert not lead.file.exists()
+    for code in (1, 0):  # the page says what is wrong
+        computer(code)
+        assert agents("propose", "local", "--why", "You asked for one.")["name"] == "a local model"
+    assert "The user said no" not in agents("propose", "local", "--decline")
+    assert "The user said no to a local model." in agents("propose", "local", "--why", "ok", code=4)
+    agents.publish("opencode", "2.6.7", args=["acp"])
+    agents("list", "--refresh")
+    (agents.data / "local").mkdir()
+    (agents.data / "local/local.json").write_text('{"mode": "managed"}')
+    agents("add", "local-model")
+    assert (lead.saved()["projects"], lead.saved()["declined"]) == ({}, [])
+    assert "already added" in agents("propose", "local", "--why", "ok", code=2)
 
 
 def test_only_the_lead_proposes(agents, lead):

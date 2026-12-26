@@ -35,7 +35,7 @@ const empty = { state: "none", mode: null, model: null, context: null, url: null
 const passed = { ok: true, seconds: 42, read: 148, write: 11, problem: null };
 const ready = { ...empty, state: "ready", mode: "managed", model: big, context: 65536, memory: 6.8 * GB, disk: 5.8e9, trial: passed };
 
-function host({ now = empty, models = [big, little, huge], recommended = big.id, reason = "This computer has 16 GB of memory.", available = 9 * GB, found = [], added = [] } = {}) {
+function host({ now = empty, models = [big, little, huge], recommended = big.id, reason = "This computer has 16 GB of memory.", available = 9 * GB, found = [], added = [], stale = false } = {}) {
   const h = { now, calls: [], agents: [], added, fail: () => null, computer: { memory: 16 * GB, available, disk: 8e10 }, file: ["/work/mine.gguf"] };
   const local = ([verb, ...args]) => {
     if (verb === "models") return { computer: h.computer, models, recommended, reason, checked: "2026-12-26", old: false, found };
@@ -59,11 +59,12 @@ function host({ now = empty, models = [big, little, huge], recommended = big.id,
       const failure = h.fail(verb);
       return failure ? { code: failure[0], stdout: "", stderr: `director-local: ${failure[1]}\n` } : { code: 0, stdout: JSON.stringify(local(args)), stderr: "" };
     }
+    if (args.includes("--refresh")) h.refreshed = true;
     if (!["list", "plan", "runtimes"].includes(verb)) h.agents.push(args.join(" "));
     const row = { id: "local-model", engine: "acp:local-model", name: "Local model", source: "registry", version: "2.6.0", latest: "2.6.0", follow: true, state: "ready", problem: null, options: null, added_at: "2026-12-26T10:00:00Z" };
     if (verb === "add") h.added = [row];
     if (verb === "rm") h.added = [];
-    return { code: 0, stderr: "", stdout: JSON.stringify({ list: { registry: { fetched_at: new Date().toISOString(), stale: false, error: null }, agents: [], added: h.added },
+    return { code: 0, stderr: "", stdout: JSON.stringify({ list: { registry: { fetched_at: new Date().toISOString(), stale, error: null }, agents: [], added: h.added },
       plan: { id, hash: "a1", items: [{ name: "agent", title: "OpenCode", version: "2.6.0", download: 5.2e7, disk: 1.48e8 }], download: 5.2e7, disk: 1.48e8, free: 8e10 },
       runtimes: { runtimes: [], installing: null, disk: 0 } }[verb] || row) };
   };
@@ -84,6 +85,16 @@ function host({ now = empty, models = [big, little, huge], recommended = big.id,
   h.rows = () => words(element().children(h.part.rows(h.t, false).filter(Boolean)));
   return h;
 }
+
+test("a proposal of the lead opens the page of the local model", async () => {
+  const h = host({ stale: true });
+  h.page.open(cx, "", "local");
+  await settle();
+  assert.equal(h.page.view, "local");
+  assert.ok(h.refreshed, "the list behind it is read too: this may be the first visit");
+  assert.match(h.text(), /Big 9B, by Acme.*Download and set up/s);
+  assert.deepEqual([h.calls, h.agents], [[], []]);
+});
 
 test("sizes and the time left are written for a person", () => {
   const { megabytes, sizeSoFar, timeLeft } = host();
@@ -131,9 +142,11 @@ test("pause, resume and cancel", async () => {
   await h.press("local-pause");
   assert.match(h.text(), /Paused \| 2\.9 of 5\.8 GB are kept\./);
   await h.press("local-resume");
+  assert.match(h.text(), /2 of 3 · Big 9B · 2\.9 of 5\.8 GB · about 5 min left.*Pause.*Cancel/s, "the same page as before the pause");
   await h.press("local-cancel");
   assert.deepEqual(h.calls.slice(1), ["pause", "resume", "cancel"]);
-  assert.match(h.text(), /Download and set up/);
+  assert.match(h.text(), /Recommended\..*Big 9B, by Acme.*Download and set up/s, "the first page again");
+  assert.doesNotMatch(h.text(), /Paused|min left/);
   h.now = ready; // set up some other way: the cancelled setup must not add an agent
   await h.look();
   assert.deepEqual(h.agents, []);
@@ -229,6 +242,13 @@ test("Change model shows the others, never the one in use", async () => {
   await h.press("local-model-Little 4B");
   await h.press("local-set-up");
   assert.deepEqual(h.calls, ["setup Little 4B --accept h1"]);
+  assert.match(h.text(), /2 of 2 · Big 9B/); // the stand-in always sets up this one
+  h.now = { ...ready, model: little };
+  await h.look();
+  assert.match(h.text(), /It fixed the small example in 42 s\..*Little 4B, by Acme/s);
+  assert.deepEqual(h.agents, [], "its agent was already added");
+  const failed = host({ now: { ...ready, trial: { ok: false, seconds: 9, problem: "It did not call the tools correctly." } } });
+  assert.match(await failed.open(true), /You use Big 9B.*It did not pass the small task here\./);
   // With another model than the recommended one, the recommended one is proposed.
   const other = host({ now: { ...ready, model: little } });
   assert.match(await other.open(true), /Recommended\..*Big 9B, by Acme/s);
