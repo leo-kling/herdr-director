@@ -350,7 +350,7 @@ def test_the_short_playbook_is_short():
     # Two real trials opened LEAD.md because this page named it, then followed its steps.
     core, cases = text.split("## Special cases")
     assert "LEAD.md" not in text and not re.search(r"`[A-Z]+\.md`", core) and "only when its case comes" in cases
-    assert "Never do it by hand with `worktree add`, `start` or `run`" in core and "greet the user in one line and end your turn" in core
+    assert "Never do it by hand." in core and "greet the user in one line and end your turn" in core
 
 
 def test_an_added_agent_starts_with_its_playbook_and_a_stop():

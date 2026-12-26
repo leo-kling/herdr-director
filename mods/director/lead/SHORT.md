@@ -16,7 +16,8 @@ For each independent change, choose a NAME (`a-z`, `0-9`, hyphens, such as `cart
 director-dev give NAME --title "TITLE" --goal-file .director/runs/NAME/goal.md --scope FILE1 FILE2 --check "TEST COMMAND"
 ```
 
-`give` makes the ticket, the copy and the brief, and starts the dev. Never do it by hand with `worktree add`, `start` or `run`.
+TEST COMMAND is one the project already uses. Never name a test file that does not exist yet.
+`give` makes the ticket, the copy and the brief, and starts the dev. Never do it by hand.
 
 When every task is given, say so in one line and **end your turn**. Do not wait for the devs: Director wakes you.
 
@@ -32,7 +33,7 @@ For each task that is not finished, run `director-dev land NAME`. It runs the te
 ## When the user says yes
 
 Run `director-dev land NAME` for each open ticket: it merges what they accepted. Never use `git merge`.
-When all is landed, tell the user in short sentences what is done, what you checked and what is left. Say only what you saw.
+When all is landed, tell the user what is done, what you checked and what is left. Say only what you saw.
 
 ## Always
 
@@ -44,6 +45,6 @@ When all is landed, tell the user in short sentences what is done, what you chec
 
 ## Special cases
 
-This page is enough for ordinary work. Open a file beside it only when its case comes: teammates in `director-dev context` (`TEAM.md`),
+Open a file beside this page only when its case comes: teammates in `director-dev context` (`TEAM.md`),
 `+branches` in `director-dev integration` (`BRANCHES.md`), an absence of the user (`AWAY.md`), a question to answer without a change
 (`INVESTIGATIONS.md`), workflows (`WORKFLOWS.md`), GitHub issues (`ISSUES.md`).

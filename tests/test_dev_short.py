@@ -164,9 +164,26 @@ def test_failing_tests_go_back_to_the_dev_twice(w):
         assert "990 != 900" in (w.run_folder() / f"round-{number + 1}.md").read_text()
     code, said = w.land()
     assert code == 2 and "still fail after 2 corrections" in said and "Tell the user what fails" in said and "990 != 900" in said and len(w.sent) == 3
+    assert '--goal-file .director/runs/cart/fix.md --check "TEST COMMAND"' in said
     assert "Tell the user" in w.ticket("list") and untouched(w, before)
     w.give(goal="The user says: divide by 100.", first=False)
     assert "Nothing is merged yet" in w.land()[1]
+
+
+def test_a_wrong_test_command_can_be_replaced(w):
+    """Seen in a real run: the command named a test file that nobody wrote, so the right code was refused each time."""
+    w.turns["cart"] = [w.work(GOOD + f"# {number}\n") for number in range(4)]
+    w.give("cart", "--title", "Add the discount", "--scope", "shop.py", "--check", "python3 -m unittest test_nowhere", first=False)
+    assert [w.land()[0] for _ in range(3)] == [0, 0, 2]
+    w.give("cart", "--check", "python3 -m unittest -q", goal="The user gave another test command.", first=False)
+    asked(w)
+
+
+def test_land_takes_the_ticket_too(w):
+    w.give()
+    code, said = w.land("T-1")
+    assert code == 0 and "director-dev land cart --reviewed" in said
+    assert w.land("T-9")[0]
 
 
 def test_it_stays_in_doing_while_the_dev_corrects(w):

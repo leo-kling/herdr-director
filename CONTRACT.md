@@ -1788,7 +1788,9 @@ options of `start`. Repeat `--check` for each command.
   No command of Director gives the yes. `land` knows such a lead from its entry in `leads.json` or from its parents (`director-acp run`), so ending the entry changes nothing.
   The limit: the lead runs with the user's rights. It could write in Director's private folder, give `HERDR_APP_HOME` a folder of its own, or start a program that calls itself Herdr.
 - Checks that fail, in the copy or after a merge that was undone, go to the dev as a new round, with their output. The ticket stays in `doing`, and the lead is told to end its
-  turn. That is twice at most for a task. The third time exits 2 and tells the lead to tell the user.
+  turn. That is twice at most for a task. The third time exits 2 and tells the lead to tell the user, with the `give`
+  command that replaces the test command, for when that is what was wrong.
+- `land T-1` is read as the dev of that ticket.
 - When another `land` is at work, it waits 10 seconds for it before it refuses.
 - `director-ticket list` and `show` end with `Next:` for such a lead: one line for each open ticket, with the command to run or what it waits for. Not with `--json`.
 

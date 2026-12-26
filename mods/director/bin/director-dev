@@ -5267,7 +5267,8 @@ def send_back(root: Path, name: str, failure: TestsFail, mandate: str) -> int:
             record["failing"] = True
             save()
             raise NotReady(f"{failure.said}\nThe tests of {name} still fail after {times} corrections. Nothing was merged. Tell the user what fails, in one or two "
-                           "sentences, and end your turn.")
+                           "sentences, and end your turn. If the user says that the test command is wrong: "
+                           f'director-dev give {name} --goal-file .director/runs/{name}/fix.md --check "TEST COMMAND"')
     file = f"tests-{times + 1}.md"
     with ticket_folder(private_folder(root, "runs", name)) as folder:
         folder.write(file, f"Correction {times + 1} of {SEND_BACKS}. {failure.goal}\n\nThis is what the tests say:\n\n```\n{failure.said.strip()}\n```\n")
@@ -5346,6 +5347,8 @@ def land(a: argparse.Namespace) -> int:
     root = git_checkout(os.getcwd())
     # Not warn_this_lead: it hides what fails, and then the user would not be asked.
     short = short_lead(open_leads(SETTINGS_DIR).get(lead_only(root))) or short_lead({"engine": added_agent()})
+    if short and re.fullmatch(r"T-\d+", a.name):  # a small model types the ticket it reads in the list
+        a.name = next((t["dev"] for t in ticket_rows(str(root)) if t["id"] == a.name and t.get("dev")), a.name)
     try:
         return land_task(a, root, short)
     except TestsFail as failure:
