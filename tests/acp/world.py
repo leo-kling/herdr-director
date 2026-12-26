@@ -1,4 +1,4 @@
-"""A private home with Director's commands, a loopback registry, fake npx and uvx, and scripted agents."""
+"""A private home with Director's commands, a loopback registry, a stand-in Node.js with its npm, a fake uvx, and scripted agents."""
 import itertools
 import json
 import os
@@ -10,6 +10,7 @@ import threading
 import time
 from pathlib import Path
 
+import npm
 from registry import Registry
 from terminal import Terminal
 
@@ -19,7 +20,7 @@ BIN = Path(os.environ.get("DIRECTOR_BATTLE_BIN") or HERE.parents[1] / "mods/dire
 FAKE = HERE / "fake_agent.py"
 
 RUNNER = """#!{python}
-# Stands in for npx and uvx: runs the scripted agent of the exact package asked for.
+# Stands in for uvx: runs the scripted agent of the exact package asked for.
 import json, os, sys
 folder = {folder!r}
 words = [w for w in sys.argv[1:] if not w.startswith("-") or w == "--"]
@@ -34,6 +35,14 @@ sys.exit("npm error 404 Not Found: " + " ".join(sys.argv[1:]))
 """
 
 
+# The program of an npm package: the same.
+PROGRAM = """import json, os, sys
+with open({log!r}, "a") as log:
+    log.write(json.dumps([{spec!r}, *sys.argv[1:]]) + "\\n")
+os.execv(sys.executable, [sys.executable, {fake!r}, {script!r}, *sys.argv[1:]])
+"""
+
+
 class World:
     def __init__(self, tmp):
         self.tmp = tmp.resolve()
@@ -44,7 +53,10 @@ class World:
         self.registry, self.terminals, self.numbers, self.adding = Registry(self.tmp), [], itertools.count(1), threading.Lock()
         self.env = {"HOME": str(self.home), "HERDR_APP_HOME": str(self.home), "LANG": "en_US.UTF-8", "TERM": "xterm-256color",
                     "PATH": f"{self.path}:{Path(sys.executable).parent}:/usr/bin:/bin", "SSL_CERT_FILE": str(self.registry.cert),
-                    "DIRECTOR_ACP_REGISTRY": self.registry.url, "TMPDIR": str(self.tmp), "PYTHONDONTWRITEBYTECODE": "1"}
+                    "DIRECTOR_ACP_REGISTRY": self.registry.url, "DIRECTOR_ACP_WAIT": "0", "TMPDIR": str(self.tmp), "PYTHONDONTWRITEBYTECODE": "1"}
+        self.npm = self.tmp / "npm"
+        self.npm.mkdir()
+        npm.put(self.data, self.npm)
         for name in ("npx", "uvx"):
             self.program(name, RUNNER.format(python=sys.executable, folder=str(self.packages), fake=str(FAKE)))
 
@@ -77,9 +89,12 @@ class World:
         return [entry.get("child") or entry["pid"] for entry in self.log(name) if entry.get("event") in ("start", "child")]
 
     def package(self, spec, **script):
-        """What npx or uvx runs for that exact package. Logs as `name@version` with / as _."""
+        """What npm installs or uvx runs for that exact package. Logs as `name@version` with / as _."""
         name = spec.replace("/", "_")
-        (self.packages / f"{name}.json").write_text(json.dumps({"log": str(self.tmp / f"{name}.log"), **script}))
+        path = self.packages / f"{name}.json"
+        path.write_text(json.dumps({"log": str(self.tmp / f"{name}.log"), **script}))
+        (self.npm / path.name).write_text(json.dumps({"program": PROGRAM.format(
+            log=str(self.packages / "runs.log"), spec=spec, fake=str(FAKE), script=str(path))}))
         return name
 
     def runs(self):

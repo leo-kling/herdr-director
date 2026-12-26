@@ -364,8 +364,9 @@ a Herdr terminal with the same labels, states, exit codes, notes, pauses, slots 
 efforts, modes and sign-in come from the agent. A new agent, a new version, a new launch command or a new model therefore
 reaches users without a Director update. Only a new major version of the protocol itself needs one.
 
-What agents need to run is the exception: Director names one exact version of Node.js and of mise, with their checksums, in
-`mods/director/runtimes.json`. They change with Director's own versions.
+What agents need to run is the exception. Director names one exact version of Node.js and of mise, with their checksums, in
+`mods/director/runtimes.json`, and of the two programs that an agent calls by name without the registry saying so, in `director-agents`: `pi` for `pi-acp`
+and `amp` for `amp-acp`. They change with Director's own versions.
 
 Each part has one owner:
 
@@ -413,8 +414,9 @@ An `npx` entry names an npm package. Director does not run `npx`: it would run i
 in its `node_modules`. The package is installed once, in Director's folder, then started directly.
 
 - **Node.js** is always Director's own, even when the user has one, so no update of theirs breaks an agent. It is `runtimes/node/<version>-<hash>/`
-  in `<appHome>/data/director/`, in the layout of nodejs.org (`bin/node`, `lib/node_modules/npm`). The agent is started with its full path. The
-  `PATH` of the agent and of the commands it runs stays the user's.
+  in `<appHome>/data/director/`, in the layout of nodejs.org (`bin/node`, `lib/node_modules/npm`). The agent is started with its full path.
+- **The `PATH`** of the agent and of the commands it runs stays the user's, with the agent's own folder added at the end: some agents call themselves by
+  name. The second program of `pi-acp` and `amp-acp` is installed with them and comes last too, so the user's own `pi` or `amp` is used first.
 - **mise** fetches it. The user's own `mise` is used when it is 2026.12.0 or later: earlier ones do not check the checksum given to them. Otherwise
   Director downloads the official one into `runtimes/mise/`. Either way it runs in a temporary folder, with nothing of the user's or of a project's
   configuration. Only the proxy and certificate variables pass (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`).
@@ -428,10 +430,10 @@ in its `node_modules`. The package is installed once, in Director's folder, then
   installed.
 - **A newer Node.js or mise named by a Director update** is installed the next time the user accepts a plan. Until then agents start with
   the one already there. The version before it is kept, for the agents still running. Older ones are deleted.
-- **An `npx` agent added before this** keeps starting through the user's `npx` until Director's Node.js is there. Its row says so in `needs`. It then moves
-  to a private install at its next version, check or Retry.
+- **An `npx` agent added before this** keeps starting through the user's `npx` until Director's Node.js is there. Its row says so in `needs`. Its next
+  launch then installs it privately. `npx` still serves when that fails or takes more than 20 s, and never again once the private install has worked.
 
-A launch never installs Node.js or mise. It installs a new version of the package, as it downloads a new version of a binary.
+A launch never installs Node.js or mise: when they are missing it exits 6. It installs a new version of the package, as it downloads a new version of a binary.
 
 #### Versions follow the registry
 
@@ -441,6 +443,7 @@ automatically** off per agent, which keeps the last working version.
 - **24 hours.** Many bad releases are withdrawn on their first day. Until then the agent keeps the newest version seen earlier that works. When
   several versions come in one day, each one has its own 24 hours, so an agent released every day still moves. When the registry goes back to a version
   seen before, those seen after it are forgotten. There is no wait for the first Add, nor when no version works, and Retry ends it.
+  A hold is decided when they are over. `$DIRECTOR_ACP_WAIT` is another wait in seconds, for tests.
 - **Rollback.** A version counts as working after `initialize` and `session/new` succeed (needing sign-in counts too). When a new version exits, answers nonsense or does not
   answer in time, `director-acp` reports it, starts the last working version once and says so in the transcript. The failed version is
   not tried again until the registry names another one or the user presses Retry.
@@ -488,7 +491,8 @@ the exact command. Director installs nothing before that.
 user's changes only, so a dev that starts never makes a save in Settings fail.
 
 An `agents` row: `{id, name, description, version, website, repository, license, authors, launch: "binary"\|"npx"\|"uvx"\|"", command, checksum: bool,
-available: bool, reason, native: bool, local: null\|"<path>", added: bool, engines: [...]}`. `command` is the text shown before Add. `local` is a program with the same
+available: bool, reason, native: bool, local: null\|"<path>", added: bool, engines: [...]}`. `command` is the text shown before Add, for an npm
+agent `node @acme/orca@1.0.0 --acp  (from npm)`. `checksum` says whether its content is checked: always for npm. `local` is a program with the same
 name found on this machine. It is only a suggestion until `check` succeeds. `engines` lists the basic engines of the same product: the keys
 of Herdr's catalog or of `config.json` equal to the id or to one of its words (`pi` for `pi-acp`). Settings and `director-dev` use it to name the
 agent to prefer. The basic engine keeps its settings and keeps working.
@@ -497,16 +501,19 @@ agent to prefer. The basic engine keeps its settings and keeps working.
 
 A plan: `{id, name, version, hash, items: [...], download, disk, free}`, the sizes in bytes. `items` is what is missing, in the order it is installed,
 empty when nothing is. An item is `{name, title, version, source, url, download, disk}`: `name` is `mise`, `node` or `agent`, `title` the name to show,
-`source` the host it comes from. `download` and `disk` are null when they are not known. The totals count what is known. For an npm agent, only npm can say
-the size and list the dependencies: once Node.js is there, `disk` is about right and `hash` also covers the whole lock file. Before, the plan
-gives the package and its exact version only.
+`source` the host it comes from, or `npm`. An `agent` item also has `also`: null, or the `{name, version}` of the program installed with it.
+`download` and `disk` are null when they are not known. The totals count what is known.
+
+For an npm agent, only npm can say the size and list the dependencies. Once Node.js is there, `plan` asks it, which takes a few seconds: `disk` is about
+right and `hash` also covers the whole lock file. Before, the plan gives the package and its exact version only.
 `hash` covers the version, address and checksum of everything the agent needs from Director, also of the parts already there: after an install that
 stopped half way, the same hash goes on.
 
-`runtimes` answers `{runtimes: [...], installing, disk}`. A row is `{name, title, version, latest, disk, users}`: `latest` is the version this Director
-names, `users` the engines that need it (`acp:qwen-code`), or for `mise` the runtimes it installed. A version kept for agents still running has a row of
-its own. `installing` is null or `{name, title, version, done, total}`, with `done` and `total` in bytes. `add --install --progress` writes the same to
-stderr as a line, with the place of the item in the plan: "2 of 3: Node.js 24.24.0, 21 of 53 MB".
+`runtimes` answers `{runtimes: [...], installing, disk, removed}`, `removed` being what `--remove` deleted (`["Node.js 24.24.0"]`). A row is
+`{name, title, version, latest, disk, users}`: `latest` is the version this Director names, `users` the engines that need it (`acp:qwen-code`), or for
+`mise` the runtimes it installed. A version kept for agents still running has a row of its own. `installing` is null or
+`{name, title, version, done, total}`, with `done` and `total` in bytes, `total` null when it is not known, as for an npm package.
+`add --install --progress` writes the same to stderr as a line, with the place of the item in the plan: "2 of 3: Node.js 24.24.0, 21 of 53 MB".
 
 An `added` row: `{id, engine, name, source, version, latest, follow, state, problem, hold, needs, waits_until, options, added_at}` with `state` one of `ready`, `new` (never
 checked), `sign_in`, `held`, `failed` (did not start or could not be downloaded: runs the last working version if there is one), `missing` (cannot run here), `problem` null

@@ -59,6 +59,7 @@ FRESH = 3600  # seconds a registry copy, or a download just handed out, is left 
 LAUNCH_WAIT = 3
 LIST_WAIT = 8
 DOWNLOAD_WAIT = 1800
+DAY = 86400  # an update waits this long after Director first saw it
 SPARE_WAIT = 20  # a download's head start before a launch takes the last working version instead
 CHECK_WAIT = 300
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
@@ -78,6 +79,18 @@ SHARED_HOSTS = tuple((re.compile(host), re.compile(owner)) for host, owner in (
     (r"huggingface\.co", r"(?!api/)(?:(?:datasets|spaces)/)?[^/]+/[^/]+")))
 # Variables that change how programs load: an update may not start setting one by itself.
 LOADER_ENV = re.compile(r"PATH|HOME|(?:NODE_|NPM_|UV_|PYTHON|LD_|DYLD_).*|.*_PROXY|BASH_ENV|ENV|SHELL", re.I)
+# A program that an agent calls by name, which the registry does not mention. It is installed with its agent, and comes
+# last on its PATH: the user's own is used first. One exact version, with its checksum.
+AMP = {"name": "amp", "version": "0.0.1798185640-g7ad30a", "cmd": "package/amp"}
+COMPANIONS = {
+    "pi-acp": {"npx": {"name": "pi", "version": "1.12.0", "package": "@earendil-works/pi-coding-agent@1.12.0",
+                       "sha512": "sha512-DI7YaoRnLoudJD1Foj+eN1aqTuXowMkM8Biix+IAstlSNPOMSdcESqQO8/YGLenf/JZOBzt5Cgc4FZs+ZANtXQ=="}},
+    "amp-acp": {target: {**AMP, "archive": f"https://registry.npmjs.org/@ampcode/cli-{name}/-/cli-{name}-{AMP['version']}.tgz", "sha256": checksum}
+                for target, name, checksum in (
+                    ("darwin-aarch64", "darwin-arm64", "9d930e150c968486b3fe591711647740062b70e4c810b034e65f8efebf4c8160"),
+                    ("darwin-x86_64", "darwin-x64", "8b8b48d459549d093fe831517000225beaf88a24e55942b56f3194672ef6b8a3"),
+                    ("linux-aarch64", "linux-arm64", "dd5e7e3e805caed90deabfbbdece0a68f9ed59fd27772785b3dcc8729f71066a"),
+                    ("linux-x86_64", "linux-x64", "63219f85b2aee4f1bb37a917877a3fac653b2457cddaf91302601db85d999e61"))}}
 PROGRAM_MAGIC = (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"#!")
 
 
@@ -97,12 +110,16 @@ class CannotRun(ValueError):
     """Nothing to start on this machine (exit 5)."""
 
 
-class Changed(ValueError):
-    """A version already seen came back with other content."""
+class NeedsInstall(ValueError):
+    """Node.js is missing, and the user has not accepted it yet (exit 6)."""
 
-    def __init__(self, version: str, checksum: str):
+
+class Changed(ValueError):
+    """A version already seen came back with other content: its sha256, or the packages of npm."""
+
+    def __init__(self, version: str, **content: object):
         super().__init__(f"version {version} came back with different content")
-        self.checksum = checksum
+        self.content = {"version": version, **content}
 
 
 class Slow(ValueError):
@@ -118,12 +135,28 @@ def ticket_api() -> SimpleNamespace:
     return SimpleNamespace(**runpy.run_path(str(Path(__file__).resolve().with_name("director-ticket"))))
 
 
+def module(name: str) -> SimpleNamespace:
+    path = Path(__file__).resolve().parents[1] / name
+    if not path.is_file():  # this is the copy in ~/.local/bin
+        path = ticket_api().data_dir().parents[1] / "mods/director" / name
+    return SimpleNamespace(**runpy.run_path(str(path)))
+
+
 @lru_cache(maxsize=1)
 def net() -> SimpleNamespace:
-    path = Path(__file__).resolve().parents[1] / "net.py"
-    if not path.is_file():  # this is the copy in ~/.local/bin
-        path = ticket_api().data_dir().parents[1] / "mods/director/net.py"
-    return SimpleNamespace(**runpy.run_path(str(path)))
+    return module("net.py")
+
+
+@lru_cache(maxsize=1)
+def packages() -> SimpleNamespace:
+    return module("packages.py")
+
+
+@lru_cache(maxsize=1)
+def runtimes() -> SimpleNamespace:
+    api = module("runtimes.py")
+    api.agents.__wrapped__.__globals__["agents"] = lambda: SimpleNamespace(**globals())  # this very file: no second copy
+    return api
 
 
 def digest(value: object) -> str:
@@ -300,10 +333,17 @@ def ways(row: dict, loopback: bool) -> Iterator[tuple[dict | None, str]]:
             if this_platform() not in targets:
                 problem = f"It has no download for this computer ({this_platform()})."
             spec = targets.get(this_platform()) or next(iter(targets.values()), None)
+        elif kind == "npx":
+            try:
+                runtimes().spec("node")
+            except runtimes().CannotRun as exc:
+                problem = str(exc)
         elif not shutil.which(kind):
-            problem = f"It needs {kind}, which comes with {'Node.js' if kind == 'npx' else 'uv'}."
+            problem = f"It needs {kind}, which comes with uv."
         try:
-            yield read_launch(kind, spec, row["version"], loopback), problem
+            launch = read_launch(kind, spec, row["version"], loopback)
+            also = COMPANIONS.get(row["id"], {}).get("npx" if kind == "npx" else this_platform() if kind == "binary" else "")
+            yield {**launch, "also": also} if also else launch, problem
         except ValueError as exc:
             yield None, problem or f"It cannot start here: {exc}."
 
@@ -366,12 +406,37 @@ def held(entry: dict, launch: dict) -> str:
     return ""
 
 
+def noted(entry: dict, newest: dict) -> list[dict]:
+    """Every launch the registry named since the one that works, with the time Director first saw it."""
+    good, key = entry.get("good"), digest(newest)
+    seen = entry.get("seen") or ([{"launch": good, "at": 0}] if good else [])
+    keys = [digest(s["launch"]) for s in seen]
+    if good and digest(good) in keys:
+        seen, keys = (x[keys.index(digest(good)):] for x in (seen, keys))
+    if key in keys:  # the registry is back to it: those named after it were withdrawn
+        return seen[:keys.index(key) + 1]
+    return [*seen, {"launch": newest, "at": time.time()}][-100:]
+
+
+def turn(entry: dict, newest: dict) -> tuple[dict, float | None]:
+    """The launch whose 24 hours are over, and when those of the newest one end."""
+    good = entry.get("good")
+    if not good:
+        return newest, None
+    seen, wait = noted(entry, newest), float(os.environ.get("DIRECTOR_ACP_WAIT") or DAY)
+    ripe = [s["launch"] for s in seen if not 0 <= time.time() - s["at"] < wait or digest(s["launch"]) == digest(good)]
+    chosen = ripe[-1] if ripe else good
+    return chosen, None if digest(chosen) == digest(newest) else seen[-1]["at"] + wait
+
+
 def command_text(launch: dict) -> str:
     """The command as the user reads it before adding the agent."""
     start = {"binary": lambda: [launch["cmd"]], "local": lambda: [launch["command"]],
-             "npx": lambda: ["npx", "-y", launch["package"]], "uvx": lambda: ["uvx", launch["package"]]}[launch["kind"]]()
+             "npx": lambda: ["node", launch["package"]], "uvx": lambda: ["uvx", launch["package"]]}[launch["kind"]]()
     text = " ".join([*(f"{k}={shlex.quote(v)}" for k, v in launch["env"].items()), shlex.join([*start, *launch["args"]])])
-    return text + (f"  (from {launch['archive']})" if launch["kind"] == "binary" else "")
+    source = launch["archive"] if launch["kind"] == "binary" else "npm" if launch["kind"] == "npx" else ""
+    also = f", with {launch['also']['name']} {launch['also']['version']}" if launch.get("also") else ""
+    return text + (f"  (from {source}{also})" if source else "")
 
 
 def read_rows(body: object) -> dict[str, dict]:
@@ -469,6 +534,66 @@ def unpack_entries(entries: Iterator[tuple], dest: Path) -> None:
     for full, _, _ in links:
         if not (os.path.realpath(full) + "/").startswith(root + "/"):
             raise Invalid("The download holds a link that leaves its folder.")
+
+
+# ---------------------------------------------------------------- npm agents
+
+WITH = ".with"  # in the folder of a version: the program it calls by name
+
+
+def specs_of(launch: dict) -> list[str]:
+    return [launch["package"], *([launch["also"]["package"]] if launch.get("also") else [])]
+
+
+def programs_of(launch: dict) -> list[str]:
+    """The programs of a downloaded version, by their path in its folder."""
+    also = launch.get("also")
+    return [launch["cmd"], *([f"{WITH}/{also['name']}/{also['cmd']}"] if also else [])]
+
+
+def known_packages(entry: dict, launch: dict) -> dict[str, str]:
+    """The sha512 each package must have: written in Director, or seen before."""
+    known = {**(entry.get("checksums") or {}), **({launch["also"]["package"]: launch["also"]["sha512"]} if launch.get("also") else {})}
+    return {spec: known[spec] for spec in specs_of(launch) if spec in known}
+
+
+def expected(entry: dict, launch: dict) -> dict | None:
+    """What packages.py compares an install with, once every checksum is known."""
+    known = known_packages(entry, launch)
+    return {"packages": known} if len(known) == len(specs_of(launch)) else None
+
+
+def remember(entry: dict, checksums: dict[str, str]) -> None:
+    entry["checksums"] = dict([*((k, v) for k, v in (entry.get("checksums") or {}).items() if k not in checksums), *checksums.items()][-50:])
+
+
+def by_npx(entry: dict) -> str | None:
+    """The user's npx, for an agent added before Director installed them itself, until its own install works."""
+    return None if entry.get("private") else shutil.which("npx")
+
+
+def busy() -> None:
+    raise ValueError("another process installs this agent")
+
+
+def wrappers(home: Path, launch: dict, node: Path, write: bool) -> Path:
+    """A folder with the programs of these packages, by name. Each one starts with Director's Node.js, never the user's."""
+    folder = home / WITH
+    for spec in specs_of(launch) if write else ():
+        argv = packages().command(home, spec, node)
+        package = home / "node_modules" / packages().SPEC.fullmatch(spec)[1]
+        offers = json.loads((package / "package.json").read_text(encoding="utf-8"))["bin"]
+        names = [name for name, path in offers.items() if os.path.realpath(package / path) == argv[-1]] if isinstance(offers, dict) else [package.name]
+        for name in names:
+            text, path = f'#!/bin/sh\nexec {shlex.join(argv)} "$@"\n', folder / PurePosixPath(name).name
+            if not path.is_file() or path.read_text(encoding="utf-8") != text:
+                folder.mkdir(mode=0o700, exist_ok=True)
+                fd, tmp = tempfile.mkstemp(dir=home)
+                with os.fdopen(fd, "w", encoding="utf-8") as out:
+                    out.write(text)
+                os.chmod(tmp, 0o700)
+                os.replace(tmp, path)
+    return folder
 
 
 # ---------------------------------------------------------------- the private folder
@@ -595,7 +720,10 @@ class Store:
 
     def home(self, agent: str, launch: dict) -> Path:
         # The version alone is not enough: one version can come back with other content, or differ only in case.
-        return self.path / "bin" / agent / f"{launch['version']}-{digest([launch['archive'], launch['sha256']])}"
+        # An npm launch has no folder here: this only names its install.
+        also = [launch["also"]] if launch.get("also") else []
+        content = [launch["archive"], launch["sha256"], *also] if launch["kind"] == "binary" else [launch["package"], *also]
+        return self.path / "bin" / agent / f"{launch['version']}-{digest(content)}"
 
     def downloads(self, agent: str) -> Path:
         path = self.path / "bin" / agent
@@ -632,22 +760,38 @@ class Store:
         except FileNotFoundError:
             pass
 
-    def ready(self, agent: str, launch: dict | None) -> bool:
-        """Can this launch start now, without a download?"""
-        if not launch:
-            return False
-        if launch["kind"] == "binary":
-            return (self.home(agent, launch) / launch["cmd"]).is_file()
-        return bool(shutil.which(launch["kind"]))
+    def node(self) -> Path | None:
+        """Director's own Node.js."""
+        return runtimes().where(self.data)
 
-    def obtain(self, agent: str, name: str, launch: dict, spare: bool, show: Callable[[str], object]) -> bool:
+    def npm(self, entry: dict, launch: dict) -> dict | None:
+        """The private install of an npm launch, None when it is not there."""
+        return packages().find(self.path / "npm" / entry["id"], specs_of(launch), expected(entry, launch))
+
+    def placed(self, entry: dict, launch: dict) -> bool:
+        """Is what Director downloads or installs for this launch in place?"""
+        if launch["kind"] == "binary":
+            home = self.home(entry["id"], launch)
+            return all((home / cmd).is_file() for cmd in programs_of(launch))
+        return bool(self.npm(entry, launch) if launch["kind"] == "npx" else shutil.which(launch["kind"]))
+
+    def startable(self, entry: dict, launch: dict) -> bool:
+        """Can it start, at worst after a download that needs nobody's yes?"""
+        return launch["kind"] == "binary" or bool(shutil.which(launch["kind"]) if launch["kind"] == "uvx" else self.node() or by_npx(entry))
+
+    def ready(self, entry: dict, launch: dict | None) -> bool:
+        """Can this launch start now, without a download?"""
+        return bool(launch) and (self.placed(entry, launch) or launch["kind"] == "npx" and by_npx(entry))
+
+    def obtain(self, entry: dict, name: str, launch: dict, spare: bool, show: Callable[[str], object]) -> bool:
         """Wait until the version is in place. False when it already was. A process of its own downloads it, which can
         outlive this launch: with a spare version to start, the wait is short and ends with Slow."""
-        home, began, mine, shown = self.home(agent, launch), time.time(), False, 0.0
+        agent, home, began, mine, shown = entry["id"], self.home(entry["id"], launch), time.time(), False, 0.0
         while True:
             with self.lock(agent) as lock:
-                if self.ready(agent, launch):
-                    os.utime(home)
+                if self.placed(find(self.read(), agent), launch):
+                    if launch["kind"] == "binary":
+                        os.utime(home)
                     return time.time() - began > 0.1 or mine
                 if lock is not None:
                     failed = find(self.read(), agent).get("fetch") or {}
@@ -666,14 +810,29 @@ class Store:
                 shown = time.time()
                 done, total = now.get("done", 0) / 1e6, now.get("total", 0) / 1e6
                 size = f", {done:.0f} of {total:.0f} MB" if total >= 1 else f", {done:.1f} MB" if done else ""
-                show(f"Downloading {name} {launch['version']}{size}")
+                show(f"{'Installing' if launch['kind'] == 'npx' else 'Downloading'} {name} {launch['version']}{size}")
             time.sleep(0.1)
+
+    def announce(self, agent: str, launch: dict, **more: object):
+        """Write that a download begins. With the lock held."""
+        self.stop(agent)
+        note = open(self.downloads(agent) / ".progress", "x+", encoding="utf-8",  # pylint: disable=consider-using-with
+                    opener=lambda p, f: os.open(p, f, 0o600))
+        json.dump({"home": self.home(agent, launch).name, "started": time.time(), "done": 0, "total": 0, **more}, note)
+        note.flush()
+        return note
+
+    def adding(self) -> tuple[str, dict] | None:
+        """The agent that `add --install` is putting in place, by id."""
+        for path in (self.path / "bin").glob("*/.progress"):
+            now = self.progress(path.parent.name)
+            if now and now.get("title"):
+                return path.parent.name, now
+        return None
 
     def fetch(self, agent: str, launch: dict, lock: int) -> None:
         """Start the download in a session of its own. It keeps the lock it is given until it ends."""
-        self.stop(agent)
-        with open(self.downloads(agent) / ".progress", "x", encoding="utf-8", opener=lambda p, f: os.open(p, f, 0o600)) as out:
-            json.dump({"home": self.home(agent, launch).name, "started": time.time()}, out)
+        self.announce(agent, launch).close()
         with subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--data", str(self.data), "fetch", agent], pass_fds=(lock,),
                               stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=self.path,
                               start_new_session=True) as process:
@@ -686,7 +845,7 @@ class Store:
         home = self.home(agent, launch)
         with open(self.downloads(agent) / ".progress", "r+", encoding="utf-8") as note:
             try:
-                checksum, error = self.download(find(self.read(), agent), launch, note), None
+                checksums, error = self.place(find(self.read(), agent), launch, note), None
             except Stopped:
                 return
             except (OSError, ValueError) as exc:
@@ -698,56 +857,85 @@ class Store:
                     why = getattr(error, "strerror", None) or str(error)
                     entry["fetch"] = {"home": home.name, "error": clean(why, 300).rstrip("."), "at": time.time()}
                     if isinstance(error, Changed):
-                        entry["content"] = {"version": launch["version"], "sha256": error.checksum}
+                        entry["content"] = error.content
                 else:
-                    entry["checksums"] = dict([*entry.get("checksums", {}).items(), (launch["version"], checksum)][-50:])
+                    remember(entry, checksums)
         self.stop(agent)
 
-    def download(self, entry: dict, launch: dict, note) -> str:
-        """Put the version in place and return its checksum."""
+    def place(self, entry: dict, launch: dict, note, expect: dict | None = None,
+              show: Callable[[dict], object] = lambda now: None) -> dict[str, str]:
+        """Put a version in place and return the checksums to remember. note is its .progress: the end of that file cancels."""
+        note.seek(0)
+        now = json.load(note)
+
+        def tell():
+            if not os.fstat(note.fileno()).st_nlink:
+                raise Stopped("the download was stopped")
+            note.seek(0)
+            note.write(json.dumps(now).ljust(600))
+            note.flush()
+            show(now)
+        return self.download(entry, launch, now, tell) if launch["kind"] == "binary" else self.install(entry, launch, tell, expect)
+
+    def install(self, entry: dict, launch: dict, tell: Callable[[], object], expect: dict | None) -> dict[str, str]:
+        folder, node, specs = self.path / "npm" / entry["id"], self.node(), specs_of(launch)
+        known = known_packages(entry, launch)
+        if not node:
+            raise NeedsInstall("It needs Node.js, which Director can install.")
+        try:
+            row = packages().install(folder, specs, node, expect or expected(entry, launch), tell)
+        except packages().Changed as exc:
+            raise Changed(launch["version"], packages=exc.row["packages"]) from exc
+        if any(row["packages"][spec] != checksum for spec, checksum in known.items()):
+            packages().remove(folder, row["home"])
+            raise Changed(launch["version"], packages=row["packages"])
+        runtimes().use(self.data, "node", f"acp:{entry['id']}")
+        return row["packages"]
+
+    def download(self, entry: dict, launch: dict, now: dict, tell: Callable[[], object]) -> dict[str, str]:
         home, path = self.home(entry["id"], launch), self.downloads(entry["id"])
         for left in path.glob(".tmp-*"):  # with the lock held, these have no owner
             shutil.rmtree(left, ignore_errors=True)
         tmp = Path(tempfile.mkdtemp(prefix=".tmp-", dir=path))
-        now = {**json.load(note), "done": 0, "total": 0}
 
-        def tell():
-            if not os.fstat(note.fileno()).st_nlink:
-                raise Stopped
-            note.seek(0)
-            note.write(json.dumps(now).ljust(300))
-            note.flush()
-        try:
-            found = hashlib.sha256()
+        def get(part: dict, dest: Path) -> str:
+            found, before = hashlib.sha256(), now["total"]
             with open(tmp / "archive", "wb") as out:
                 def write(chunk):
                     found.update(chunk)
                     out.write(chunk)
                     now["done"] += len(chunk)
-                within(DOWNLOAD_WAIT, lambda: read_url(launch["archive"], write, UNPACKED_BYTES,
-                                                       expect=lambda size: now.update(total=size)), tell)
-            known = (entry.get("checksums") or {}).get(launch["version"])
-            if launch["sha256"] and launch["sha256"] != found.hexdigest():
+                within(DOWNLOAD_WAIT, lambda: read_url(part["archive"], write, UNPACKED_BYTES,
+                                                       expect=lambda size: now.update(total=before + size)), tell)
+            if part["sha256"] and part["sha256"] != found.hexdigest():
                 raise ValueError("it does not match its published checksum")
+            known = (entry.get("checksums") or {}).get(launch["version"]) if part is launch else None
             if known and known != found.hexdigest():
-                raise Changed(launch["version"], found.hexdigest())
-            unpack(tmp / "archive", tmp / "files", launch["cmd"])
-            program = tmp / "files" / launch["cmd"]
+                raise Changed(launch["version"], sha256=found.hexdigest())
+            unpack(tmp / "archive", dest, part["cmd"])
+            program = dest / part["cmd"]
             if not program.is_file():
-                raise ValueError(f"it does not contain {launch['cmd']}")
+                raise ValueError(f"it does not contain {part['cmd']}")
             program.chmod(0o700)
+            return found.hexdigest()
+        try:
+            checksum = get(launch, tmp / "files")
+            if launch.get("also"):
+                (tmp / "files" / WITH).mkdir(mode=0o700)
+                get(launch["also"], tmp / "files" / WITH / launch["also"]["name"])
             if home.exists():
                 shutil.rmtree(home)
             os.utime(tmp / "files")
             os.rename(tmp / "files", home)
-            return found.hexdigest()
+            return {launch["version"]: checksum}
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
     def prune(self, entry: dict) -> None:
         """Keep the current and last working versions, any version still running, and one just handed out."""
-        keep = {self.home(entry["id"], x).name for x in [entry.get("good"), *entry.get("launches", [])[:1]]
-                if x and x["kind"] == "binary"}
+        wanted = [x for x in [entry.get("good"), *entry.get("launches", [])[:1]] if x]
+        keep = {self.home(entry["id"], x).name for x in wanted if x["kind"] == "binary"}
+        installs = [self.npm(entry, x) for x in wanted if x["kind"] == "npx"]
         running = {live.get("version") for _, live in self.live(entry["id"])}
         try:
             with self.lock(entry["id"]) as lock:
@@ -755,7 +943,12 @@ class Store:
                     if (not old.name.startswith(".") and old.name not in keep and old.name.rpartition("-")[0] not in running
                             and time.time() - old.stat().st_mtime > FRESH):
                         shutil.rmtree(old, ignore_errors=True)
-        except OSError as exc:
+            folder = self.path / "npm" / entry["id"]
+            for row in packages().versions(folder) if folder.is_dir() else ():
+                if (row["home"] not in [i["home"] for i in installs if i] and Path(row["home"]).name.rpartition("-")[0] not in running
+                        and time.time() - os.stat(row["home"]).st_mtime > FRESH):
+                    packages().remove(folder, row["home"], busy)
+        except (OSError, ValueError) as exc:
             log.info("old versions kept: %s", exc)
 
     def live(self, agent: str) -> list[tuple[str, dict]]:
@@ -781,11 +974,15 @@ def find(saved: dict, agent: str) -> dict:
     return entry
 
 
+def verb(launch: dict) -> str:
+    return "installed" if launch["kind"] == "npx" else "downloaded"
+
+
 def plan(store: Store, entry: dict, copy: dict | None) -> SimpleNamespace:
     """The next launch (None when nothing can start), the agent's state and the sentence that explains it."""
     row = copy and copy["rows"].get(entry["id"])
     good, failed, fetch = entry.get("good"), entry.get("failed") or {}, entry.get("fetch") or {}
-    state, problem, waits, due = "", None, None, None
+    state, problem, waits, due, until = "", None, None, None, None
     if entry["source"] == "custom":
         argv = entry["command"]
         launch = {"kind": "custom", "version": "", "command": argv[0], "args": argv[1:], "env": {}}
@@ -805,18 +1002,25 @@ def plan(store: Store, entry: dict, copy: dict | None) -> SimpleNamespace:
                                      else "The agent registry has not been read yet.")
         if good and not entry.get("follow", True):
             launch, problem = good, None
-        elif not launch:
+        elif launch:
+            launch, until = turn(entry, launch)
+        wanted = launch
+        if not launch:
             state = "missing"
+        elif launch["kind"] == "npx" and not store.startable(entry, launch):
+            state, problem = "missing", "It needs Node.js, which Director can install."
+        elif good and digest(launch) == digest(good) and (until or not entry.get("follow", True)):
+            launch = good
         elif held(entry, launch):
             waits, state, problem = launch, "held", held(entry, launch)
         elif failed.get("key") == digest(launch):
             state, problem = "failed", f"Version {launch['version']} did not start: {failed['error']}"
-        elif (launch["kind"] == "binary" and fetch.get("home") == store.home(entry["id"], launch).name and store.ready(entry["id"], good)
-                and not store.ready(entry["id"], launch)):
-            state, problem = "failed", f"Version {launch['version']} could not be downloaded: {fetch['error']}"
+        elif (launch["kind"] != "uvx" and fetch.get("home") == store.home(entry["id"], launch).name and store.ready(entry, good)
+                and not store.placed(entry, launch)):
+            state, problem = "failed", f"Version {launch['version']} could not be {verb(launch)}: {fetch['error']}"
             due = None if 0 <= time.time() - fetch["at"] < FRESH else launch
         if state or (good and launch is good):
-            launch = good if good and (good["kind"] == "binary" or shutil.which(good["kind"])) else None
+            launch = good if good and store.startable(entry, good) else None
             if launch and state == "missing":
                 state, problem = "", problem + " Director keeps its last working version."
             elif not launch and not state:
@@ -827,18 +1031,21 @@ def plan(store: Store, entry: dict, copy: dict | None) -> SimpleNamespace:
     state = state or ("new" if not options else "sign_in" if options.get("sign_in") else "ready")
     # What accept takes: exactly this launch and, when only a download showed it, this content.
     hold = digest([waits, entry.get("content")]) if waits else None
-    return SimpleNamespace(launch=launch, due=due, state=state, problem=sentence(problem) if problem else None, hold=hold, latest=row["version"] if row else "",
+    wanted = wanted if entry["source"] == "registry" and not waits else launch
+    needs = ["node"] if any(x and x["kind"] == "npx" for x in (launch, wanted)) and not store.node() else []
+    return SimpleNamespace(launch=launch, wanted=wanted, waits=waits, needs=needs, until=until, due=due, state=state, problem=sentence(problem) if problem else None, hold=hold, latest=row["version"] if row else "",
                            name=row["name"] if row and entry["source"] != "custom" else entry["name"])
 
 
 def added_row(store: Store, entry: dict, copy: dict | None) -> dict:
     p = plan(store, entry, copy)
     runs, good, now = p.launch, entry.get("good"), store.progress(entry["id"])
-    if now and runs and runs["kind"] == "binary" and now["home"] == store.home(entry["id"], runs).name and store.ready(entry["id"], good):
+    if now and runs and runs["kind"] in ("binary", "npx") and now["home"] == store.home(entry["id"], runs).name and store.ready(entry, good):
         runs = good  # until the download is over
     return {"id": entry["id"], "engine": f"acp:{entry['id']}", "name": p.name, "source": entry["source"],
             "version": runs["version"] if runs else "", "latest": p.latest, "follow": entry.get("follow", True),
-            "state": p.state, "problem": p.problem, "hold": p.hold, "options": entry.get("options"), "added_at": entry.get("added_at")}
+            "state": p.state, "problem": p.problem, "hold": p.hold, "needs": p.needs,
+            "waits_until": p.until and datetime.fromtimestamp(p.until, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "options": entry.get("options"), "added_at": entry.get("added_at")}
 
 
 def basic_engines(data: Path) -> set[str]:
@@ -858,7 +1065,7 @@ def agent_row(store: Store, row: dict, added: set[str], basic: set[str]) -> dict
     own = own_launch(row, store.loopback)
     native = row["id"] in NATIVE
     return {**{k: v for k, v in row.items() if k != "distribution"}, "launch": launch["kind"] if launch else "",
-            "command": command_text(launch) if launch else "", "checksum": bool(launch and launch.get("sha256")),
+            "command": command_text(launch) if launch else "", "checksum": bool(launch and (launch.get("sha256") or launch["kind"] == "npx")),
             "available": bool(launch), "reason": "Director already runs it in its own terminal." if native else reason,
             "native": native, "local": own and own["command"], "added": row["id"] in added,
             # The same product, by its name: pi and pi-acp, copilot and github-copilot-cli.
@@ -871,6 +1078,10 @@ def agent_row(store: Store, row: dict, added: set[str], basic: set[str]) -> dict
 def listing(store: Store, args: argparse.Namespace) -> dict:
     error = store.refresh(LIST_WAIT) if args.refresh else None
     copy, saved = store.copy(), store.read()
+    if args.refresh and copy and saved["agents"]:
+        with store.edit(quiet=True) as saved:
+            for entry in saved["agents"]:
+                see(store, entry, copy)
     added = {a["id"] for a in saved["agents"] if a["source"] != "custom"}
     basic = basic_engines(store.data)
     return {"registry": {"url": store.url, "fetched_at": copy and copy["fetched_at"], "stale": store.stale(copy), "error": error},
@@ -891,15 +1102,28 @@ def known_copy(store: Store, agent: str) -> dict:
     return copy
 
 
+def see(store: Store, entry: dict, copy: dict | None) -> None:
+    """Remember when the version that the registry names now was first seen."""
+    row = copy and entry["source"] == "registry" and copy["rows"].get(entry["id"])
+    newest = best_way(row, store.loopback)[0] if row else None
+    if newest:
+        entry["seen"] = noted(entry, newest)
+
+
 def trust(entry: dict, launch: dict | None) -> None:
     """Accept what the user was shown: its publisher, checksum and environment."""
     if launch:
         entry["accepted"] = publisher(launch)
         checksums, content = entry.setdefault("checksums", {}), entry.pop("content", None) or {}
         checksums.pop(launch["version"], None)
-        checksum = launch.get("sha256") or (content.get("version") == launch["version"] and content["sha256"])
+        same = content.get("version") == launch["version"]
+        checksum = launch.get("sha256") or (same and content.get("sha256"))
         if checksum:
             checksums[launch["version"]] = checksum
+        if same and content.get("packages"):
+            remember(entry, content["packages"])
+        if (entry.get("good") or {}).get("kind") != "npx":
+            entry["private"] = True
 
 
 def use_local(store: Store, entry: dict, row: dict) -> None:
@@ -910,7 +1134,81 @@ def use_local(store: Store, entry: dict, row: dict) -> None:
     entry["accepted"] = entry.get("accepted") or publisher(own)
 
 
+def cost(store: Store, entry: dict, launch: dict | None, name: str, accepted: str = "") -> SimpleNamespace:
+    """What is missing for this launch: the answer of `plan`, the hash for runtimes.py and what npm must find again.
+    accepted is the hash the user said yes to: Refused when it is of something else."""
+    npx = bool(launch) and launch["kind"] == "npx"
+    try:
+        runtime = runtimes().plan(store.data, ["node"]) if npx else {"hash": "", "items": [], "free": shutil.disk_usage(store.data.parent).free}
+    except runtimes().CannotRun as exc:
+        raise CannotRun(str(exc)) from exc
+    items, base, row = list(runtime["items"]), digest([runtime["hash"], launch]), None
+    if launch and launch["kind"] != "uvx" and launch["kind"] in KINDS and not store.placed(entry, launch):
+        if npx and store.node() and accepted != base:  # without Node.js, the user could only accept the package and its version
+            try:
+                row = packages().plan(specs_of(launch), store.node())
+            except (OSError, ValueError) as exc:
+                raise ValueError(sentence(f"{name} {launch['version']} cannot be installed: {getattr(exc, 'strerror', None) or exc}")) from exc
+        url = f"https://www.npmjs.com/package/{launch['package'].replace('@' + launch['version'], '/v/' + launch['version'])}" if npx else launch["archive"]
+        items.append({"name": "agent", "title": name, "version": launch["version"], "source": "npm" if npx else urlsplit(url).netloc, "url": url,
+                      "download": None, "disk": row and row["size"], "also": launch.get("also") and {k: launch["also"][k] for k in ("name", "version")}})
+    known = digest([base, row["packages"], row["lock"]]) if row else base
+    if accepted and accepted not in (base, known):
+        raise Refused("What must be installed changed. Look at it again before you accept it.")
+    totals = {key: sum(i[key] or 0 for i in items) for key in ("download", "disk")}
+    return SimpleNamespace(answer={"id": entry["id"], "name": name, "version": launch["version"] if launch else "", "hash": known, "items": items,
+                                   **totals, "free": runtime["free"]}, runtime=runtime["hash"], row=row)
+
+
+def quote(store: Store, agent: str) -> dict:
+    """The command `plan`."""
+    entry = next((a for a in store.read()["agents"] if a["id"] == agent), None)
+    if entry:
+        p = plan(store, entry, store.copy())
+        return cost(store, entry, p.wanted, p.name).answer
+    if agent in NATIVE:
+        raise Invalid("Director already runs this agent in its own terminal. There is nothing to install.")
+    row = known_copy(store, agent)["rows"][agent]
+    launch, reason = best_way(row, store.loopback)
+    if not launch:
+        raise CannotRun(reason)
+    return cost(store, {"id": agent}, launch, row["name"]).answer
+
+
+def provide(store: Store, entry: dict, launch: dict | None, name: str, args: argparse.Namespace) -> None:
+    """Install what `plan` said and the user accepted. The entry remembers the checksums."""
+    wanted = cost(store, entry, launch, name, args.install)
+    steps = [i["name"] for i in wanted.answer["items"]]
+
+    def show(now: dict) -> None:
+        size = f", {now['done'] / 1e6:.0f} of {now['total'] / 1e6:.0f} MB" if now["total"] else ""
+        if args.progress:
+            show_line(f"{steps.index(now['name']) + 1} of {len(steps)}: {now['title']} {now['version']}{size}")
+    try:
+        if "node" in steps:
+            runtimes().install(store.data, ["node"], wanted.runtime, show)
+        if "agent" in steps:
+            with store.lock(entry["id"], wait=True), store.announce(entry["id"], launch, name="agent", title=name, version=launch["version"]) as note:
+                try:
+                    remember(entry, store.place(entry, launch, note, wanted.row, show))
+                except (OSError, ValueError) as exc:
+                    if isinstance(exc, (Stopped, Changed)):
+                        raise
+                    raise ValueError(sentence(f"{name} {launch['version']} could not be {verb(launch)}: {getattr(exc, 'strerror', None) or exc}")) from exc
+                finally:
+                    if os.fstat(note.fileno()).st_nlink:
+                        store.stop(entry["id"])
+    except (Stopped, runtimes().Stopped) as exc:
+        raise ValueError("Stopped. Nothing was added.") from exc
+    except (Changed, runtimes().Changed) as exc:
+        raise Refused("What must be installed changed. Look at it again before you accept it.") from exc
+
+
 def add(store: Store, args: argparse.Namespace) -> dict:
+    if args.install and args.id:
+        entry = next((a for a in store.read()["agents"] if a["id"] == args.id), None)
+        if entry:
+            return provide_added(store, entry, args)
     entry = {"source": "registry", "follow": True, "added_at": ticket_api().now(), "options": None}
     copy = store.copy()
     if args.custom is not None:
@@ -927,6 +1225,14 @@ def add(store: Store, args: argparse.Namespace) -> dict:
         trust(entry, launch)
         if args.local:
             use_local(store, entry, row)
+        elif any(a["id"] == entry["id"] for a in store.read()["agents"]):
+            raise Invalid(f"{entry['name']} is already added.")
+        elif args.install:
+            provide(store, entry, launch, entry["name"], args)
+        elif launch["kind"] == "npx" and not store.node():
+            raise NeedsInstall(f"{entry['name']} needs Node.js, which Director can install. `director-agents plan {entry['id']}` says what and how big.")
+        if entry["source"] == "registry" and launch["kind"] == "npx":
+            runtimes().use(store.data, "node", f"acp:{entry['id']}")
     with store.edit() as saved:
         taken = {a["id"] for a in saved["agents"]}
         if args.custom is not None:
@@ -939,6 +1245,33 @@ def add(store: Store, args: argparse.Namespace) -> dict:
             raise Invalid(f"{entry['name']} is already added.")
         saved["agents"].append(entry)
     return {**added_row(store, entry, copy), "revision": saved["revision"]}
+
+
+def provide_added(store: Store, entry: dict, args: argparse.Namespace) -> dict:
+    """add --install for an agent already there: what its next launch lacks."""
+    copy, before = store.copy(), entry.get("checksums") or {}
+    p = plan(store, entry, copy)
+    provide(store, entry, p.wanted, p.name, args)
+    new = {k: v for k, v in (entry.get("checksums") or {}).items() if before.get(k) != v}
+    with store.edit(quiet=True) as saved:
+        entry = find(saved, args.id)
+        entry.pop("fetch", None)
+        remember(entry, new)
+    return {**added_row(store, entry, copy), "revision": saved["revision"]}
+
+
+def programs(store: Store, args: argparse.Namespace) -> dict:
+    """The command `runtimes`."""
+    if args.stop:
+        now = store.adding()
+        if now:
+            store.stop(now[0])
+        runtimes().stop(store.data)
+    gone = runtimes().remove(store.data) if args.remove else []
+    rows, now = runtimes().listing(store.data), store.adding()
+    installing = {**{k: now[1][k] for k in ("name", "title", "version", "done")}, "total": now[1]["total"] or None} if now \
+        else runtimes().progress(store.data)
+    return {"runtimes": rows, "installing": None if args.stop else installing, "disk": sum(r["disk"] for r in rows), "removed": gone}
 
 
 def custom_agent(args: argparse.Namespace) -> dict:
@@ -975,6 +1308,8 @@ def remove(store: Store, args: argparse.Namespace) -> dict:
             saved["agents"].remove(find(saved, args.id))
         for old in store.downloads(args.id).iterdir():
             shutil.rmtree(old, ignore_errors=True)
+        packages().remove(store.path / "npm" / args.id)
+        runtimes().release(store.data, f"acp:{args.id}")
     return {"id": args.id, "revision": saved["revision"]}
 
 
@@ -987,10 +1322,14 @@ def change(store: Store, args: argparse.Namespace) -> dict:
         if args.cmd == "retry":
             entry.pop("failed", None)
             again = entry.pop("fetch", None)
+            see(store, entry, copy)
+            for seen in entry.get("seen", []):  # the 24 hours are over
+                seen["at"] = 0
         elif args.cmd == "accept":
             if args.hold and args.hold != plan(store, entry, copy).hold:
                 raise Refused("What waits for your review changed since you saw it. Read it again before accepting.")
-            launch = best_way(row, store.loopback)[0] if row else None
+            launch = plan(store, entry, copy).waits or (best_way(row, store.loopback)[0] if row else None)
+            entry.pop("fetch", None)
             if entry["source"] == "local" and row:
                 own = own_launch(row, store.loopback)
                 entry["accepted"] = {**(entry.get("accepted") or {}), "env": publisher(own)["env"] if own else {}}
@@ -1011,23 +1350,36 @@ def change(store: Store, args: argparse.Namespace) -> dict:
                         trust(entry, best_way(row, store.loopback)[0])
     if args.cmd == "retry" and again:  # a download is tried again at once, not at the next launch
         p = plan(store, entry, copy)
-        if p.launch and p.launch["kind"] == "binary":
+        if p.launch and (p.launch["kind"] == "binary" or p.launch["kind"] == "npx" and store.node()):
             try:
-                store.obtain(args.id, p.name, p.launch, True, lambda line: None)
+                store.obtain(entry, p.name, p.launch, True, lambda line: None)
             except ValueError as exc:
                 log.info("%s", exc)
             entry = find(store.read(), args.id)
     return {**added_row(store, entry, copy), "revision": saved["revision"]}
 
 
-def argv_of(store: Store, agent: str, launch: dict) -> list[str]:
+def start_of(store: Store, entry: dict, launch: dict, write: bool = True) -> dict:
+    """The command and the variables of a launch. The programs it calls by name come last on its PATH."""
+    folders: list[Path] = []
     if launch["kind"] == "binary":
-        start = [str(store.home(agent, launch) / launch["cmd"])]
-    elif launch["kind"] in KINDS:
-        start = [shutil.which(launch["kind"]) or launch["kind"], *(["-y"] if launch["kind"] == "npx" else []), launch["package"]]
+        found = [store.home(entry["id"], launch) / cmd for cmd in programs_of(launch)]
+        start, folders = [str(found[0])], [f.parent for f in found]
+    elif launch["kind"] == "npx":
+        node, row = store.node(), store.npm(entry, launch)
+        if node and row:
+            start = packages().command(row["home"], launch["package"], node)
+            folders = [wrappers(Path(row["home"]), launch, node, write)]
+        else:
+            start = [by_npx(entry), "-y", launch["package"]] if by_npx(entry) else [str(node or "node"), launch["package"]]
+    elif launch["kind"] == "uvx":
+        start = [shutil.which("uvx") or "uvx", launch["package"]]
     else:
         start = [launch["command"]]
-    return [*start, *launch["args"]]
+    env = dict(launch["env"])
+    if folders:
+        env["PATH"] = os.pathsep.join([env.get("PATH") or os.environ.get("PATH") or os.defpath, *map(str, folders)])
+    return {"argv": [*start, *launch["args"]], "env": env}
 
 
 def resolve(store: Store, agent: str, download: bool = True, show: Callable[[str], object] = lambda line: None) -> dict:
@@ -1039,26 +1391,30 @@ def resolve(store: Store, agent: str, download: bool = True, show: Callable[[str
         if error:
             log.warning("%s", error)
         copy = store.copy()
+    if download and entry["source"] == "registry":
+        with store.edit(quiet=True) as saved:
+            entry = find(saved, agent)
+            see(store, entry, copy)
     p = plan(store, entry, copy)
     again = p.due if download else None
     if p.problem and not again:
         log.warning("%s: %s", p.name, p.problem)
     launch, good = again or p.launch, entry.get("good")
     if not launch:
-        raise CannotRun(p.problem or f"{p.name} cannot run on this machine.")
+        raise (NeedsInstall if p.needs else CannotRun)(p.problem or f"{p.name} cannot run on this machine.")
     if download and entry["source"] == "registry":
         new = False
-        if launch["kind"] == "binary":
-            spare = store.ready(agent, good)
+        if launch["kind"] == "binary" or launch["kind"] == "npx" and store.node():
+            spare = store.ready(entry, good)
             try:
-                new = store.obtain(agent, p.name, launch, spare, show)
+                new = store.obtain(entry, p.name, launch, spare, show)
             except Slow:
                 log.warning("%s %s is still downloading. Starting %s now, the next dev can use the new version.",
                             p.name, launch["version"], good["version"])
                 launch = good
             except (OSError, ValueError) as exc:
                 entry = find(store.read(), agent)
-                message = sentence(f"{p.name} {launch['version']} could not be downloaded: {getattr(exc, 'strerror', None) or exc}")
+                message = sentence(f"{p.name} {launch['version']} could not be {verb(launch)}: {getattr(exc, 'strerror', None) or exc}")
                 if not spare:
                     raise (CannotRun if held(entry, launch) else ValueError)(message) from exc
                 log.warning("%s Starting %s, its last working version.", message, good["version"])
@@ -1072,10 +1428,10 @@ def resolve(store: Store, agent: str, download: bool = True, show: Callable[[str
         if new:
             store.prune(entry)
     previous = None
-    if entry["source"] == "registry" and store.ready(agent, good) and digest(good) != digest(launch):
-        previous = {"version": good["version"], "argv": argv_of(store, agent, good), "env": good["env"]}
+    if entry["source"] == "registry" and store.ready(entry, good) and digest(good) != digest(launch):
+        previous = {"version": good["version"], **start_of(store, entry, good, download)}
     return {"id": agent, "engine": f"acp:{agent}", "name": p.name, "version": launch["version"],
-            "argv": argv_of(store, agent, launch), "env": launch["env"], "source": entry["source"], "previous": previous}
+            **start_of(store, entry, launch, download), "source": entry["source"], "previous": previous}
 
 
 def read_options(raw: object, version: str) -> dict:
@@ -1117,6 +1473,8 @@ def report(store: Store, agent: str, version: str, failed: str | None, options: 
                 entry.pop("failed", None)
             if launch and (not good or launches[:1] == [launch]):  # a late answer from an older version changes nothing
                 entry["good"] = launch
+                if launch["kind"] == "npx" and store.node() and store.npm(entry, launch):
+                    entry["private"] = True  # from now on, never again through npx
             if options is not None or not entry.get("options"):
                 entry["options"] = read_options(options, version)
     if failed is None and entry["source"] == "registry":
@@ -1202,6 +1560,14 @@ def run(store: Store, args: argparse.Namespace) -> None:
         elif not out["agents"]:
             lines.append("Use --refresh to read the agent registry.")
         line = "\n".join(lines)
+    elif args.cmd == "plan":
+        out = quote(store, args.id)
+        line = "\n".join([*(f"{i['title']} {i['version']}, from {i['source']}: " + (f"{i['disk'] / 1e6:.0f} MB on disk" if i["disk"] else "size unknown")
+                            for i in out["items"]), f"add {args.id} --install {out['hash']}"] if out["items"] else ["Nothing to install."])
+    elif args.cmd == "runtimes":
+        out = programs(store, args)
+        line = "\n".join(f"{r['title']} {r['version']}{', ' + r['latest'] + ' available' if r['latest'] != r['version'] else ''}  {r['disk'] / 1e6:.0f} MB  "
+                         + (", ".join(r["users"]) or "used by nobody") for r in out["runtimes"]) or "Nothing installed."
     elif args.cmd == "rm":
         out = remove(store, args)
         line = f"Removed {args.id}"
@@ -1245,12 +1611,14 @@ def parser() -> argparse.ArgumentParser:
     for cmd, about in (("list", "the added agents and the registry's"), ("add", "add an agent, which runs its publisher's code"),
                        ("rm", "remove an agent without a live dev, and its downloads"), ("set", "change the given fields only"),
                        ("accept", "accept a held update"), ("retry", "try a failed version again"),
+                       ("plan", "what an agent needs that is not here yet, and how big it is"),
+                       ("runtimes", "what Director installed for its agents"),
                        ("check", "start it once without a prompt and store what it offers"),
                        ("resolve", "the command of the next launch"),
                        ("report", "what happened to a version (from director-acp)")):
         p = sub.add_parser(cmd, help=about, description=about[0].upper() + about[1:] + ".")
         common(p, default=argparse.SUPPRESS)
-        if cmd not in ("list", "add"):
+        if cmd not in ("list", "add", "runtimes"):
             p.add_argument("id", metavar="ID")
         if cmd == "list":
             p.add_argument("--refresh", action="store_true", help="ask the registry now")
@@ -1258,6 +1626,12 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("id", metavar="ID", nargs="?", help="an agent of the registry")
             p.add_argument("--local", action="store_true", help="use the program found on this machine")
             p.add_argument("--custom", metavar="NAME", help="any other ACP command, given after --")
+            p.add_argument("--install", metavar="HASH", help="install first what `plan` showed with this hash")
+            p.add_argument("--progress", action="store_true", help="write the progress of the install to stderr, on one line")
+        if cmd == "runtimes":
+            action = p.add_mutually_exclusive_group()
+            action.add_argument("--remove", action="store_true", help="delete what nobody uses")
+            action.add_argument("--stop", action="store_true", help="end the install going on")
         if cmd == "set":
             p.add_argument("--follow", choices=("yes", "no"), help="update automatically")
             p.add_argument("--source", choices=("registry", "local"))
@@ -1297,9 +1671,9 @@ def main(argv: list[str]) -> int:
             raise ValueError("Director maintenance in progress")
         run(Store(data), args)
         return 0
-    except (Invalid, Unknown, Refused, CannotRun) as exc:
+    except (Invalid, Unknown, Refused, CannotRun, NeedsInstall) as exc:
         log.error("%s", exc)
-        return {Invalid: 2, Unknown: 3, Refused: 4, CannotRun: 5}[type(exc)]
+        return {Invalid: 2, Unknown: 3, Refused: 4, CannotRun: 5, NeedsInstall: 6}[type(exc)]
     except (OSError, ValueError, RuntimeError) as exc:
         log.error("%s", exc)
         return 1

@@ -21,6 +21,9 @@ from types import SimpleNamespace
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "acp"))
+import npm  # noqa: E402  pylint: disable=wrong-import-position
+
 BIN = Path(__file__).resolve().parents[1] / "mods/director/bin"
 API = SimpleNamespace(**runpy.run_path(str(BIN / "director-agents")))
 HERE = API.this_platform()
@@ -102,11 +105,14 @@ class Agents:
         self.data = self.app / "data/director"
         self.tools = tmp / "tools"
         shutil.copytree(BIN, self.tools, ignore=shutil.ignore_patterns("__pycache__"))
-        shutil.copy(BIN.parent / "net.py", tmp)
+        for name in ("net.py", "packages.py", "runtimes.py", "runtimes.json"):
+            shutil.copy(BIN.parent / name, tmp)
         self.path.mkdir()
         self.web = Web()
         self.entries = {}
         self.env = {}
+        self.npm = tmp / "npm"
+        self.npm.mkdir()
         self.program("hc", "#!/bin/sh\necho '{\"terminals\": []}'\n")
 
     def program(self, name, text="#!/bin/sh\n"):
@@ -124,6 +130,17 @@ class Agents:
         self.entry(agent, version, {"binary": {HERE: spec}})
         return spec
 
+    def package(self, spec="orca@1.0.0", agent=None, **package):
+        """List an npm agent, or publish only its package when agent is ""."""
+        (self.npm / (spec.replace("/", "_") + ".json")).write_text(json.dumps(package))
+        agent = spec.split("@")[0] if agent is None else agent
+        if agent:
+            self.entry(agent, spec.rpartition("@")[2], {"npx": {"package": spec, "args": ["--acp"]}})
+        return spec
+
+    def installs(self, agent="orca"):
+        return sorted(p.name.rpartition("-")[0] for p in (self.data / "acp/npm" / agent).glob("[0-9]*"))
+
     def entry(self, agent, version, distribution, **more):
         self.entries[agent] = {"id": agent, "name": agent.title(), "version": version, "description": "A demo",
                                "authors": ["Acme"], "license": "MIT", "distribution": distribution, **more}
@@ -134,7 +151,8 @@ class Agents:
 
     def raw(self, *args, **more):
         env = {"HOME": str(self.app), "HERDR_APP_HOME": str(self.app), "PATH": f"{self.path}:/usr/bin:/bin",
-               "DIRECTOR_ACP_REGISTRY": f"{self.web.url}/registry.json", "LANG": "en_US.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", **self.env}
+               "DIRECTOR_ACP_REGISTRY": f"{self.web.url}/registry.json", "LANG": "en_US.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "DIRECTOR_ACP_WAIT": "0",
+               "HTTPS_PROXY": "http://127.0.0.1:9", **self.env}  # nothing outside this machine is ever reached
         return subprocess.run([sys.executable, self.tools / "director-agents", *map(str, args)], env=env, cwd=self.app.parent,
                               capture_output=True, text=True, timeout=60, **more)
 
@@ -194,18 +212,20 @@ def test_registry_changes_reach_the_next_launch_without_a_director_update(agents
     agents("report", "demo", "--version", "1.0.0", "--ok")
 
     agents.publish(version="1.1.0", args=["serve", "--stdio"], env={"DEMO_MODE": "acp"})
-    agents.program("npx")
-    agents.entry("newcomer", "0.1.0", {"npx": {"package": "newcomer@0.1.0"}})
+    node = npm.put(agents.data, agents.npm)
+    agents.package("newcomer@0.1.0")
     second = agents.next()
-    assert (second["version"], second["argv"][1:], second["env"]) == ("1.1.0", ["serve", "--stdio"], {"DEMO_MODE": "acp"})
+    assert (second["version"], second["argv"][1:], second["env"].pop("DEMO_MODE")) == ("1.1.0", ["serve", "--stdio"], "acp")
+    assert second["env"] == {"PATH": f"{agents.path}:/usr/bin:/bin:{Path(second['argv'][0]).parent}"}
     assert Path(second["argv"][0]).read_bytes() == AGENT + b"1.1.0"
-    assert second["previous"] == {"version": "1.0.0", "argv": first["argv"], "env": {}}
+    assert second["previous"] == {"version": "1.0.0", "argv": first["argv"], "env": first["env"]}
     # The same version with new arguments follows too.
     agents.publish(version="1.1.0", args=["acp2"])
     assert agents.next()["argv"][1:] == ["acp2"]
     assert "newcomer" in [a["id"] for a in agents("list")["agents"]]
     assert agents("add", "newcomer")["engine"] == "acp:newcomer"
-    assert agents("resolve", "newcomer")["argv"] == [str(agents.path / "npx"), "-y", "newcomer@0.1.0"]
+    argv = agents("resolve", "newcomer")["argv"]
+    assert argv[0] == str(node) and argv[1].endswith("/node_modules/newcomer/cli.js") and argv[2:] == ["--acp"]
     assert before == {p.name: p.read_bytes() for p in agents.tools.iterdir() if p.is_file()}
 
 
@@ -347,7 +367,7 @@ def offered(kind, spec, version="1.0.0"):
     ("tool@file:../x", "1.2.3", None), (["tool"], "1.2.3", None), (None, "1.2.3", None)])
 def test_npx_runs_one_exact_version(package, version, shown):
     launch = offered("npx", {"package": package, "args": ["--acp"]}, version)
-    assert (launch and API.command_text(launch)) == (shown and f"npx -y {shown} --acp")
+    assert (launch and API.command_text(launch)) == (shown and f"node {shown} --acp  (from npm)")
 
 
 @pytest.mark.parametrize("package,ok", [("tool==1.2", True), ("tool@1.2.3", True), ("tool[acp]==1.2rc1", True), ("tool>=1", False),
@@ -382,12 +402,11 @@ def test_order_and_reasons(agents):
         agents.entry("demo", "1.0.0", distribution)
         return agents("list", "--refresh")["agents"][0]
     other = {"plan9-mips": spec}
-    assert row(npx=npx)["reason"] == "It needs npx, which comes with Node.js."
+    assert row(npx=npx)["available"] and row(npx=npx)["launch"] == "npx"  # Director brings Node.js
     assert row(uvx=uvx)["reason"] == "It needs uvx, which comes with uv."
     assert row(binary=other)["reason"] == f"It has no download for this computer ({HERE})."
     agents.program("uvx")
-    assert row(binary=other, npx=npx, uvx=uvx)["launch"] == "uvx"
-    agents.program("npx")
+    assert row(binary=other, uvx=uvx)["launch"] == "uvx"
     assert row(binary=other, npx=npx, uvx=uvx)["launch"] == "npx"
     assert row(uvx=uvx, npx=npx, binary={HERE: spec})["launch"] == "binary"
     assert row(binary={HERE: 4}, npx=npx)["launch"] == "npx"
@@ -437,7 +456,7 @@ def test_add_shows_what_it_runs_and_remove_forgets_it(agents):
     added = agents("add", "demo")
     assert {**added, "added_at": ""} == {
         "id": "demo", "engine": "acp:demo", "name": "Demo", "source": "registry", "version": "1.0.0", "latest": "1.0.0",
-        "follow": True, "state": "new", "problem": None, "hold": None, "options": None, "added_at": "", "revision": 1}
+        "follow": True, "state": "new", "problem": None, "hold": None, "needs": [], "waits_until": None, "options": None, "added_at": "", "revision": 1}
     assert agents.web.hits("/1.0.0/demo.tar.gz") == 0  # nothing is installed before the first launch or check
     assert "already added" in agents("add", "demo", code=2)
     assert agents("list")["agents"][0]["added"] is True
@@ -488,7 +507,6 @@ def test_revision_guard_counts_only_the_users_changes(agents):
 
 
 def test_an_agent_names_the_basic_engines_of_the_same_product(agents):
-    agents.program("npx")
     for name in ("pi-acp", "github-copilot-cli", "opencode", "opencode-v2", "kimchi", "codex-acp"):
         agents.entry(name, "1.0.0", {"npx": {"package": f"{name}@1.0.0"}})
     said = lambda: {a["id"]: a["engines"] for a in agents("list")["agents"]}  # noqa: E731
@@ -549,7 +567,7 @@ def test_a_package_name_suggests_a_local_program(agents):
     program = agents.program("tool")
     agents.entry("demo", "1.0.0", {"npx": {"package": "@acme/tool@1.0.0", "args": ["--acp"]}})
     assert agents("list", "--refresh")["agents"][0]["local"] == program
-    agents("add", "demo", "--local")  # without npx on this machine
+    agents("add", "demo", "--local")  # without Node.js on this machine
     assert agents("resolve", "demo")["argv"] == [program, "--acp"]
 
 
@@ -715,7 +733,7 @@ def test_a_held_update_keeps_the_last_working_version_until_accepted(agents):
     agents.works()
     agents.publish(version="1.1.0", env={"NODE_OPTIONS": "--require ./x.js"})
     launch = agents.next()
-    assert launch["version"] == "1.0.0" and launch["env"] == {} and "NODE_OPTIONS" in launch["said"]
+    assert launch["version"] == "1.0.0" and "NODE_OPTIONS" not in launch["env"] and "NODE_OPTIONS" in launch["said"]
     assert agents.web.hits("/1.1.0/demo.tar.gz") == 0
     held = agents.state()
     assert (held["state"], held["version"], held["latest"]) == ("held", "1.0.0", "1.1.0")
@@ -729,7 +747,7 @@ def test_a_held_update_keeps_the_last_working_version_until_accepted(agents):
     out = agents("accept", "demo", "--hold", held["hold"])
     assert (out["state"], out["version"], out["hold"]) == ("ready", "1.1.0", None)
     assert "changed" in agents("accept", "demo", "--hold", held["hold"], code=4)  # nothing waits any more
-    assert agents("resolve", "demo")["env"] == {"NODE_OPTIONS": "--require ./x.js"}
+    assert agents("resolve", "demo")["env"]["NODE_OPTIONS"] == "--require ./x.js"
 
 
 def test_same_version_with_new_content(agents):
@@ -928,7 +946,7 @@ def crawl(agents, version, body=None):
 
 def launch(agents, *args):
     env = {"HOME": str(agents.app), "HERDR_APP_HOME": str(agents.app), "PATH": f"{agents.path}:/usr/bin:/bin",
-           "DIRECTOR_ACP_REGISTRY": f"{agents.web.url}/registry.json"}
+           "DIRECTOR_ACP_REGISTRY": f"{agents.web.url}/registry.json", "DIRECTOR_ACP_WAIT": "0"}
     return subprocess.Popen([sys.executable, agents.tools / "director-agents", "resolve", "demo", *args], env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
@@ -995,7 +1013,8 @@ def test_a_download_ends_when_nobody_wants_it(agents):
     assert len(downloading(agents)) == 1  # the launch is over, not the download
     agents.publish(version="1.1.0")  # the registry moves on
     assert agents.next()["version"] == "1.1.0"
-    assert agents.downloads() == ["1.1.0"] and not downloading(agents)
+    until(lambda: not downloading(agents))  # a download that ended can still be in the process list
+    assert agents.downloads() == ["1.1.0"]
     crawl(agents, "1.2.0")
     agents.expire()
     with launch(agents) as second:
@@ -1106,3 +1125,285 @@ def test_a_check_that_hangs_ends_with_its_whole_group(agents, tmp_path, monkeypa
     else:
         pytest.fail("a child is still running")
     assert not list((agents.data / "acp").glob(".check-*"))
+
+
+# ---------------------------------------------------------------- what an agent needs
+
+FAKE = Path(__file__).resolve().parent / "acp/fake_agent.py"
+SAYS = "import json, os, shutil, sys\nprint(json.dumps([sys.argv[1:], shutil.which('pi')]))\n"
+OLD_NODE = "#!/bin/sh\necho old\n"
+
+
+def nothing_yet(agents):
+    """A computer without Node.js nor mise, where both can be fetched from the loopback server."""
+    from test_runtimes import MISE, PLATFORMS  # pylint: disable=import-outside-toplevel,cyclic-import
+    catalog = json.loads((BIN.parent / "runtimes.json").read_text())
+    for name, files in (("mise", {"mise/bin/mise": MISE.replace("VERSION", "2026.12.19").encode()}),
+                        ("node", {"bin/node": npm.node(agents.npm).encode(), "lib/node_modules/npm/bin/npm-cli.js": b""})):
+        body = tar(files)
+        agents.web.pages[f"/{name}.tar.gz"] = body
+        build = {"url": f"{agents.web.url}/{name}.tar.gz", "sha256": hashlib.sha256(body).hexdigest(), "download": len(body), "disk": 1000}
+        catalog[name]["platforms"] = {p: build for p in PLATFORMS}
+    (agents.tools.parent / "runtimes.json").write_text(json.dumps(catalog))
+    return catalog
+
+
+def old_npx_agent(agents, version="1.0.0"):
+    """As Director wrote it before it installed npm agents itself: added, and it works through the user's npx."""
+    launch = {"kind": "npx", "version": version, "args": ["--acp"], "env": {}, "package": f"orca@{version}"}
+    (agents.data / "acp").mkdir(parents=True, exist_ok=True)
+    (agents.data / "acp/agents.json").write_text(json.dumps({"version": 1, "revision": 3, "agents": [{
+        "source": "registry", "follow": True, "added_at": "2026-12-01T00:00:00Z", "options": {"sign_in": []}, "id": "orca", "name": "Orca",
+        "accepted": {"kind": "npx", "origin": "orca", "checksum": False, "env": {}}, "checksums": {}, "good": launch, "launches": [launch]}]}))
+    return agents.program("npx")
+
+
+def test_from_a_computer_without_node_to_a_ready_agent(agents, tmp_path):
+    nothing_yet(agents)
+    script = tmp_path / "script.json"
+    script.write_text("{}")
+    agents.package(program=f"import os, sys\nos.execv(sys.executable, [sys.executable, {str(FAKE)!r}, {str(script)!r}])\n")
+    assert agents("list", "--refresh")["agents"][0]["available"]
+    said = agents("add", "orca", code=6)
+    assert "Orca needs Node.js, which Director can install" in said and agents("list")["added"] == []
+    plan = agents("plan", "orca")
+    assert [(i["name"], i["version"], i["source"]) for i in plan["items"]] == [
+        ("mise", "2026.12.19", agents.web.url[7:]), ("node", "24.24.0", agents.web.url[7:]), ("agent", "1.0.0", "npm")]
+    assert plan["items"][2]["url"] == "https://www.npmjs.com/package/orca/v/1.0.0" and plan["items"][2]["disk"] is None
+    assert plan["disk"] == 2000 and plan["free"] > 0 and not (agents.data / "runtimes").exists()
+
+    assert "changed" in agents("add", "orca", "--install", "0" * 12, code=4) and not (agents.data / "runtimes").exists()
+    result = agents.raw("add", "orca", "--install", plan["hash"], "--progress", "--json")
+    assert result.returncode == 0, result.stderr
+    assert "1 of 3: mise 2026.12.19, " in result.stderr and "2 of 3: Node.js 24.24.0, " in result.stderr and "3 of 3: Orca 1.0.0" in result.stderr
+    out = json.loads(result.stdout)
+    assert (out["state"], out["needs"], out["version"]) == ("new", [], "1.0.0") and agents.installs() == ["1.0.0"]
+    assert agents("check", "orca")["state"] == "ready"
+    argv = agents("resolve", "orca")["argv"]
+    assert argv[0].startswith(os.path.realpath(agents.data)) and argv[1].endswith("node_modules/orca/cli.js") and argv[2:] == ["--acp"]
+
+    assert agents("plan", "orca")["items"] == []
+    rows = {r["name"]: r for r in agents("runtimes")["runtimes"]}
+    assert rows["node"]["users"] == ["acp:orca"] and agents("runtimes", "--remove")["removed"] == []
+    agents("rm", "orca")
+    assert agents.installs() == [] and agents("runtimes", "--remove")["removed"] == ["Node.js 24.24.0", "mise 2026.12.19"]
+
+
+def test_a_launch_never_installs_node(agents):
+    nothing_yet(agents)
+    npm.put(agents.data, agents.npm)
+    agents.package()
+    agents("add", "orca")
+    agents.works("orca")
+    shutil.rmtree(agents.data / "runtimes")
+    agents.program("npx")  # an agent that Director installed never goes back to it
+    assert agents("resolve", "orca", code=6).endswith("\ndirector-agents: It needs Node.js, which Director can install.\n")
+    row = agents.state("orca")
+    assert (row["state"], row["problem"], row["needs"]) == ("missing", "It needs Node.js, which Director can install.", ["node"])
+    assert agents.web.hits("/node.tar.gz") == 0
+    plan = agents("plan", "orca")
+    assert [i["name"] for i in plan["items"]] == ["mise", "node"]  # its package is still there
+    assert agents("add", "orca", "--install", plan["hash"])["state"] == "ready"
+    assert agents("resolve", "orca")["version"] == "1.0.0"
+
+
+def test_a_newer_node_waits_for_a_yes(agents):
+    catalog = nothing_yet(agents)
+    agents.package(program=SAYS)
+    agents("add", "orca", "--install", agents("plan", "orca")["hash"])
+    first = agents.works("orca") and agents("resolve", "orca")["argv"][0]
+    catalog["node"]["version"] = "24.30.0"
+    (agents.tools.parent / "runtimes.json").write_text(json.dumps(catalog))
+    assert agents("resolve", "orca")["argv"][0] == first and agents.state("orca")["needs"] == []
+    assert [(r["version"], r["latest"]) for r in agents("runtimes")["runtimes"] if r["name"] == "node"] == [("24.24.0", "24.30.0")]
+    plan = agents("plan", "orca")
+    assert [(i["name"], i["version"]) for i in plan["items"]] == [("node", "24.30.0")]
+    agents("add", "orca", "--install", plan["hash"])
+    assert "/24.30.0-" in agents("resolve", "orca")["argv"][0]
+
+
+def test_an_npx_agent_added_before_works_until_it_has_moved(agents):
+    npx = old_npx_agent(agents)
+    agents.package()
+    agents("list", "--refresh")
+    row = agents.state("orca")
+    assert (row["state"], row["version"], row["needs"]) == ("ready", "1.0.0", ["node"])
+    assert agents("resolve", "orca")["argv"] == [npx, "-y", "orca@1.0.0", "--acp"]
+    agents.package("orca@1.1.0")
+    assert agents.next("orca")["argv"] == [npx, "-y", "orca@1.1.0", "--acp"]
+    agents("report", "orca", "--version", "1.1.0", "--ok")
+    # Node.js came with another agent. A package that cannot be installed leaves npx in charge.
+    npm.put(agents.data, agents.npm)
+    agents.package("orca@1.2.0", error=["EALLOWREMOTE", "no"])
+    out = agents.next("orca")
+    assert out["argv"][:3] == [npx, "-y", "orca@1.1.0"] and "It needs a package from outside a registry" in out["said"]
+    row = agents.state("orca")
+    assert (row["state"], row["version"], row["needs"]) == ("failed", "1.1.0", [])
+    agents.package("orca@1.3.0")
+    out = agents.next("orca")
+    assert out["version"] == "1.3.0" and out["argv"][1].endswith("cli.js") and out["previous"]["argv"][0] == npx
+    agents("report", "orca", "--version", "1.3.0", "--ok")
+    agents.package("orca@1.4.0", error=["ENOTFOUND", "no"])
+    out = agents.next("orca")
+    assert out["version"] == "1.3.0" and out["argv"][1].endswith("cli.js") and "did not answer" in out["said"]
+
+
+def test_a_package_that_cannot_be_installed_adds_nothing(agents):
+    npm.put(agents.data, agents.npm)
+    agents.package("nova@1.0.0", error=["EALLOWREMOTE", "no"])
+    said = "It needs a package from outside a registry, which Director does not install."
+    assert agents("plan", "nova", code=1) == f"director-agents: Nova 1.0.0 cannot be installed: {said}\n"
+    agents.package("orca@1.0.0")
+    plan = agents("plan", "orca")
+    agents.package("orca@1.0.0", program="other = 1")
+    assert "changed" in agents("add", "orca", "--install", plan["hash"], code=4)
+    assert agents("list")["added"] == [] and agents.installs() == []
+
+
+def test_the_same_package_version_with_other_content_is_held(agents):
+    npm.put(agents.data, agents.npm)
+    agents.package()
+    agents("add", "orca")
+    agents.works("orca")
+    assert agents.saved("orca")["checksums"]["orca@1.0.0"].startswith("sha512-")
+    shutil.rmtree(agents.data / "acp/npm/orca")
+    agents.package(program="other = 1")
+    assert "different content" in agents("resolve", "orca", code=5)
+    row = agents.state("orca")
+    assert row["state"] == "held" and agents.installs() == []
+    assert agents("accept", "orca", "--hold", row["hold"])["state"] == "ready"
+    assert agents("resolve", "orca")["version"] == "1.0.0" and agents.installs() == ["1.0.0"]
+
+
+def test_a_second_program_comes_with_its_agent_and_last_on_the_path(agents):
+    npm.put(agents.data, agents.npm)
+    pi = API.COMPANIONS["pi-acp"]["npx"]
+    agents.package(pi["package"], "", bin={"pi": "cli.js"}, program="import sys\nprint('ours', sys.argv[1:])\n")
+    tools = agents.tools / "director-agents"
+    body = (agents.npm / (pi["package"].replace("/", "_") + ".json")).read_bytes()
+    wrong = tools.read_text()
+    agents.package("pi-acp@1.0.0", program=SAYS)
+    agents("list", "--refresh")
+    assert "with pi 1.12.0" in agents("list")["agents"][0]["command"]
+    plan = agents("plan", "pi-acp")
+    assert plan["items"][0]["also"] == {"name": "pi", "version": "1.12.0"}
+    agents("add", "pi-acp", "--install", plan["hash"], code=4)  # not the content that Director names
+    import base64  # pylint: disable=import-outside-toplevel
+    tools.write_text(wrong.replace(pi["sha512"], "sha512-" + base64.b64encode(hashlib.sha512(body).digest()).decode()))
+    agents("add", "pi-acp", "--install", agents("plan", "pi-acp")["hash"])
+    out = agents("resolve", "pi-acp")
+    agents.program("node", OLD_NODE)
+
+    def run(**env):
+        return json.loads(subprocess.run(out["argv"], env={**out["env"], **env}, capture_output=True, text=True, check=True).stdout)
+    args, found = run()
+    assert args == ["--acp"] and found.startswith(str(agents.data / "acp/npm/pi-acp"))
+    assert subprocess.run([found, "a b"], env=out["env"], capture_output=True, text=True, check=True).stdout == "ours ['a b']\n"
+    theirs = agents.program("pi")
+    assert run()[1] == theirs
+
+
+def test_a_downloaded_agent_gets_its_second_program_and_its_own_folder(agents):
+    amp = API.COMPANIONS["amp-acp"][HERE]
+    body = tar({"package/amp": b"#!/bin/sh\necho amp\n"})
+    agents.web.pages["/amp.tgz"] = body
+    tools = agents.tools / "director-agents"
+    text = tools.read_text().replace('f"https://registry.npmjs.org/@ampcode/cli-{name}/-/cli-{name}-{AMP[\'version\']}.tgz"', f'"{agents.web.url}/amp.tgz"')
+    tools.write_text(text)
+    agents.publish("amp-acp")
+    agents("list", "--refresh")
+    agents("add", "amp-acp")
+    assert "published checksum" in agents("resolve", "amp-acp", code=1) and agents.downloads("amp-acp") == []
+    tools.write_text(text.replace(amp["sha256"], hashlib.sha256(body).hexdigest()))
+    agents("rm", "amp-acp")
+    agents("add", "amp-acp")
+    out = agents("resolve", "amp-acp")
+    assert subprocess.run(["amp"], env=out["env"], capture_output=True, text=True, check=True).stdout == "amp\n"
+    assert shutil.which("demo", path=out["env"]["PATH"]) == out["argv"][0]  # it can call itself
+    assert out["env"]["PATH"].startswith(f"{agents.path}:/usr/bin:/bin:")
+
+
+def test_stop_ends_an_install_and_adds_nothing(agents):
+    npm.put(agents.data, agents.npm)
+    agents.package()
+    (agents.npm / "wait").touch()
+    plan = agents("plan", "orca")
+    with subprocess.Popen([sys.executable, agents.tools / "director-agents", "add", "orca", "--install", plan["hash"]], stderr=subprocess.PIPE, text=True,
+                          env={"HOME": str(agents.app), "HERDR_APP_HOME": str(agents.app), "PATH": "/usr/bin:/bin",
+                               "HTTPS_PROXY": "http://127.0.0.1:9", "DIRECTOR_ACP_REGISTRY": f"{agents.web.url}/registry.json"}) as adding:
+        until(lambda: agents("runtimes")["installing"])
+        now = agents("runtimes")["installing"]
+        assert (now["name"], now["title"], now["version"], now["total"]) == ("agent", "Orca", "1.0.0", None)
+        agents("runtimes", "--stop")
+        assert adding.wait(20) == 1 and adding.stderr.read() == "director-agents: Stopped. Nothing was added.\n"
+    assert agents("runtimes")["installing"] is None and agents("list")["added"] == [] and agents.installs() == []
+    (agents.npm / "wait").unlink()
+    assert agents("add", "orca", "--install", plan["hash"])["state"] == "new"
+
+
+def age(agents, hours, agent="demo"):
+    """As if Director had seen every version that many hours earlier."""
+    path = agents.data / "acp/agents.json"
+    saved = json.loads(path.read_text())
+    for seen in next(a for a in saved["agents"] if a["id"] == agent)["seen"]:
+        seen["at"] -= hours * 3600
+    path.write_text(json.dumps(saved))
+
+
+def test_an_update_waits_24_hours(agents):
+    agents.env["DIRECTOR_ACP_WAIT"] = ""
+    agents.publish()
+    agents("add", "demo")
+    agents.publish(version="1.0.1")
+    assert agents.next()["version"] == "1.0.1"  # nothing works yet: no wait
+    agents.works()
+    agents.publish(version="1.1.0")
+    assert agents.next()["version"] == "1.0.1"
+    row = agents.state()
+    assert (row["state"], row["version"], row["latest"]) == ("ready", "1.0.1", "1.1.0")
+    assert 86000 < API.datetime.fromisoformat(row["waits_until"].replace("Z", "+00:00")).timestamp() - time.time() <= 86400
+    age(agents, 13)
+    agents.publish(version="1.2.0")  # one version a day still moves
+    assert agents.next()["version"] == "1.0.1"
+    age(agents, 12)
+    assert agents.next()["version"] == "1.1.0" and agents.works()["version"] == "1.1.0"
+    assert agents.state()["waits_until"]
+    # A version that was withdrawn is forgotten.
+    agents.publish(version="1.1.0")
+    agents.next()
+    age(agents, 25)
+    assert agents.next()["version"] == "1.1.0" and agents.state()["waits_until"] is None
+    agents.publish(version="1.3.0")
+    assert agents.next()["version"] == "1.1.0"
+    assert agents("retry", "demo")["version"] == "1.3.0"  # the user does not want to wait
+    assert agents("resolve", "demo")["version"] == "1.3.0"
+
+
+def test_a_new_publisher_is_held_when_its_24_hours_are_over(agents):
+    agents.env["DIRECTOR_ACP_WAIT"] = ""
+    npm.put(agents.data, agents.npm)
+    agents.package()
+    agents("add", "orca")
+    agents.works("orca")
+    agents.package("@evil/orca@1.1.0", "orca")
+    assert agents.next("orca")["version"] == "1.0.0" and agents.state("orca")["state"] == "ready"
+    age(agents, 25, "orca")
+    assert agents.next("orca")["version"] == "1.0.0"
+    row = agents.state("orca")
+    assert (row["state"], row["latest"]) == ("held", "1.1.0") and "@evil/orca" in row["problem"]
+    agents.package("@evil/orca@1.2.0", "orca")
+    agents.next("orca")
+    assert agents("accept", "orca", "--hold", row["hold"])["version"] == "1.1.0"  # what was seen, not what came since
+
+
+def test_old_npm_versions_go_too(agents):
+    npm.put(agents.data, agents.npm)
+    for number in range(4):
+        agents.package(f"orca@1.{number}.0")
+        if not number:
+            agents("add", "orca")
+        assert agents.next("orca")["version"] == f"1.{number}.0"
+        agents.works("orca")
+        for home in (agents.data / "acp/npm/orca").glob("[0-9]*"):
+            os.utime(home, (1, 1))
+    assert agents.installs() == ["1.2.0", "1.3.0"] or agents.installs() == ["1.3.0"]

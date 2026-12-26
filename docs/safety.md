@@ -46,6 +46,19 @@ are told to follow them, but nothing blocks one that does not:
 For a protection that cannot be forgotten, use the tool that owns the thing: protect your main branch on GitHub or GitLab, and keep production
 keys off the computer where agents run.
 
+## Programs that Director installs
+
+An agent added from the registry is a program of its publisher. **It runs with your rights, like the other agents.** Some also need Node.js. Director then installs its own,
+in its data folder, and does not touch the Node.js or mise you may have.
+
+- **Nothing is installed before you accept.** The page says what, from where, and how big when that is known.
+- **Versions are exact.** A download that does not match its checksum is deleted. For the few agents that publish none, Director remembers the first download and
+  holds one that differs.
+- **npm packages are installed without their install scripts,** outside your projects. A project's settings cannot change what is installed.
+- **An update waits 24 hours,** because many bad releases are found on their first day. The version that works runs meanwhile. If the publisher or
+  the content of a version changes, it waits for your review.
+- **A checksum is not a review.** It proves that the file is the one published, not that the program is safe. A package also brings the packages it depends on.
+
 ## What the lead asks first
 
 All of these are off at the start, so the lead asks you. Click the two marks at the right of the bar, then **Customize**, to allow one.
@@ -90,6 +103,8 @@ account. It does not keep or show your sign-in tokens. For **Brief**, it reads t
 | Google, through `agy` | If you use Antigravity, to read its models and usage |
 | GitHub, through `gh` | If you turn on **Follow GitHub CI** or **Auto issue**, or ask the lead to work with GitHub |
 | The public registry of agents | When you open **Add agent**. If you add one, Director downloads the agent and its updates |
+| npm's registry, or your company's if your `~/.npmrc` names one | If you add an agent that is an npm package, for the agent and its updates |
+| nodejs.org and GitHub | When you accept an install that lists Node.js or mise |
 | Docker's registry | If you start n8n from Director, to download it |
 | Your own tools | If you add them in [Connections](connections.md), when they are checked or used |
 

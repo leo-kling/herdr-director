@@ -130,7 +130,7 @@
     "mods/director/gitstat.js": "Reads what Git prints",
     "mods/director/cached.py": "Starts the commands faster",
     "mods/director/net.py": "HTTPS for the commands: CONTRACT.md",
-    "mods/director/runtimes.py": "Node.js and mise in Director's folder, no screen uses it yet: CONTRACT.md",
+    "mods/director/runtimes.py": "Node.js and mise in Director's folder: CONTRACT.md",
     "mods/director/runtimes.json": "Their versions, addresses and checksums: CONTRACT.md",
     "mods/director/packages.py": "Installs npm agents in a private folder: CONTRACT.md",
     "mods/director/bin/director-local": "Local models, not on any screen yet: CONTRACT.md",
