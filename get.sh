@@ -156,6 +156,14 @@ get_herdr() {
   look_herdr
 }
 
+last_release() { git -C "$1" describe --tags --abbrev=0 --match 'v[0-9]*' origin/main; }
+
+next_steps() { # herdr-director says the same
+  say "" "Director is installed." "" "What to do next:"
+  say "  1. Open Herdr. Beside Spaces, click +, then type cd and the folder of your project."
+  say "  2. Click + at the end of the tabs and choose Director." "  3. Tell the lead, on the left, what you want." "The guide: $guide"
+}
+
 get_director() {
   look_director
   if [ -n "$director" ]; then
@@ -164,18 +172,30 @@ get_director() {
     else python3 "$app_home/mods/director/bin/director-update" apply >/dev/null || exit 1; say "Director is up to date."; fi
     return
   fi
-  if ! is_ours; then
+  tool=$folder/mods/director/bin/herdr-director
+  if is_ours; then # downloaded before a stop, maybe long ago. Never over changes made there.
+    if git -C "$folder" fetch --quiet --tags origin main; then
+      git -C "$folder" merge --quiet --ff-only "$(last_release "$folder")" >/dev/null 2>&1 ||
+        stop "$folder has changes of its own, so it cannot be updated. Move that folder, then run the same line again."
+    elif [ ! -f "$tool" ]; then
+      stop "Director did not download. Check your connection, then run the same line again."
+    fi
+  else
     say "Downloading Director (about 30 MB)..."
     mkdir -p "$(dirname "$folder")"
     rm -rf "${folder:?}.part"
     git clone --quiet --branch main "$repository" "$folder.part" || stop "Director did not download. Check your connection, then run the same line again."
     # The last release, on main: what main has after it is not tested yet.
-    release=$(git -C "$folder.part" describe --tags --abbrev=0 --match 'v[0-9]*')
-    git -C "$folder.part" reset --quiet --hard "$release"
+    git -C "$folder.part" reset --quiet --hard "$(last_release "$folder.part")"
     mv "$folder.part" "$folder"
   fi
+  if [ ! -f "$tool" ]; then # a release from before herdr-director
+    bash "$folder/install.sh" > "$temporary/install.txt" || { cat "$temporary/install.txt"; stop "Director is not installed. The lines above say why."; }
+    next_steps
+    return
+  fi
   if [ "$yes" = yes ]; then set -- --yes; else set --; fi
-  python3 "$folder/mods/director/bin/herdr-director" setup --asked "$@" || exit 1
+  python3 "$tool" setup --asked "$@" || exit 1
 }
 
 main() {

@@ -35,7 +35,7 @@ def tree(folder):
 
 @pytest.fixture(scope="session")
 def published(tmp_path_factory):
-    """The repository on GitHub: v1.0.0, v1.0.1, then a commit that no release has yet."""
+    """The repository on GitHub: v0.9.0, from before herdr-director, v1.0.0, v1.0.1, then a commit that no release has yet."""
     seed = tmp_path_factory.mktemp("published") / "herdr-director"
     seed.mkdir()
     env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL="test@example.org",
@@ -45,6 +45,13 @@ def published(tmp_path_factory):
         subprocess.run(["git", "-c", "maintenance.auto=false", *args], cwd=seed, env=env, capture_output=True, check=True)
 
     git("init", "-q", "-b", "main")
+    (seed / "mods/director").mkdir(parents=True)
+    (seed / "mods/director/mod.json").write_text("{}")
+    script(seed / "install.sh", 'echo "a long list of files"; [ ! -e "$HOME/broken" ] || exit 1; touch "$HOME/old-installer"')
+    git("add", ".")
+    git("commit", "-qm", "0.9.0")
+    git("tag", "-a", "v0.9.0", "-m", "0.9.0")
+    shutil.rmtree(seed / "mods")
     for name in ("mods", "skill", "hooks", "migration"):
         shutil.copytree(ROOT / name, seed / name, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
     for name in ("install.sh", "get.sh", "LICENSE"):
@@ -220,6 +227,49 @@ def test_the_same_line_goes_on_after_a_stop(computer):
     shutil.rmtree(c.app)
     done = c.get("y")
     assert done.returncode == 0 and "Downloading" not in done.said and c.manifest()["version"] == "1.0.1", done.said
+
+
+def old_clone(c, published):
+    c.folder.parent.mkdir(parents=True, exist_ok=True)
+    c.run("git", "clone", "-q", str(published), str(c.folder)).check_returncode()
+    c.run("git", "-C", str(c.folder), "reset", "-q", "--hard", "v0.9.0").check_returncode()
+
+
+def test_a_folder_left_by_an_older_release_is_brought_to_the_last_one(computer, published):
+    c = computer
+    old_clone(c, published)
+    done = c.get("y")
+    assert done.returncode == 0 and c.manifest()["version"] == "1.0.1" and "Downloading" not in done.said, done.said
+    assert not (c.folder / "not-released").exists() and not (c.home / "old-installer").exists()
+
+
+def test_changes_made_in_that_folder_are_never_lost(computer, published):
+    c = computer
+    c.give_herdr()
+    old_clone(c, published)
+    (c.folder / "install.sh").write_text("mine")
+    done = c.get("y")
+    assert done.returncode == 1 and "has changes of its own" in done.said, done.said
+    assert (c.folder / "install.sh").read_text() == "mine" and not c.app.exists()
+
+
+def test_a_last_release_without_herdr_director_runs_its_own_installer(computer, published):
+    c = computer
+    before = c.tmp / "before"
+    c.run("git", "clone", "-q", str(published), str(before)).check_returncode()
+    c.run("git", "-C", str(before), "reset", "-q", "--hard", "v0.9.0").check_returncode()
+    c.run("git", "-C", str(before), "tag", "-d", "v1.0.0", "v1.0.1").check_returncode()
+    (c.tmp / "gitconfig").write_text(f'[url "{before}"]\n\tinsteadOf = {REPOSITORY}\n')
+    (c.home / "broken").touch()
+    done = c.get("y")
+    assert done.returncode == 1 and "a long list" in done.said and "Director is not installed" in done.said
+    (c.home / "broken").unlink()
+    done = c.get("y")
+    assert done.returncode == 0 and (c.home / "old-installer").exists() and "a long list" not in done.said, done.said
+    assert "Beside Spaces" in done.said and "choose Director" in done.said and "Tell the lead" in done.said
+    # Once the next release is out, the same line brings it.
+    (c.tmp / "gitconfig").write_text(f'[url "{published}"]\n\tinsteadOf = {REPOSITORY}\n')
+    assert c.get("y").returncode == 0 and c.manifest()["version"] == "1.0.1"
 
 
 def test_a_download_cut_anywhere_runs_nothing(computer):

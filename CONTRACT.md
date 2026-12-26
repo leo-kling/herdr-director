@@ -1297,6 +1297,7 @@ the first one, so a cut download runs nothing. Options: `--yes` (no question), `
    (`https://releases.herdr.dev/app/install.sh`, never a copy of ours), Director.
 5. **Director** is cloned in `${XDG_DATA_HOME:-~/.local/share}/herdr-director`, on `main` at its last release tag, so `director-update` works there.
    The clone is made beside it under another name and renamed when it is complete. Then `herdr-director setup --asked`.
+   A folder left by an earlier stop is first brought to the last release, fast-forward only: changes made there end it. A release from before `herdr-director` is installed with its own `install.sh`.
 
 A Director already installed, wherever its folder is, is updated with `herdr-director update`. There is never a second clone. The same line goes on after a stop at any step.
 

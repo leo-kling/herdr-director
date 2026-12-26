@@ -69,6 +69,7 @@ cd herdr-director
 | `Herdr needs a Mac with an Apple chip` | Herdr has no version for Macs with an Intel processor. |
 | `Director does not run on Windows` | Director runs on macOS and Linux only. WSL may work: nobody has tested it. |
 | `There is no terminal to ask you in` | Paste the line in a terminal. In a script, end it with `sh -s -- --yes`: it then asks nothing. |
+| `… has changes of its own` | Files were changed in the `herdr-director` folder. Move it elsewhere, then paste the line again. |
 | `Nothing was changed. Missing:` | Install or update the tools it lists, then run `./install.sh` again. |
 | `these paths exist and were not installed by Director` | Look at the files it names. To move them to a backup folder and go on, run `./install.sh --backup` in the `herdr-director` folder. |
 | `Optional: add … to your PATH` | Nothing to do. You need it only to run Director's commands in your own terminal. |
