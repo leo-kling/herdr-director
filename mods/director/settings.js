@@ -447,7 +447,7 @@ function startup(view, t) {
   const says = words && line(6).id("s-startup-state").role("status").items_start().child(line(0).h(16).flex_none().child(div().size(6).rounded_full().bg(t[tone])))
     .child(note(t, words, tone === "danger" ? t.danger : t.secondary).flex_1().min_w(0));
   return { parts: [group(t, null, [
-    field(view, t, "s-startup-every", "Open Director with each project", "Every project. You can choose otherwise for one project in General.",
+    field(view, t, "s-startup-every", "Open Director with each project", "You can choose otherwise for one project in General.",
       toggle(t, "s-startup-every", "Open Director with each project", now.every === true, (on, cx) => saveOpening(view, cx, "s-startup-every", { every: on }), !view.startup, true),
       startupUnread(view, t) || says),
   ])] };
