@@ -2,6 +2,29 @@
 
 Every push to main bumps the patch version; entries come from commit subjects.
 
+## [0.1.83] - 2026-12-26
+
+Install Director with the tool you already use, in one line that brings Herdr too. Director also keeps free space on your disk.
+
+### Install with mise, Homebrew, apt or dnf
+
+- One line for each tool installs Director, then `herdr-director setup` adds it to Herdr. If you do not have Herdr, it installs it with Herdr's own installer. It asks once, first (4188ffd)
+- Homebrew has its own repository, `leo-kling/tap` (a04124c)
+- apt and dnf install a file of the release, for Debian, Ubuntu and Fedora. To update, you type the same line again (a04124c, 37be98f)
+- When a version is out, Director shows the command of the tool you used (a04124c)
+- Each release now has its files on GitHub, with their checksums (a04124c)
+
+### Free space on your disk
+
+- Each dev works in its own copy of your project, and builds can fill the disk. When less than 20 GB is free, Director empties the build files of the copies where nobody works, just before a dev starts. It never deletes code (3205bcc)
+- **Settings → Disk → Keep free** changes the limit, and 0 turns it off. If there is still not enough room, the dev starts all the same and the bar says so (3205bcc)
+- `director-dev worktree ls --size` shows what each copy takes, and `director-dev worktree clean` makes room when you ask (3205bcc)
+
+### Also
+
+- An agent you added as lead gets one short playbook, and a refused step answers with the right command. Not yet tried with a real model (000a681)
+- `director-dev start` and `run` no longer put a dev in your main folder when it has its own copy (000a681)
+
 ## [0.1.82] - 2026-12-26
 
 Use the agent you want. Director now installs what an agent needs, in its own folder, and other agents than Claude Code and Codex can lead.
