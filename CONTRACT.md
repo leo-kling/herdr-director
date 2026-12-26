@@ -571,7 +571,7 @@ A module without a command of its own: `director-agents runtimes` shows it. Othe
 | `install(data, names, accepted, show=None)` | installs that plan. `accepted` is its hash: `Changed` when it is another one now. `show` gets each progress |
 | `progress(data)` / `stop(data)` | the install going on, or None / end it |
 | `use(data, name, user)` / `release(data, user)` | who needs a runtime |
-| `listing(data)` / `remove(data)` | the rows of `runtimes` / delete what nobody uses and no process runs, and return it (`["Node.js 24.24.0"]`) |
+| `listing(data)` / `remove(data, only)` | the rows of `runtimes` / delete what nobody uses and no process runs, and return it (`["Node.js 24.24.0"]`). With `only`, that program, and mise when it fetched nothing else |
 
 `runtimes.json` holds for each runtime its `title`, `version`, `program` (the path inside its folder, or one for each platform), `backend` (the name mise gives it, absent for mise itself)
 and, for each platform, `url`, `sha256`, `download` and `disk` in bytes. `oldest` is the first version of the user's mise that serves. Platforms: macOS and Linux, Apple silicon or ARM and Intel, and Linux with musl. llama.cpp has neither Intel Macs nor musl. An error is one sentence
@@ -899,7 +899,7 @@ A change of `revision` or `files` empties `tested`. `local.listed()` refuses the
 | `try` | the small task: `{ok, seconds, read, write, problem, at}`, also kept in `status` |
 | `ensure [--for NAME --pid N]` | starts the server if needed, waits until it answers and gives `{url, model, context, key_file}`. `key_file` is null for a server of the user. The process N counts as using it until it ends |
 | `stop [--force]` | stops it now. Exit 4 while a dev uses it, unless `--force`. It never stops a server of the user |
-| `rm` | deletes the model and the settings, and says how many bytes came back: `{freed, revision}`. Exit 4 while a dev uses it. llama.cpp (46 MB) stays, without a user: it goes with the other runtimes nobody uses |
+| `rm` | deletes the model and the settings, and says how many bytes came back: `{freed, revision}`. Exit 4 while a dev uses it. llama.cpp goes too, and mise when it fetched nothing else. If another install is going on they stay, without a user, and go with the runtimes nobody uses |
 
 `work` and `watch` are the processes that `setup` and `ensure` start, not commands for people.
 

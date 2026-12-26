@@ -23,7 +23,13 @@
         "32768": 7300000000
       },
       "recommend_from": 16,
-      "tested": null
+      "tested": {
+        "date": "2026-12-26",
+        "runtime": "b13710",
+        "computer": "a Mac with an M2 and 16 GB",
+        "passed": 10,
+        "tries": 10
+      }
     },
     {
       "id": "qwen3.6-35b-a3b",

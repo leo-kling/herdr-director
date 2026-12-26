@@ -288,6 +288,19 @@ def test_users_and_removal(runtimes):
     assert api.listing(data) == [] and api.where(data) is None
 
 
+def test_one_program_goes_alone_and_takes_mise_when_it_is_the_last(runtimes):
+    runtimes.catalog["llama.cpp"] = {"title": "llama.cpp", "backend": "core:llama", "program": "llama-server"}
+    runtimes.publish("llama.cpp", "1.0.0", {"llama-server": b"#!/bin/sh\n"})
+    api, data = runtimes.api, runtimes.data
+    for name in ("node", "llama.cpp"):
+        api.install(data, [name], api.plan(data, [name])["hash"])
+    api.use(data, "llama.cpp", "local-model")
+    assert api.remove(data, "llama.cpp") == []
+    api.release(data, "local-model")
+    assert api.remove(data, "llama.cpp") == ["llama.cpp 1.0.0"]  # Node.js has no user either, and it is not asked for
+    assert api.where(data) and api.remove(data, "node") == ["Node.js 24.0.0", "mise 2026.12.19"]
+
+
 def test_removal_spares_a_program_that_runs(runtimes):
     runtimes.publish("node", "24.0.0", {"bin/node": b"#!/bin/sh\nread wait\n"})
     node = runtimes.install()

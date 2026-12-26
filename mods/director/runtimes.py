@@ -383,15 +383,15 @@ def listing(data: Path) -> list[dict]:
     return rows
 
 
-def remove(data: Path) -> list[str]:
-    """Delete what nobody uses and return it, as "Node.js 24.24.0"."""
+def remove(data: Path, only: str | None = None) -> list[str]:
+    """Delete what nobody uses and return it, as "Node.js 24.24.0". With `only`, that program, and mise when it fetched nothing else."""
     gone = []
     if progress(data):
         raise ValueError("An install is going on. Try again when it is done.")
     with lock(data) as held:
         if held is None:
             raise ValueError("Director is busy with its programs. Try again.")
-        for name in sorted(catalog(), key=lambda name: name == "mise"):  # mise last: the others are its users
+        for name in sorted(catalog() if only is None else {only, "mise"}, key=lambda name: name == "mise"):  # mise last: the others are its users
             keep = where(data, name) if users(data, name) else None
             for path in homes(data, name):
                 if keep != (path / program(name)).resolve() and not running(path):

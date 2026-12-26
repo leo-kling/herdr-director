@@ -38,7 +38,7 @@ Open **Local model** in **Settings → Agents**:
 
 - **Running** shows the memory it uses. After 5 minutes without work it gives most of it back, and it wakes by itself. **Stop now** gives back everything.
 - **Change model** shows the others. The one you have keeps working until the new one is downloaded.
-- **Remove** deletes the model and says how much disk comes back. If a dev is using it, stop the dev first.
+- **Remove** deletes the model and the program that ran it, and says how much disk comes back. If a dev is using it, stop the dev first.
 
 ## Use a model you already have
 

@@ -89,6 +89,11 @@ def install(data, names, accepted, show=None):
 def where(data, name="node"): return None
 def use(data, name, user): note("use", name, user)
 def release(data, user): note("release", user)
+def listing(data): return [{"disk": 44}] if (data / "tool").exists() else []
+def remove(data, only):
+    note("remove", only)
+    if fake("installing"): raise ValueError("An install is going on. Try again when it is done.")
+    (data / "tool").unlink(missing_ok=True)
 ''',
 }
 
@@ -250,8 +255,14 @@ def test_set_up_use_and_remove(box):
     assert after["items"] == [] and after["hash"] == plan["hash"]
     given = box.run("ensure", "--for", "Dev #2", "--pid", str(os.getpid()))
     assert given["url"].startswith("http://127.0.0.1:") and set(given) == {"url", "model", "context", "key_file"}
-    assert box.run("rm")["freed"] == 5
-    assert box.calls()[-3:] == ["stop", "remove, keep", "release local-model"] and box.run("status")["state"] == "none"
+    assert box.run("rm")["freed"] == 5 + 44
+    assert box.calls()[-4:] == ["stop", "remove, keep", "release local-model", "remove llama.cpp"] and box.run("status")["state"] == "none"
+
+
+def test_removal_does_not_fail_when_another_install_is_going_on(box):
+    box.setup()
+    box.fake(installing=True)
+    assert box.run("rm")["freed"] == 5 and box.run("status")["state"] == "none"
 
 
 def test_pause_go_on_and_cancel(box):

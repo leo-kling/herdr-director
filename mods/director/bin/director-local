@@ -271,12 +271,27 @@ def attempt(data: Path, show) -> dict:
     return result
 
 
+def forget_runtime(data: Path) -> int:
+    """Delete llama.cpp when nobody else uses it, and return its bytes. When it cannot go now, it goes with the runtimes nobody uses."""
+    tool = runtimes()
+    tool.release(data, local.RUNTIME_USER)
+
+    def disk() -> int:
+        return sum(row["disk"] for row in tool.listing(data))
+
+    before = disk()
+    try:
+        tool.remove(data, local.RUNTIME)
+    except (OSError, ValueError) as exc:
+        log.warning("llama.cpp stays for now: %s", exc)
+    return before - disk()
+
+
 def remove(data: Path) -> dict:
     refuse_users(data)
     halt(data)
     server.stop(data)
-    freed = download.remove(data, [])
-    runtimes().release(data, local.RUNTIME_USER)
+    freed = download.remove(data, []) + forget_runtime(data)
     with local.edit(data) as saved:
         saved.update(mode=None, model=None, context=None, yours=None, trial=None)
     (local.home(data) / "setup.json").unlink(missing_ok=True)
@@ -383,7 +398,7 @@ def parser() -> argparse.ArgumentParser:
                        ("pause", "stop the setup and keep what is downloaded"), ("resume", "go on with a setup that stopped"),
                        ("cancel", "end the setup and delete the model it downloaded"), ("use", "use a model server that you run on this computer"),
                        ("try", "give the model a small task and measure it"), ("ensure", "start the model if needed, and say how to reach it"),
-                       ("stop", "stop the model now"), ("rm", "remove the local model and its files, but not llama.cpp")):
+                       ("stop", "stop the model now"), ("rm", "remove the local model, its files and llama.cpp")):
         p = sub.add_parser(cmd, help=about, description=about[0].upper() + about[1:] + ".")
         common(p, default=argparse.SUPPRESS)
         if cmd in ("plan", "setup"):
