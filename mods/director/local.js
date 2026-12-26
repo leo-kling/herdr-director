@@ -87,7 +87,9 @@ export class LocalPart {
     cx.notify();
     if (this.now?.setup || this.now?.mode && !this.change) {
       if (this.works() && !this.added() && !this.page.busy) await this.page.plan(cx, LOCAL_ID);
-    } else if (!this.pick && this.offer?.recommended) await this.select(cx, { id: this.offer.recommended });
+    } else if (this.pick || !this.offer) return;
+    else if (this.current()) { this.others = true; cx.notify(); } // the best one is already here: the user wants another
+    else if (this.offer.recommended) await this.select(cx, { id: this.offer.recommended });
   }
   // pick: {id} of the list, {file} of the user, or {url, name, title, problem} of a server that already runs here.
   async select(cx, pick) {
@@ -112,6 +114,8 @@ export class LocalPart {
     const { pick, plan, offer } = this;
     return plan?.model || pick?.id && offer?.models.find(model => model.id === pick.id) || null;
   }
+  // While changing: the model in use, when the list would propose it again.
+  current() { const { now, offer } = this; return this.change && now?.model && now.model.id === offer?.recommended ? now.model : null; }
   row(id) { return this.offer?.models.find(model => model.id === id); }
   agentPlan() { const { needs } = this.page; return !this.added() && needs?.id === LOCAL_ID ? needs : null; }
   items() { return [...this.plan?.items || [], ...this.agentPlan()?.items || []]; }
@@ -195,6 +199,7 @@ export class LocalPart {
   propose(t, intro) {
     const { page, offer, pick, plan } = this, model = this.model(), items = this.items(), rest = [this.otherModels(t), this.ownModels(t)];
     const smaller = offer.models.filter(m => ["yes", "try"].includes(m.fit) && (!model || weight(m) < weight(model))).sort((a, b) => weight(a) - weight(b));
+    if (!pick && this.current()) return { body: [intro, page.note(t, `You use ${this.current().title}, the one we recommend for this computer. ${this.works() ? "It keeps working until another one is downloaded." : "It did not pass the small task here."}`, t.secondary, "control"), ...rest] };
     if (!pick) {
       const full = offer.models.some(m => m.fit === "disk");
       return { body: [intro, page.strip(t, t.attention, full ? "There is not enough space on this disk" : "We do not recommend it on this computer", offer.reason.replace("There is not enough free disk space. ", ""),
@@ -229,7 +234,7 @@ export class LocalPart {
     return settingRow(t, { label, hint, narrow: this.page.owner.pageNarrow, control: pick && this.small(t, id, action, cx => cx.spawn(cx => this.select(cx, pick))) });
   }
   otherModels(t) {
-    const { offer, pick } = this, models = offer.models.filter(model => model.id !== pick?.id);
+    const { offer, pick } = this, models = offer.models.filter(model => model.id !== pick?.id && !(this.change && model.id === this.now?.model?.id));
     return this.fold(t, "others", "Other models", models.length, () => [
       ...offer.old ? [this.page.note(t, `We last checked this list on ${shortDate(Date.parse(offer.checked))}.`)] : [],
       settingGroup(t, null, models.map(model => this.choice(t, "model-" + model.id, model.title, ["yes", "try"].includes(model.fit)

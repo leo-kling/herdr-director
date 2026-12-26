@@ -18,6 +18,7 @@ died       set up, it ended during work       crowded    set up and stopped, oth
 """
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -137,6 +138,9 @@ def main(command, *args):
             fail("demo: " + ", ".join(NEW + SET_UP), 2)
         now = {"scenario": scenario}
         if scenario in SET_UP:
+            # Its agent comes with it. Already added from the time before, the command refuses: nothing to do.
+            for verb in ("add", "check"):
+                subprocess.run([sys.executable, str(Path(__file__).with_name("fake-agents")), verb, "local-model"], capture_output=True, check=False)
             model = local.listed()["models"][0]
             now.update(mode="managed", model=model, context=65536, trial=TRIAL, users=["Dev #2"] if scenario == "used" else [],
                        state={"used": "ready", "died": "failed", "crowded": "stopped"}.get(scenario, scenario),

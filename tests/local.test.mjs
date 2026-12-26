@@ -220,6 +220,20 @@ test("the page of the agent says what runs, and asks before it stops a model a d
   assert.match(h.rows(), /Stopped \| It starts by itself when a dev needs it\./);
 });
 
+test("Change model shows the others, never the one in use", async () => {
+  const h = host({ now: ready, added: [{ id: "local-model", engine: "acp:local-model", state: "ready" }] }), said = await h.open(true);
+  assert.match(said, /You use Big 9B, the one we recommend for this computer\. It keeps working until another one is downloaded\./);
+  assert.match(said, /Other models.*Little 4B/s);
+  assert.equal(byId(h.page.render(h.t, cx), "local-model-Big 9B"), undefined);
+  assert.equal(byId(h.page.render(h.t, cx), "local-set-up"), undefined);
+  await h.press("local-model-Little 4B");
+  await h.press("local-set-up");
+  assert.deepEqual(h.calls, ["setup Little 4B --accept h1"]);
+  // With another model than the recommended one, the recommended one is proposed.
+  const other = host({ now: { ...ready, model: little } });
+  assert.match(await other.open(true), /Recommended\..*Big 9B, by Acme/s);
+});
+
 test("removing waits for the dev that uses it, then takes the model and its agent", async () => {
   const h = host({ now: { ...ready, users: ["Dev #2"] }, added: [{ id: "local-model", engine: "acp:local-model", name: "Local model", source: "registry", version: "2.6.0", latest: "2.6.0", state: "ready" }] });
   await h.open();

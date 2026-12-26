@@ -37,7 +37,7 @@ Your computer will differ. After the small task, the agent's page shows your own
 Open **Local model** in **Settings → Agents**:
 
 - **Running** shows the memory it uses. After 5 minutes without work it gives most of it back, and it wakes by itself. **Stop now** gives back everything.
-- **Change model** proposes the others. The one you have keeps working until the new one is ready.
+- **Change model** shows the others. The one you have keeps working until the new one is downloaded.
 - **Remove** deletes the model and says how much disk comes back. If a dev is using it, stop the dev first.
 
 ## Use a model you already have
