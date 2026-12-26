@@ -130,7 +130,10 @@ class World:
         result = self.raw("director-agents", *words[:at], "--json", *words[at:], **more)
         assert "Traceback" not in result.stderr, result.stderr
         assert result.returncode == code, f"exit {result.returncode}: {result.stderr or result.stdout}"
-        return json.loads(result.stdout) if code == 0 and result.stdout.strip() else result.stderr
+        found = json.loads(result.stdout) if code == 0 and result.stdout.strip() else result.stderr
+        if "agents" in found and "registry" in found:  # the real agents that Director names itself are not of this world
+            found["agents"] = [agent for agent in found["agents"] if not agent.get("outside")]
+        return found
 
     def added(self, ident):
         return next(row for row in self.agents("list")["added"] if row["id"] == ident)

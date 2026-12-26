@@ -99,7 +99,8 @@ Do this in order: after step 3, the commands of step 2 are gone.
 
 It removes the files it installed, the **New tab** entry and the shortcuts. **These stay:**
 
-- Your settings and backups, in `~/.config/herdr-app/data/director/`. Agents you added are there too, in `acp/bin/`, and can be large.
+- Your settings and backups, in `~/.config/herdr-app/data/director/`. Agents you added are there too, in `acp/bin/` and
+  `acp/npm/`, with the Node.js and mise that Director installed for them, in `runtimes/`. They can be large.
 - n8n and the secrets of your connections, if you skipped step 2. n8n keeps running, with its workflows.
 - Installed files that you edited.
 - A small cache, in `~/.cache/director/`.

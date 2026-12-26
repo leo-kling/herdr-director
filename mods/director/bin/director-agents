@@ -141,11 +141,16 @@ def ticket_api() -> SimpleNamespace:
     return SimpleNamespace(**runpy.run_path(str(Path(__file__).resolve().with_name("director-ticket"))))
 
 
-def module(name: str) -> SimpleNamespace:
+def beside(name: str) -> Path:
+    """A file of the mod."""
     path = Path(__file__).resolve().parents[1] / name
     if not path.is_file():  # this is the copy in ~/.local/bin
         path = ticket_api().data_dir().parents[1] / "mods/director" / name
-    return SimpleNamespace(**runpy.run_path(str(path)))
+    return path
+
+
+def module(name: str) -> SimpleNamespace:
+    return SimpleNamespace(**runpy.run_path(str(beside(name))))
 
 
 @lru_cache(maxsize=1)
@@ -307,6 +312,8 @@ def read_launch(kind: str, spec: object, version: str, loopback: bool) -> dict:
             found = pattern.fullmatch(package)
         if not found:
             raise ValueError("it does not name an exact package version")
+        if "sha512" in spec:  # written in agents-extra.json
+            launch["sha512"] = spec["sha512"]
         return {**launch, "package": package}
     cmd = spec.get("cmd")
     if not isinstance(cmd, str) or not cmd.isprintable() or not inner_path(cmd):
@@ -356,6 +363,9 @@ def ways(row: dict, loopback: bool) -> Iterator[tuple[dict | None, str]]:
 
 def best_way(row: dict, loopback: bool) -> tuple[dict | None, str]:
     """The launch to use here, or None and why."""
+    if row.get("program"):
+        own = own_launch(row, loopback)
+        return own, "" if own else f"{row['name']} is not on this computer. Install it from its own page, then look again."
     found = list(ways(row, loopback))
     usable = next((launch for launch, problem in found if launch and not problem), None)
     return usable, "" if usable else (found[0][1] if found else "It offers no way to start that Director knows.")
@@ -364,12 +374,16 @@ def best_way(row: dict, loopback: bool) -> tuple[dict | None, str]:
 def own_launch(row: dict, loopback: bool) -> dict | None:
     """The same agent already on this machine, with the registry's arguments. Only a guess from its name."""
     names, launch = [], None
+    if row.get("program"):
+        names, launch = [row["program"]["cmd"]], {"args": words(row["program"]["args"]), "env": {}}
     for way, _ in ways(row, loopback):
         if way:
             launch = launch or way
             names += [PurePosixPath(way["cmd"]).name] if way["kind"] == "binary" else \
                 [re.split(r"[@=\[]", way["package"].rsplit("/", 1)[-1])[0], row["id"]]
-    program = next(filter(None, map(shutil.which, names)), None)
+    # Installers put a program in ~/.local/bin, which is on the PATH only of terminals opened later.
+    places = os.pathsep.join([os.environ.get("PATH") or os.defpath, os.path.expanduser("~/.local/bin")]) if row.get("outside") else None
+    program = next(filter(None, (shutil.which(name, path=places) for name in names)), None)
     return {"kind": "local", "version": "", "command": os.path.abspath(program), "args": launch["args"],
             "env": launch["env"]} if program else None
 
@@ -472,6 +486,23 @@ def read_rows(body: object) -> dict[str, dict]:
     return rows
 
 
+def with_ours(listed: dict[str, dict]) -> dict[str, dict]:
+    """The registry's agents and those of agents-extra.json. `twin` is the registry's id of one of ours that it lists under another id."""
+    try:
+        body = json.loads(beside("agents-extra.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:  # an update of Director is being written
+        log.warning("agents-extra.json cannot be read: %s", exc)
+        return listed
+    sources = {r["repository"].lower().rstrip("/").removesuffix(".git"): r["id"] for r in listed.values() if r["repository"]}
+    rows, more = read_rows(body), {a["id"]: a for a in body["agents"]}
+    for key, row in rows.items():
+        program = more[key].get("program")
+        row.update(outside=True, requires=more[key].get("requires", ""), program=program, twin=sources.get(row["repository"].lower()))
+        if program:  # Director does not install it, so it names no version
+            row["version"] = ""
+    return {**listed, **{key: row for key, row in rows.items() if key not in listed}}
+
+
 # ---------------------------------------------------------------- downloads
 
 
@@ -561,7 +592,8 @@ def programs_of(launch: dict) -> list[str]:
 
 def known_packages(entry: dict, launch: dict) -> dict[str, str]:
     """The sha512 each package must have: written in Director, or seen before."""
-    known = {**(entry.get("checksums") or {}), **({launch["also"]["package"]: launch["also"]["sha512"]} if launch.get("also") else {})}
+    written = {part["package"]: part["sha512"] for part in (launch, launch.get("also") or {}) if part.get("sha512")}
+    known = {**(entry.get("checksums") or {}), **written}
     return {spec: known[spec] for spec in specs_of(launch) if spec in known}
 
 
@@ -718,7 +750,8 @@ class Store:
         try:
             copy = json.loads(self.text("registry.json", 8 * REGISTRY_BYTES) or "null")
             if copy and copy["url"] == self.url and isinstance(copy["etag"], str):
-                return {**copy, "rows": read_rows(copy["body"]), "age": time.time() - datetime.fromisoformat(
+                listed = read_rows(copy["body"])
+                return {**copy, "listed": listed, "rows": with_ours(listed), "age": time.time() - datetime.fromisoformat(
                     copy["fetched_at"].replace("Z", "+00:00")).timestamp()}
         except (ValueError, LookupError, TypeError, AttributeError, RecursionError) as exc:
             log.warning("the registry copy cannot be used: %s", exc)
@@ -742,7 +775,7 @@ class Store:
                 except (ValueError, RecursionError) as exc:
                     raise ValueError("the answer is not JSON") from exc
                 rows = read_rows(answer)
-                if copy and copy["rows"] and not copy["rows"].keys() & rows.keys():
+                if copy and copy["listed"] and not copy["listed"].keys() & rows.keys():
                     raise ValueError("the answer lists none of the known agents")
             text = json.dumps({"version": 1, "url": self.url, "etag": etag, "fetched_at": ticket_api().now(), "body": answer})
         except (OSError, ValueError, RecursionError) as exc:
@@ -1102,7 +1135,8 @@ def plan(store: Store, entry: dict, copy: dict | None) -> SimpleNamespace:
     hold = digest([waits, entry.get("content")]) if waits else None
     wanted = wanted if entry["source"] == "registry" and not waits else launch
     needs = ["node"] if any(x and x["kind"] == "npx" for x in (launch, wanted)) and not store.node() else []
-    return SimpleNamespace(launch=launch, wanted=wanted, waits=waits, needs=needs, until=until, due=due, state=state, problem=sentence(problem) if problem else None, hold=hold, latest=row["version"] if row else "",
+    return SimpleNamespace(launch=launch, wanted=wanted, waits=waits, needs=needs, until=until, due=due, state=state,
+                           problem=sentence(problem) if problem else None, hold=hold, latest=row["version"] if row else "",
                            name=row["name"] if row and entry["source"] != "custom" else entry["name"])
 
 
@@ -1114,7 +1148,8 @@ def added_row(store: Store, entry: dict, copy: dict | None) -> dict:
     return {"id": entry["id"], "engine": f"acp:{entry['id']}", "name": p.name, "source": entry["source"],
             "version": runs["version"] if runs else "", "latest": p.latest, "follow": entry.get("follow", True),
             "state": p.state, "problem": p.problem, "hold": p.hold, "needs": p.needs,
-            "waits_until": p.until and datetime.fromtimestamp(p.until, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "options": entry.get("options"), "added_at": entry.get("added_at")}
+            "waits_until": p.until and datetime.fromtimestamp(p.until, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "options": entry.get("options"), "added_at": entry.get("added_at")}
 
 
 def basic_engines(data: Path) -> set[str]:
@@ -1133,7 +1168,9 @@ def agent_row(store: Store, row: dict, added: set[str], basic: set[str]) -> dict
     launch, reason = best_way(row, store.loopback)
     own = own_launch(row, store.loopback)
     native = row["id"] in NATIVE
-    return {**{k: v for k, v in row.items() if k != "distribution"}, "launch": launch["kind"] if launch else "",
+    return {**{k: v for k, v in row.items() if k not in ("distribution", "program", "twin")},
+            "outside": row.get("outside", False), "requires": row.get("requires", ""),
+            "get": row["website"] if row.get("program") and not own else "", "launch": launch["kind"] if launch else "",
             "command": command_text(launch) if launch else "", "checksum": bool(launch and (launch.get("sha256") or launch["kind"] == "npx")),
             "available": bool(launch), "reason": "Director already runs it in its own terminal." if native else reason,
             "native": native, "local": own and own["command"], "added": row["id"] in added,
@@ -1151,11 +1188,23 @@ def listing(store: Store, args: argparse.Namespace) -> dict:
         with store.edit(quiet=True) as saved:
             for entry in saved["agents"]:
                 see(store, entry, copy)
-    added = {a["id"] for a in saved["agents"] if a["source"] != "custom"}
+    rows = copy["rows"] if copy else {}
+    added = added_ids(saved, rows)
+    hidden = doubles(rows, added)
     basic = basic_engines(store.data)
     return {"registry": {"url": store.url, "fetched_at": copy and copy["fetched_at"], "stale": store.stale(copy), "error": error},
-            "agents": [agent_row(store, r, added, basic) for r in copy["rows"].values() if r["id"] != LOCAL] if copy else [],
+            "agents": [agent_row(store, r, added, basic) for r in rows.values() if r["id"] not in {LOCAL, *hidden}],
             "added": [added_row(store, a, copy) for a in saved["agents"]], "revision": saved["revision"]}
+
+
+def added_ids(saved: dict, rows: dict[str, dict]) -> set[str]:
+    """The rows that the user has. hermes may be their own command, from before Director named it."""
+    return {a["id"] for a in saved["agents"] if a["source"] != "custom" or rows.get(a["id"], {}).get("outside")}
+
+
+def doubles(rows: dict[str, dict], added: set[str]) -> set[str]:
+    """Of two rows for the same agent, the one to hide: ours, unless the user has it."""
+    return {r["twin"] if r["id"] in added else r["id"] for r in rows.values() if r.get("twin")}
 
 
 def known_copy(store: Store, agent: str) -> dict:
@@ -1293,11 +1342,12 @@ def add(store: Store, args: argparse.Namespace) -> dict:
         launch, reason = best_way(row, store.loopback)
         if not launch and not args.local:
             raise CannotRun(reason)
-        trust(entry, launch)
-        if args.local:
-            use_local(store, entry, row)
-        elif any(a["id"] == entry["id"] for a in store.read()["agents"]):
+        added = added_ids(store.read(), copy["rows"])
+        if row["id"] in added or row["id"] in doubles(copy["rows"], added) and not row.get("outside"):
             raise Invalid(f"{entry['name']} is already added.")
+        trust(entry, launch)
+        if args.local or launch["kind"] == "local":
+            use_local(store, entry, row)
         elif args.install:
             provide(store, entry, launch, entry["name"], args)
         elif launch["kind"] == "npx" and not store.node():
@@ -1453,6 +1503,8 @@ def change(store: Store, args: argparse.Namespace) -> dict:
             if args.source and args.source != entry["source"]:
                 if entry["source"] == "custom" or not row:
                     raise Invalid("Only an agent the registry lists can change its source.")
+                if args.source == "registry" and row.get("program"):
+                    raise Invalid(f"Director does not install {row['name']}. It uses the one on this computer.")
                 entry.pop("failed", None)
                 if args.source == "local":
                     use_local(store, entry, row)

@@ -107,6 +107,7 @@ class Agents:
         shutil.copytree(BIN, self.tools, ignore=shutil.ignore_patterns("__pycache__"))
         for name in ("net.py", "packages.py", "runtimes.py", "runtimes.json"):
             shutil.copy(BIN.parent / name, tmp)
+        self.outside()
         self.path.mkdir()
         self.web = Web()
         self.entries = {}
@@ -137,6 +138,10 @@ class Agents:
         if agent:
             self.entry(agent, spec.rpartition("@")[2], {"npx": {"package": spec, "args": ["--acp"]}})
         return spec
+
+    def outside(self, *rows):
+        """The agents that Director names itself: none, unless the test says so."""
+        (self.tools.parent / "agents-extra.json").write_text(json.dumps({"version": "1.0.0", "agents": rows}))
 
     def installs(self, agent="orca"):
         return sorted(p.name.rpartition("-")[0] for p in (self.data / "acp/npm" / agent).glob("[0-9]*"))
@@ -349,7 +354,7 @@ def test_one_bad_entry_never_hides_the_others(agents):
     assert strange == {"id": "odd", "name": "Odd[31mName", "description": "", "version": "2", "website": "", "repository": "",
                        "license": "", "authors": [], "launch": "", "command": "", "checksum": False, "available": False,
                        "reason": "It offers no way to start that Director knows.", "native": False, "local": None, "added": False,
-                       "engines": []}
+                       "engines": [], "outside": False, "requires": "", "get": ""}
 
 
 def offered(kind, spec, version="1.0.0"):
@@ -1488,3 +1493,160 @@ def test_a_damaged_file_of_proposals_never_stops_an_add(agents, lead):
         lead.file.write_text(text)
         agents("add", "demo")
         agents("rm", "demo")
+
+
+# ---------------------------------------------------------------- agents outside the registry
+
+EXTRA = json.loads((BIN.parent / "agents-extra.json").read_text())
+
+
+def extra(agent, **more):
+    return {**next(a for a in EXTRA["agents"] if a["id"] == agent), **more}
+
+
+def listed(agents, agent):
+    return next((a for a in agents("list")["agents"] if a["id"] == agent), None)
+
+
+def test_the_agents_that_director_names_itself_can_all_be_used():
+    rows = API.read_rows(EXTRA)
+    assert list(rows) == [a["id"] for a in EXTRA["agents"]] == ["crush", "hermes", "omp", "openclaw"]
+    for item in EXTRA["agents"]:
+        assert item["website"].startswith("https://") and item["repository"].startswith("https://github.com/") and item["description"]
+        offers = item["distribution"]
+        assert bool(offers) != bool(item.get("program")), "Director installs it, or looks for it"
+        for spec in offers.get("binary", {}).values():
+            assert API.read_launch("binary", spec, item["version"], False)["sha256"] and item["version"] in spec["archive"]
+        if "npx" in offers:
+            launch = API.read_launch("npx", offers["npx"], item["version"], False)
+            assert launch["package"].endswith("@" + item["version"]) and launch["sha512"].startswith("sha512-")
+        if "binary" in offers:
+            assert {"darwin-aarch64", "darwin-x86_64", "linux-aarch64", "linux-x86_64"} <= set(offers["binary"])
+
+
+def test_hermes_is_found_or_its_page_opens(agents):
+    agents.publish()
+    agents.outside(extra("hermes"))
+    agents("list", "--refresh")
+    assert [listed(agents, "demo")[k] for k in ("outside", "requires", "get")] == [False, "", ""]
+    row = listed(agents, "hermes")
+    said = "Hermes is not on this computer. Install it from its own page, then look again."
+    assert (row["available"], row["reason"], row["launch"], row["local"], row["version"]) == (False, said, "", None, "")
+    assert row["outside"] and row["get"] == row["website"] and row["get"].startswith("https://hermesagent.com/") and not {"program", "twin", "distribution"} & row.keys()
+    for command in (("plan",), ("add",), ("add", "--install", "0" * 12)):
+        assert agents(*command[:1], "hermes", *command[1:], code=5) == f"director-agents: {said}\n"
+    # Its installer puts it in ~/.local/bin, which is not on the PATH of the programs already open.
+    home = agents.app / ".local/bin"
+    home.mkdir(parents=True)
+    program = home / "hermes"
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
+    row = listed(agents, "hermes")
+    assert (row["available"], row["reason"], row["launch"], row["local"]) == (True, "", "local", str(program)) and row["command"] == f"{program} acp"
+    assert row["get"] == "" and agents("plan", "hermes")["items"] == []
+    added = agents("add", "hermes")  # one click: no --local, no command to type
+    assert (added["source"], added["state"], added["engine"]) == ("local", "new", "acp:hermes")
+    assert agents("resolve", "hermes")["argv"] == [str(program), "acp"] and agents.works("hermes")["state"] == "ready"
+    assert listed(agents, "hermes")["added"] and "already added" in agents("add", "hermes", code=2)
+    assert agents("set", "hermes", "--source", "registry", code=2) == "director-agents: Director does not install Hermes. It uses the one on this computer.\n"
+    program.unlink()
+    assert agents.state("hermes")["problem"] == "Its program is no longer on this machine."
+
+
+def test_the_command_the_user_typed_for_hermes_counts_as_added(agents):
+    agents.publish()
+    agents("list", "--refresh")
+    program = agents.program("hermes")
+    agents("add", "--custom", "Hermes", "--", program, "acp")
+    agents.outside(extra("hermes"))
+    assert listed(agents, "hermes")["added"] and "already added" in agents("add", "hermes", code=2)
+    assert agents("resolve", "hermes")["argv"] == [program, "acp"]
+
+
+def test_openclaw_says_what_it_needs_before_the_install(agents):
+    npm.put(agents.data, agents.npm)
+    agents.publish()
+    real = extra("openclaw")
+    spec = real["distribution"]["npx"]
+    agents.package(spec["package"], "")
+    agents.outside(real)
+    agents("list", "--refresh")
+    row, plan = listed(agents, "openclaw"), agents("plan", "openclaw")
+    assert "Gateway" in row["requires"] and row["get"] == ""
+    assert (row["launch"], row["available"], row["checksum"]) == ("npx", True, True)
+    assert [(i["name"], i["version"], i["source"]) for i in plan["items"]] == [("agent", real["version"], "npm")]
+    # The stand-in is not the package that Director names.
+    assert "changed" in agents("add", "openclaw", "--install", plan["hash"], code=4)
+    assert agents("list")["added"] == [] and agents.installs("openclaw") == []
+    body = (agents.npm / (spec["package"].replace("/", "_") + ".json")).read_bytes()
+    import base64  # pylint: disable=import-outside-toplevel
+    spec["sha512"] = "sha512-" + base64.b64encode(hashlib.sha512(body).digest()).decode()
+    agents.outside(real)
+    agents("add", "openclaw", "--install", agents("plan", "openclaw")["hash"])
+    assert agents.installs("openclaw") == [real["version"]] and agents("resolve", "openclaw")["argv"][-1] == "acp"
+    # The user's own is offered too, for who has set it up already.
+    assert listed(agents, "openclaw")["local"] is None
+    own = agents.program("openclaw")
+    assert listed(agents, "openclaw")["local"] == own
+
+
+def ours(agents, version="1.2.1", body=None, **more):
+    """Crush as Director names it, from the loopback server."""
+    body = body or tar({f"crush_{version}/crush": AGENT + version.encode()})
+    agents.web.pages[f"/crush-{version}.tar.gz"] = body
+    spec = {"archive": f"{agents.web.url}/crush-{version}.tar.gz", "cmd": f"./crush_{version}/crush", "args": ["acp"], "sha256": hashlib.sha256(body).hexdigest()}
+    return extra("crush", version=version, distribution={"binary": {HERE: spec}}, **more)
+
+
+def test_an_agent_that_director_names_is_downloaded_and_updated_like_the_others(agents):
+    agents.publish()
+    agents.outside(ours(agents))
+    agents("list", "--refresh")
+    plan = agents("plan", "crush")
+    assert [(i["name"], i["title"], i["version"]) for i in plan["items"]] == [("agent", "Crush", "1.2.1")]
+    agents("add", "crush", "--install", plan["hash"])
+    out = agents("resolve", "crush")
+    assert out["argv"][1:] == ["acp"] and Path(out["argv"][0]).read_bytes() == AGENT + b"1.2.1"
+    agents.works("crush")
+    agents.env["DIRECTOR_ACP_WAIT"] = ""
+    agents.outside(ours(agents, "1.3.0"))  # with an update of Director
+    assert agents.next("crush")["version"] == "1.2.1" and agents.state("crush")["waits_until"]
+    age(agents, 25, "crush")
+    assert agents.next("crush")["version"] == "1.3.0"
+
+
+def test_when_the_registry_lists_the_same_agent_it_wins(agents):
+    agents.publish()
+    mine = ours(agents)
+    agents.outside(mine)
+    agents("list", "--refresh")
+    agents("add", "crush")
+    agents.works("crush")
+    agents.entry("crush", "1.4.0", ours(agents, "1.4.0")["distribution"])
+    agents("list", "--refresh")
+    rows = [a for a in agents("list")["agents"] if a["id"] == "crush"]
+    assert [(r["version"], r["outside"], r["added"]) for r in rows] == [("1.4.0", False, True)]
+    assert agents.next("crush")["version"] == "1.4.0"  # the same publisher: nothing to review
+
+
+def test_the_same_agent_under_another_id_is_not_offered_twice(agents):
+    agents.publish()
+    mine = ours(agents)
+    agents.outside(mine)
+    agents("list", "--refresh")
+    agents("add", "crush")
+    agents.entry("charm-crush", "1.4.0", ours(agents, "1.4.0")["distribution"], repository=mine["repository"] + ".git")
+    agents("list", "--refresh")
+    assert {a["id"]: a["added"] for a in agents("list")["agents"]} == {"demo": False, "crush": True}
+    assert "already added" in agents("add", "charm-crush", code=2)
+    assert agents.next("crush")["version"] == "1.2.1"  # the one the user has goes on
+    agents("rm", "crush")
+    assert [a["id"] for a in agents("list")["agents"]] == ["demo", "charm-crush"]
+    assert agents("add", "charm-crush")["version"] == "1.4.0"
+
+
+def test_the_list_works_without_the_file_of_director(agents):
+    agents.publish()
+    (agents.tools.parent / "agents-extra.json").unlink()
+    assert [a["id"] for a in agents("list", "--refresh")["agents"]] == ["demo"]
+    assert agents("add", "demo")["state"] == "new"

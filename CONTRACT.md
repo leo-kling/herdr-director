@@ -362,13 +362,24 @@ Besides Claude Code, Codex and Antigravity in their own terminals, a dev can run
 a Herdr terminal with the same labels, states, exit codes, notes, pauses, slots and logs. It can
 also lead: see [who can lead](#who-can-lead).
 
-**Nothing about an agent is written in Director.** Names, versions and launch commands come from the public ACP registry. Models,
+**Nothing about an agent of the registry is written in Director.** Names, versions and launch commands come from the public ACP registry. Models,
 efforts, modes and sign-in come from the agent. A new agent, a new version, a new launch command or a new model therefore
 reaches users without a Director update. Only a new major version of the protocol itself needs one.
 
 What agents need to run is the exception. Director names one exact version of Node.js, of mise and of llama.cpp, with their checksums, in
 `mods/director/runtimes.json`, and of the two programs that an agent calls by name without the registry saying so, in `director-agents`: `pi` for `pi-acp`
 and `amp` for `amp-acp`. They change with Director's own versions.
+
+**A few agents that the registry does not list** are in `mods/director/agents-extra.json`: Crush, Hermes, oh-my-pi and OpenClaw. The file has the
+registry's format, with exact versions and the checksum of each download (`sha512` for an npm package), and two more keys:
+
+- `requires`: one sentence on what must be there first and that Director does not install, such as OpenClaw's Gateway.
+- `program`: `{cmd, args}`, the program to look for, when Director installs nothing (`distribution` is empty). It is looked for on the `PATH` and in `~/.local/bin`,
+  where installers put it. Director never runs an install script: when the program is missing, the page opens the agent's own `website`.
+
+They follow the same rules as the others: 24 hours, checksums, private folder, rollback. Their versions change with Director's. **When the registry lists the
+same agent, it wins:** its entry replaces ours when the id is the same. Under another id, with the same `repository`, only the registry's is
+listed. The user who has ours sees and keeps ours.
 
 Each part has one owner:
 
@@ -496,8 +507,8 @@ the exact command. Director installs nothing before that.
 `add`, `set`, `accept`, `retry`, `check` and `report` return the added row with `revision`, `rm` returns `{id, revision}`. The revision moves on the
 user's changes only, so a dev that starts never makes a save in Settings fail.
 
-An `agents` row: `{id, name, description, version, website, repository, license, authors, launch: "binary"\|"npx"\|"uvx"\|"", command, checksum: bool,
-available: bool, reason, native: bool, local: null\|"<path>", added: bool, engines: [...]}`. `command` is the text shown before Add, for an npm
+An `agents` row: `{id, name, description, version, website, repository, license, authors, launch: "binary"\|"npx"\|"uvx"\|"local"\|"", command, checksum: bool,
+available: bool, reason, native: bool, local: null\|"<path>", added: bool, engines: [...], outside: bool, requires, get}`. `command` is the text shown before Add, for an npm
 agent `node @acme/orca@1.0.0 --acp  (from npm)`. `checksum` says whether its content is checked: always for npm. `local` is a program with the same
 name found on this machine. It is only a suggestion until `check` succeeds. `engines` lists the basic engines of the same product: the keys
 of Herdr's catalog or of `config.json` equal to the id or to one of its words (`pi` for `pi-acp`). Settings and `director-dev` use it to name the
@@ -513,6 +524,11 @@ the reason as plain text, with **See it** (`openSettings("agents", null, id)`, t
 - A project has one proposal: a new one replaces it. It ends when the agent is added, after **No thanks**, or after a day.
 - **No thanks** counts for every project, until the user adds that agent. Until then `propose` exits 4 and says so.
 - The id `local` is reserved for the first page of the local model, to be opened in the same way. For now it exits 3.
+
+`outside` is true for an agent of `agents-extra.json`, and `requires` its sentence, else "". Show it before Add. An agent that Director does not
+install has no `version`. When it is found here, `launch` is `local`, a plain `add ID` uses it and `plan ID` has no items. When it is not,
+`available` is false, `get` is the address of the page to install it from, and `reason` says so. `get` is "" in every other case. Each `list`
+looks for the program again.
 
 `fetch ID` is the download process that `resolve` starts, not a command for people.
 
