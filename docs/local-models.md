@@ -58,5 +58,6 @@ On the same page, open **I already have a model**:
 | **It did not pass the small task** | Close some apps and press **Try again**, or choose another model |
 | **Ollama gives this model 4,096 tokens** | In Ollama's settings, raise the context length to 32,768 or more, then choose the model again |
 | **The local model stopped** | Read the reason under it, then press **Start again** |
+| **The local model stopped answering** (in the dev's tab) | Send the dev a message, such as "Go on". The model starts again and the conversation is kept |
 
 Next: [Workflows](workflows.md), for work that starts by itself.

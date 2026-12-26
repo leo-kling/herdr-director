@@ -46,8 +46,9 @@ def said(data: Path) -> str:
     """The last line of the log that says something is wrong, for the user. The rest of what llama-server writes says nothing."""
     try:
         with open(local.home(data) / "server.log", "rb") as log:
-            log.seek(max(0, log.seek(0, os.SEEK_END) - 20_000))
-            lines = log.read().decode("utf-8", errors="replace").splitlines()
+            start = max(0, log.seek(0, os.SEEK_END) - 20_000)
+            log.seek(start)
+            lines = log.read().decode("utf-8", errors="replace").splitlines()[1 if start else 0:]  # the first one may be cut
     except OSError:
         return ""
     wrong = [line for line in lines if line.strip() and re.match(r"[\d.]+ E |(?![\d.]+ [A-Z] )", line)]

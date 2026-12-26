@@ -63,6 +63,8 @@ JUNK_LINES = 200  # output that is not the protocol, before an agent is given up
 FORM_FIELDS = 40
 REFUSED = re.compile(r"(?i)ECONNREFUSED|connection refused|connect call failed")
 HERE = re.compile(r"(?<![\w.:])(?:127\.0\.0\.1|localhost|\[?::1\]?)(?::\d+)?")
+LOST = re.compile(r"(?i)ECONN|unable to connect|connection (?:lost|refused|error)")  # no network here: the model's server ended
+GONE = "The local model stopped answering. The work so far is kept. Send a message to go on: Director starts the model again first."
 LOCAL = "local-model"  # the agent that uses the model on this computer. Small models can go in circles: its turns have limits
 TURN_S = 1800
 SAME_TIMES = 5  # the same action, with the same input, in a row
@@ -1366,8 +1368,9 @@ class Terminal(Runner):
         else:
             self.fault = reason != "sign_in"
             self.unsure = self.id == LOCAL
+            error = GONE if self.unsure and LOST.search(message) else f"It stopped with an error: {hide(message)}"
             self.end_turn({"limit": "It stopped before the end: it reached one of its limits.", "sign_in": "It needs you to sign in again.",
-                           "refused": "It refused to continue."}.get(reason, f"It stopped with an error: {hide(message)}"), RED)
+                           "refused": "It refused to continue."}.get(reason, error), RED)
             if reason == "sign_in":
                 if giving:  # refused, so the conversation does not have it
                     self.unsent, self.first = True, False

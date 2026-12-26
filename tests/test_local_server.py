@@ -254,6 +254,16 @@ def test_a_pid_used_again_is_never_stopped(box, person):
     assert box.state() == "ready" and local.started(person["pid"])
 
 
+def test_a_line_of_the_log_that_is_cut_is_not_shown(box):
+    box.ensure()
+    line = "10.25.156.079 W slot create_check: id  0 | task 4740 | erasing old context checkpoint (pos_min = 14833, size = 50.251 MiB)\n"
+    with open(box.data / "local/server.log", "a", encoding="utf-8") as log:
+        log.write(line * 400)
+    os.kill(box.note()["server"]["pid"], signal.SIGKILL)
+    wait(lambda: box.state() == "failed")
+    assert box.note()["problem"] == "The local model stopped."
+
+
 def test_a_killed_watcher_leaves_a_server_that_is_still_known(box, person):
     box.ensure(person)
     before = box.note()

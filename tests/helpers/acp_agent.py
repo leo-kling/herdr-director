@@ -178,6 +178,9 @@ def turn(text):  # returns the stop reason, or None to give no answer
     elif word == "error":
         send(id=current, error={"code": -32603, "message": "Internal error", "data": {"details": "quota used up"}})
         return None
+    elif word == "lost":  # as OpenCode 2.6.7 says it when llama-server is killed
+        send(id=current, error={"code": -32603, "message": "Internal error", "data": {"details": "ECONNREFUSED: Unable to connect. Is the computer able to access the url?"}})
+        return None
     elif word == "expired":
         send(id=current, error={"code": -32000, "message": "Authentication required"})
         return None

@@ -219,6 +219,19 @@ def test_an_agent_that_changes_its_model_is_stopped(local):
         assert not alive(str(local.tmp / "app/data"))
 
 
+def test_a_model_that_ends_during_the_work_is_said_plainly_and_starts_again(local):
+    local.add("load")
+    with local.run() as dev:
+        dev.state("idle")
+        dev.turn("lost")
+        dev.state("error")
+        dev.see("The local model stopped answering. The work so far is kept. Send a message to go on")
+        assert "ECONN" not in dev.vt.text() and len(local.ensured()) == 1
+        dev.turn("model")
+        dev.see("from this computer")
+        assert len(local.ensured()) == 2
+
+
 @pytest.mark.parametrize("circle, why", [
     ("repeat 5 git push", "Stopped: it did the same thing 5 times in a row (git push)."),
     ("repeat 12 git config,git push", "Stopped: it kept doing the same few things (git config, git push)."),
