@@ -349,7 +349,10 @@ class World:
 
     def bridge(self):
         assert self.run("bridge", "--ensure")["running"]
-        self.pids += self.bridges()
+        # Not one just killed, nor a command that a bridge starts: for an instant it has the bridge's own command line.
+        found = [pid for pid in self.bridges() if pid not in self.pids]
+        parents = subprocess.run(["ps", "-o", "pid=,ppid=", "-p", ",".join(map(str, found or [0]))], capture_output=True, text=True, check=False).stdout.split()
+        self.pids += [int(pid) for pid, parent in zip(parents[::2], parents[1::2]) if int(parent) not in {*found, *self.pids}]
         return self.pids[-1]
 
     def bridges(self):
