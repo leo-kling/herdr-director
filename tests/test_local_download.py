@@ -70,6 +70,7 @@ class Web:
                 self.hold.wait(20)
                 for at in range(half, len(body), 1000):
                     request.wfile.write(body[at:at + 1000])
+                    self.gone.wait(.01)  # not all at once: it would fit in the system's buffers before the client can close
         except OSError:
             self.gone.set()
 
