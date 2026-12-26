@@ -199,3 +199,5 @@ Each push to `main` makes a release. The [Release workflow](.github/workflows/re
 
 - After a push to `main`, wait for the workflow, then run `git pull` to get the release commit.
 - For a larger step, write the new number in `VERSION` yourself, such as `0.2.0`. The workflow keeps it.
+- Before a release, `scripts/pinned` lists the programs whose exact version is in Director, such as Node.js and Crush, and says which ones are old.
+  `scripts/pinned update NAME` writes the newest version that is at least 3 days old, with its checksums.

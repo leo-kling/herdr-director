@@ -8,6 +8,7 @@ description: Use when the user asks to publish, release or push a version of Dir
 Only when the user asked for it: a push to `main` is a release that people install. [Versioning in CONTRIBUTING.md](../../../CONTRIBUTING.md#versioning) has the rules.
 
 1. Run `mise run ready` and read `git log origin/main..HEAD`. Each subject becomes a line of the changelog: it must make sense to a user.
+   Run `scripts/pinned` too: if something is old, tell the user, and `scripts/pinned update NAME` takes the new version once they agree.
 2. **Many commits?** Write the section yourself instead of one line for each. Put the new number in `VERSION`, and in `CHANGELOG.md`, under the introduction,
    add `## [X.Y.Z] - YYYY-MM-DD` with bullets grouped by what the user gets. The workflow keeps a section that is already there.
 3. Push. The hook runs the last checks. Never use `--no-verify`.

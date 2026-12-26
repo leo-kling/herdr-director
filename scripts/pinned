@@ -1,0 +1,401 @@
+#!/usr/bin/env python3
+"""The versions of other programs that Director pins: which ones are old, and the next one with its checksums.
+
+  scripts/pinned                        one line for each, with the newest version and its age. Changes nothing
+  scripts/pinned update NAME [VERSION]  write a newer version. Without VERSION, the newest one that is at least 3 days old
+
+Exit 0 all fresh, or written. 1 something is old. 2 wrong usage. 3 a source could not be asked, or a download is not what it says.
+Only nodejs.org, the GitHub releases of the repositories already named, npm's registry and, for the models, Hugging Face are asked.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import re
+import runpy
+import subprocess
+import sys
+import tarfile
+import time
+from typing import NamedTuple
+import urllib.error
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNTIMES, EXTRA, AGENTS, MODELS = (f"mods/director/{name}" for name in ("runtimes.json", "agents-extra.json", "bin/director-agents", "local-models.json"))
+DAY = 86400
+WAIT = 3 * DAY  # most bad releases are withdrawn by then
+VERSION = re.compile(r"b?\d+(\.\d+)*(-g[0-9a-f]{6,})?")  # 24.24.0, b13710 or 0.0.1798185640-g7ad30a, never a beta
+NODE_BUILDS = {"macos-arm64": "osx-arm64-tar", "macos-x64": "osx-x64-tar"}  # the others have our own names
+
+
+class Problem(Exception):
+    """A source that does not answer, or answers something else (exit 3)."""
+
+
+class Usage(Exception):
+    """Exit 2."""
+
+
+class Release(NamedTuple):
+    version: str
+    at: float  # when it was complete
+    facts: dict  # what the source says of its files: {file name: sha256}, or npm's rows by package
+
+
+class Pin(NamedTuple):
+    name: str
+    ours: str
+    where: str
+    source: tuple  # a function and its arguments: the releases
+    builds: dict = {}  # {platform: {url, inside}}, inside being the program's path in the archive
+
+
+# ---------------------------------------------------------------- the sources
+
+
+class HttpsOnly(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        if not newurl.startswith("https://"):
+            raise Problem(f"{req.full_url} leads to an address without HTTPS")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def open_url(url):
+    https = runpy.run_path(str(ROOT / "mods/director/net.py"))["HTTPS"]
+    return urllib.request.build_opener(HttpsOnly(), https()).open(urllib.request.Request(url, headers={"User-Agent": "Director"}), timeout=30)
+
+
+def ask(url):
+    """The answer in bytes. Every failure is a Problem with one sentence."""
+    host = url.split("/")[2]
+    try:
+        with open_url(url) as answer:
+            return answer.read()
+    except urllib.error.HTTPError as exc:
+        if host == "api.github.com" and exc.code in (403, 429):
+            raise Problem("GitHub answers 60 requests an hour for one address. Try again later") from exc
+        raise Problem(f"{host} answered {exc.code} for {url}") from exc
+    except (OSError, ValueError) as exc:
+        raise Problem(f"{host} could not be read: {getattr(exc, 'reason', None) or exc}") from exc
+
+
+def when(text):
+    return datetime.fromisoformat((text if "T" in text else text + "T00:00:00Z").replace("Z", "+00:00")).timestamp()
+
+
+def order(version):
+    return [int(n) for n in re.findall(r"\d+", version.split("-")[0])]
+
+
+def github(repo, tag, ours, names, page=30):
+    """The releases that have every file we need. tag is ours, names are our files."""
+    before, found = tag[:tag.index(ours)], []
+    rows = json.loads(ask(f"https://api.github.com/repos/{repo}/releases?per_page={page}"))
+    if any(not r["prerelease"] for r in rows):  # llama.cpp marks every build as a prerelease
+        rows = [r for r in rows if not r["prerelease"]]
+    for row in rows:
+        version, files = row["tag_name"][len(before):], {a["name"]: a for a in row["assets"]}
+        needed = [name.replace(ours, version) for name in names]
+        if row["tag_name"].startswith(before) and VERSION.fullmatch(version) and not row["draft"] and files.keys() >= set(needed):
+            at = max([row["published_at"], *(files[n]["updated_at"] for n in needed)])  # a file can be replaced later
+            found.append(Release(version, when(at), {n: (files[n].get("digest") or "").partition("sha256:")[2] for n in needed}))
+    return found
+
+
+def nodejs(platforms):
+    """The versions of nodejs.org that have every build we need. Those for musl come later, from its unofficial builds."""
+    folders = {"https://nodejs.org/dist/": [], "https://unofficial-builds.nodejs.org/download/release/": []}
+    for platform, build in platforms.items():
+        next(names for folder, names in folders.items() if build["url"].startswith(folder)).append(NODE_BUILDS.get(platform, platform))
+    lists = [{r["version"][1:]: r["date"] for r in json.loads(ask(folder + "index.json")) if set(names) <= set(r["files"])}
+             for folder, names in folders.items()]
+    return [Release(v, when(max(dates[v] for dates in lists)), {}) for v in lists[0] if VERSION.fullmatch(v) and all(v in dates for dates in lists)]
+
+
+def npm(*names):
+    """The versions that all these packages have, up to the one npm calls latest, without those their publisher deprecated."""
+    with ThreadPoolExecutor(len(names)) as pool:
+        docs = dict(zip(names, pool.map(lambda name: json.loads(ask("https://registry.npmjs.org/" + name.replace("/", "%2f"))), names)))
+    good = [{v for v, row in d["versions"].items() if VERSION.fullmatch(v) and not row.get("deprecated") and order(v) <= order(d["dist-tags"]["latest"])}
+            for d in docs.values()]
+    return [Release(v, max(when(d["time"][v]) for d in docs.values()), {name: d["versions"][v] for name, d in docs.items()})
+            for v in set.intersection(*good)]
+
+
+def model(row):
+    """One release: what the repository holds now. Its version is ours while our files are the same."""
+    now = json.loads(ask(f"https://huggingface.co/api/models/{row['repo']}?blobs=true"))
+    files = {f["rfilename"]: (f.get("lfs") or {}).get("sha256") for f in now["siblings"]}
+    same = all(files.get(f["name"]) == f["sha256"] for f in row["files"])
+    return [Release(row["revision"][:10] if same else now["sha"][:10], when(now["lastModified"]), {})]
+
+
+# ---------------------------------------------------------------- what is pinned
+
+
+def read(name):
+    return json.loads((ROOT / name).read_text(encoding="utf-8"))
+
+
+def file_of(url):
+    return url.rsplit("/", 1)[1]
+
+
+def on_github(name, ours, where, builds, page=30):
+    """A pin whose source is in the address of its files."""
+    parts = next(iter(builds.values()))["url"].split("/")
+    return Pin(name, ours, where, (github, "/".join(parts[3:5]), parts[7], ours, [file_of(b["url"]) for b in builds.values()], page), builds)
+
+
+def pins():
+    """Everything Director pins, from the files themselves."""
+    found = []
+    for name, row in read(RUNTIMES).items():
+        program = row["program"]
+        builds = {p: {"url": b["url"], "inside": program if isinstance(program, str) else program[p]} for p, b in row["platforms"].items()}
+        found.append(Pin(name, row["version"], RUNTIMES, (nodejs, builds), builds) if name == "node" else
+                     on_github(name, row["version"], RUNTIMES, builds, 100 if name == "llama.cpp" else 30))  # it has several builds a day
+    for row in read(EXTRA)["agents"]:
+        offers = row["distribution"]
+        if "npx" in offers:
+            found.append(Pin(row["id"], row["version"], EXTRA, (npm, offers["npx"]["package"].rpartition("@")[0])))
+        elif "binary" in offers:
+            found.append(on_github(row["id"], row["version"], EXTRA, {p: {"url": b["archive"], "inside": b["cmd"]} for p, b in offers["binary"].items()}))
+        else:
+            found.append(Pin(row["id"], row["version"], EXTRA, (github, row["repository"].split("github.com/")[1], "v" + row["version"], row["version"], [])))
+    companions = runpy.run_path(str(ROOT / AGENTS))["COMPANIONS"]
+    pi = companions["pi-acp"]["npx"]
+    amp = {target: {"url": b["archive"], "inside": b["cmd"]} for target, b in companions["amp-acp"].items()}
+    found.append(Pin("pi", pi["version"], AGENTS, (npm, pi["package"].rpartition("@")[0])))
+    found.append(Pin("amp", next(iter(companions["amp-acp"].values()))["version"], AGENTS, (npm, *(package_of(b["url"]) for b in amp.values())), amp))
+    return found + [Pin(row["id"], row["revision"][:10], MODELS, (model, row)) for row in read(MODELS)["models"]]
+
+
+def package_of(url):
+    return url.split("registry.npmjs.org/")[1].split("/-/")[0]
+
+
+def by_hand(pin):
+    """Hermes is the version we tried, and a model is chosen again: neither is only a number to raise."""
+    return pin.where == MODELS or pin.where == EXTRA and not pin.builds and pin.source[0] is github
+
+
+def releases(pin):
+    """Newest first. Node.js stays on its major version."""
+    work, *args = pin.source
+    try:
+        found = sorted(work(*args), key=lambda r: order(r.version), reverse=pin.where != MODELS)
+    except (LookupError, TypeError, AttributeError, ValueError) as exc:
+        raise Problem(f"its source answered something else than expected ({type(exc).__name__}: {exc})") from exc
+    if not found:
+        raise Problem("its source names no version that has every file")
+    return found
+
+
+def newer(pin, found):
+    """The releases after ours that update may take without being told."""
+    if pin.where == MODELS:
+        return [r for r in found if r.version != pin.ours]
+    return [r for r in found if order(r.version) > order(pin.ours) and (pin.name != "node" or order(r.version)[0] == order(pin.ours)[0])]
+
+
+# ---------------------------------------------------------------- the table
+
+
+def table():
+    everything, rows, problems, old = pins(), [("NAME", "OURS", "NEWEST", "AGE", "UPDATE TO", "WHERE")], [], False
+
+    def look(pin):
+        try:
+            return releases(pin)
+        except Problem as exc:
+            return exc
+    with ThreadPoolExecutor(len(everything)) as pool:
+        for pin, found in zip(everything, pool.map(look, everything)):
+            if isinstance(found, Problem):
+                problems.append(f"{pin.name}: {found}.")
+                rows.append((pin.name, pin.ours, "?", "", "", pin.where))
+                continue
+            after = newer(pin, found)
+            ripe = [r for r in after if time.time() - r.at >= WAIT]
+            newest = after[0] if after else next((r for r in found if r.version == pin.ours), None)
+            old = old or bool(ripe)
+            rows.append((pin.name, pin.ours, newest.version if newest else pin.ours, f"{(time.time() - newest.at) / DAY:.0f} d" if newest else "",
+                         "" if not after else "too young" if not ripe else "by hand" if by_hand(pin) else ripe[0].version, pin.where))
+    widths = [max(len(row[i]) for row in rows) for i in range(5)]
+    for row in rows:
+        print("  ".join([*(cell.ljust(width) for cell, width in zip(row, widths)), row[5]]))
+    for problem in problems:
+        print(f"pinned: {problem}", file=sys.stderr)
+    return 3 if problems else int(old)
+
+
+# ---------------------------------------------------------------- update
+
+
+class Reader:
+    """What a download holds, computed while it is read. Nothing is kept."""
+
+    def __init__(self, answer):
+        self.answer, self.size, self.sha256, self.sha512 = answer, 0, hashlib.sha256(), hashlib.sha512()
+
+    def read(self, size=1 << 20):
+        data = self.answer.read(size)
+        self.size += len(data)
+        self.sha256.update(data)
+        self.sha512.update(data)
+        return data
+
+
+def measure(url, inside):
+    """Download a file: its checksums, its size, and its size on disk in blocks of 4 KB. The program must be in it."""
+    try:
+        with open_url(url) as answer:
+            reader, disk = Reader(answer), 0
+            if re.search(r"\.(tar\.\w+|tgz)$", url):
+                files = {}
+                with tarfile.open(fileobj=reader, mode="r|*") as packed:
+                    for item in packed:
+                        if item.isfile():
+                            files[PurePosixPath(item.name)] = item.size
+                disk = sum(-(-size // 4096) * 4096 for size in files.values())
+                # mise takes the first folder of an archive away, so runtimes.json may name the program without it.
+                if not {PurePosixPath(inside)} & {path for name in files for path in (name, PurePosixPath(*name.parts[1:]))}:
+                    raise Problem(f"{file_of(url)} does not hold {inside}")
+            while reader.read():
+                pass
+            length = answer.headers.get("Content-Length")
+    except urllib.error.HTTPError as exc:
+        raise Problem(f"{url} answered {exc.code}") from exc
+    except (OSError, tarfile.TarError) as exc:
+        raise Problem(f"{file_of(url)} could not be downloaded: {exc}") from exc
+    if length and int(length) != reader.size:
+        raise Problem(f"{file_of(url)} was cut")
+    return {"sha256": reader.sha256.hexdigest(), "sha512": "sha512-" + base64.b64encode(reader.sha512.digest()).decode(), "download": reader.size, "disk": disk}
+
+
+def published(pin, release, url):
+    """The sha256 that the publisher gives for this file, and npm's sha512."""
+    if pin.name == "node":
+        folder, name = url.rsplit("/", 1)
+        lines = [line.split() for line in ask(folder + "/SHASUMS256.txt").decode().splitlines()]
+        return next((line[0] for line in lines if line[1:] == [name]), ""), ""
+    if pin.source[0] is npm:
+        return "", release.facts[package_of(url)]["dist"]["integrity"]
+    return release.facts[file_of(url)], ""
+
+
+def new_build(pin, release, platform):
+    """The new address, checksum and sizes of one build, with a line that says where the checksum comes from."""
+    build = {key: text.replace(pin.ours, release.version) for key, text in pin.builds[platform].items()}
+    sha256, sha512 = published(pin, release, build["url"])
+    if sha256 and not re.search(r"\.(tar\.\w+|tgz)$", build["url"]):  # the program itself: nothing to look into
+        found, how = {"sha256": sha256}, "published, not downloaded"
+    else:
+        found = measure(build["url"], build["inside"])
+        if sha256 not in ("", found["sha256"]) or sha512 not in ("", found["sha512"]):
+            raise Problem(f"{file_of(build['url'])} is not the file its publisher describes. Nothing was changed")
+        how = "published, and the download has it" if sha256 else \
+            "computed here, from a download that has npm's sha512" if sha512 else "computed here: the publisher gives none"
+    print(f"{platform}  sha256 {found['sha256']}  {how}", flush=True)
+    return {**build, **found}
+
+
+def choose(pin, version):
+    if not version:
+        ripe = [r for r in newer(pin, releases(pin)) if time.time() - r.at >= WAIT]
+        return ripe[0] if ripe else None
+    found = next((r for r in releases(pin) if r.version == version), None)
+    if not found:
+        raise Usage(f"{pin.name} has no version {version} with every file, or it is no longer among the newest ones.")
+    return found
+
+
+def laid_out(data):
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def write_json(pin, release, builds):
+    """Only what changed moves, because these files have the layout of json.dumps."""
+    path, data = ROOT / pin.where, read(pin.where)
+    if path.read_text(encoding="utf-8") != laid_out(data):
+        raise Problem(f"{pin.where} is not laid out as this command writes it. Nothing was changed")
+    if pin.where == RUNTIMES:
+        row = data[pin.name]
+        for platform, new in builds.items():
+            row["platforms"][platform].update({key: new[key] for key in ("url", "sha256", "download", "disk")})
+    else:
+        row = next(a for a in data["agents"] if a["id"] == pin.name)
+        for platform, new in builds.items():
+            row["distribution"]["binary"][platform].update(archive=new["url"], cmd=new["inside"], sha256=new["sha256"])
+        if pin.source[0] is npm:
+            package = pin.source[1]
+            row["distribution"]["npx"].update(package=f"{package}@{release.version}", sha512=release.facts[package]["dist"]["integrity"])
+    row["version"] = release.version
+    path.write_text(laid_out(data), encoding="utf-8")
+
+
+def write_companion(pin, release, builds):
+    """pi and amp are in the code. Each old text must be there exactly once."""
+    path, now = ROOT / AGENTS, runpy.run_path(str(ROOT / AGENTS))["COMPANIONS"]
+    changes = [(f'"version": "{pin.ours}"', f'"version": "{release.version}"')]
+    if pin.name == "pi":
+        old, package = now["pi-acp"]["npx"], pin.source[1]
+        changes += [(f'"{old["package"]}"', f'"{package}@{release.version}"'), (old["sha512"], release.facts[package]["dist"]["integrity"])]
+    changes += [(now["amp-acp"][platform]["sha256"], new["sha256"]) for platform, new in builds.items()]
+    text = path.read_text(encoding="utf-8")
+    for old, new in changes:
+        if text.count(old) != 1:
+            raise Problem(f"{AGENTS} does not name {old} exactly once. Nothing was changed")
+        text = text.replace(old, new)
+    path.write_text(text, encoding="utf-8")
+
+
+def update(name, version):
+    pin = next((p for p in pins() if p.name == name), None)
+    if not pin or pin.where == MODELS:
+        raise Usage(f"{MODELS} is changed by hand: a new file must be tried first." if pin else
+                    f"Nothing pinned is called {name}. scripts/pinned lists the names.")
+    if by_hand(pin) and not version:
+        raise Usage(f"{name} is the version that was tried. Try the new one, then name it: scripts/pinned update {name} VERSION")
+    release = choose(pin, version)
+    if not release or release.version == pin.ours:
+        print(f"{name} stays at {pin.ours}: " + ("it is that version." if release else "nothing newer is at least 3 days old."))
+        return 0
+    with ThreadPoolExecutor(3) as pool:
+        builds = dict(zip(pin.builds, pool.map(lambda platform: new_build(pin, release, platform), pin.builds)))
+    (write_companion if pin.where == AGENTS else write_json)(pin, release, builds)
+    print(f"{name} {pin.ours} -> {release.version}, published {(time.time() - release.at) / DAY:.0f} d ago, in {pin.where}")
+    if pin.source[0] is npm and not builds:
+        row = release.facts[pin.source[1]]
+        needs = (row.get("engines") or {}).get("node")
+        print(f"{row['dist']['integrity']}  published by npm, not downloaded")
+        print(f"It asks for Node.js {needs or 'of any version'}. Director installs {read(RUNTIMES)['node']['version']}.")
+    named = ["git", "grep", "-lwF", pin.ours, "--", "tests"] if pin.where != EXTRA else []
+    for test in subprocess.run(named, cwd=ROOT, capture_output=True, text=True, check=False).stdout.split() if named else []:
+        print(f"{test} also names {pin.ours}: look if it must change there.")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="scripts/pinned", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", metavar="update")
+    one = commands.add_parser("update", help="write a newer version of one of them")
+    one.add_argument("name", metavar="NAME")
+    one.add_argument("version", metavar="VERSION", nargs="?")
+    args = parser.parse_args()
+    try:
+        return update(args.name, args.version) if args.command else table()
+    except (Problem, Usage) as exc:
+        print(f"pinned: {str(exc).rstrip('.')}.", file=sys.stderr)
+        return 2 if isinstance(exc, Usage) else 3
+
+
+if __name__ == "__main__":
+    sys.exit(main())
