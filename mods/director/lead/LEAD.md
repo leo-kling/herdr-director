@@ -261,8 +261,15 @@ Report: write <abs path of the run folder>/report.json as your last step:
   they work, write the next briefs and review what lands.
 - Choose `start` + `ask` when a second round is likely: the dev keeps its context.
 - **Claude Code lead**: one background shell command per `run` or `ask`. Act when it ends.
-- **Codex lead**, or any shell: `(director-dev ask <slug> ... ; echo "exit $?") > .director/runs/<slug>/ask.out 2>&1 &`, then repeat
+- **Codex lead**: `(director-dev ask <slug> ... ; echo "exit $?") > .director/runs/<slug>/ask.out 2>&1 &`, then repeat
   `director-dev wait <slug>` until `ask.out` has its `exit N` line. Give a long `--timeout`. Exit 2 can mean it still works.
+- **Any other lead**: put nothing in the background, and never `sleep`. Director wakes you.
+  1. Add `--timeout 5` to each `run`, `ask` and `reply`. “Still working” (exit 2) means that the dev has it. Give out the other ready
+     tasks the same way, then **end your turn**.
+  2. On `Director: event`, run `director-dev wait <slug> --expect <report> --timeout 5` for each dev it can concern. Exit 0: review.
+     The event can come early. If the dev is still working and `<report>` exists, `wait` again with `--timeout 60` until it ends:
+     no other event comes. Without `<report>`, end your turn again.
+  3. After the review, stop a dev you no longer need: `director-dev stop <slug>`.
 - Wait for your own jobs by name. `hc wait --children` would also wait for the devs and for Director's own status rows.
 
 **Engine.** Leave out `--engine` unless the task needs one: with **Spread load across providers** on, Director takes the allowed
