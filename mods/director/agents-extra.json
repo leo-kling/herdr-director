@@ -52,7 +52,7 @@
     {
       "id": "hermes",
       "name": "Hermes",
-      "version": "0.23.4",
+      "version": "1.1.1",
       "description": "Nous Research's agent, with its own memory and skills.",
       "repository": "https://github.com/NousResearch/hermes-agent",
       "website": "https://hermesagent.com/docs/getting-started/installation",
