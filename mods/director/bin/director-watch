@@ -63,6 +63,9 @@ CLAIM = 130
 CLOCK_SLACK = 60  # a clock set back by less than this keeps the reservation in use
 CI_BACKOFF = 1800
 KINDS = {"chat", "ci-failed", "dev-ended", "dev-asking", "dev-gone", "run-ended", "unblocked", "ready"}
+FORGE_KINDS = {"request-new", "request-update", "request-merged", "request-closed", "issue-new", "issue-update"}
+FORGE_EVERY = 120
+FORGE_HOLD = 3600  # a project that is not open leaves the requests of others to another one on the same repository
 
 
 def report_stamp(meta, slug):
@@ -531,12 +534,228 @@ def poll_ci(args, root):
         return {"pending": len(data["events"])}
 
 
+# ---------------------------------------------------------------- pull requests, merge requests and issues
+
+def forge_api():
+    """Only for the command that reads the site: a scan runs every 4 s and never needs it."""
+    path = Path(__file__).resolve().parents[1] / "forge.py"
+    if not path.is_file():  # this command is a copy in ~/.local/bin
+        path = ticket.data_dir().parents[1] / "mods/director/forge.py"
+    return SimpleNamespace(**runpy.run_path(str(path)))
+
+
+def forge_boxes(settings):
+    return dict(own=settings.get("pr_follow") is not False, request=settings.get("pr_incoming") is True, issue=settings.get("issues_incoming") is True)
+
+
+def forge_wants(settings, items):
+    """What this project follows: its own requests, those of others, the issues. None when nothing asks for a look."""
+    links = [link for item in items for kind in ("request", "issue") if (link := ticket.forge_of(item, kind)) and link["state"] in ("draft", "open", "closed")
+             and item.get("status") not in ticket.CLOSED]
+    wants = forge_boxes(settings)
+    # A ticket shows where its request is, also when nothing wakes the lead for it.
+    return wants if wants["request"] or wants["issue"] or links else None
+
+
+def forge_due(data, now):
+    at = data["watch"].get("forge", {}).get("next_at", 0)
+    return at <= now or at > now + CI_BACKOFF
+
+
+def forge_event_wanted(event, settings):
+    """Its box is still ticked. The tickets do not matter: the merge that ends the last one is still news."""
+    return event["kind"] not in FORGE_KINDS or forge_boxes(settings)["own" if event.get("own") else event["kind"].partition("-")[0]]
+
+
+def forge_links(items, host):
+    """{(kind, number): ticket ID}: the ticket with the field, else the oldest open one whose text has the address."""
+    found, named = {}, {}
+    for item in items:
+        for kind in ("request", "issue"):
+            link = ticket.forge_of(item, kind)
+            if link and link["host"] == host.name and link["url"].lower() in {host.url(kind, link["number"]).lower(), host.url(kind, link["number"]).replace(
+                    f"/{host.repo}/", f"/{host.remote}/").lower()}:
+                at = kind, link["number"]
+                if at not in found or item.get("status") not in ticket.CLOSED:
+                    found[at] = item["id"]
+            elif item.get("status") not in ticket.CLOSED and not link:
+                text = "\n".join([str(item.get("detail") or ""), *(str(c.get("text")) for c in item.get("comments") or [] if isinstance(c, dict))])
+                for path in {host.repo, host.remote}:
+                    base = host.url(kind, 0)[:-1].replace(f"/{host.repo}/", f"/{path}/")
+                    for number in re.findall(re.escape(base) + r"([1-9][0-9]{0,9})(?![0-9])", text, re.I)[:1]:
+                        named.setdefault((kind, int(number)), item["id"])
+    taken = set(found.values())
+    return {**{at: id_ for at, id_ in named.items() if id_ not in taken}, **found}
+
+
+def write_link(item, thing, handled, site):
+    """What the site says now, on the ticket. The merge of a request that Director opened ends its ticket."""
+    forge = forge_api()
+    link, old = forge.link_of(thing, handled, ticket.now()), item.get(thing["kind"])
+    if thing.get("conflict", False) is None and isinstance(old, dict):
+        link["conflict"] = old.get("conflict") is True
+    changed = ticket.set_forge(item, thing["kind"], link)
+    if thing["own"] and thing["state"] == "merged" and item.get("status") not in ticket.CLOSED:
+        done = argparse.Namespace(cmd="done", by="lead", status="done", comment=f"Merged on {site}: {thing['url']}")
+        changed |= ticket.update_ticket(item, done)[0]
+    return changed
+
+
+def forge_holds(directory, host, root, wants, now):
+    """Two projects on one repository: a single one answers other people. It keeps them while it is open and its boxes are ticked."""
+    name = hashlib.sha256(f"{host.hostname}/{host.repo}".lower().encode()).hexdigest() + ".json"
+    (directory / "forge").mkdir(mode=0o700, parents=True, exist_ok=True)
+    with ticket.Queue(directory / "forge" / name) as shared:
+        try:
+            held = json.loads(shared.dir.read(name) or "{}")
+        except ValueError:
+            held = {}
+        before = json.dumps(held)
+        for kind, key in (("request", "pr_incoming"), ("issue", "issues_incoming")):
+            owner = held.get(kind) or {}
+            other = owner.get("root")
+            if wants[kind] and (other == root or not other or not now - FORGE_HOLD < owner.get("at", 0) <= now + CLOCK_SLACK or not os.path.isdir(other)
+                                or ticket.watch_settings(directory, other).get(key) is not True):
+                held[kind] = {"root": root, "at": now}
+            elif other == root:
+                del held[kind]
+        if json.dumps(held) != before:
+            shared.dir.write(name, json.dumps(held))
+    return {**wants, **{kind: wants[kind] and held[kind]["root"] == root for kind in ("request", "issue")}}
+
+
+def forge_state(state, host):
+    """What was noted of this repository, under its present name. Notes about the remote that was there before say nothing here."""
+    name = f"{host.hostname}/{host.remote}"
+    if state.get("remote") != name:
+        for key in ("items", "on", "latest", "complete", "handled", "people", "repo"):
+            state.pop(key, None)
+        state["remote"] = name
+    host.repo = state.get("repo") or host.repo
+    return state
+
+
+def read_forge(root, directory, wants, items, state, now):
+    """Everything that needs the network, without any lock: one call when nothing changed."""
+    forge = forge_api()
+    host = forge.connect(root)
+    forge_state(state, host)
+    wants = forge_holds(directory, host, root, wants, now)
+    links = forge_links(items, host)
+    open_ = {id_ for id_ in (t["id"] for t in items if t.get("status") not in ticket.CLOSED)}
+    picked = {kind: [n for (k, n), id_ in links.items() if k == kind and id_ in open_] for kind in ("request", "issue")}
+    lists = {kind: wants[kind] for kind in ("request", "issue")}
+    if not any(lists.values()) and not any(picked.values()):
+        return SimpleNamespace(host=host, wants=wants, seen=None)
+    seen = host.look(lists, picked, state.get("latest", ""))
+    known, on = state.get("items", {}), state.get("on", {})
+    changed = [at for at, row in seen["items"].items() if (at in links or on.get(at[0]) is True) and forge.differs(known.get(forge.key_of(*at)), row)]
+    details = host.details(changed)
+    ours = {thing["head"] for thing in details.values() if thing["own"] and forge.git(root, "cat-file", "-t", thing["head"]).strip() == "commit"}
+    return SimpleNamespace(host=host, wants=wants, seen=seen, items=details, ours=ours, forge=forge)
+
+
+def poll_forge(args, root):
+    def tickets(meta):
+        store = ticket.parse_tickets(meta.read("tickets.json") if meta else None, f"{root}/.director/tickets.json")
+        ticket.check_ids(store, f"{root}/.director/tickets.json")
+        return store
+
+    def wanted(items):
+        settings = ticket.watch_settings(args.data, root)
+        return forge_wants(settings, items) if settings.get("watch", True) is True else None
+
+    meta = ticket.Folder.metadata(Path(root), create=False)
+    try:
+        items = tickets(meta)["tickets"]
+    finally:
+        if meta:
+            meta.close()
+    with project_events(args, root) as (data, _):
+        now, wants = int(time.time()), wanted(items)
+        if not wants:
+            return {"enabled": False}
+        if not forge_due(data, now):
+            return {}
+        state = data["watch"].setdefault("forge", {})
+        delay = state.get("delay", FORGE_EVERY)
+        # Other tabs wait for this one, and a crash only costs one look.
+        state.update(next_at=now + FORGE_EVERY, delay=FORGE_EVERY)
+        before = json.loads(json.dumps(state))
+
+    # No event or ticket lock during network I/O, as for the checks of a commit.
+    found, trouble = None, ""
+    try:
+        found = read_forge(root, args.data, wants, items, before, now)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
+        trouble = getattr(exc, "why", "error")
+
+    with project_events(args, root) as (data, save):
+        state = data["watch"].setdefault("forge", {})
+        if trouble:
+            delay = CI_BACKOFF if trouble in ("rate", "none") else min(CI_BACKOFF, delay * 2)
+            state.update(next_at=now + delay, delay=delay, trouble=trouble)
+            return {"pending": len(data["events"]), "trouble": trouble}
+        state.pop("trouble", None)
+        meta = ticket.Folder.metadata(Path(root), create=False)
+        try:
+            if meta:
+                meta.lock()
+            store = tickets(meta)
+            wants = wanted(store["tickets"])
+            if not wants or not found.seen:
+                return {"pending": len(data["events"])}
+            apply_forge(data, state, store["tickets"], found, wants, ticket.watch_settings(args.data, root), save, meta, store)
+        finally:
+            if meta:
+                meta.close()
+        return {"pending": len(data["events"])}
+
+
+def apply_forge(data, state, items, found, wants, settings, save, meta, store):
+    """Under both locks: what the look says becomes hints and the fields of the tickets."""
+    host, now = found.host, int(time.time())
+    present = host.repo
+    forge_state(state, host)
+    host.repo = state["repo"] = present
+    wants = {kind: wants[kind] and found.wants[kind] for kind in wants}
+    links, by_id = forge_links(items, host), {t["id"]: t for t in items}
+    links = {at: id_ for at, id_ in links.items() if by_id[id_].get("status") not in ticket.CLOSED}
+    changed = False
+    # What director-forge did since the look started is newer than the look.
+    things = {at: thing for at, thing in found.items.items()
+              if state.get("items", {}).get(found.forge.key_of(*at), {}).get("updated", "") <= thing["updated"]}
+    events = found.forge.observe(state, found.seen, things, wants, links, host.viewer, found.ours, now, host.can_push)
+    for event in events:
+        kind = event.pop("kind")
+        item = by_id.get(event.get("ticket"), {})
+        if item.get("paused_at"):
+            continue
+        ci = item.get("ci")
+        if (kind == "request-update" and event["own"] and event["why"] == ["checks"] and settings.get("follow_ci") is True
+                and isinstance(ci, dict) and ci.get("revision") == things["request", event["number"]]["head"]):
+            continue  # ci-failed says it, with the name of the check
+        instance = f"{host.name}:{kind.partition('-')[0]}:{event.get('number', '')}"
+        old = next((e for e in data["events"] if (e["kind"], e["instance"]) == (kind, instance)), {})
+        if old.get("why"):
+            event["why"] = sorted({*old["why"], *event.get("why", [])})
+        enqueue(data, now, kind, "", instance, **{"host": host.name, **event})
+    for at, thing in things.items():
+        if at in links:
+            changed |= write_link(by_id[links[at]], thing, state.get("handled", {}).get(found.forge.key_of(*at), {}), host.title)
+    if changed:
+        save()  # hints first, as for the checks: a failed ticket write is made again at the next change
+        meta.write("tickets.json", ticket.dump(store))
+
+
 def update(args):
     began = time.time()
     root = str(args.root.resolve(strict=True))
     ticket.gate_project(Path(root), args.data)
     if args.cmd == "ci":
         return poll_ci(args, root)
+    if args.cmd == "forge":
+        return poll_forge(args, root)
     if args.cmd in ("scan", "observe"):
         settings = ticket.watch_settings(args.data, root)
         enabled = settings.get("watch", True) is True
@@ -557,16 +776,22 @@ def update(args):
                 observe_chat(data, now, mentions)
             items = scan(data, now, json.loads(args.devs), full, news, args.data) if enabled else None
             follow_ci = items is not None and full and settings.get("follow_ci") is True
+            wants = forge_wants(settings, items) if items is not None and full else None
+            if items is not None and full:
+                data["events"] = [e for e in data["events"] if forge_event_wanted(e, settings)]
             if args.claim and full:
-                kinds = KINDS if items is not None else {"chat"} if enabled else set()
+                kinds = KINDS | FORGE_KINDS if items is not None else {"chat"} if enabled else set()
                 result = reserve(data, now, kinds if follow_ci else kinds - {"ci-failed"})
             if follow_ci and due_ci(data, items, now):
                 result["ci_due"] = True
+            if wants and forge_due(data, now):
+                result["forge_due"] = True
         else:
             finish(data, now, args.token, args.cmd == "ack")
         result = dict(result, pending=len(data["events"]), last_woken=data["last_woken"])
-    if args.cmd == "scan" and items is not None and not unread and not result.keys() & {"token", "ci_due"}:
-        keep_quiet(args, root, now, began, result, data, items, deadlines)
+    if args.cmd == "scan" and items is not None and not unread and not result.keys() & {"token", "ci_due", "forge_due"}:
+        looks = [data["watch"]["forge"]["next_at"]] if wants else []
+        keep_quiet(args, root, now, began, result, data, items, [*deadlines, *looks])
     return result
 
 
@@ -612,7 +837,7 @@ def keep_quiet(args, root, now, began, answer, data, tickets, deadlines):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("cmd", choices=("scan", "observe", "ack", "release", "ci"))
+    parser.add_argument("cmd", choices=("scan", "observe", "ack", "release", "ci", "forge"))
     parser.add_argument("--root", required=True, type=Path, help="main checkout")
     parser.add_argument("--data", required=True, type=Path, help="private Director data directory")
     parser.add_argument("--devs", help="JSON snapshot of devs")
@@ -623,7 +848,7 @@ def main():
         result = update(args)
         print(json.dumps(result))
         # Director shows a warning when a scan fails. One with something to do now goes first, the next one warns.
-        if unread and not result.get("token") and not result.get("ci_due"):
+        if unread and not result.keys() & {"token", "ci_due", "forge_due"}:
             sys.exit("director-watch: " + "; ".join(unread))
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         if isinstance(exc, (TypeError, KeyError, AttributeError)):

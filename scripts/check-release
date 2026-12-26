@@ -22,7 +22,7 @@ def main():
     previous = next(label.split("/")[1] for label in baseline["labels"] if label.startswith("mods/"))
     commands = {"mods/director/bin/director-" + name for name in baseline["commands"]}
     # Commands added after the migration baseline.
-    commands.update("mods/director/bin/director-" + name for name in ("issue", "github", "team", "agents", "acp", "chat", "connect", "workflow", "local", "sign"))
+    commands.update("mods/director/bin/director-" + name for name in ("issue", "github", "forge", "team", "agents", "acp", "chat", "connect", "workflow", "local", "sign"))
     commands.add("mods/director/bin/herdr-director")
     require({p for p in index if p.startswith("mods/director/bin/")} == commands, "unexpected tool inventory")
     for path in commands | {"install.sh", "get.sh", "scripts/ui-sandbox", "scripts/release", "scripts/check-release", "scripts/check-docs", "scripts/check-push",

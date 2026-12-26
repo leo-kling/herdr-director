@@ -277,8 +277,8 @@ A key added by a later version is off in a set saved before it, even one saved w
 | `money` | Spend on paid APIs, cloud services or unusually long runs. |
 | `external_data` | Change or delete data outside the repo, including shared database migrations. |
 | `git_history` | Force push, rebase pushed commits or delete remote branches. |
+| `pull_requests` | Accept, correct or refuse a PR/MR that somebody else opened. `director-forge` checks it. |
 | `public` | Publish, deploy to production, post or open issues or PRs on other repositories. |
-| `pull_requests` | Accept, correct, ask for changes on or refuse a PR/MR that somebody else opened. |
 
 The lead checks every applicable key before deciding. For enabled choices it records its
 recommendation with `--decided-by-lead`. For actions it adds a `Flagged:` ticket comment.
@@ -1837,8 +1837,8 @@ wall: a dev runs with the user's rights.
 `director-dev integration [--json]` reads the main checkout's current level and delivery options on each call, including from
 a linked worktree. It prints `merge`, `ask` or `push` and exits 0, with a warning on stderr when
 `state.json` is unreadable. `+branches` follows the level when Branches is on, then `+pr` when Open PR/MR
-is also on, e.g. `push +branches +pr`. With `--json` it prints
-`{"integration": "merge", "source": "project", "branches": false, "merge_requests": false}`. Source is `project` when the project sets the key (even
+is also on, then `+draft` when requests open as a draft, e.g. `push +branches +pr +draft`. With `--json` it prints
+`{"integration": "merge", "source": "project", "branches": false, "merge_requests": false, "draft": false}`. Source is `project` when the project sets the key (even
 to an invalid value), otherwise `default`.
 
 `director-dev decisions [--json]` reads the same project's current settings without writing.
@@ -1962,6 +1962,40 @@ path, an extension of `gh`, another program or a connected server, a `command` s
 In an interactive Bash, a script that calls `gh` finds the user's own one if `.bashrc` puts its folder first.
 
 A test suite that an agent runs makes signed commits too. `tests/conftest.py` shows how this repository's tests leave these variables out.
+
+## Pull requests, merge requests and issues: `director-forge`
+
+The one command of the lead for GitHub (with `gh`) and GitLab (with `glab`). The site comes from the remotes of the project, never from a link in a text: the remote that `gh` chose
+(`gh repo set-default`), then `upstream`, then `origin`, then the only one. An address given as an argument must be of that same repository. A host other than github.com is GitLab when
+its name says so or when `glab` is signed in to it.
+
+```text
+director-forge list    [--all] [--json]
+director-forge show    <number|url> [--issue] [--json]
+director-forge open    --ticket T-n --head BRANCH --base BASE --title TITLE --file BODY.md [--draft] [--dry-run]
+director-forge ready   <number|url> [--dry-run]
+director-forge comment <number|url> --file BODY.md [--issue] [--dry-run]
+director-forge review  <number|url> --changes|--approve|--comment --file BODY.md --head SHA [--decision D-n] [--dry-run]
+director-forge merge   <number|url> --head SHA [--decision D-n | --user-said WORDS] [--dry-run]
+director-forge close   <number|url> --file BODY.md [--decision D-n] [--dry-run]
+director-forge skip    <number|url> [--issue] [--dry-run]
+```
+
+- `list` gives each open request and issue a status: `new` (Director has not answered), `followup` (somebody wrote or pushed since, or a request of Director has a conflict or a failed
+  check) or `waiting` (only with `--all`). `show` gives all that a decision needs: text, author and rights, head SHA, size, files, checks, reviews, conflict, comments (`new` since the last
+  visit) and linked tickets. What other people wrote is cleaned as in `director-github`, announced as data, and each of its lines starts with `  | `.
+- Each text that is sent ends with Director's mark, and each merge commit has its trailer. A rebase makes no merge commit: a comment says who merged. `--dry-run` checks everything and sends nothing.
+- `open` needs a pushed branch and never pushes. It writes `request` on the ticket, and a second run finds the open request of that branch. `ready` is for Director's own requests.
+- `merge` names the SHA to the site, which refuses it when the head moved. It is refused for a draft, a head other than `--head`, checks that fail or still run, no checks at all (except on
+  Director's own request), a conflict, a review that asks for changes or is still awaited, or a rule of the branch. No option goes around them.
+- `merge`, `close` and `review --approve` on the request of somebody else need `decisions.pull_requests`, or a decision made with `decide add --request` and answered by a click for this host, number and
+  head: one of the two `Accept` for `merge` and `--approve`, `Refuse` for `close`. Without the click, `merge` also needs `repo_changes` when the request touches CI, dependencies, secrets or Git hooks.
+- `merge` of Director's own request needs the user's yes for it: `--decision D-n`, or `--user-said "their words"`, kept as a comment on the ticket. A lead with a playbook other than `LEAD.md` has only
+  the click. Its merge sets the ticket to done.
+- `skip` posts nothing. It notes that this request or issue was seen, until somebody writes there or pushes.
+- `comment --issue` on GitHub goes through `director-github reply --stage ack`. To announce a fix or close an issue there, use `director-github`.
+- After three answers of Director in a thread without a person in between, it writes nothing more there. A dev cannot write: it runs in a copy.
+- Exit 0 on success, 1 on error (including invalid input), 4 on refusal (nothing was sent). The last line says the next step.
 
 ## Auto issue
 
@@ -2554,6 +2588,12 @@ current folder). Outside Git, that folder is the root.
   `review` ↔ started named "In Review" when the team has it, `done` ↔ completed, `canceled` ↔ canceled. `blocked` has no equivalent: keep the last mapped state there.
 - `external` needs `provider` (`[a-z0-9-]{1,24}`), `id`, `key` and `url`. `synced_at` (UTC seconds with `Z`) may be null. Another key is refused.
 - `board` returns only usable labels and links, so the view never draws what a clone or a hand edit broke. `list` and `show --json` keep the stored value.
+- Optional `request` and `issue` say what GitHub or GitLab said last. Only `director-forge` and `director-watch forge` write them. One request, one ticket.
+  `request`: `{"host": "github"|"gitlab", "number": 12, "url", "own": true|false, "author": "login", "state": "draft"|"open"|"merged"|"closed", "head": "<sha>",
+  "checks": "none"|"pending"|"passed"|"failed", "review": "none"|"changes"|"approved", "conflict": true|false, "unread": 0, "at": "<ISO>",
+  "size": {"files": 4, "added": 120, "removed": 8}}` (`size` is absent when unknown). `issue`: `{"host", "number", "url", "author", "state": "open"|"closed", "unread", "at"}`.
+  `own` means that Director's mark is in the text and that its author is the signed-in account. `unread` counts what others wrote since the last look or answer. `at` is the
+  last change of another value. They append no history and leave `updated_at`. `board` returns null for a broken one, and nothing trusts them for a merge.
 - Changes to labels and `external` append no history entry and never notify the lead. Labels advance `updated_at`. `external` does not, so a sync is not an edit. Files without these fields read as null or empty, and are not rewritten for it.
 - Optional `dev_number` stores a positive integer. On launch or reuse, update it on unpaused, open Dev tickets
   with that exact slug, preserving history, timestamps and notifications. Closed tickets keep their number.
@@ -2631,6 +2671,10 @@ a decision. Its revision starts at 1 and increases on every change.
   links, save the previous revision, status, wait, reason and deferral in `history`,
   increase the revision and adopt the recommendation as below. Preserve the reason
   unless replaced. Only this wait clears. OK and Revert remain available.
+- `decide add T-2 "What to do with pull request 12?" --request HOST NUMBER SHA --recommend LABEL --why TEXT` asks about somebody else's pull or merge request, at the commit that
+  was read. It stores `"request": {"host": "github", "number": 12, "head": "<sha>"}` and adds the category `pull_requests`. The labels are fixed: `Accept as it is`,
+  `Accept, then correct`, `Ask for changes`, `Comment and wait`, `Refuse`. Without `--option` it offers all five. Only a click on the Board answers it (exit 4 otherwise). The answer
+  that counts is the copy under `merges[<root>][<D-n>]` in `ticket-queue.json`: `{"host", "number", "head", "answer", "at"}`.
 - `decide add … --decided-by-lead LABEL` records a resolved `user_choice` before acting.
   LABEL must equal the recommended option. Reject `--wait` and external waits. Store
   `status: "decided_by_lead"`, `wait: false`, the chosen label in `answer`, the reason in `why`,
@@ -2914,7 +2958,7 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
   no file is younger than 2 s. Anything different means a full scan. Never follow a link for it, and never use it for events.
 - An event file that is not JSON (a power cut) moves to `<key>.bad` and the next scan observes everything again.
 - A source that cannot be read (away mandates, chat reminders, workflow news or `tickets.json`) stops only what depends on it.
-  The scan prints its answer and exits 1 naming the file, so Director warns. With a `token` or `ci_due` it exits 0 first, and the next scan warns.
+  The scan prints its answer and exits 1 naming the file, so Director warns. With a `token`, `ci_due` or `forge_due` it exits 0 first, and the next scan warns.
 - A dev that is open and has had no brief yet does not wake the lead by becoming idle. Its first send, a report, an error or a later turn does.
 - `dev-ended` covers a completed turn or fresh standard run report (file identity and time only),
   `dev-asking` a blocked dev, `dev-gone` a lost instance or a doing ticket without its dev for
@@ -2973,6 +3017,24 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
   `instance`. Drop obsolete failures before claiming. The lead receives a fixed hint with
   ticket ID only and reads evidence with `director-ticket show ID`. No external text enters
   terminal input.
+
+### Follow pull requests, merge requests and issues
+
+When `scan` returns `forge_due: true`, the main tab runs `director-watch forge --root ROOT --data DIR`, apart from local scans. It is due every 120 seconds when `pr_incoming` or `issues_incoming` is
+on, or when an open ticket has a `request` or an `issue`. Without any of them it calls nothing.
+
+- One GraphQL query reads the open requests and issues that are followed, without their texts. When nothing changed it is the only call: 30 an hour for a project. A second one reads the texts of
+  what changed (20 in a call). A list of more than 50 is read further only while its page is newer than the last look, 5 pages at most.
+- `watch.forge` in the private event file keeps `{next_at, delay, remote, repo, on, items, handled, people, latest, complete, trouble}`: numbers, states, SHAs, addresses, logins and IDs, never a title or a text.
+  Reserve the look under the lock and release it before `gh` or `glab` runs. After a failure wait twice as long, up to 30 minutes, and 30 minutes at once after a rate limit. `trouble` is
+  `missing`, `signed-out`, `rate`, `network`, `none` or `error`, also in `board` as `watch.forge`. What happened meanwhile is found at the next look.
+- Kinds: `request-new`, `request-update`, `request-merged`, `request-closed`, `issue-new`, `issue-update`. Fields: `host`, `number`, `url`, `own`, `ticket` when one is linked, `why` (`checks`, `closed`, `comment`,
+  `commits`, `conflict`, `reopened`, `review`, `text`), `count` for the one hint after a box is ticked, `limit` (`person`, `thread`, `rights`). `id` is empty and `instance` is `host:request:12`. The lead receives
+  a fixed hint with the numbers only.
+- Bots and Director's own marked words never wake the lead. The user's own comments without the mark do. A mark counts as Director's own only from the signed-in account. A paused ticket and a box turned off drop the hint.
+- Somebody without write access wakes the lead five times in 24 hours at most. An account that cannot write in the repository leaves the requests of others alone. Each limit is said once.
+- Two projects on one repository: one of them follows the requests of others, noted in `data/director/forge/<sha256 of host/repo>.json`. The other takes over when that box is off or its project was closed for an hour.
+- A request of Director that is merged sets its ticket to done. Closed without a merge, the ticket and the branch stay.
 
 ## Status: `director-status` (read by the mod's headers)
 

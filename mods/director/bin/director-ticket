@@ -42,6 +42,17 @@ PICKUPS = ("new", "now", "reopen", "implement")
 DECISION_EVENTS = {"answer": "answered", "drop": "dropped"}
 DECISION_KINDS = ("user_choice", "external_wait")
 MERGE_YES = "Yes, merge it"  # the option that lets director-dev land merge, for a lead on a short playbook
+# The choices about somebody else's pull or merge request. director-forge reads the answer by these words.
+REQUEST_CHOICES = {
+    "Accept as it is": "It is merged on its site, with its author.",
+    "Accept, then correct": "It is merged now, and a ticket corrects the rest.",
+    "Ask for changes": "The lead writes to the author what to change.",
+    "Comment and wait": "The lead writes a comment. Nothing else happens.",
+    "Refuse": "It is closed, with the reason.",
+}
+FORGE_HOSTS = ("github", "gitlab")
+FORGE_STATES = {"request": ("draft", "open", "merged", "closed"), "issue": ("open", "closed")}
+FORGE_WORDS = {"checks": ("none", "pending", "passed", "failed"), "review": ("none", "changes", "approved")}
 INTEGRATION_LEVELS = ("ask", "merge", "push", "auto")
 LEAD_DECISIONS = ("decided_by_lead", "reverted")
 OUTCOMES = ("interrupted", "not-working", "not-running", "unverified", "failed")
@@ -255,6 +266,7 @@ def check_decisions(tickets: list[dict]) -> None:
                     or ("integration" in d and "integration" not in keys)
                     or ("user_limit" in d and not valid_text(d["user_limit"]))
                     or ("merge" in d and not (isinstance(d["merge"], dict) and all(valid_text(d["merge"].get(k)) for k in ("dev", "hash"))))
+                    or ("request" in d and not asked_request(d["request"]))
                     or not isinstance(d.get("history", []), list)):
                 raise ValueError(f"invalid decision metadata for {d['id']}")
             if len(labels) != len(options) or d.get("recommended") not in labels:
@@ -267,6 +279,12 @@ def check_decisions(tickets: list[dict]) -> None:
                     raise ValueError("lead decisions must take the recommended option without waiting")
                 if d["status"] == "reverted" and (d.get("revert_ticket") not in ids or not d.get("reverted_at")):
                     raise ValueError("missing revert ticket or timestamp")
+
+
+def asked_request(value) -> bool:
+    """Is this the request that a question is about: its site, its number and the commit that was read?"""
+    return (isinstance(value, dict) and value.get("host") in FORGE_HOSTS and type(value.get("number")) is int and value["number"] > 0
+            and isinstance(value.get("head"), str) and bool(re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", value["head"])))
 
 
 def valid_text(value) -> bool:
@@ -436,6 +454,37 @@ def link_external(tickets: list[dict], ticket_id: str, value: dict | str) -> dic
         if link and other["id"] != ticket_id and (link["provider"], link["id"]) == (value["provider"], value["id"]):
             raise ValueError(f'{other["id"]} is already linked to {value["provider"]} {value["key"]}')
     return value
+
+
+def forge_of(ticket: dict, kind: str) -> dict | None:
+    """The usable `request` or `issue` of a ticket. tickets.json can come from a clone or a hand edit: a broken one is no link."""
+    link = ticket.get(kind)
+    if not isinstance(link, dict):
+        return None
+    url, author = link.get("url"), link.get("author")
+    if (link.get("host") not in FORGE_HOSTS or type(link.get("number")) is not int or link["number"] < 1 or link.get("state") not in FORGE_STATES[kind]
+            or not isinstance(url, str) or not re.fullmatch(r"https://[\w.-]+/[\w./-]+", url, re.ASCII) or not url.endswith(f"/{link['number']}")):
+        return None
+    out = {k: link[k] for k in ("host", "number", "url", "state")}
+    out["author"] = author if isinstance(author, str) and len(author) <= 100 and not unsafe(author) else ""
+    out["unread"] = link["unread"] if type(link.get("unread")) is int and link["unread"] > 0 else 0
+    out["at"] = link["at"] if isinstance(link.get("at"), str) and re.fullmatch(r"[0-9TZ:.+-]{10,40}", link["at"]) else None
+    if kind == "request":
+        out.update(own=link.get("own") is True, conflict=link.get("conflict") is True, head=link["head"] if asked_request(link) else "",
+                   **{k: link[k] if link.get(k) in words else "none" for k, words in FORGE_WORDS.items()})
+        size = link.get("size")
+        if isinstance(size, dict) and all(type(size.get(k)) is int and size[k] >= 0 for k in ("files", "added", "removed")):
+            out["size"] = {k: size[k] for k in ("files", "added", "removed")}
+    return out
+
+
+def set_forge(ticket: dict, kind: str, link: dict) -> bool:
+    """Write what the site says now. Like `external` it is information: no history, and updated_at stays."""
+    old = ticket.get(kind)
+    if isinstance(old, dict) and {**old, "at": None} == {**link, "at": None}:
+        return False
+    ticket[kind] = link
+    return True
 
 
 def dump(data: dict) -> str:
@@ -855,6 +904,12 @@ def show(ticket: dict, index: TicketIndex, names: dict[str, str]) -> None:
     link = external_of(ticket)
     if link:
         print(f'external: {link["provider"]} {link["key"]} {link["url"]}')
+    for kind in FORGE_STATES:
+        found = forge_of(ticket, kind)
+        if found:
+            said = [found["state"], *(["checks " + found["checks"], "review " + found["review"], *["conflict"] * found["conflict"]] if kind == "request" else []),
+                    f'{found["unread"]} unread']
+            print(f'{kind}: {found["url"]} · {" · ".join(said)}')
     ci = ticket.get("ci")
     if isinstance(ci, dict):
         print(f'CI {ci.get("state")} · {ci.get("revision")} · {ci.get("pr") or "no PR"}'
@@ -1305,12 +1360,28 @@ def delegated(root: str, d: dict, args: argparse.Namespace, *, lead_question: bo
     return all(enabled.values())
 
 
+def about_request(args: argparse.Namespace) -> dict:
+    """The request that this question is about. Its choices are fixed, so that director-forge knows what the user chose."""
+    host, number, head = args.request
+    found = {"host": host, "number": int(number) if re.fullmatch("[1-9][0-9]{0,9}", number) else 0, "head": head.lower()}
+    if not asked_request(found) or args.kind != "user_choice" or args.created_by != "lead":
+        raise ValueError("--request needs github or gitlab, a number and the full commit SHA that director-forge show prints.")
+    args.option = args.option or [list(row) for row in REQUEST_CHOICES.items()]
+    if not {label for label, _ in args.option} <= set(REQUEST_CHOICES):
+        raise ValueError("The choices about a request are: " + ", ".join(REQUEST_CHOICES))
+    args.category = ",".join(dict.fromkeys(["pull_requests", *(args.category or "pull_requests").split(",")]))
+    return found
+
+
 def add_decision(root: str, tickets: list[dict], args: argparse.Namespace) -> dict:
     links = list(dict.fromkeys([args.id] + ([x.strip() for x in args.link.split(",")] if args.link else [])))
     by_id = {t["id"]: t for t in tickets}
     for link in links:
         if link not in by_id:
             raise ValueError(f"unknown linked ticket: {link}")
+    request = about_request(args) if args.request else None
+    if not args.option:
+        raise ValueError("Give each choice with --option LABEL COST.")
     number = 1 + max((int(d["id"][2:]) for d in decisions(tickets)), default=0)
     d = {"id": f"D-{number}", "question": args.question,
          "options": [{"label": label, "cost": cost} for label, cost in args.option],
@@ -1321,6 +1392,8 @@ def add_decision(root: str, tickets: list[dict], args: argparse.Namespace) -> di
         if args.decided_by_lead is not None:
             raise ValueError("A Board question cannot be decided by the lead.")
         d["created_by"] = "user"
+    if request:
+        d["request"] = request
     if args.user_limit is not None:
         if not valid_text(args.user_limit) or args.kind != "user_choice" or args.decided_by_lead is not None:
             raise ValueError("--user-limit requires a nonempty quote on an open user choice. " + WAIT_EXCEPTIONS)
@@ -1343,9 +1416,10 @@ def add_decision(root: str, tickets: list[dict], args: argparse.Namespace) -> di
 
 
 def only_the_user(d: dict, args: argparse.Namespace) -> None:
-    """The yes to a merge is a click on the Board: Herdr's page runs the command. Its parents say so, and no terminal has them."""
-    if not d.get("merge") or args.action not in ("answer", "take"):
-        return
+    """The yes to a merge, or about somebody else's request, is a click on the Board: Herdr's page runs the command. Its parents say so, and
+    no terminal has them."""
+    if args.action not in (("answer", "take") if d.get("merge") else ("answer",) if d.get("request") else ()):
+        return  # taking a request is for the lead that may decide it, and take_decision checks that
     try:
         tool = dev_tool()
         clicked = tool["app_above"](tool["ancestors"]()) is not None
@@ -1437,8 +1511,10 @@ def write_decision(meta: Folder, root: str, data: dict, args: argparse.Namespace
         # Write the queue first under both locks. If ticket replacement fails, next rejects the orphan.
         with queue as q:
             events = [e for e in q.events() if (e.get("root"), e.get("id")) != (root, d["id"])]
-            if d.get("merge") and args.action == "answer":  # land reads this one: the checkout, where the lead writes, proves nothing
-                q.data.setdefault("merges", {}).setdefault(root, {})[d["id"]] = {**d["merge"], "answer": d["answer"], "at": d["answered_at"]}
+            about = d.get("merge") or d.get("request")
+            if about and args.action == "answer" and d["status"] == "answered":
+                # land and director-forge read this copy: the checkout, where the lead writes, proves nothing.
+                q.data.setdefault("merges", {}).setdefault(root, {})[d["id"]] = {**about, "answer": d["answer"], "at": d["answered_at"]}
             q.save(events + [dict(decision_event(root, d, args.action), at=now())])
             meta.write("tickets.json", dump(data))
     else:
@@ -1829,7 +1905,9 @@ def watch_status(directory: Path, root: str) -> dict:
                 folder.close()
         if data and (data.get("version") != 1 or data.get("root") != root):
             raise ValueError("invalid event queue")
-        return {"enabled": enabled, "pending": len(data.get("events", [])), "last_woken": data.get("last_woken")}
+        trouble = data.get("watch", {}).get("forge", {}).get("trouble")  # why nobody follows the requests and issues now
+        return {"enabled": enabled, "pending": len(data.get("events", [])), "last_woken": data.get("last_woken"),
+                **({"forge": trouble} if isinstance(trouble, str) else {})}
     except (OSError, ValueError, TypeError, AttributeError):
         return {"error": True}  # Keep the Board usable even if the private queue needs repair.
 
@@ -1863,6 +1941,9 @@ def board(meta: Folder | None, root: str, args: argparse.Namespace) -> int:
             item["labels"] = labels_of(ticket)
         if "external" in item:
             item["external"] = external_of(ticket)
+        for kind in FORGE_STATES:
+            if kind in item:
+                item[kind] = forge_of(ticket, kind)
         item.update(index.computed(ticket))
         if isinstance(item.get("ci"), dict) and item["ci"].get("state") == "pending":
             if following is None:
@@ -2116,7 +2197,7 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--user-limit", metavar="QUOTE", help="explicit user restriction on this question")
             p.add_argument("id", metavar="TICKET")
             p.add_argument("question")
-            p.add_argument("--option", nargs=2, action="append", required=True, metavar=("LABEL", "COST"))
+            p.add_argument("--option", nargs=2, action="append", metavar=("LABEL", "COST"))
             p.add_argument("--recommend", required=True, metavar="LABEL")
             p.add_argument("--why", required=True)
             p.add_argument("--link", metavar="T-2,T-3")
@@ -2124,6 +2205,8 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--decided-by-lead", metavar="LABEL", help="record the recommended choice without waiting")
             p.add_argument("--kind", choices=DECISION_KINDS, default="user_choice")
             p.add_argument("--merge", nargs=2, metavar=("SLUG", "HASH"), help=argparse.SUPPRESS)  # asked by director-dev land
+            p.add_argument("--request", nargs=3, metavar=("HOST", "NUMBER", "SHA"),
+                           help="a question about somebody else's pull or merge request, at this commit. Its five choices are fixed")
         else:
             p.add_argument("id", metavar="DECISION")
             p.add_argument("--revision", type=revision, required=True)

@@ -44,6 +44,7 @@ COMMANDS = {
     "workflow": "status setup start stop remove use list show save edit on off rm copy export run runs run-show cancel retry open examples example "
                 "commands bridge",
     "sign": "line trailer env",
+    "forge": "list show open ready comment review merge close skip",
     "local": "status models plan setup pause resume cancel use try ensure stop rm work watch",
     "watch": "scan observe ack release ci",
     "status": "defaults models --profile",

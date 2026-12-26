@@ -187,12 +187,15 @@ def test_integration(settings, monkeypatch, capsys, lead, roles, level, source):
     assert capsys.readouterr().out == level + "\n"
     assert cd.main(["integration", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"integration": level, "source": source,
-                                                   "branches": False, "merge_requests": False}
+                                                   "branches": False, "merge_requests": False, "draft": False}
 
 
 @pytest.mark.parametrize("lead, branches, merge_requests, text", [
     ({"branches": True}, True, False, "ask +branches"),
-    ({"branches": True, "merge_requests": True, "integration": "push"}, True, True, "push +branches +pr"),
+    ({"branches": True, "merge_requests": True, "integration": "push"}, True, True, "push +branches +pr +draft"),
+    ({"branches": True, "merge_requests": True, "pr_open": "ready"}, True, True, "ask +branches +pr"),
+    ({"branches": True, "merge_requests": True, "pr_open": 1}, True, True, "ask +branches +pr +draft"),
+    ({"branches": True, "pr_open": "draft"}, True, False, "ask +branches"),
     ({"merge_requests": True, "integration": "merge"}, False, False, "merge"),
     ({"branches": False, "merge_requests": True}, False, False, "ask"),
     ({"branches": "true", "merge_requests": True}, False, False, "ask"),
@@ -208,7 +211,7 @@ def test_integration_branches(settings, monkeypatch, capsys, lead, branches, mer
     assert capsys.readouterr().out == text + "\n"
     assert cd.main(["integration", "--json"]) == 0
     result = json.loads(capsys.readouterr().out)
-    assert (result["branches"], result["merge_requests"]) == (branches, merge_requests)
+    assert (result["branches"], result["merge_requests"], result["draft"]) == (branches, merge_requests, "+draft" in text)
 
 
 @pytest.fixture
@@ -228,7 +231,7 @@ def test_integration_from_dev_worktree(settings, main_checkout, capsys, caplog):
     """Read the main checkout's latest setting, even under a linked dev worktree."""
     assert cd.main(["integration", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"integration": "ask", "source": "default",
-                                                   "branches": False, "merge_requests": False}
+                                                   "branches": False, "merge_requests": False, "draft": False}
     settings.write(config={"roles": {"integration": "push"}})
     assert cd.main(["integration"]) == 0
     assert capsys.readouterr().out == "ask\n"
@@ -241,8 +244,8 @@ def test_integration_from_dev_worktree(settings, main_checkout, capsys, caplog):
     assert "Merge and push nothing" in caplog.text
 
 
-ORDINARY = ("product", "conflicts", "missing_checks", "investigations", "closures", "dependencies", "scope", "repo_changes", "followups")
-SENSITIVE = ("secrets", "money", "external_data", "git_history", "public")
+ORDINARY = ("product", "conflicts", "missing_checks", "investigations", "closures", "dependencies", "scope", "repo_changes", "followups", "issues")
+SENSITIVE = ("secrets", "money", "external_data", "git_history", "public", "pull_requests")
 DECISIONS = ORDINARY + SENSITIVE
 
 
@@ -302,8 +305,8 @@ def test_decisions_from_dev_worktree(settings, main_checkout, capsys):
     assert cd.main(["decisions"]) == 0
     assert capsys.readouterr().out.splitlines() == [
         "The lead decides alone", "product  on", "conflicts  off", "missing_checks  off",
-        "investigations  off", "closures  off", "dependencies  off", "scope  off", "repo_changes  on", "followups  off",
-        "Sensitive", "secrets  off", "money  on", "external_data  off", "git_history  off", "public  off",
+        "investigations  off", "closures  off", "dependencies  off", "scope  off", "repo_changes  on", "followups  off", "issues  off",
+        "Sensitive", "secrets  off", "money  on", "external_data  off", "git_history  off", "public  off", "pull_requests  off",
     ]
     cd.STATE.write_text("{bad")
     assert cd.main(["decisions", "--json"]) == 0

@@ -18,7 +18,7 @@ def run(home, name, *args, python=False, **overrides):
                           capture_output=True, timeout=10)
 
 
-TOOLS = ("accounts", "acp", "agents", "chat", "connect", "dev", "github", "issue", "local", "open", "restart-lead", "sign", "status",
+TOOLS = ("accounts", "acp", "agents", "chat", "connect", "dev", "forge", "github", "issue", "local", "open", "restart-lead", "sign", "status",
          "statusline", "team", "ticket", "update", "watch", "workflow")
 
 
@@ -36,8 +36,8 @@ def test_standalone_source_commands_and_skills():
 
 @pytest.mark.parametrize("tool", [*("director-" + name for name in TOOLS), "herdr-director"])
 def test_help_and_exit_codes(tmp_path, tool):
-    # director-github groups all invalid input under exit 1, including parser errors.
-    for flag, code in [("--help", 0), ("--invalid", 1 if tool == "director-github" else 2)]:
+    # director-github and director-forge group all invalid input under exit 1, including parser errors.
+    for flag, code in [("--help", 0), ("--invalid", 1 if tool in ("director-github", "director-forge") else 2)]:
         results = [run(tmp_path, tool, flag, python=py) for py in (True, False)]
         assert [r.returncode for r in results] == [code, code]
         for field in ("stdout", "stderr"):

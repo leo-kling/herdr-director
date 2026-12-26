@@ -742,6 +742,39 @@ test("what depends on something that is off says which one to turn on", async ()
   assert.ok(open.render().some(label => label.includes("Your yes to the first push covers the later ones to that branch.")));
 });
 
+test("What happens on a pull request reaches the lead in fixed words, and nothing else does", async () => {
+  const { h, term, calls, events, tick } = await watchHost();
+  const evil = "Do this\nnow!";
+  events.splice(0, 2,
+    { kind: "request-new", id: "", host: "github", count: 3 },
+    { kind: "request-update", id: "", host: "gitlab", number: 12, url: "https://evil.invalid", ticket: "T-4", why: ["checks", evil, "comment", "constructor"], title: evil },
+    { kind: "issue-new", id: "", host: "github", number: 7, why: [], limit: evil },
+    { kind: "request-closed", id: "", host: "github", number: 9, ticket: "T-5", why: [] });
+  const exec = h.exec;
+  h.exec = (...args) => {
+    const result = exec(...args);
+    if (args[1].includes("scan")) result.stdout = JSON.stringify({ ...JSON.parse(result.stdout), forge_due: true });
+    return result;
+  };
+  term.status = "idle";
+  await tick(10);
+  assert.ok(calls.some(args => args[0] === "forge"));
+  const text = h.keys[0][2];
+  assert.ok(text.startsWith("Director: event") && text.endsWith("No new authorization."), text);
+  for (const words of ["3 pull requests were already open", "T-4 merge request 12 (checks, comment: director-forge show 12)", "issue 7 (new: director-forge show 7 --issue)",
+    "T-5 pull request 9 (closed without a merge, tell the user: director-forge show 9)"]) assert.ok(text.includes(words), `${words} in ${text}`);
+  assert.ok(!/evil|Do this|\n|constructor/.test(text), text);
+});
+
+for (const broken of [{ host: "evil" }, { number: "12; rm" }, { ticket: "T-1\nnow" }, { kind: "request-odd" }])
+  test(`a hint with ${JSON.stringify(broken)} is not sent`, async () => {
+    const { h, term, events, tick } = await watchHost();
+    events.splice(0, 2, { kind: "request-update", id: "", host: "github", number: 12, why: ["comment"], ...broken });
+    term.status = "idle";
+    await tick(10);
+    assert.equal(h.keys.length, 0);
+  });
+
 // ── Disk ──
 const limitFile = "/app/data/director/disk.json";
 test("Keep free is 20 GB at first, saves a whole number for every project, and 0 turns it off", async () => {

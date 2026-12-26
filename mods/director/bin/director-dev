@@ -24,7 +24,7 @@ is the source of truth for settings, commands and labels.
     director-dev context [--engine KEY] [--json] (read the shared lead context)
     director-dev state (--show | --file F) [--engine KEY] (read or replace the handoff)
     director-dev memory add FACT | rm FACT | show (shared project preferences)
-    director-dev integration [--json]        (lead integration level: merge, ask or push; +branches, +pr)
+    director-dev integration [--json]        (lead integration level: merge, ask or push; +branches, +pr, +draft)
     director-dev decisions [--json]          (what the lead decides alone in this project)
     director-dev worktree add <slug> [--base REF] [--branch NAME] [--json] (make a dev's working copy)
     director-dev worktree remove <slug> [--into REF] [--force] (remove it once its work is merged)
@@ -99,6 +99,7 @@ $HERDR_APP_HOME/data/director/ (default ~/.config/herdr-app/data/director/):
             invalid values mean ask. Unreadable settings print ask with a warning: integrate nothing.
             lead.branches delivers on feature branches, never the base: printed as +branches.
             lead.merge_requests also opens the PR/MR: printed as +pr, only with branches. Only true enables.
+            lead.pr_open says when: as a draft from the start, printed as +draft, or once finished ("ready").
     decisions    project lead.decisions only. Unset keys are off after legacy conversion.
     max_concurrent  state dev.max_concurrent (per project only), empty = unlimited.
     spread_load     state dev.spread_load (per project only), only false disables it.
@@ -309,7 +310,8 @@ def integration(root: str) -> dict:
     lead = _project_lead(root)
     branches = lead.get("branches") is True
     return {"integration": _integration(lead), "source": "project" if "integration" in lead else "default",
-            "branches": branches, "merge_requests": branches and lead.get("merge_requests") is True}
+            "branches": branches, "merge_requests": branches and lead.get("merge_requests") is True,
+            "draft": branches and lead.get("merge_requests") is True and lead.get("pr_open") != "ready"}
 
 
 def _integration(lead: dict) -> str:
@@ -321,8 +323,8 @@ def _integration(lead: dict) -> str:
 
 DECISION_GROUPS = {
     "The lead decides alone": ("product", "conflicts", "missing_checks", "investigations",
-                               "closures", "dependencies", "scope", "repo_changes", "followups"),
-    "Sensitive": ("secrets", "money", "external_data", "git_history", "public"),
+                               "closures", "dependencies", "scope", "repo_changes", "followups", "issues"),
+    "Sensitive": ("secrets", "money", "external_data", "git_history", "public", "pull_requests"),
 }
 
 
@@ -5626,7 +5628,7 @@ def parser() -> argparse.ArgumentParser:
     actions.add_parser("show")
     for action in ("add", "rm"):
         actions.add_parser(action).add_argument("fact", help="one line, matched exactly after trimming")
-    sub.add_parser("integration", description="Print the lead's integration level (merge, ask or push), then +branches and +pr when on.").add_argument(
+    sub.add_parser("integration", description="Print the lead's integration level (merge, ask or push), then +branches, +pr and +draft when on.").add_argument(
         "--json", action="store_true", help="include the source (project or default) as JSON")
     sub.add_parser("decisions", description="Print what the lead decides alone in this project.").add_argument(
         "--json", action="store_true", help="print effective decisions, all and source as JSON")
@@ -5725,7 +5727,7 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
             return worktree_command(a)
         if a.cmd == "integration":
             found = integration(project_root(os.getcwd()))
-            words = [found["integration"], "+branches" * found["branches"], "+pr" * found["merge_requests"]]
+            words = [found["integration"], "+branches" * found["branches"], "+pr" * found["merge_requests"], "+draft" * found["draft"]]
             print(json.dumps(found) if a.json else " ".join(filter(None, words)))
             return 0
         if a.cmd == "decisions":

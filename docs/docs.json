@@ -75,7 +75,7 @@
     "integration": {
       "title": "Integration",
       "summary": "When work is merged, pushed or sent as a pull request.",
-      "covers": ["mods/director/settings.js", "mods/director/bin/director-dev", "mods/director/bin/director-sign", "mods/director/lead/LEAD.md", "mods/director/lead/BRANCHES.md"]
+      "covers": ["mods/director/settings.js", "mods/director/bin/director-dev", "mods/director/bin/director-sign", "mods/director/lead/LEAD.md", "mods/director/lead/BRANCHES.md", "mods/director/bin/director-forge", "mods/director/forge.py"]
     },
     "safety": {
       "title": "Safety",
