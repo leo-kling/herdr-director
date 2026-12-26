@@ -158,6 +158,17 @@ def test_a_message_sent_while_the_lead_works_starts_its_own_exchange(claude):
     assert texts(claude.pin("u-1")) == ("Fix the search", "I start with the index.")
 
 
+def test_the_marks_around_a_pasted_text_are_left_out(claude):
+    """The terminal does not show them, so a message with them would never be found there."""
+    claude.user('Look at this:\n\n<pasted_content id="d855">\n  The export fails\n</pasted_content id="d855">\n')
+    claude.lead("It is the date.")
+    assert texts(claude.pin()) == ("Look at this:\n\n  The export fails", "It is the date.")
+    assert claude.do("find", claude.saved()[0]["id"])["find"]["mine"]["message"] == "Lookatthis:Theexportfails"
+    claude.user('<pasted_content id="d856">\nOnly this\n</pasted_content id="d856">')
+    claude.lead("Read.")
+    assert texts(claude.pin()) == ("Only this", "Read.")
+
+
 def test_what_director_types_changes_the_subject(project):
     project.user("How far is the export?")
     project.lead("Half of it is done.")

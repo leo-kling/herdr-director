@@ -23,6 +23,7 @@ SECRET = re.compile(
     r"\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|AIza|eyJ[\w-]+\.)|[A-Za-z0-9_+/=-]{44,}"
 )
 HIDDEN = "Hidden: it may contain a credential."
+PASTED = re.compile(r'</?pasted_content id="[\w-]{1,64}">\n?')
 HISTORY = 64 * 1024 * 1024  # of the conversation, to pin an exchange or to find it again
 LONGEST = 16 * 1024 * 1024  # one record of it: a message with a picture
 PINS = 50          # in a project
@@ -101,7 +102,10 @@ def spoken(entry, engine):
             return
         content = " ".join(b["text"] for b in content if isinstance(b, dict)
                            and b.get("type") == block_type and isinstance(b.get("text"), str))
-    return (role, content) if isinstance(content, str) else None
+    if not isinstance(content, str):
+        return
+    # Claude Code puts a pasted text between two marks that its terminal does not show.
+    return role, PASTED.sub("", content) if role == "user" else content
 
 
 def injected(text):
