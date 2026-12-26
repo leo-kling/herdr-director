@@ -1171,6 +1171,7 @@ as separate arguments. Herdr terminals can start without `HERDR_APP_HOME`.
   "options": { "bin": true },
   "destinations": { "bin": "/abs/bin", "skills": "/abs/skills" },
   "rollback": ".publish-…",                      // optional, under data/director
+  "package": "brew upgrade … && herdr-director setup",  // only from a package, see "Director from a package"
   "created": { "programs.json": true, "keys.json": false },
   "files": [{ "path": "/abs/dest", "label": "bin/director-dev",
               "fp": { "kind": "file", "digest": "<sha256>+x" } }],  // or {kind: link, target} / {kind: dir, files}
@@ -1279,6 +1280,63 @@ uses Git worktree moves, branch renames and exact record edits. On downgrade it 
 current work again and retains subsequent edits. Unexpected ownership or changed publication
 fingerprints require reconciliation. A subsequent copy update takes priority for payload rollback.
 The original source checkout is never reset.
+
+## First install: `get.sh`
+
+`curl -fsSL https://raw.githubusercontent.com/leo-kling/herdr-director/main/get.sh | sh`. POSIX `sh`. Everything is in functions and the last line calls
+the first one, so a cut download runs nothing. Options: `--yes` (no question), `--help`.
+
+1. **Look.** System, processor, Git ≥ 2.31, Python ≥ 3.9, Bash, `herdr-app` ≥ 0.1.21, `hc`, Director. On macOS `git` and `python3` may be Apple's
+   stand-ins, which open a window when they run: it asks `xcode-select -p` first.
+2. **Stop, with one sentence and nothing changed,** when it cannot go on: Windows, a processor Herdr has no version for, `sudo`, no terminal
+   for the question without `--yes`, tools too old, Herdr too old or not finished. On Linux missing tools end it too, with the exact command of the package manager.
+   It never runs `sudo`.
+3. **Say** what is there, what it will install and from where, and always that agents run commands without asking and without a sandbox. Then one question, read
+   from `/dev/tty`. Anything but yes changes nothing.
+4. **Install** what is missing, in this order: Apple's Command Line Tools (Apple's own window), Herdr with its official installer
+   (`https://releases.herdr.dev/app/install.sh`, never a copy of ours), Director.
+5. **Director** is cloned in `${XDG_DATA_HOME:-~/.local/share}/herdr-director`, on `main` at its last release tag, so `director-update` works there.
+   The clone is made beside it under another name and renamed when it is complete. Then `herdr-director setup --asked`.
+
+A Director already installed, wherever its folder is, is updated with `herdr-director update`. There is never a second clone. The same line goes on after a stop at any step.
+
+## `herdr-director`
+
+For people, so it prints sentences, not JSON. It is in `mods/director/bin/` and, for a clone, in `$DIRECTOR_BIN` like the other commands. Its source folder is the one
+its real path is in, else `source` of `install.json`. Exit codes: 0 done, 1 refused or failed with the reason on stderr, 2 wrong usage.
+
+| Command | Effect |
+| --- | --- |
+| `setup [--yes]` | checks Git, Python and Herdr, says what it will do and that agents run commands without asking, asks, runs `install.sh` with the options of the last install, says what to do next and offers to open Herdr. `--asked`, for `get.sh`: the question was answered |
+| `update` | `director-update apply`, in words. For a package, the command to type, exit 1 |
+| `uninstall [--yes]` | says what to stop first and what stays, asks, runs `install.sh --uninstall`. Deletes neither the clone nor the package |
+| `doctor` | what is there and what is missing, one line each. Changes nothing. Exit 1 when something Director needs is missing |
+| `open` | opens Herdr, or brings its window to the front |
+
+Without a terminal, `setup` and `uninstall` refuse unless `--yes`.
+
+## Director from a package
+
+A package (Homebrew, mise, dnf) puts Director's files in a folder that is not a clone and that Director never writes to. The user then runs `herdr-director setup`.
+
+What a package must hold:
+
+- `install.sh`, `VERSION`, `CHANGELOG.md`, `LICENSE`, `hooks/`, `migration/`, `mods/`, `skill/`, as in a release, with their executable bits. No `.git`.
+- **`PACKAGED`**, at the root: one line, the command that updates the package, such as `brew upgrade herdr-director`. 200 printable characters at most. It is shown, never run.
+- `herdr-director` on the `PATH`: a symlink to `mods/director/bin/herdr-director`, not a copy, because the real path gives the folder.
+
+The files belong to the user or to root, and are not hard links. They may be read-only: the installed copies are made writable for the user.
+
+`install.sh` run from there:
+
+- Saves `"package": "<the line of PACKAGED> && herdr-director setup"` in `install.json`, and an empty `commit` even when the folder is inside another Git checkout, as Homebrew's is.
+  A clone has no `package`. A folder with neither `.git` nor `PACKAGED` is treated as before: `director-update` says that it is not a clone.
+- Does not copy `herdr-director` to `$DIRECTOR_BIN`: the package has it. It removes the copy of an earlier clone.
+- Refuses `--link` and `--hooks`, which need a clone.
+
+`director-update` reads `package`, not the folder: an upgrade may delete the folder of the version before. `check` asks GitHub for the tags without a clone and returns `available: false`, always, with
+`command`: what to type when `latest` is newer than `current`, else null. A clone has no `command` in its answer. `apply` exits 1 with that command and changes nothing.
+The bar and Settings then say that the version is out and copy the command. They have no Update button.
 
 ## Updates with `director-update`
 
