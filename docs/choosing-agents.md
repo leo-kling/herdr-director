@@ -65,6 +65,8 @@ For it, Director has two commands that refuse the usual mistakes. One gives a ta
 
 If it does the same thing five times in a row, Director stops it and says so. Write to it to go on.
 
+We tried a small local model (9B) as a lead in five whole runs. It merged nothing before the yes, but it finished the work in none of them: it chose test commands that could not work. A small model still does not finish the work alone.
+
 Start with a small task, and read what it merges. To go back, choose Claude Code or Codex again, then **Restart lead**. Your tickets stay.
 
 ## Permissions
