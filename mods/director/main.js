@@ -118,6 +118,7 @@ function learnAcp(rows) {
 let nextAgentCheck = 0;
 const lookups = new Map(); // the agents and the hourly update check, see shareWork
 // Claude Code and Codex always can, even without lead/engines.json. The others are its rows, see readLeads.
+const needsSignIn = term => stateOf(term) === "blocked" && (term.report ?? term.status)?.kind === "auth";
 const canLead = (key) => leadEngine(key) || Boolean(leadRow(key));
 const leadTools = ["director-dev", "director-ticket", "director-restart-lead", "director-issue"];
 
@@ -2596,10 +2597,9 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
   leadTrouble() {
     const pane = this.leadOf(this.inTab()), engine = engineIn(pane);
     if (!engine || leadEngine(engine) || !this.ready || this.settingsError) return null;
-    const term = once(terminals).find(t => t.address === pane.terminal), name = this.engineName(engine), state = stateOf(term);
-    const said = (typeof term?.status === "object" ? term.status : term?.report) || {};
-    if (state === "blocked" && said.kind === "auth") return `${name} needs you to sign in. Follow the steps in the lead's terminal.`;
-    if (state === "error") return `${name} stopped. The lead's terminal says why. Then choose Restart lead.`;
+    const term = once(terminals).find(t => t.address === pane.terminal), name = this.engineName(engine);
+    if (needsSignIn(term)) return `${name} needs you to sign in. Follow the steps in the lead's terminal.`;
+    if (stateOf(term) === "error") return `${name} stopped. The lead's terminal says why. Then choose Restart lead.`;
     return leadRow(engine)?.wait === "event" && this.roles().lead.watch === false
       ? `${name} needs Wake on events to lead: without it, nothing tells it that a dev has finished. Turn it on in Settings → Automation.` : null;
   }
@@ -2995,9 +2995,9 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
   restartIdle(req) {
     const pane = this.currentLead(req.target), engine = engineIn(pane);
     const term = engine && once(terminals).find((t) => t.address === pane.terminal && localTerminal(t));
-    // An added agent that stopped stays on screen in "error", and only a restart helps it.
-    const still = ["idle", "done", ...(acpEngine(engine) ? ["error"] : [])];
-    if (!term || term.program?.shell || !still.includes(stateOf(term))
+    // An added agent that stopped, or that waits for a sign-in, has no turn to lose: only a restart gets the user out of it.
+    const still = ["idle", "done"].includes(stateOf(term)) || (acpEngine(engine) && (stateOf(term) === "error" || needsSignIn(term)));
+    if (!term || term.program?.shell || !still
         || (this.spaceFolder && this.leadFolder(term) !== this.folder())) {
       req.since = null;
       return false;

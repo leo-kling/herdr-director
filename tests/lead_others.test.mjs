@@ -111,16 +111,18 @@ test("an added agent without a conversation starts one, and is left alone when i
   assert.match(g.v.notice, /session could not be read/);
 });
 
-test("an added agent that stopped can be restarted, another lead in error cannot", async t => {
-  const f = await acpLead(t);
-  const tries = async ({ v, term, cx }) => {
+test("an added agent that stopped or waits for a sign-in can be restarted, another lead in error cannot", async t => {
+  const tries = async ({ v, term, cx }, status = "error") => {
     v.restartLead(cx, "test");
-    term.status = "error";
+    term.status = status;
     for (let i = 0; i < 4; i++) { await cx.sleep(500); v.checkRestart(cx); }
     await cx.task;
   };
-  await tries(f);
-  assert.deepEqual(f.sent.map(a => a[0]), ["keys", "send"]);
+  for (const [status, sent] of [["error", ["keys", "send"]], [{ state: "blocked", kind: "auth" }, ["keys", "send"]], [{ state: "blocked" }, []]]) {
+    const f = await acpLead(t);
+    await tries(f, status);
+    assert.deepEqual(f.sent.map(a => a[0]), sent);
+  }
   const g = fixture(t), v = g.view();
   assert.ok(await v.loadSettings());
   g.pane.program = { key: "claude" };
