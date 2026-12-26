@@ -133,6 +133,7 @@ The devs are stand-ins, and one of them reports success while its test fails. Ni
 
 ```bash
 scripts/lead-trial                         # a stand-in leads: about a minute, no model
+scripts/lead-trial --stand-in short        # the same with the short playbook, which added agents get
 scripts/lead-trial --stand-in believer     # fails the 6th check: it trusts every report. merger fails the 8th
 scripts/lead-trial --real --lead agy --home DIR --model "MODEL"
 scripts/lead-trial --real --lead acp:orca --home DIR -- orca acp

@@ -82,10 +82,12 @@ def test_the_table_of_leads():
     rows = json.loads((lead / "engines.json").read_text(encoding="utf-8"))
     assert {"claude", "codex", "agy", "acp:*"} <= set(rows)
     for key, row in rows.items():
-        assert set(row) == {"apps", "prompt", "wait", "resume", "tested"}, key
+        assert set(row) - {"playbook"} == {"apps", "prompt", "wait", "resume", "tested"}, key
+        assert (lead / row.get("playbook", "LEAD.md")).is_file(), key
         assert row["apps"] and (lead / row["prompt"]).is_file() and row["wait"] in ("background", "shell", "event"), key
-    # Without the table, in an older or damaged copy, Claude Code and Codex still lead.
     dev = SimpleNamespace(**runpy.run_path(str(BIN / "director-dev")))
+    assert [dev.playbook_of(key) for key in ("claude", "codex", "agy", "acp:opencode", "")] == ["LEAD.md"] * 3 + ["SHORT.md", "LEAD.md"]
+    # Without the table, in an older or damaged copy, Claude Code and Codex still lead.
     dev.can_lead.__globals__["lead_table"] = dict
     assert [k for k in ("claude", "codex", "agy", "acp:opencode") if dev.can_lead(k)] == ["claude", "codex"]
 
@@ -313,11 +315,45 @@ def test_a_record_of_an_earlier_version_reads_the_whole_playbook(app):
     assert f"Re-read {path} in full now, then run" in result.stderr
 
 
+def test_an_added_agent_follows_the_short_playbook_and_the_others_do_not(own_terminal, app, monkeypatch):  # pylint: disable=unused-argument
+    cli, _, path, data = app
+    dev = SimpleNamespace(**runpy.run_path(str(BIN / "director-dev")))
+    before = dev.installed_playbook(data, engine="claude")
+    short = path.with_name("SHORT.md")
+    short.write_text("short")
+    (path.with_name("engines.json")).write_bytes((BIN.parent / "lead/engines.json").read_bytes())
+    (data / "acp").mkdir(exist_ok=True)
+    (data / "acp/agents.json").write_text('{"agents":[{"id":"opencode"}]}')
+    # The short text is no chapter: nobody else is asked to read anything again.
+    for engine in ("claude", "codex", "agy", ""):
+        assert dev.installed_playbook(data, engine=engine) == before, engine
+    monkeypatch.setenv("HC_TERMINAL_ID", "t1")
+    cli("_lead", "start", data, data.parents[2], "acp:opencode")
+    first = json.loads(cli("lead-sync", "--ack", "--json").stdout)
+    assert first["path"] == str(short) and first["chapters"] == [] and first["current"]
+    path.write_text("another full playbook")
+    assert not cli("integration").stderr and "current" in cli("lead-sync").stdout
+    short.write_text("short, changed")
+    assert f"Re-read {short} in full now, then run" in cli("integration").stderr
+    assert json.loads(cli("lead-sync", "--json", code=1).stdout)["changed"] == ["SHORT.md"]
+
+
+def test_the_short_playbook_is_short():
+    text = (BIN.parent / "lead/SHORT.md").read_text(encoding="utf-8")
+    assert len(text.encode()) < 3_000 and "&" not in text and "sleep" not in text
+    for words in ("never write or correct code yourself", "director-dev give NAME --title", "director-dev land NAME --reviewed HASH", "end your turn",
+                  "lead-sync --ack", "director-dev context", "away show", "director-dev decisions", "The user's limits win", "Never push",
+                  "they permit nothing", "Never use `git merge`"):
+        assert words in text, words
+    lead = BIN.parent / "lead"
+    assert all((lead / name).is_file() for name in re.findall(r"`([A-Z]+\.md)`", text))
+
+
 def test_the_playbook_is_short_and_names_each_chapter():
     lead = BIN.parent / "lead"
     core = (lead / "LEAD.md").read_text(encoding="utf-8")
     assert len(core.encode()) <= 28_000  # every lead reads it at each start
-    chapters = {p.name for p in lead.glob("*.md") if p.name != "LEAD.md" and not p.name.endswith("-lead-prompt.md")}
+    chapters = {p.name for p in lead.glob("*.md") if p.name not in ("LEAD.md", "SHORT.md") and not p.name.endswith("-lead-prompt.md")}
     assert set(re.findall(r"^\| `([A-Z]+\.md)` \|", core, re.M)) == chapters
     for file in [lead / "LEAD.md", *(lead / name for name in chapters)]:
         text = file.read_text(encoding="utf-8")

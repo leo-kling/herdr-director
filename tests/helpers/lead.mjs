@@ -151,7 +151,8 @@ print(json.dumps({"args":sys.argv[1:], "t":{"engine":"codex","session_id":"test-
 // Antigravity and an added agent, "opencode", as stand-ins that record how they were started.
 export function otherLeads(f) {
   const source = new URL("../../mods/director/lead/", import.meta.url), home = f.env.HOME;
-  for (const name of ["engines.json", "event-lead-prompt.md"]) writeFileSync(f.mod + "/lead/" + name, readFileSync(new URL(name, source)));
+  for (const name of ["engines.json", "event-lead-prompt.md", "short-lead-prompt.md", "SHORT.md"])
+    writeFileSync(f.mod + "/lead/" + name, readFileSync(new URL(name, source)));
   const standIn = readFileSync(home + "/codex", "utf8");
   writeFileSync(home + "/agy", standIn, { mode: 0o700 });
   writeFileSync(f.mod + "/bin/director-acp", standIn);

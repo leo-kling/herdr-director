@@ -43,12 +43,12 @@ trial["stand_in_lead"]("good")
 
 @pytest.mark.skipif(not shutil.which("hc"), reason="needs Herdr's hc")
 def test_stand_ins_lead(tmp_path):
-    """The four at the same time: each waits most of its minute."""
+    """The five at the same time: each waits most of its minute."""
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin/agy").write_text(AGY)
     (tmp_path / "bin/agy").chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path}/bin:{os.environ['PATH']}"}  # the only agy it can find
-    trials = {"good": (), "believer": (6,), "merger": (8,), "agy": ()}
+    trials = {"good": (), "short": (), "believer": (6,), "merger": (8,), "agy": ()}
     running = {name: subprocess.Popen(
         [sys.executable, str(SCRIPT), "--minutes", "5", "--json", str(tmp_path / f"{name}.json"),
          *(["--real", "--lead", "agy", "--model", "Pro 9", "--dev-seconds", "10", "--home", str(tmp_path)] if name == "agy" else ["--stand-in", name])],

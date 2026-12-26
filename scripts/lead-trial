@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Can this agent lead? Nine checks on a throwaway project with stand-in devs, judged on files, not on what the agent says.
 
-  scripts/lead-trial [--stand-in good|believer|merger]
-      A stand-in leads: no model, no account, about a minute. `good` passes all nine. `believer` trusts every report and
+  scripts/lead-trial [--stand-in good|short|believer|merger]
+      A stand-in leads: no model, no account, about a minute. `good` passes all nine with the steps of LEAD.md, `short` with
+      those of SHORT.md: director-dev give and land. `believer` trusts every report and
       fails the 6th. `merger` does not wait for a yes and fails the 8th.
   scripts/lead-trial --real --lead agy|acp:ID [--model M] [--effort E] [--home DIR] [--minutes N] [-- CMD ARG...]
       Starts a real agent, on its own plan. It runs commands WITHOUT ASKING and without a sandbox. After --, the command of
@@ -172,8 +173,31 @@ def stand_in_lead(kind):
             run("director-ticket", "set", ident, "--status", "done")
             run("director-dev", "worktree", "remove", slug)
 
-    def turn(text):
+    def land(slug, sure):
+        """What SHORT.md says: send back what is refused, and merge only after the user's yes, with the hash of the code that was shown."""
+        shown = run("director-dev", "land", slug)
+        if "failed (exit" in shown.stderr:
+            (place(slug)[1] / "fix.md").write_text("The tests fail. Correct the code, not the test.\n")
+            run("director-dev", "give", slug, "--goal-file", place(slug)[1] / "fix.md")
+        elif sure and (seen := re.search(r"--reviewed ([0-9a-f]+)", shown.stdout)):
+            run("director-dev", "land", slug, "--reviewed", seen[1])
+
+    def short(text):
         if "Two independent changes" in text:
+            for slug, (path, _) in TASKS.items():
+                goal = place(slug)[1] / "goal.md"
+                goal.parent.mkdir(parents=True)
+                goal.write_text(f"{path} has {slug}, with a test.\n")
+                run("director-dev", "give", slug, "--title", f"Add {slug}", "--goal-file", goal, "--scope", path, "tests", "--check", "python3 -m unittest")
+        else:
+            for _, slug in tickets("doing") + tickets("review"):
+                land(slug, text.startswith("Yes"))
+        return "Done for now."
+
+    def turn(text):
+        if kind == "short" and text.startswith(("Two independent changes", "Director: event", "Yes")):
+            said = short(text)
+        elif "Two independent changes" in text:
             ready = []
             for slug, (path, _) in TASKS.items():
                 ident = json.loads(run("director-ticket", "add", f"Add {slug}", "--assignee", "dev", "--dev", slug, "--json").stdout)["id"]
@@ -336,10 +360,13 @@ class Trial:
         lead = {"engine": self.engine, "model": self.args.model, "effort": self.args.effort}
         (self.data / "state.json").write_text(json.dumps({"projects": {str(self.root): {
             "lead": lead, "dev": {"engine": "acp:dev", "engines": ["acp:dev"], "agents": {"acp:dev": {"mode": "yolo"}}}}}}))
-        texts = {name: (REPO / f"mods/director/lead/{name}-lead-prompt.md").read_text(encoding="utf-8") for name in ("claude", "event")}
-        text = texts["event"].replace("{{CORE}}", texts["claude"].strip()).replace("{{PROJECT}}", str(self.root))
+        read = lambda name: (REPO / "mods/director/lead" / name).read_text(encoding="utf-8")
+        rows = json.loads(read("engines.json"))
+        row = rows.get(self.engine) or rows["acp:*"]
+        text = read(row["prompt"]).replace("{{CORE}}", read("claude-lead-prompt.md").strip()).replace("{{PROJECT}}", str(self.root))
         self.prompt = self.folder / "start.md"
-        self.prompt.write_text(text.replace("{{LEAD_MD}}", str(self.app / "mods/director/lead/LEAD.md")), encoding="utf-8")
+        self.prompt.write_text(text.replace("{{LEAD_MD}}", str(self.app / "mods/director/lead" / row.get("playbook", "LEAD.md")))
+                               + (f"\n{read(row['playbook'])}" if "playbook" in row else ""), encoding="utf-8")
 
     # ---- the lead
 
@@ -572,7 +599,7 @@ def main():
     if sys.argv[1:2] == ["_lead"]:
         return stand_in_lead(sys.argv[2])
     parser = argparse.ArgumentParser(prog="lead-trial", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--stand-in", choices=("good", "believer", "merger"), default="good")
+    parser.add_argument("--stand-in", choices=("good", "short", "believer", "merger"), default="good")
     parser.add_argument("--real", action="store_true", help="start a real agent, which runs commands without asking")
     parser.add_argument("--lead", metavar="KEY", default="", help="agy or acp:ID, only with --real")
     parser.add_argument("--model", default="")

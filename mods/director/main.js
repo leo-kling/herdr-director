@@ -1621,9 +1621,18 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       };
       const core = await read("claude"), claude = book ? core + "\n\n" + book : core;
       const [codex, event] = (await Promise.all([read("codex"), read("event")])).map(text => text.replace("{{CORE}}", () => core));
+      const added = acpEngine(this.leadAccount?.engine);
       this.prompts = { codex, claude, event, short: fill(shortLeadPrompt), file: await this.saveLeadPrompt(claude),
-        eventFile: acpEngine(this.leadAccount?.engine) ? await this.saveLeadPrompt(event, ".event") : null };
+        eventFile: added ? await this.saveLeadPrompt(await this.shortPlaybook(dir) ?? event, ".event") : null };
     } catch { this.notice = `Cannot read lead prompts in ${dir}`; }
+  }
+  // An added agent starts with the playbook of its row in lead/engines.json, whole. Null without it: it reads LEAD.md.
+  async shortPlaybook(dir) {
+    const row = leadRow(this.leadAccount.engine), path = `${dir}/${row?.playbook}`;
+    const [core, prompt, book] = row?.playbook
+      ? await Promise.all([`${dir}/claude-lead-prompt.md`, `${dir}/${row.prompt}`, path].map(file => readTextFile(file))) : [];
+    return core && prompt && book ? prompt.replace("{{CORE}}", () => core.trim()).replaceAll("{{PROJECT}}", () => this.folder())
+      .replaceAll("{{LEAD_MD}}", () => path).trim() + "\n\n" + book : null;
   }
   // Claude reads its role and the playbook from this file: in its command line, another project's `pkill -f` could match them.
   // One per space, like the saved session, since each space has one lead. Returns null when it cannot be written.
@@ -2445,7 +2454,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
         // Avoid spawning Python on unchanged polls. Compare the installed content too (including --link).
         const last = this.syncedLead, lead = name => readTextFile(`${modDir()}/lead/${name}`);
         const [registry, manifest, text, ...chapters] = await Promise.all([readTextFile(`${settingsDir()}/leads.json`),
-          refreshInstall(), lead("LEAD.md"), ...(last?.chapters || []).map(lead)]);
+          refreshInstall(), lead(leadRow(engine)?.playbook ?? "LEAD.md"), ...(last?.chapters || []).map(lead)]);
         const installedVersion = installation?.version;
         const book = [text ?? await readTextFile(`${settingsDir()}/lead/LEAD.md`), ...chapters].join("\0");
         if (registry && last?.target === target && last.root === root && last.engine === engine && last.due === due

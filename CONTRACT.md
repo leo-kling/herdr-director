@@ -1407,7 +1407,8 @@ without the option and a wrapper that cannot see the file both end that way. No 
 Leads started by earlier versions, with the whole text in `--append-system-prompt`, are still recognized, and the wrapper check
 accepts both options.
 
-An engine whose row in [`engines.json`](#who-can-lead) names `event-lead-prompt.md` gets that text, with the core in it, once per conversation:
+Another engine gets the text that its row in [`engines.json`](#who-can-lead) names, with the core in it, once per conversation. For Antigravity it is
+`event-lead-prompt.md`, for an added agent `short-lead-prompt.md` followed by the whole of `SHORT.md`:
 
 | Lead | Start | Restart |
 |---|---|---|
@@ -1431,6 +1432,7 @@ An engine without a row cannot lead. `acp:*` stands for every added ACP agent, a
 |---|---|
 | `apps` | the names that the agent's pane reports |
 | `prompt` | the file of `lead/` that starts it |
+| `playbook` | optional: the file of `lead/` that it reads in place of `LEAD.md`. `SHORT.md` for `acp:*`, none for the others |
 | `wait` | how it waits for a dev: `background` (a background task), `shell` (a command that goes on after its turn) or `event` (it ends its turn and Director wakes it) |
 | `resume` | `true` when a restart can reopen its conversation. For an ACP agent, `options.load` must not be `false` either |
 | `tested` | `true` once a person has seen it lead. Settings shows the others under **Not tested yet** |
@@ -1444,10 +1446,15 @@ An engine without a row cannot lead. `acp:*` stands for every added ACP agent, a
 ## Lead playbook and `director-dev lead-sync [--ack] [--json]`
 
 `mods/director/lead/LEAD.md` is what a lead reads at the start of each session, at most 28,000 bytes. The other `.md` files beside
-it, except `*-lead-prompt.md`, are its chapters: `AWAY`, `BRANCHES`, `CI`, `DEVS`, `INVESTIGATIONS`, `ISSUES`, `TEAM` and
+it, except `*-lead-prompt.md` and `SHORT.md`, are its chapters: `AWAY`, `BRANCHES`, `CI`, `DEVS`, `INVESTIGATIONS`, `ISSUES`, `TEAM` and
 `WORKFLOWS`. `LEAD.md` names each one and says when to read it. They are installed with the mod and in `data/director/lead`.
 The `director` skill holds only `LEAD.md`, and `director-issues` also has `ISSUES.md`: a lead finds the chapters in the folder
-that `lead-sync` prints. Every lead uses the same files, whatever its engine.
+that `lead-sync` prints.
+
+`SHORT.md` is the playbook of an added agent, under 3,000 bytes, so that a small model can follow it. It is built on
+[`give` and `land`](#give-a-task-land-it-director-dev-give-and-director-dev-land) and names the chapters for everything else. A lead whose row has a
+`playbook` is measured on that file alone: `lead-sync`, its acknowledgement, the warnings and the badge follow it, `path` is its path, `chapters` is
+empty, and a change of `LEAD.md` asks nothing of it. `files` then holds only `SHORT.md`. When the file is missing, that lead gets `LEAD.md`.
 
 `$HERDR_APP_HOME/data/director/leads.json` maps local terminal addresses to lead sessions. Writers lock
 the data directory and replace the file atomically with mode 0600. A typical entry looks like this.
@@ -1588,6 +1595,53 @@ reason on stderr, 2 for a wrong option. Outside Git and beside a bare repository
 `director-dev worktree ls [--json]` prints one line per copy: slug, state of its dev, uncommitted files, commits its base does not
 have, branch and path. JSON fields: `slug`, `path`, `branch`, `base`, `dev` (`none`, `unknown` or a dev state), `changes`
 (null when the folder is missing) and `commits` (null when the base is gone).
+
+## Give a task, land it: `director-dev give` and `director-dev land`
+
+The two routines of a lead where a small model goes wrong, as commands that refuse the mistake. Any lead can use them, from the main folder.
+A dev cannot: exit 2. `LEAD.md` keeps its own steps.
+
+`director-dev give <slug> --goal-file F --title T --scope PATH... --check CMD [--ticket T-N] [--estimate MIN] [--mandate M-N]`, and the engine
+options of `start`. Repeat `--check` for each command.
+
+- Makes the ticket, or takes `--ticket`, then the copy, the brief (part 4 of `LEAD.md`, filled in) and the link between them. Starts the dev,
+  sends the brief and returns: the lead ends its turn, and Director wakes it.
+- **Called again, nothing is made or sent twice.** It goes on where it stopped. With the same goal it says where the dev is. With another goal, once
+  the dev has finished, it sends the next round (`round-N.md`) to the same dev, or to a new one if that dev is closed. `--title`, `--scope` and
+  `--check` are kept.
+- It keeps every rule of `run`: assignment, waits, pauses, mandates, the rule of the team and the limit of devs. These refusals come before
+  anything is made. With no free slot the ticket and its copy are made, the ticket stays in `todo` with one comment, and the same command starts
+  it later.
+- Exit 0 given or already given, 1 failed, 2 refused, 3 the dev waits for an answer, 75 no free slot.
+
+`director-dev land <slug> [--check CMD] [--reviewed HASH] [--mandate M-N]`
+
+1. It refuses when a ticket of the slug is not a dev's, is paused, waits or is closed, when the dev works, asks or has an open note, when the copy
+   has changes that are not committed, when a commit is not the dev's, and when the main folder has changes or is not on the branch that the copy
+   started from.
+2. It runs the checks given to `give`, and those of `--check`, in the copy (30 minutes at most each). A failure is a refusal, whatever the report says.
+3. Without the right `--reviewed`, it prints the task, what the dev says, the files outside the scope, the diff (250 lines, then the command that
+   shows the rest) and a hash of what would be merged. Nothing is merged. Exit 0, or 2 when a wrong hash was given. The hash changes with the code.
+4. With it, it merges into the current branch, without a merge commit when it can, and runs the checks there. If they fail, the merge is undone
+   (`git reset --keep`), but only when it is still the last thing on the branch. Otherwise it stays, and the lead is told to tell the user. A conflict
+   undoes the merge and follows **Merge conflicts** in Decisions.
+5. It closes the dev, the copy and the ticket. Called again after an interruption, it goes on from the last step done.
+
+With `+branches`, steps 4 and 5 become: make `feat/<ticket>-<slug>` on the dev's last commit, close the dev and the copy, and leave the ticket in
+`review` with a comment. The base is never touched.
+
+It never pushes. The last line says how many commits wait and what the integration level allows. A refusal exits 2 and its last sentence says what to
+do next. Files that tests leave in a project without a `.gitignore` (`__pycache__`, `.pytest_cache`, `.DS_Store` and the like) do not count as changes.
+
+**Which commits are the dev's.** hc dates the last change of the dev's state (`status_ms`), and the branch's reflog dates each of its moves. The last
+move that is not later than the end of the dev's turn is where the dev left its branch. Another head is refused, with the command that puts the dev's
+version back. The first answer for a turn is kept. When the dev is closed and nothing was kept, `land` refuses. Limits: a commit made in the copy while
+the dev works, or in the same second as the end of its turn, counts as the dev's, and so does a commit whose date was forged. Director cannot stop a
+lead that runs `git merge` itself.
+
+**The record** of a task is `data/director/tasks/<sha256 of the root>/<slug>.json` (mode 0600, one command at a time): title, scope, checks, ticket,
+hashes of the goals, last send, where the dev left its branch, the commit that was tested, and the merge. It is outside the project, but it is not a
+wall: a dev runs with the user's rights.
 
 ## CLI help
 

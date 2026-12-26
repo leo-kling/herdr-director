@@ -41,10 +41,22 @@ test("an added agent leads through director-acp, with its instructions in a priv
   await v.launchLead(v.owned.lead, "-session 1", f.cx);
   const start = ["run", "opencode", "--model", "deep", "--mode", "safe", "--prompt-file", file];
   assert.deepEqual(f.records().map(r => r.args), [start, [...start, "--resume=-session 1"]]);
-  assert.match(readFileSync(file, "utf8"), /^Start [^]*Director wakes you/);
+  const told = readFileSync(file, "utf8"), short = readFileSync(f.mod + "/lead/SHORT.md", "utf8");
+  assert.match(told, /^Start [^]*Director wakes you/);
+  assert.ok(told.startsWith(`Start ${f.folder} ${f.mod}/lead/SHORT.md\n`) && told.endsWith("\n\n" + short)); // whole, and nothing of LEAD.md
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.match(v.leadArgv("x")[2], /_lead resume '.*' '.*' acp:opencode; .*--resume=x'\n/);
   assert.doesNotMatch(v.leadArgv("x")[2], /_lead start|--wrapper/); // director-acp itself begins again when it must
+});
+
+test("an added agent whose table names no short playbook, or whose file is missing, reads LEAD.md", async t => {
+  const f = fixture(t), v = f.view(), file = f.data + "/lead-prompts/s.event.md";
+  otherLeads(f);
+  f.save({ lead: { engine: "acp:opencode" } });
+  rmSync(f.mod + "/lead/SHORT.md");
+  assert.ok(await v.loadSettings(), v.settingsError);
+  await v.loadPrompts();
+  assert.ok(readFileSync(file, "utf8").startsWith(`Start ${f.folder} ${f.mod}/lead/LEAD.md`));
 });
 
 test("a lead chosen while the tab is open gets its file, and none starts without it", async t => {
