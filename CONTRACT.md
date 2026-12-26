@@ -503,7 +503,7 @@ agent to prefer. The basic engine keeps its settings and keeps working.
 
 A plan: `{id, name, version, hash, items: [...], download, disk, free}`, the sizes in bytes. `items` is what is missing, in the order it is installed,
 empty when nothing is. An item is `{name, title, version, source, url, download, disk}`: `name` is `mise`, `node` or `agent`, `title` the name to show,
-`source` the host it comes from, or `npm`. An `agent` item also has `also`: null, or the `{name, version}` of the program installed with it.
+`source` the host it comes from, or `npm`. For `local-model`, the `title` is OpenCode: what is really installed. An `agent` item also has `also`: null, or the `{name, version}` of the program installed with it.
 `download` and `disk` are null when they are not known. The totals count what is known.
 
 For an npm agent, only npm can say the size and list the dependencies. Once Node.js is there, `plan` asks it, which takes a few seconds: `disk` is about

@@ -149,6 +149,24 @@ def test_its_settings_name_the_server_and_only_the_server(local):
     assert out["env_files"] == {} and out["env"]["DIRECTOR_LOCAL_KEY"] == "none"  # a server of the user has no key
 
 
+def test_the_user_reads_what_is_really_installed(local):
+    """The agent is Local model. What comes from the registry is OpenCode, in the plan, while it comes and when it fails."""
+    agents = local.agents
+    agents.publish("opencode", "2.6.7", args=["acp"])
+    agents("list", "--refresh")
+    plan = agents("plan", "local-model")  # also before a model is set up: the user accepts everything at once
+    assert plan["name"] == "Local model" and [(i["title"], i["version"]) for i in plan["items"]] == [("OpenCode", "2.6.7")]
+    local.set_up()
+    assert agents("plan", "local-model")["hash"] == plan["hash"]
+    page = agents.web.pages.pop("/2.6.7/demo.tar.gz")
+    assert "OpenCode 2.6.7 could not be downloaded" in agents("add", "local-model", "--install", plan["hash"], code=1)
+    agents.web.pages["/2.6.7/demo.tar.gz"] = page
+    said = agents.raw("add", "local-model", "--install", plan["hash"], "--progress", "--json")
+    assert said.returncode == 0 and "1 of 1: OpenCode 2.6.7" in said.stderr and "Local model" not in said.stderr
+    assert json.loads(said.stdout)["name"] == "Local model" and agents.downloads("local-model") == ["2.6.7"]
+    assert agents("plan", "local-model")["items"] == []
+
+
 # ---------------------------------------------------------------- the terminal
 
 

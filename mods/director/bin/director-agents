@@ -79,7 +79,7 @@ SHARED_HOSTS = tuple((re.compile(host), re.compile(owner)) for host, owner in (
     (r"huggingface\.co", r"(?!api/)(?:(?:datasets|spaces)/)?[^/]+/[^/]+")))
 # The local model of director-local is used through this agent of the registry, as an agent of its own. local_start() has its settings:
 # these two change together to use another one.
-LOCAL, LOCAL_AGENT = "local-model", "opencode"
+LOCAL, LOCAL_AGENT, LOCAL_RUNS = "local-model", "opencode", "OpenCode"  # the last one is what the user reads before an install
 ANSWER_MS = 30 * 60 * 1000  # a model on this computer can take minutes to read a long conversation
 # Variables that change how programs load: an update may not start setting one by itself.
 LOADER_ENV = re.compile(r"PATH|HOME|(?:NODE_|NPM_|UV_|PYTHON|LD_|DYLD_).*|.*_PROXY|BASH_ENV|ENV|SHELL", re.I)
@@ -1189,7 +1189,7 @@ def cost(store: Store, entry: dict, launch: dict | None, name: str, accepted: st
             except (OSError, ValueError) as exc:
                 raise ValueError(sentence(f"{name} {launch['version']} cannot be installed: {getattr(exc, 'strerror', None) or exc}")) from exc
         url = f"https://www.npmjs.com/package/{launch['package'].replace('@' + launch['version'], '/v/' + launch['version'])}" if npx else launch["archive"]
-        items.append({"name": "agent", "title": name, "version": launch["version"], "source": "npm" if npx else urlsplit(url).netloc, "url": url,
+        items.append({"name": "agent", "title": LOCAL_RUNS if entry["id"] == LOCAL else name, "version": launch["version"], "source": "npm" if npx else urlsplit(url).netloc, "url": url,
                       "download": None, "disk": row and row["size"], "also": launch.get("also") and {k: launch["also"][k] for k in ("name", "version")}})
     known = digest([base, row["packages"], row["lock"]]) if row else base
     if accepted and accepted not in (base, known):
@@ -1217,23 +1217,23 @@ def quote(store: Store, agent: str) -> dict:
 def provide(store: Store, entry: dict, launch: dict | None, name: str, args: argparse.Namespace) -> None:
     """Install what `plan` said and the user accepted. The entry remembers the checksums."""
     wanted = cost(store, entry, launch, name, args.install)
-    steps = [i["name"] for i in wanted.answer["items"]]
+    steps = {i["name"]: i["title"] for i in wanted.answer["items"]}
 
     def show(now: dict) -> None:
         size = f", {now['done'] / 1e6:.0f} of {now['total'] / 1e6:.0f} MB" if now["total"] else ""
         if args.progress:
-            show_line(f"{steps.index(now['name']) + 1} of {len(steps)}: {now['title']} {now['version']}{size}")
+            show_line(f"{[*steps].index(now['name']) + 1} of {len(steps)}: {now['title']} {now['version']}{size}")
     try:
         if "node" in steps:
             runtimes().install(store.data, ["node"], wanted.runtime, show)
         if "agent" in steps:
-            with store.lock(entry["id"], wait=True), store.announce(entry["id"], launch, name="agent", title=name, version=launch["version"]) as note:
+            with store.lock(entry["id"], wait=True), store.announce(entry["id"], launch, name="agent", title=steps["agent"], version=launch["version"]) as note:
                 try:
                     remember(entry, store.place(entry, launch, note, wanted.row, show))
                 except (OSError, ValueError) as exc:
                     if isinstance(exc, (Stopped, Changed)):
                         raise
-                    raise ValueError(sentence(f"{name} {launch['version']} could not be {verb(launch)}: {getattr(exc, 'strerror', None) or exc}")) from exc
+                    raise ValueError(sentence(f"{steps['agent']} {launch['version']} could not be {verb(launch)}: {getattr(exc, 'strerror', None) or exc}")) from exc
                 finally:
                     if os.fstat(note.fileno()).st_nlink:
                         store.stop(entry["id"])
