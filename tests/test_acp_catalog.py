@@ -1465,10 +1465,10 @@ def test_what_cannot_be_proposed(agents, lead):
 
 
 def test_an_agent_that_the_add_page_does_not_show_cannot_be_proposed(agents, lead):
+    agents.publish("opencode", "2.6.7", args=["acp"])
     agents("list", "--refresh")
-    tool = agents.tools / "director-agents"
-    tool.write_text(tool.read_text().replace('for r in copy["rows"].values()]', 'for r in copy["rows"].values() if r["id"] != "demo"]'))
-    assert "does not list demo" in agents("propose", "demo", "--why", "ok", code=3)
+    assert "does not list local-model" in agents("propose", "local-model", "--why", "ok", code=3)
+    assert not lead.file.exists()
 
 
 def test_only_the_lead_proposes(agents, lead):
