@@ -389,8 +389,8 @@ Writers flock the folder across read, change and atomic replace. Unknown keys su
 - `agents.json`: `{"version": 1, "revision": N, "agents": [...]}`, in the order added.
 - `bin/<id>/<version>-<hash>/`: unpacked downloads. Keep the current and last working versions, any version named in `live/`, and any handed
   out in the last hour. `bin/<id>/` is locked while something is downloaded into it, with the progress in `.progress`.
-- `npm/<id>/<version>-<hash>/`: one complete install of an npm agent: `package.json`, `package-lock.json`, `node_modules`. The hash covers the names and
-  versions asked for, so an agent and the second program it needs are one install. Kept and removed like `bin/`.
+- `npm/<id>/<version>-<hash>/`: one complete install of an npm agent: `package.json`, `package-lock.json`, `node_modules`. The hash covers the names,
+  versions and sha512 asked for, so an agent and the second program it needs are one install. Kept and removed like `bin/`.
 - `live/<terminal id>.json`: written by `director-acp` while it runs, `{engine, version, model, context: {used, size}, cost, session}`.
 
 #### Registry
@@ -497,9 +497,11 @@ agent to prefer. The basic engine keeps its settings and keeps working.
 
 A plan: `{id, name, version, hash, items: [...], download, disk, free}`, the sizes in bytes. `items` is what is missing, in the order it is installed,
 empty when nothing is. An item is `{name, title, version, source, url, download, disk}`: `name` is `mise`, `node` or `agent`, `title` the name to show,
-`source` the host it comes from. `download` and `disk` are null when nobody publishes them, as for most npm packages. The totals
-count what is known. `hash` covers the version, address and checksum of everything the agent needs from Director, also of the parts already there: after
-an install that stopped half way, the same hash goes on.
+`source` the host it comes from. `download` and `disk` are null when they are not known. The totals count what is known. For an npm agent, only npm can say
+the size and list the dependencies: once Node.js is there, `disk` is about right and `hash` also covers the whole lock file. Before, the plan
+gives the package and its exact version only.
+`hash` covers the version, address and checksum of everything the agent needs from Director, also of the parts already there: after an install that
+stopped half way, the same hash goes on.
 
 `runtimes` answers `{runtimes: [...], installing, disk}`. A row is `{name, title, version, latest, disk, users}`: `latest` is the version this Director
 names, `users` the engines that need it (`acp:qwen-code`), or for `mise` the runtimes it installed. A version kept for agents still running has a row of
