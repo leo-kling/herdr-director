@@ -4,6 +4,7 @@ import { v_flex } from "gpui-base";
 import { avatar, avatarColor, button, createInput, input, labelDot, line, menu, menuOpen, openMenu, openPopover, closePopover, popover, popoverOpen, priorityIcon, statusIcon, text, uiIcon } from "./components.js";
 import { teamOf } from "./team.js";
 import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, changeRefused, changeTickets, closed, commentError, commentRequired, keepsRunning, shownTicket } from "./ticket-model.js";
+import { openOutside, outsideOf } from "./ticket-request.js";
 import { labelList, ownerKey, ownerPatch } from "./ticket-filters.js";
 import { duration } from "./terms.js";
 
@@ -148,6 +149,7 @@ export function ticketActions(view, ids) {
     ...(one && view.current?.id === one.id ? [{ id: "edit", label: "Edit title and description", icon: "note", keys: "e", run: cx => view.editTicket("title", cx) }] : []),
     ...(one ? [{ id: "comment", label: "Comment", icon: "comment", keys: "m", run: cx => view.openTicket(one.id, cx, { comment: true }) }] : []),
     ...(decision ? [{ id: "decision", label: "Show its question", icon: "choice", run: cx => view.showDecision(decision, cx) }] : []),
+    ...(one ? outsideOf(one) : []).filter(about => about.url).map(about => ({ id: "outside-" + about.kind, label: `Open ${about.name} in the browser`, icon: "external", run: cx => openOutside(about, cx) })),
     ...(one ? ["-"] : []), ...Object.keys(PROPERTY_KEY).map(submenu), "-",
     ...(live.some(ticket => ticket.priority !== "now") ? [{ id: "force", label: "Force now", icon: "sparkle", keywords: "priority urgent start", run: run({ priority: "now" }) }] : []),
     ...(pausable.length ? [{ id: "pause", label: "Pause", icon: "pause", run: cx => requestChange(view, pausable.map(ticket => ticket.id), { paused: true }, cx) }] : []),

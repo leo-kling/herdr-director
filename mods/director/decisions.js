@@ -11,6 +11,7 @@ import { radius, size } from "./director.js";
 import { button, checkbox, closeMenu, createInput, createList, emptyState, focusKey, iconButton, initControls, input, keyText, line, menu, openMenu, own, releaseControls, removeInput, rowList, rowText, rowTitle, segmented, showToast, statusIcon, syncControls, text, textarea, toastLayer, typedSince, uiIcon } from "./components.js";
 import { LEAD_DECISIONS } from "./common.js";
 import { message, ticketCommand, ticketQueue } from "./ticket-model.js";
+import { answerEffect, askedRequest, openOutside, outsideIcon, outsideTip, requestFacts } from "./ticket-request.js";
 import { TicketsPart } from "./tickets.js";
 import { viewHeader } from "./shell.js";
 import { ago, shortDate } from "./terms.js";
@@ -437,8 +438,18 @@ export class DecisionsPart {
     d.status === "deferred" && `Comes back ${localDay(d.defer_until)}`, d.kind === "external_wait" && "Only you can do this",
     pending(d) && d.wait && "Its tickets wait for the answer"].filter(Boolean).join(" · ");
   }
+  // The request that the question is about: its state, who wrote it, its size and its checks, and a button to read it in the browser.
+  asked(d) { return askedRequest(d, id => this.board.byId?.get(id)); }
+  requestCard(t, about) {
+    const facts = requestFacts(about);
+    return v_flex().id("decision-request").w_full().gap(4).p(12).rounded(radius.card).bg(t.tile).border_1().border_color(t.divider)
+      .child(line(8).w_full().flex_wrap().child(outsideIcon(t, about)).child(text(t, about.name, "control", t.text).font_medium().flex_none())
+        .when(about.look[2], el => el.child(text(t, about.look[2], "control", t.secondary).flex_none())).child(div().flex_1())
+        .when(about.url, el => el.child(button(t, this, "decision-request-open", `Open on ${about.host === "gitlab" ? "GitLab" : "GitHub"}`, (_, cx) => openOutside(about, cx), "secondary", uiIcon(t, "external"), { small: true, tip: outsideTip(about) }))))
+      .when(facts.length, el => el.child(text(t, facts.join(" · "), "control", t.secondary).whitespace_normal()));
+  }
   detail(t, d) {
-    const { step } = this, asks = pending(d), words = value => text(t, value, "body", t.secondary).flex_none().w_full().whitespace_normal();
+    const { step } = this, asks = pending(d), about = this.asked(d), words = value => text(t, value, "body", t.secondary).flex_none().w_full().whitespace_normal();
     const limits = [Array.isArray(d.categories) && d.categories.length && `About: ${d.categories.map(key => key === "integration" ? `Integration (${d.integration})` : LEAD_DECISIONS.find(item => item.key === key)?.label ?? key).join(", ")}`,
       d.user_limit && `Your limit: “${d.user_limit}”`].filter(Boolean);
     const actions = this.pageCommands().filter(item => item.section === "This decision" && item.id !== "decision-ticket" && item.id !== "decision-ok-all");
@@ -446,6 +457,8 @@ export class DecisionsPart {
       .child(v_flex().w_full().gap(8)
         .child(text(t, d.question, "title", t.text).font_semibold().whitespace_normal().role("heading"))
         .child(text(t, this.story(d), "small", t.muted).whitespace_normal()))
+      .when(about, el => el.child(this.requestCard(t, about)))
+      .when(about?.stale && asks, el => el.child(this.problem(t, "decision-request-stale", "Newer commits came since this question. The lead has not asked about them yet.", t.attention)))
       .child(words(asks ? `Recommended: ${d.recommended}. ${d.why}` : d.why))
       .children(limits.map(limit => text(t, limit, "small", t.muted).w_full().whitespace_normal()))
       .when(d.linked_tickets.length > 1, el => el.child(line(4).w_full().flex_wrap().child(text(t, "Also for", "small", t.muted).flex_none()).children(d.linked_tickets.slice(1).map(id => this.ticketLink(t, id)))))
@@ -492,7 +505,8 @@ export class DecisionsPart {
   }
   footer(t, d, asks) {
     const busy = Boolean(this.board.saving), row = line(8).w_full().flex_wrap(), hint = words => text(t, words, "small", t.muted).flex_1().min_w(160).whitespace_normal();
-    if (asks) return row.child(hint(d.merge ? "With your yes, the lead merges this version. Nothing is pushed." : "Answers this question only. Nothing is merged or pushed."))
+    const about = asks && this.asked(d);
+    if (asks) return row.child(hint(about ? answerEffect(about, this.answer?.option) : d.merge ? "With your yes, the lead merges this version. Nothing is pushed." : "Answers this question only. Nothing is merged or pushed."))
       .child(menu(t, this, LATER, { label: "Later", search: false, anchor: "right", width: 240, items: () => [...laterDays().map(({ label, date, hint }) => ({ id: date, label, hint, run: cx => this.later(d, date, cx) })), "-",
         { id: "date", label: "Another date…", run: cx => this.setMode("later", cx) }],
       trigger: (toggle, open) => button(t, this, LATER, "Later", this.locked ? null : toggle, "ghost", uiIcon(t, "clock"), { tip: "Ask me again another day (H)" }).when(open, el => el.bg(t.selected)) }))

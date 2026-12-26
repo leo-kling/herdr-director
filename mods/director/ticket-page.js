@@ -8,6 +8,7 @@ import { teammate } from "./team.js";
 import { viewHeader } from "./shell.js";
 import { OWNERS, PRIORITY_LABEL, STATUS_LABEL, blockedReason, changeTickets, ciBadge, ciLink, closed, commentError, fieldLabel, investigationReview, message, overEstimate, reasonText, reportActions, savingKeys, shownTicket, ticketCommand, ticketDev, ticketProgress, ticketQueue, writtenSince } from "./ticket-model.js";
 import { PROPERTY_KEY, PROPERTY_LABEL, SET, MORE, countWords, keysOf, ownerIcon, propertyMenu, reasonPopover, requestChange, ticketActions } from "./ticket-actions.js";
+import { openOutside, outsideIcon, outsideOf, outsideTip, requestFacts } from "./ticket-request.js";
 import { ownerKey } from "./ticket-filters.js";
 import { boardOrder, boardStrips, ticketNotes } from "./ticket-board.js";
 import { ago, dateTime, duration } from "./terms.js";
@@ -296,13 +297,19 @@ const externalRow = (t, view, ticket) => {
   return !link ? null : smallButton(t, view, "ticket-external", link.key, (_, cx) => cx.open_url(link.url), "ghost").px(6).font_normal().tooltip(`From another tracker\n${link.url}`)
     .child(uiIcon(t, "external", 12, t.muted));
 };
+// Its request and its issue: a button that opens it, and what is known of it.
+const outsideButton = (t, view, about) => smallButton(t, view, "ticket-" + (about.issue ? "issue" : "request"), "", about.url ? (_, cx) => openOutside(about, cx) : null, "ghost", outsideIcon(t, about)).px(6).max_w("100%")
+  .font_normal().tooltip(outsideTip(about)).accessibility_label(`${about.name}, ${about.look[2]}. Open it in the browser`)
+  .child(text(t, about.name, "control", t.text)).when(about.look[2], el => el.child(text(t, about.look[2], "control", t.secondary))).when(about.url, el => el.child(uiIcon(t, "external", 12, t.muted)));
+const outsideRows = (t, view, ticket) => outsideOf(ticket).map(about => v_flex().w_full().gap(2).child(line(0).child(outsideButton(t, view, about).ml(-6)))
+  .children(requestFacts(about).length ? [text(t, requestFacts(about).join(" · "), "small", t.muted).whitespace_normal().pb(4)] : []));
 // The column at the right.
 function propertyColumn(t, view, ticket, live) {
-  const work = workRows(t, view, ticket, live), link = externalRow(t, view, ticket), more = [...links(t, view, ticket)];
+  const work = workRows(t, view, ticket, live), link = externalRow(t, view, ticket), more = [...links(t, view, ticket)], outside = outsideRows(t, view, ticket);
   const block = rows => v_flex().w_full().gap(2).pt(12).mt(12).border_t_1().border_color(t.divider).children(rows);
   return v_flex().id("ticket-properties").w(size.properties).h_full().overflow_y_scrollbar().px(16).py(16)
     .child(v_flex().w_full().flex_none().gap(2).children(PROPERTIES.map(name => property(t, view, name, ticket, false))))
-    .children([more.length && block(more), work.length && block(work), link && block([fact(t, "Link", link.ml(-6))])].filter(Boolean).map(el => el.flex_none()));
+    .children([outside.length && block(outside), more.length && block(more), work.length && block(work), link && block([fact(t, "Link", link.ml(-6))])].filter(Boolean).map(el => el.flex_none()));
 }
 
 // ── What needs attention, above the activity ──
@@ -407,7 +414,7 @@ function pageContent(t, view, ticket, live, narrow, pad) {
   const { current } = view, middle = el => line(0).w_full().justify_center().child(v_flex().w_full().max_w(size.readMax).px(pad).child(el));
   const link = narrow && externalRow(t, view, ticket);
   // In a narrow page they come before the description, which can be long.
-  const chosen = narrow && line(2).flex_none().flex_wrap().mx(-6).py(4).children(PROPERTIES.map(name => property(t, view, name, ticket, true))).when(link, el => el.child(link));
+  const chosen = narrow && line(2).flex_none().flex_wrap().mx(-6).py(4).children(PROPERTIES.map(name => property(t, view, name, ticket, true))).children(outsideOf(ticket).map(about => outsideButton(t, view, about))).when(link, el => el.child(link));
   const column = v_flex().w_full().gap(16).pt(narrow ? 12 : 24).pb(16).child(ticketWords(t, view, ticket, chosen));
   const list = strips(t, view, ticket, live), alerts = list.length && v_flex().w_full().flex_none().gap(6).children(list);
   if (narrow) {

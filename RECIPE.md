@@ -429,7 +429,7 @@ first on its PATH, and `mods/director/lead/` holds `LEAD.md`, its chapters (`ISS
   reading and saving settings. `shell.js` draws the bar and its menus, `overview.js` the headers and the dev rows,
   `brief.js` the Brief, `pins.js` the pinned exchanges, `notes.js` the notes of a dev (side panel and dialog),
   `settings.js` Settings and the Changelog, `dialogs.js` the I'm away and Exit dialogs. `common.js` holds what they
-  share. For tickets, `tickets.js` reads them and draws the side panel, `ticket-board.js` the Board and List, `ticket-toolbar.js` the top of their page, `ticket-actions.js` what one can do to a ticket, `ticket-page.js` the open ticket, `new-ticket.js` a new one, `ticket-model.js`
+  share. For tickets, `tickets.js` reads them and draws the side panel, `ticket-board.js` the Board and List, `ticket-toolbar.js` the top of their page, `ticket-actions.js` what one can do to a ticket, `ticket-page.js` the open ticket, `ticket-request.js` its pull request or issue, `new-ticket.js` a new one, `ticket-model.js`
   reads the board and saves one property at a time (`changeTickets`: shown at once, conditional, one toast with Undo), and
   `ticket-filters.js` says which tickets a view shows and in what order. A screen's functions take the view first (`renderBar(view, t, cx)`) and never import
   `main.js`. The class keeps a one-line method only when a test or another part calls it. A page needs

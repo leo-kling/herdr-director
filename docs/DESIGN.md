@@ -262,6 +262,9 @@ The rest is smaller:
   number or a role default. Resolve the live number before the saved ticket number.
 - `statusIcon(t, state)` turns in small steps while a dev works, which costs little, and names its state for a screen reader. Use `progressBar(t, percent, color)`
   for measured 0–100 progress and pair it with the numeric value.
+- A pull request or an issue has one look, in `ticket-request.js`: an icon for its state, its number and the state in words. What needs somebody comes first: conflict, checks
+  failed, changes asked, then draft or open. Without room the unread count goes first, then the state. A chip on a card or a row takes no handler: its page finds
+  it under the pointer with `chipAt`, and the menu of the ticket has the same action for the keyboard.
 
 ## Interaction and verification
 

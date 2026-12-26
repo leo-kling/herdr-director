@@ -274,6 +274,18 @@ test("a link to another tracker opens on a click, and only https", async () => {
   assert.ok(!(await start(some, { open: "T-1" })).elements.has("ticket-external"));
 });
 
+test("the page has the request with what is known of it, and a click opens it", async () => {
+  const request = { host: "gitlab", number: 8, url: "https://gitlab.com/acme-shop/web/-/merge_requests/8", own: false, author: "mia", state: "open", head: "a", checks: "pending",
+    review: "approved", conflict: false, unread: 1, at: today, size: { files: 1, added: 3, removed: 0 } };
+  for (const width of [1300, 600]) {
+    const h = await start([ticket(1, "review", { request })], { open: "T-1", width });
+    assert.ok(h.has("MR !8"));
+    await h.tap("ticket-request");
+    assert.deepEqual(h.opened, [request.url]);
+    if (width === 1300) assert.ok(h.has("By mia · 1 file, +3 −0 · Checks running · Approved · 1 unread"));
+  }
+});
+
 test("a ticket that cannot be read says so, and one that leaves the Board stays open", async () => {
   const h = await start(some, { open: "T-99" });
   assert.ok(h.has("T-99 cannot be read"));

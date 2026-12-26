@@ -9,9 +9,9 @@ import * as terms from "../mods/director/terms.js";
 
 // A screen's code is spread over several files that import each other. The tests run them as one script.
 const PARTS = {
-  tickets: ["ticket-model", "ticket-filters", "ticket-page", "new-ticket", "ticket-actions", "ticket-toolbar", "ticket-board", "tickets"],
+  tickets: ["ticket-request", "ticket-model", "ticket-filters", "ticket-page", "new-ticket", "ticket-actions", "ticket-toolbar", "ticket-board", "tickets"],
   notes: ["common", "notes"], // for a side panel loaded on its own
-  main: ["common", "notes", "dialogs", "settings", "pins", "overview", "commands", "proposal", "startup", "offer", "shell", "cover", "decisions", "main"],
+  main: ["common", "notes", "dialogs", "settings", "pins", "overview", "commands", "proposal", "startup", "offer", "shell", "cover", "ticket-request", "decisions", "main"],
 };
 const read = part => readFileSync(new URL("../mods/director/" + part + ".js", import.meta.url), "utf8");
 // The fakes of exec read the command and its arguments: the launcher that common.js puts before some of them is dropped here, once.

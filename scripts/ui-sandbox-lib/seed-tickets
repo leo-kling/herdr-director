@@ -17,6 +17,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
 
 tool, root, queue = sys.argv[1:4]
 total = int(sys.argv[4]) if len(sys.argv) > 4 else 0
@@ -149,8 +150,48 @@ run(2 * MIN, "decide", "add", bill, "What should an empty invoice export contain
     "--option", "Column headers only", "The download contains no invoice rows.",
     "--option", "No file", "Show a message instead of a download.",
     "--recommend", "Column headers only", "--why", "Keeps spreadsheet imports working.")
+# A pull request of somebody else that waits for an answer.
+theirs = add(100 * MIN, "Pull request #57 from mia: remember the last shipping address", "--assignee", "lead", "--priority", "medium", *FRONTEND)
+life(theirs, 0, (90 * MIN, ["--status", "review"]))
+run(12 * MIN, "decide", "add", theirs, "What do we do with pull request #57, which remembers the last shipping address?",
+    "--option", "Accept as it is", "It is merged on GitHub now, with its author.",
+    "--option", "Accept, then correct", "It is merged now. A ticket of ours then adds the missing test.",
+    "--option", "Ask for changes", "The author adds the test. It can take a few days.",
+    "--option", "Comment and wait", "We say thank you, and that we will come back to it.",
+    "--option", "Refuse", "It is closed, with the reason.",
+    "--recommend", "Accept, then correct", "--why", "The change is small, clean and useful. Only a test for a deleted address is missing, and we can add it.")
 link(bill, "ENG-12")
 link(dark, "ENG-31")
+
+# What director-forge writes on a ticket: its pull request or its issue. No command of director-ticket sets them.
+def outside(ticket: dict, number: int, minutes_ago: float, **more: object) -> None:
+    kind = "issue" if more.pop("issue", False) else "request"
+    about = {"host": "github", "number": number, "url": f"https://github.com/acme-shop/web/{'issues' if kind == 'issue' else 'pull'}/{number}", "author": "acme-lead",
+             "state": "open", "unread": 0, "at": (NOW - timedelta(minutes=minutes_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    if kind == "request":
+        about |= {"own": True, "head": f"{number:040x}", "checks": "passed", "review": "none", "conflict": False, "size": {"files": number % 9 + 1, "added": number * 3, "removed": number}}
+    ticket[kind] = {**about, **more}
+
+
+def outsides(tickets: dict[str, dict]) -> None:
+    outside(tickets[auth], 61, 2, state="draft", checks="pending")
+    outside(tickets[search], 60, 3, state="draft", checks="failed")
+    outside(tickets[bill], 58, 5, review="changes", unread=2)
+    outside(tickets[dark], 55, 9, conflict=True)
+    outside(tickets[rate], 54, 9, review="approved")
+    outside(tickets[theirs], 57, 4, own=False, author="mia", unread=1, size={"files": 4, "added": 120, "removed": 8})
+    outside(tickets[node], 41, 30, issue=True, author="noa", unread=1)
+    for ticket in tickets.values():
+        for question in ticket.get("decisions", []):
+            if "#57" in question["question"]:
+                question["request"] = {"host": "github", "number": 57, "head": f"{57:040x}"}
+        if "README" in ticket["title"]:
+            outside(ticket, 30, 3 * DAY, state="merged")
+    # Twenty more for a long list (TOTAL).
+    states = ({}, {"state": "draft"}, {"checks": "failed"}, {"review": "changes", "unread": 12}, {"conflict": True}, {"state": "merged"}, {"state": "closed"})
+    for i, ticket in enumerate([ticket for ticket in tickets.values() if ticket["title"].endswith(")") and ticket["title"][-2].isdigit()][:20]):
+        outside(ticket, 1000 + i, i, **states[i % 7])
+
 
 # Filler, in every status, with long and short titles.
 PARTS = [("Tidy", "the cart totals"), ("Speed up", "the category page when a shop has thousands of variants and several price lists"),
@@ -162,4 +203,8 @@ for n in range(made, total):
     level = ("none", "low", "medium", "high", "none", "none")[n % 6]
     add(total - n + 5, f"{verb} {thing} ({n})", "--status", status, "--priority", level, "--assignee", ("dev", "lead", "user")[n % 3],
         *(["--estimate", str(5 + n % 9 * 5)] if n % 4 else []), *((), BACKEND, FRONTEND, DOCS)[n % 4])
+file = Path(root, ".director", "tickets.json")
+saved = json.loads(file.read_text())
+outsides({ticket["id"]: ticket for ticket in saved["tickets"]})
+file.write_text(json.dumps(saved, indent=2, ensure_ascii=False) + "\n")
 print(run(0, "list", "--all"))

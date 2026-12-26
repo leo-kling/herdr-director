@@ -12,6 +12,7 @@ import { changed, closed, expectsDev, investigationReview, needsReason, notSent,
 import { countWords, membersOf, openActions, ownerIcon, requestChange, ticketMenus } from "./ticket-actions.js";
 import { ticketPage, ticketSheet } from "./ticket-page.js";
 import { draftDialog } from "./new-ticket.js";
+import { chipAt, chipsOf, chipsWidth, drawChips, openOutside, outsideOf } from "./ticket-request.js";
 import { boardHeader, clearFilters, filterBar, selectionBar } from "./ticket-toolbar.js";
 import { ago, duration } from "./terms.js";
 
@@ -95,9 +96,10 @@ const ciLook = ci => ci?.state === "passed" ? ["check", "working", "CI passed"] 
   : ci && ci.state !== "failed" ? ["clock", "muted", "CI not followed"] : null;
 const estimateText = ticket => overEstimate(ticket) ? `${duration(ticket.spent_min)} / ${duration(ticket.estimate_min)}` : duration(ticket.estimate_min);
 
-// The small facts of a ticket with the width each takes: [{ key, width, draw() }].
-function factsOf(t, view, ticket) {
-  const { shown } = view.view, facts = [], wide = words => Math.ceil(String(words).length * 6.4), on = key => shown.includes(key);
+// The small facts of a ticket with the width each takes: [{ key, width, draw() }]. room: a card has the chips of its request first, where a
+// click finds them. The List has them in a column.
+function factsOf(t, view, ticket, room = 0) {
+  const { shown } = view.view, chips = room ? chipsOf(ticket, room) : [], facts = chips.length ? [{ key: "request", width: chipsWidth(chips), draw: () => drawChips(t, chips) }] : [], wide = words => Math.ceil(String(words).length * 6.4), on = key => shown.includes(key);
   const mark = (key, icon, words, color, tip) => facts.push({ key, width: 14 + (words === "" ? 0 : 4 + wide(words)),
     draw: () => line(4).flex_none().tooltip(tip).child(uiIcon(t, icon, 14, color)).when(words !== "", el => el.child(text(t, words, "small", t.muted))) });
   if (on("priority") && ticket.priority) facts.push({ key: "priority", width: 16, draw: () => priorityIcon(t, ticket.priority) });
@@ -122,17 +124,19 @@ const LINE = 18, META = 20, NOTE = 16, CARD_PAD = 10, CARD_LINE = 6;
 const places = new WeakMap();
 export function placeOf(view, ticket) {
   let place = places.get(ticket);
-  if (place?.view !== view.view) places.set(ticket, place = { view: view.view, wide: place?.wide ?? titleWidth(ticket.title), facts: factsOf({}, view, ticket).length > 0 });
+  if (place?.view !== view.view) places.set(ticket, place = { view: view.view, wide: place?.wide ?? titleWidth(ticket.title), facts: outsideOf(ticket).length > 0 || factsOf({}, view, ticket).length > 0 });
   return place;
 }
-const titleRoom = width => width - 46;
+const titleRoom = width => width - 46, factsRoom = width => width - 26;
+// The room of the chips: all of it, or what "+N" leaves when other facts follow.
+const cardChips = (ticket, width) => chipsOf(ticket, factsRoom(width) - 30);
 function cardOf(t, view, ticket, live, width) {
   const { wide, facts } = placeOf(view, ticket), note = ticketNote(t, view, ticket, live);
   return { ticket, width, note, height: 2 + CARD_PAD * 2 + LINE + CARD_LINE + (wide * 13 > titleRoom(width) ? 2 : 1) * LINE + (note ? CARD_LINE + NOTE : 0) + (facts ? CARD_LINE + META : 0) };
 }
 // The facts that fit. What does not gives way to "+N".
 function shownFacts(t, view, ticket, width) {
-  const facts = factsOf(t, view, ticket), room = width - 26, hidden = view.view.shown.includes("labels") ? Math.max(0, (ticket.labels || []).length - 2) : 0;
+  const room = factsRoom(width), facts = factsOf(t, view, ticket, room - 30), hidden = view.view.shown.includes("labels") ? Math.max(0, (ticket.labels || []).length - 2) : 0;
   let used = 0, fit = facts.findIndex((fact, i) => { used += fact.width + (i ? 10 : 0); return used > room - (hidden || i < facts.length - 1 ? 30 : 0); });
   if (fit < 0) fit = facts.length;
   return { facts: facts.slice(0, fit), more: facts.length - fit + hidden };
@@ -204,6 +208,13 @@ function cardAt(view, column, at) {
 }
 const onMore = (hit, view) => hit && hit.y < 32 && hit.x > hit.width - (view.view.shown.includes("owner") ? 59 : 35) && hit.x < hit.width - (view.view.shown.includes("owner") ? 33 : 9);
 
+// The chip of a request under a point of its card: the last line, from the left.
+function chipOn(hit) {
+  if (!hit) return null;
+  const { ticket, height } = hit.face, low = height - 1 - CARD_PAD;
+  return hit.y >= low - META && hit.y < low ? chipAt(cardChips(ticket, hit.width), hit.x - 13) : null;
+}
+
 function openCard(view, id, press, cx) {
   const { list } = view, mods = press?.mods || {};
   if (view.dragged) { view.dragged = false; return; } // the release that ends a drag over the card it started on
@@ -212,6 +223,8 @@ function openCard(view, id, press, cx) {
   if (mods.platform || mods.control || (list.checked.size && hit && hit.x < 32 && hit.y < 32)) { list.focus(id, cx, { ring: false }); return list.toggle(id, cx); }
   list.focus(id, cx, { ring: false });
   if (onMore(hit, view)) return cardMenu(view, id, cx);
+  const chip = chipOn(hit);
+  if (chip?.about.url) return openOutside(chip.about, cx);
   view.openTicket(id, cx);
 }
 // The actions are for what is checked, unless the menu is asked on another ticket.
@@ -293,7 +306,15 @@ function columnsView(t, view, live, groups) {
 }
 
 // ── The List ──
-function listCells(t, view, ticket, live, width) {
+// Its column of requests, or null when no ticket shown has one: { left, right, width }, from the right edge of the row. After it come the estimate, the
+// age and the owner, each with the 8 px between two cells, then the 16 px of the row.
+function chipColumn(view, tickets, width) {
+  if (!tickets.some(ticket => outsideOf(ticket).length)) return null;
+  const on = key => view.view.shown.includes(key), small = width < 900, wide = small ? width < 560 ? 72 : 144 : 200;
+  const right = 16 + (on("owner") ? 32 : 0) + (!small && on("age") ? 88 : 0) + (width >= 640 && on("estimate") ? (small ? 64 : 116) + 8 : 0);
+  return { left: right + wide, right, width: wide };
+}
+function listCells(t, view, ticket, live, width, column) {
   const { shown } = view.view, saving = savingKeys(view, ticket.id), on = key => shown.includes(key), narrow = width < 560, small = width < 900, note = ticketNote(t, view, ticket, live);
   const quiet = ticket.paused_at || closed(ticket.status), labels = ticket.labels || [], over = overEstimate(ticket);
   const facts = narrow ? [] : factsOf(t, view, ticket), draw = (...keys) => facts.filter(fact => keys.includes(fact.key)).map(fact => fact.draw());
@@ -307,6 +328,7 @@ function listCells(t, view, ticket, live, width) {
     ...(on("labels") && width >= 760 ? labels.slice(0, 2).map(label => dim(labelChip(t, label), saving, "labels")) : []),
     on("labels") && width >= 760 && labels.length > 2 && rowText(t, "+" + (labels.length - 2)).flex_none().tooltip(labels.slice(2).map(l => l.name).join("\n")),
     ...draw("external"),
+    column && line(0).flex_none().w(column.width).child(drawChips(t, chipsOf(ticket, column.width))),
     width >= 640 && on("estimate") && dim(cell(small ? 64 : 116, "right").when(ticket.estimate_min, el => el.child(rowText(t, small && over ? duration(ticket.spent_min) : estimateText(ticket), over ? t.attention : t.muted)
       .tooltip(over ? `${estimateText(ticket)}: time in doing, over its estimate` : "Estimate"))), saving, "estimate_min"),
     !small && on("age") && cell(80, "right").child(rowText(t, ago(ticket.updated_at) || "").tooltip("Last change")),
@@ -314,14 +336,21 @@ function listCells(t, view, ticket, live, width) {
   ];
 }
 function listView(t, view, live, groups) {
+  const width = Math.min(view.width || 1200, size.pageMax), column = chipColumn(view, groups.flatMap(group => group.tickets), width);
+  const open = (id, cx, click) => {
+    const over = column && click && click.right <= column.left && click.right > column.right;
+    const chip = over ? chipAt(chipsOf(byId.get(id), column.width), column.left - click.right) : null;
+    if (chip?.about.url) openOutside(chip.about, cx);
+    else view.openTicket(id, cx);
+  };
   const { folded } = view.view, plain = view.view.group === "none", byId = new Map(groups.flatMap(group => group.tickets.map(ticket => [ticket.id, ticket])));
   const items = groups.flatMap(group => {
     const open = plain || !folded.includes(group.key);
     return [...(plain ? [] : [{ group: group.key, label: group.label, icon: t => groupIcon(t, view, group), count: group.tickets.length, open }]), ...(open ? group.tickets : []).map(ticket => ({ id: ticket.id }))];
   });
-  const list = rowList(t, view, "tickets", { items, label: "Tickets", checks: true, surface: t.panel, onOpen: (id, cx) => view.openTicket(id, cx), onMenu: (id, cx) => cardMenu(view, id, cx),
+  const list = rowList(t, view, "tickets", { items, label: "Tickets", checks: true, surface: t.panel, onOpen: open, onMenu: (id, cx) => cardMenu(view, id, cx),
     onPeek: (id, cx) => view.peekTicket(id, cx), onMove: (id, cx) => view.followPeek(id, cx), ...(plain ? {} : { onToggle: (key, cx) => view.fold(key, cx), onAdd: (key, cx) => view.newTicket(cx, groups.find(group => group.key === key)?.patch) }),
-    menus: view.current ? [] : ticketMenus(t, view), row: item => listCells(t, view, byId.get(item.id), live, Math.min(view.width || 1200, size.pageMax)) });
+    menus: view.current ? [] : ticketMenus(t, view), row: item => listCells(t, view, byId.get(item.id), live, width, column) });
   return v_flex().id("tickets-list-page").size_full().min_h(0).items_center().child(v_flex().w_full().max_w(size.pageMax).flex_1().min_h(0).py(4).child(list));
 }
 

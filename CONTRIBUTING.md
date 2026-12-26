@@ -116,7 +116,7 @@ The guides use the pictures in `docs/screenshots/`. `scripts/check-docs` lists t
 
    `t2` is the lead in a new sandbox. `scripts/ui-sandbox hc ls` shows it.
 3. Open each page with `scripts/ui-sandbox page …`, then run `scripts/ui-sandbox shot FILE.png`. Some pictures need more:
-   - `list.png`: on the Board, choose **List** in the display menu and press Space on T-11.
+   - `list.png`: `scripts/ui-sandbox open board --list --set '{"peek": "T-11"}' --width 1500 --height 0.95`.
    - `workflows.png`: `python3 scripts/ui-sandbox-lib/fake-workflow --data /tmp/acme/home/data/director example nightly-tests` adds the ready-made
      workflow and prints its `id`. Then `scripts/ui-sandbox open workflows --n8n ready --flow ID --step 832c8fa4-8e86-5aec-873d-8ae0e79dea59`, which is **Ask a dev to fix them**.
    - `away.png`: `scripts/ui-sandbox open away`.

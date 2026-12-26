@@ -100,6 +100,32 @@ test("a question about a merge says that a yes merges, and the others that nothi
   assert.ok(!p.has("Nothing is merged or pushed."));
 });
 
+test("a question about somebody else's request shows it, and says what each answer does", async () => {
+  const CHOICES = ["Accept as it is", "Accept, then correct", "Ask for changes", "Comment and wait", "Refuse"], head = "a".repeat(40);
+  const asked = question(1, { request: { host: "github", number: 12, head }, options: CHOICES.map(label => ({ label, cost: "What it changes" })), recommended: CHOICES[1] });
+  const p = await page([asked, question(2)]), opened = [], request = { host: "github", number: 12, url: "https://github.com/acme-shop/web/pull/12", own: false, author: "mia", state: "open", head,
+    checks: "failed", review: "none", conflict: false, unread: 0, at: "2026-01-01T10:00:00Z", size: { files: 4, added: 120, removed: 8 } };
+  p.cx.open_url = url => opened.push(url);
+  assert.ok(p.has("PR #12") && !p.clicks["decision-request-open"], "a ticket without the request still names it");
+  const give = change => Object.assign(p.part.board.byId.get("T-1"), { request: { ...request, ...change } });
+  give({});
+  assert.ok(p.has("Checks failed") && p.has("By mia · 4 files, +120 −8"));
+  await p.click("decision-request-open");
+  assert.deepEqual(opened, [request.url]);
+  assert.ok(p.has("Only a choice above lets it merge or close."));
+  for (const [i, words] of ["The lead merges this version on GitHub.", "The lead merges this version on GitHub, then corrects it in a ticket of its own.", "Nothing is merged or closed.", "Nothing is merged or closed.", "The lead closes it on GitHub"].entries()) {
+    await p.click("decision-option-" + i);
+    assert.ok(p.has(words), CHOICES[i]);
+  }
+  give({ head: "b".repeat(40) });
+  assert.ok(p.has("Newer commits came since this question."));
+  give({ state: "merged", head: "b".repeat(40) });
+  assert.ok(!p.has("Newer commits") && p.has("PR #12 is over."));
+  await p.key("down");
+  p.part.show("D-2", p.cx);
+  assert.ok(!p.has("PR #12") && p.has("Nothing is merged or pushed."));
+});
+
 test("words alone are an answer, and a second click takes a choice back", async () => {
   const p = await page([question(1)]);
   await p.click("decision-option-0");

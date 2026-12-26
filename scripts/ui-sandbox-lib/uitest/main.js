@@ -339,6 +339,7 @@ export default class UiTest extends Director {
         return;
       }
       if (!tickets?.items) return;
+      if (u.popover && !this.popoverSet) { this.popoverSet = true; openPopover(this, u.popover, cx); } // of the bar, such as director-autonomy
       if (u.view === "decisions") {
         if (!this.decisionSet) {
           this.decisionSet = true;
@@ -351,16 +352,17 @@ export default class UiTest extends Director {
       const boardView = u.board == null ? null : u.board ? "board" : "list"; // the page's own Board | List
       if (boardView && tickets.view.boardView !== boardView) tickets.setView({ boardView }, cx);
       if (u.showDone && !this.doneSet) { this.doneSet = true; tickets.setView({ view: "all" }, cx); }
-      // Besides the saved view, --set takes what only the keyboard or a click reaches: { keys: ["down", "x"], search, menu, popover }.
+      // Besides the saved view, --set takes what only the keyboard or a click reaches: { keys: ["down", "x"], search, menu, popover, peek: "T-11" }.
       if (u.set && !this.viewSet) {
         this.viewSet = true;
-        const { keys = [], search, menu, popover, ...view } = u.set;
+        const { keys = [], search, menu, popover, peek, ...view } = u.set;
         tickets.setView(view, cx);
         cx.timer.after(400, cx => {
           for (const key of keys) (this.keys ?? tickets.keys).key({ key: key.replace(/^shift-/, ""), keystroke: key, key_char: key.length === 1 ? key : null,
             modifiers: { shift: key.startsWith("shift-") } }, { ...menuContext(cx), stop_propagation() {} });
           if (search != null) { tickets.pageKeys()["/"](cx); tickets.directorInputs.get("tickets-search").set_value(search); tickets.search = search; }
           if (menu) openMenu(tickets, menu, cx);
+          if (peek) tickets.peekTicket(peek, cx);
           if (popover) openPopover(tickets, popover, cx);
           cx.notify();
         });

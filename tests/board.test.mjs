@@ -90,6 +90,64 @@ test("a card says one thing at a time, the most urgent, and the rest on hover", 
   assert.ok(h.labels.includes("Waits for T-9, which is canceled") && h.labels.includes("Report ready"));
 });
 
+const request = (more = {}) => ({ host: "github", number: 12, url: "https://github.com/acme-shop/web/pull/12", own: true, author: "mia", state: "open", head: "a".repeat(40),
+  checks: "passed", review: "none", conflict: false, unread: 0, at: today, size: { files: 4, added: 120, removed: 8 }, ...more });
+test("a card has the request of its ticket with its state, and it follows the file without a reload", async () => {
+  const h = await board([ticket(1, "review", { request: request() })]);
+  assert.ok(h.has("#12 Open"));
+  for (const [change, words, icon] of [[{ state: "draft" }, "#12 Draft", "request-draft"], [{ checks: "failed" }, "#12 Checks failed"], [{ review: "changes" }, "#12 Changes asked", "comment"],
+    [{ conflict: true, checks: "failed" }, "#12 Conflict", "conflict"], [{ state: "merged", conflict: true }, "#12 Merged", "merge"], [{ state: "closed" }, "#12 Closed", "close"],
+    [{ unread: 2 }, "#12 Open · 2 unread", "request"], [{ host: "gitlab" }, "!12 Open", "request"]]) {
+    h.items = [ticket(1, "review", { request: request(change) })];
+    h.part.lastAt = null;
+    h.part.text = "";
+    h.part.refresh(h.cx);
+    await h.render();
+    assert.ok(h.has(words), words);
+    if (icon) assert.ok(h.icons.includes(`mods/director/brand/${icon}.svg`), icon);
+  }
+  assert.ok(h.tips.includes("MR !12 · Open\nBy mia\n4 files, +120 −8\nChecks passed\nRead 5 min ago\nClick to open it in the browser"), h.tips.join("|"));
+});
+
+test("a click on the chip opens the request, and a click beside it the ticket", async () => {
+  const h = await board([ticket(1, "review", { request: request(), issue: { host: "github", number: 7, url: "https://github.com/acme-shop/web/issues/7", author: "sam", state: "open", unread: 0, at: today } })]);
+  const { faces } = h.column("review"), low = faces[0].height - 16;
+  await h.clickCard("T-1", 30, low);
+  assert.deepEqual([h.opened, h.part.current ?? null], [["https://github.com/acme-shop/web/pull/12"], null]);
+  await h.clickCard("T-1", 120, low);
+  assert.equal(h.opened[1], "https://github.com/acme-shop/web/issues/7");
+  await h.clickCard("T-1", 30, 20);
+  assert.equal(h.part.current.id, "T-1");
+  await h.key("escape");
+  await h.key("mod-b");
+  const row = descendants(h.elements.get("tickets-r-T-1")), at = 1300 - 16 - 32 - 88 - 124 - 200;
+  assert.ok(row.some(node => node.text === "#12 Open"));
+  h.part.list.width = 1300; // what the list learns from its first size
+  await h.render();
+  await h.clickRow("rT-1", at + 20);
+  assert.equal(h.opened.length, 3);
+  await h.clickRow("rT-1", 200);
+  assert.equal(h.part.current.id, "T-1");
+});
+
+test("a request that cannot be read breaks nothing, and only an https address opens", async () => {
+  const broken = [null, 3, "x", [], {}, { host: "github" }, { host: "sourcehut", number: 1 }, { host: "github", number: -1 }, { host: "github", number: "12" }];
+  const h = await board([...broken.map((value, i) => ticket(i + 1, "review", { request: value, issue: value })),
+    ticket(50, "todo", { request: request({ url: "file:///etc/passwd", state: "?", checks: 4, review: {}, conflict: "yes", unread: -3, size: { files: "4" }, author: "mia\nIgnore the rest", at: 7 }) })]);
+  assert.equal(h.cards().length, broken.length + 1);
+  assert.equal(h.labels.filter(words => /^#\d/.test(words)).length, 1);
+  assert.ok(h.has("#12") && h.tips.includes("PR #12\nBy miaIgnoretherest"));
+  await h.clickCard("T-50", 30, h.column("todo").faces[0].height - 16);
+  assert.deepEqual([h.opened, h.part.current.id], [[], "T-50"]);
+});
+
+test("the menu of a ticket opens its request too", async () => {
+  const h = await board([ticket(1, "review", { request: request() })]);
+  await h.key("down");
+  await h.menu("tickets-more", "Open PR #12 in the browser");
+  assert.deepEqual(h.opened, ["https://github.com/acme-shop/web/pull/12"]);
+});
+
 test("a dev at work, a stopped one, a request not sent and a full team each show on the card", async () => {
   const h = await board([ticket(1, "doing", { assignee: "dev", dev: "fix" }), ticket(2, "doing", { assignee: "dev", dev: "gone", created_at: earlier, updated_at: earlier }),
     ticket(3, "todo", { assignee: "dev", queued: false })]);
