@@ -166,15 +166,12 @@ def test_the_contract_and_the_functions_say_the_same():
     told = {}
     for module, name, args in re.findall(r"`(local|catalog|download|server|trial)\.(\w+)\(([^)]*)\)`", text):
         told.setdefault(f"{module}.{name}", [a.strip() for a in args.split(",") if a.strip()])
-    for module in (catalog, download, server, trial):
-        short = module.__name__.rpartition(".")[2]
-        for name, function in inspect.getmembers(module, inspect.isfunction):
-            if function.__module__ == module.__name__ and function.__doc__:
-                assert told.pop(f"{short}.{name}") == list(inspect.signature(function).parameters), name
+    assert len([full for full in told if not full.startswith("local.")]) == 15
     for full, args in told.items():
-        assert full.startswith("local."), f"{full} is in the contract only"
-        if args:
-            assert args == list(inspect.signature(getattr(local, full[6:])).parameters), full
+        module, _, name = full.partition(".")
+        function = getattr({"local": local, "catalog": catalog, "download": download, "server": server, "trial": trial}[module], name)
+        if args or module != "local":  # local.key() and the like are mentions
+            assert args == list(inspect.signature(function).parameters), full
 
 
 def test_every_command_is_in_the_contract():

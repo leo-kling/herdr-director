@@ -845,11 +845,11 @@ Private folder `<appHome>/data/director/local/` (0700, files 0600). Writers hold
 | `setup.log` | what the setup wrote when it failed | `director-local` |
 | `key` | the key of the server | `local.key()` |
 | `models/<id>-<revision>/` | the files of one model, with the first 12 characters of its revision. `<name>.part` while a file comes | `download.py` |
-| `server.json` | `{watcher: {pid, started}, server: {pid, started}, port, model, context, ready, problem}` | `server.py` |
+| `server.json` | `{watcher: {pid, started}, server: {pid, started}, port, model, context, ready, problem}`. `model` is the path of its file | `server.py` |
 | `server.lock` | locked while the server is being started or stopped | `server.py` |
 | `users.json` | `{users: [{name, pid, started}]}` | `server.py` |
 | `server.log` | what llama-server writes, replaced at each start. It holds no text of the conversations | `server.py` |
-| `try/` | the example, deleted at the end | `trial.py` |
+| `try/`, `try.lock` | the example, deleted at the end, and the lock of the one try at a time | `trial.py` |
 
 #### The list
 
@@ -974,13 +974,14 @@ llama-server -m FILE --host 127.0.0.1 --port PORT --alias local -c 65536 -np 1 -
   --cache-ram 512 --ctx-checkpoints 8 --cors-origins localhost --no-ui --offline --sleep-idle-seconds 300
 ```
 
-- **What it gives and gets.** `url` is `http://127.0.0.1:PORT/v1` and `model` is `local`. The key goes in `LLAMA_API_KEY`. No other variable of the user starting with `LLAMA_` or `HF_` is passed: they change these settings.
+- **What it gives and gets.** `url` is `http://127.0.0.1:PORT/v1` and `model` is `local`. The key goes in `LLAMA_API_KEY`. No variable of the user starting with `LLAMA_`, `HF_` or `GGML_` is passed: they change these settings.
 - **Ready** when `GET /health` answers 200. Then only `GET /props` with the key says more: `is_sleeping`, and that this server is ours. Both leave a sleeping model asleep. Anything else wakes it.
 - **Two processes.** `ensure` starts `watcher` in a session of its own, so closing Herdr or a dev does not end it. The watcher starts llama-server as its child and records both in `server.json`. Two `ensure` at once start one server.
-- **The port** is a free one, tried again first the next time so that a running agent finds the server again. When it is taken, llama-server ends with code 1 after about 2 s: the watcher takes another one, three times at most.
-- **Idle.** After 5 minutes without a request it gives its memory back by itself. After 15 minutes without a user, the watcher stops it. A user is a process: it stops counting when it ends, even killed.
+- **The port** is a free one, tried again first the next time so that a running agent finds the server again. When another program has it, the watcher takes another one, three times at most.
+- **Idle.** After 5 minutes without a request it gives its memory back by itself. After 15 minutes without a user, the watcher stops it. A user is a process: it stops counting when it ends, even killed. Each `ensure` starts the 15 minutes again, also without a user.
 - **It ends by itself during work**: `state` is `failed` and `problem` is "The local model stopped." with the last useful line of `server.log`. The next `ensure` starts it again. The watcher does not, so a fault never loops.
-- **A watcher that was killed** leaves the server. `status`, `stop` and `ensure` know it from `server.json`, use it or end it.
+- **A watcher that was killed** leaves the server, which then never stops by itself. `status` and `stop` know it from `server.json`. `ensure` keeps it while somebody else uses it, else starts a new one with a watcher.
+- **Another model or context** than the one that runs: `ensure` ends that one first.
 - **`stop`** asks with SIGTERM and insists with SIGKILL after 5 seconds, on recorded processes only.
 - It is never started at login. The computer asleep: the work pauses. What the agent does then was not tested.
 
@@ -989,9 +990,11 @@ llama-server -m FILE --host 127.0.0.1 --port PORT --alias local -c 65536 -np 1 -
 `trial.run(data, connection, show)` gives `{ok, seconds, read, write, problem}`: the time in seconds, and tokens a second read and written, or null when the server does not say. `show({done, total})` counts the turns.
 
 - The model gets five tools over `/v1/chat/completions` (list, read, edit, write, run the test) and a folder with two files: a function with two faults and its test. `ok` when the test passes and is unchanged.
-- The tools work inside `try/` only, by plain file names. No tool runs a command: **run the test** compares the answers of the function in a Python started with `-I`, without the user's variables, for 10 seconds at most.
-- At most 20 turns and 5 minutes. `problem` says what happened: "It stopped before the end.", "It did not call the tools correctly." or "It was too slow: 5 minutes were not enough."
-- The key comes from `connection["key_file"]`. A `show` that raises ends it. `try/` is deleted in every case.
+- The tools work inside `try/` only, by plain file names. No tool runs a command. **Run the test** starts the test of the example, so also what the model wrote in it: in a Python with `-I`, without the user's variables, for 10 seconds and 1 MB of output at most.
+  It is not a sandbox, no more than a dev's own commands.
+- It ends as soon as the test passes. At most 20 turns and 5 minutes. `problem` says what happened, such as "It stopped before the end.", "It did not call the tools correctly.", "It changed the test instead of the function."
+  or "It was too slow: 5 minutes were not enough."
+- The key comes from `connection["key_file"]`. A `show` that raises ends it, also during an answer. `try/` is deleted in every case. A second try at the same time is `Refused`.
 
 #### From the server to a dev
 
