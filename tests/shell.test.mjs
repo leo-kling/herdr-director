@@ -1098,7 +1098,7 @@ test("Autonomy saves only this project's level and refreshes open dialogs withou
   }
 });
 
-test("each mode has its own drawing, never the shield, and amber when the lead acts without you", async () => {
+test("each mode has its own drawing, never the two arrows, and amber when the lead acts without you", async () => {
   const h = host(), { view } = await h.main(), all = Object.keys(decisionLabels), file = icon => `mods/director/brand/${icon}.svg`;
   const every = Object.fromEntries(all.map(key => [key, true])), pushes = [["merge", "Local", "laptop"], ["ask", "Ask", "ask"], ["push", "Auto push", "auto-push", true]];
   const levels = [["Cautious", "hand", {}], ["Product", "box", { product: true }], ["Free", "free", every, true], ["Custom", "checklist", { conflicts: true }], ["Custom", "checklist", { money: true }, true]];
@@ -1109,11 +1109,11 @@ test("each mode has its own drawing, never the shield, and amber when the lead a
     for (const [label, icon, decisions, alone] of levels) {
       view.stateFile = { projects: { ...project, [view.stateKey]: { lead: { integration, decisions } } } };
       view.barWidth = width;
-      for (const path of [...icons, file("shield")]) delete h.controls[path];
+      for (const path of [...icons, file("fast-forward")]) delete h.controls[path];
       const labels = [...drawBar(h, view, null)], ink = name => h.controls[file(name)]?.text_color, said = `${width} ${word} ${label}`;
       assert.deepEqual([ink(pushIcon), ink(icon)], [unasked ? ui.attention : ui.secondary, alone ? ui.attention : ui.secondary], said);
       assert.equal(new Set(icons.filter(path => h.controls[path])).size, 2, said);
-      assert.ok(!h.controls[file("shield")], "the shield says that the lead runs commands without asking");
+      assert.ok(!h.controls[file("fast-forward")], "the two arrows say that the lead runs commands without asking");
       assert.deepEqual([labels.includes(word), labels.includes(label)], [width === 1440, width === 1440], said);
       assert.match(h.tips["director-autonomy"], new RegExp(`^${word}: [^\\n]+\\n${label}: [^\\n]+[^.]$`));
     }

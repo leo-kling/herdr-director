@@ -34,7 +34,7 @@ def main():
                  *(f"mods/director/workflow/{name}.py" for name in ("graph", "n8n", "store", "bridge", "project", "ready")),
                  *(f"mods/director/local/{name}.py" for name in ("__init__", "catalog", "download", "server", "trial")), "mods/director/local-models.json",
                  "migration/upgrade.py", "migration/runtime.py", "migration/switch.py",
-                 *(f"mods/director/brand/{name}.svg" for name in ("shield", "merge", "push", "laptop", "ask", "auto-push", "hand", "box", "free",
+                 *(f"mods/director/brand/{name}.svg" for name in ("fast-forward", "shield", "merge", "push", "laptop", "ask", "auto-push", "hand", "box", "free",
                                                                   "checklist"))):
         require(index.get(path) in ("100644", "100755"), f"missing regular file {path}")
     manifest = json.loads(Path("mods/director/mod.json").read_bytes())

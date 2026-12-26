@@ -17,7 +17,7 @@ You do not need to talk to the devs. The lead tells them what to do, answers the
 
 ## The lead
 
-The header shows its agent, model and effort. In a narrow column, it keeps only what fits: point at it to read the rest. A small gauge shows how full its context is, which is the amount of conversation it can keep in mind. It turns amber from 85%. A red shield means the lead acts without asking permission for each command. See [Agents](choosing-agents.md).
+The header shows its agent, model and effort. In a narrow column, it keeps only what fits: point at it to read the rest. A small gauge shows how full its context is, which is the amount of conversation it can keep in mind. It turns amber from 85%. Two arrows to the right, with **Auto-approve** when there is room, mean that the lead runs commands without asking you. See [Agents](choosing-agents.md).
 
 Two views share the same space:
 
@@ -84,7 +84,7 @@ The first mark says when finished work is pushed. The second says how much the l
 **Amber means that the lead goes ahead without asking you**: it pushes, or it may take a sensitive decision. The other marks are gray.
 The same icons are in the menu of the marks and in **Settings → Autonomy**. More about each: [push](integration.md), [decisions](decisions.md#choose-what-the-lead-decides-alone).
 
-The shield at the top of **Tech lead** is something else: it is about the commands the lead runs, not about what it pushes or decides.
+The two arrows at the top of **Tech lead** (**Auto-approve**) are something else: they are about the commands the lead runs, not about what it pushes or decides.
 
 ### Search and shortcuts
 

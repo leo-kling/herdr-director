@@ -144,13 +144,31 @@ test("a limit on course to run out says so on hover", () => {
     .some(tip => /Weekly usage limit · 40% used · 29% of the week gone · resets .+\nBurning fast: out around .+ at this pace/.test(tip)));
 });
 
-test("a session that asks for no permission shows a shield, red on the lead only", () => {
-  const shield = nodes => nodes.find(el => el.attrs.tooltip?.startsWith("Bypass permissions"));
-  const status = { ...lead, mode: null, permission_mode: "bypassPermissions" };
-  const color = nodes => tree(shield(nodes)).find(el => el.attrs.text_color)?.attrs.text_color;
-  assert.equal(color(leadHead(337, { status })), theme.danger);
-  assert.equal(color(devRow(337, { session: status })), theme.muted);
-  assert.ok(!shield(leadHead(337, { status: { ...status, permission_mode: "default" } })));
+test("a session that asks for no permission shows two arrows, in a neutral color, and nothing shows for one that asks", () => {
+  const mark = nodes => nodes.find(el => el.attrs.tooltip?.startsWith("Bypass permissions"));
+  const status = { ...lead, mode: null, permission_mode: "bypassPermissions" }, arrows = "mods/director/brand/fast-forward.svg";
+  const icon = nodes => tree(mark(nodes)).find(el => el.path);
+  for (const width of [205, 337, 900]) {
+    const nodes = leadHead(width, { status });
+    assert.deepEqual([icon(nodes).path, icon(nodes).attrs.text_color], [arrows, theme.secondary], String(width));
+    assert.equal(mark(nodes).attrs.tooltip, "Bypass permissions\n--dangerously-skip-permissions: acts without asking");
+  }
+  const row = devRow(900, { session: status });
+  assert.deepEqual([icon(row).path, icon(row).attrs.text_color], [arrows, theme.muted]);
+  assert.ok(!labels(row).includes("Auto-approve"), "the icon alone on a row");
+  for (const nodes of [leadHead(900, { status: { ...status, permission_mode: "default" } }), devRow(900, { session: { ...status, permission_mode: "default" } })])
+    assert.ok(!mark(nodes) && !labels(nodes).includes("Auto-approve") && !nodes.some(el => el.path === arrows));
+});
+
+test("Auto-approve is written in the lead's header when there is room, and is the first word to go", () => {
+  const at = (width, state) => labels(leadHead(width, { status: { ...lead, state }, state, program: { key: "claude" } }));
+  assert.ok(at(620, "working").includes("Auto-approve") && at(620, "working").includes("Claude Code · Opus · high"));
+  assert.ok(!at(337, "working").includes("Auto-approve"));
+  for (let width = 200; width <= 900; width += 5) {
+    const [working, idle] = ["working", "idle"].map(state => at(width, state));
+    if (working.includes("Auto-approve")) assert.ok(working.includes("Working") && working.includes("Claude Code · Opus · high"), `${width}: nothing else is cut`);
+    assert.equal(idle.includes("Auto-approve"), working.includes("Auto-approve"), `${width}: it stays from one turn to the next`);
+  }
 });
 
 test("a dev is known by its number or name, its slug and its model, with its engine in a quiet mark", () => {

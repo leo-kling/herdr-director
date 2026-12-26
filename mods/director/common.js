@@ -45,7 +45,7 @@ export async function projectWorktrees(folder) {
 export const ROLE = "director.role", TASK = "director.task", PROJECT = "director.project", ENGINE = "director.engine";
 export const outsideGit = "This folder is not a Git repository. Open a project folder or choose Start anyway.";
 export const LEAD_ENGINES = ["claude", "codex"];           // offered as lead; their accounts are folders
-// In order of autonomy: the index is the permission rank. icon: a drawing in brand/, never the shield, which says that a
+// In order of autonomy: the index is the permission rank. icon: a drawing in brand/, never fast-forward, which says that a
 // session runs commands without asking. alone: the lead acts without the user, so modeIcon draws it in amber.
 // said: the end of a sentence that starts with the label.
 export const INTEGRATIONS = [

@@ -47,8 +47,8 @@ The tab has four regions; every pane is a copy of the `director` mod except the 
    A bare shell offers **Start lead** or **Start anyway**, the only filled button of the bar.
    **Two marks say the modes**: what happens to reviewed work (**Local**, **Ask**, **Auto push**), then what the lead decides (**Cautious**,
    **Product**, **Free**, **Custom**). `integrationOf` and `decisionLevel` give each one an icon and a word, `modeIcon` its ink: gray, or
-   amber when the lead goes ahead without asking. `autonomyTip` says both in a sentence. The room of the widest words is reserved. The shield is
-   never used here: it means a session that never asks. The marks open **Autonomy** (`autonomyFields` in `settings.js`): the integration level, both branch options, the preset (**Cautious**, **Product**,
+   amber when the lead goes ahead without asking. `autonomyTip` says both in a sentence. The room of the widest words is reserved. Two arrows to the
+   right are never used here: they mean a session that never asks. The marks open **Autonomy** (`autonomyFields` in `settings.js`): the integration level, both branch options, the preset (**Cautious**, **Product**,
    **Free** or a custom mix) and, under **Customize**, every choice. It reads the current project only, shows **Ask** and **Cautious**
    when nothing is saved, and saves at once to `projects[<root>].lead` in `state.json` without restarting the lead.
    Choices stay within your request and the lead records each on the Board or in a `Flagged:` ticket comment.
@@ -81,10 +81,11 @@ The tab has four regions; every pane is a copy of the `director` mod except the 
      with decisions, let them scroll with the cards so the questions remain reachable. Enter and **Send**
      submit one message. **Queued** waits for an idle lead and **Sent** confirms delivery.
    - The line shows the lead's face and name when the team has one, the icon and the word of its state, then engine, model and effort.
-     A session that never asks shows a red shield, a limit near its end or a lost argument a warning, each with its reason on hover.
+     A session that never asks shows two gray arrows to the right, with **Auto-approve** when there is room. A limit near its end or a lost
+     argument shows a warning. Each has its reason on hover.
      Then come a small ring for the context with its percent, **Brief | Terminal** and **⋯** (Lead settings, Restart lead when idle).
      Hover over the state for the account, access, folder, tokens, cost, skill and every limit.
-     In a narrow pane the words go first, then the state's name, then the context. The shield, the switch and the menu always stay.
+     In a narrow pane **Auto-approve** goes first, then the model, the state's name and the context. The arrows, the switch and the menu always stay.
 3. **Dev team** (right half, balanced with the lead in terminal columns). The `Dev team` header
    shows the live count and how many wait, a filter by agent and the way to Settings → Agents. The filter lists each agent allowed
    for new devs with its count and account; an agent that is not installed is dimmed, and a dev still running on an agent removed
@@ -103,7 +104,7 @@ The tab has four regions; every pane is a copy of the `director` mod except the 
      worktree and the model, then the share of the context used. A narrow row drops its last words whole, then the age and the context.
      The icon tells the state, and turns only during work. **Needs lead**, **Waiting for …**, **Stopped**, **Quota reached** and
      **Disconnected** are also written. A terminal number takes precedence over a saved ticket number.
-     A small shield marks a session that never asks, a warning a limit near its end, a note the notes not read yet. Each explains itself on hover.
+     Two small arrows mark a session that never asks, a warning a limit near its end, a note the notes not read yet. Each explains itself on hover.
      Under the pointer or the keyboard, **Notes**, **Open ticket** and **⋯** (Show terminal, Show its files) replace the figures.
      Select a branch in Files to highlight its row. Click a live dev to watch its terminal unless it already has its own pane.
      A review keeps its row while a worktree has `director/<slug>` checked out. Click it to open Files on that branch.

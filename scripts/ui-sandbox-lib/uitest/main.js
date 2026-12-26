@@ -479,7 +479,7 @@ class Gallery {
       .child(this.part(t, "Large", this.wrap(...["decision", "backlog", "todo", "doing", "blocked", "review", "done", "canceled", "disconnected", "error"].map(big)),
         this.wrap(...["now", "high", "medium", "low", null].map(id => priorityIcon(t, id, 32)))))
       .child(this.part(t, "Interface", this.wrap(...["overview", "board", "list", "chat", "team", "workflow", "settings", "search", "filter", "display", "comment", "invite", "link", "chevron-right", "chevron-down",
-        "check", "more", "label", "back", "external", "play", "pause", "note", "plus", "close", "clock", "branch", "folder", "file", "lead", "shield", "moon", "panel"].map(name => named(uiIcon(t, name), name)))));
+        "check", "more", "label", "back", "external", "play", "pause", "note", "plus", "close", "clock", "branch", "folder", "file", "lead", "fast-forward", "shield", "moon", "panel"].map(name => named(uiIcon(t, name), name)))));
   }
   controls(t) {
     const go = (_, cx) => cx.notify(), field = el => div().w(200).child(el);

@@ -271,14 +271,15 @@ function notesMark(view, t, root, slug) {
   return line(4).flex_none().tooltip(`${pending} note${pending === 1 ? "" : "s"} pending / ${of("read")} read`)
     .child(uiIcon(t, "note", 12, t.secondary)).child(text(t, pending, "small", t.secondary));
 }
-const mark = (t, name, color, tip) => div().flex_none().tooltip(tip).child(uiIcon(t, name, 14, color));
 const alertMark = (t, level, tip) => div().flex_none().tooltip(tip).child(statusIcon(t, level === "danger" ? "error" : "warning", { size: 14, label: tip }));
 // What a session needs the user to know, one icon each: no permission asked, a limit near its end, lost arguments.
-function warnings(view, t, engine, st, { quiet = false } = {}) {
+// word: the header of the lead has room to name the first one, as Settings does. Its color stays neutral: it is a choice, not a fault.
+function warnings(view, t, engine, st, { quiet = false, word = false } = {}) {
   const access = st && view.accessOf(st), limits = usageLimits(st?.limits), worst = limits.reduce((max, l) => l.percent > (max?.percent ?? -1) ? l : max, null);
   const level = usageTone(worst?.percent);
   return [
-    access?.danger && mark(t, "shield", quiet ? t.muted : t.danger, `${access.label}\n${access.tip}`),
+    access?.danger && line(4).flex_none().tooltip(`${access.label}\n${access.tip}`).child(uiIcon(t, "fast-forward", 14, quiet ? t.muted : t.secondary))
+      .when(word, el => el.child(text(t, BASIC_MODES.yolo, "small", t.secondary))),
     level && alertMark(t, level, limits.map(l => view.limitText(l)).join("\n")),
     st?.dropped_args && alertMark(t, "attention", launcherWarning(st.dropped_args)),
   ].filter(Boolean);
@@ -589,7 +590,7 @@ function leadHead(view, t, pub, roles, brief, cx) {
   let room = width - 20 - 126 - 8 - buttonSize.height; // the padding, the switch and the menu
   if (face?.avatar) { head.child(avatar(t, { id: "lead", ...face }, 20)); room -= 28; }
   if (face?.name && room > 260) { head.child(text(t, cut(face.name, 20), "control", t.text).font_medium().flex_none()); room -= cut(face.name, 20).length * 7 + 8; }
-  let state = null, off = false;
+  let state = null, off = false, spare = 0;
   if (st) {
     const session = once(terminals).find(term => term.address === pub.lead);
     // Only the shell of its pane is there: before the first start, or after the lead ended.
@@ -598,8 +599,8 @@ function leadHead(view, t, pub, roles, brief, cx) {
     st = { ...st, state };
   }
   if (fullEngine(engine)) st = sessionLabels(view, cx, engine, st, roles?.lead.engine === engine ? { ...roles.lead, account: view.leadAccountDir(roles.lead) } : null);
-  const tip = sessionTip(view, engine, st, place), marks = warnings(view, t, engine, st);
-  room -= marks.length * 22;
+  const tip = sessionTip(view, engine, st, place);
+  room -= warnings(view, t, engine, st).length * 22;
   let share = contextShare(st?.context);
   if (share != null && room < 76) share = null; // the icon of the state comes first, and its hover has the context
   else if (share != null) room -= 52;
@@ -608,13 +609,17 @@ function leadHead(view, t, pub, roles, brief, cx) {
     head.child(line(6).flex_none().tooltip(words ? tip : name + "\n" + tip).child(statusIcon(t, ICONS[state] ?? state, { label: name }))
       .when(words, el => el.child(text(t, name, "control", state === "blocked" ? t.attention : t.text))));
     room -= 28 + (words ? name.length * 7 : 0);
+    spare = Math.max(0, "Needs you".length - name.length) * 7;
   }
   const model = st && (st.model_label || st.model), short = model && modelTag(engine, model, st.effort, true), full = model && hasModel(engine) && modelTag(engine, model, st.effort);
   const name = engine && paneEngine(view, engine, st?.engine_name);
   const words = !st && view.ready ? "Waiting for the lead's first status…" : fitting([[name, full].filter(Boolean).join(" · "), full, short], room)
     ?? (name && name.length * 5 <= room ? name : null); // the name alone may use the slack of the estimate, so it stays from Idle to Working
+  // "Auto-approve" is the first word to go. It counts the longest state, so it does not come and go with each turn. Measured
+  // together, both texts take 5.75 px a character: at 6 the word is missing from a column that has room for it.
+  const word = room - spare >= ([name, full].filter(Boolean).join(" · ").length + BASIC_MODES.yolo.length) * 5.75 + 4;
   head.child(words ? text(t, words, "small", t.muted).flex_1().min_w(0).truncate().tooltip(tip) : div().flex_1())
-    .children(marks);
+    .children(warnings(view, t, engine, st, { word }));
   if (share != null) head.child(line(4).flex_none().tooltip(contextTip(engine, st.context)).child(gaugeIcon(t, share, share >= 85 ? t.attention : t.secondary))
     .child(text(t, Math.round(share) + "%", "small", t.muted)));
   return head.child(segmented(t, view, "director-lead-view", { label: "Lead", value: brief ? "brief" : "terminal",

@@ -18,8 +18,8 @@ restarts, it still runs with the old choice. [Step by step](getting-started.md#t
 | **Ask first** | The agent uses its own rules for asking. You answer the lead's questions, and the lead answers the devs'. On an agent you added, it is named **Pass on its questions**: some never ask. |
 | **Engine review** (devs on Claude Code or Codex) | Claude Code or Codex reviews the requests itself. The lead answers those that remain. |
 
-The lead takes a new choice only when it restarts: click the project's name in the bar and choose **Restart lead**. A red shield at the top of **Tech lead**
-means that the lead runs without asking. For devs, it applies to those that start next: a dev
+The lead takes a new choice only when it restarts: click the project's name in the bar and choose **Restart lead**. Two arrows to the right at the top of **Tech lead**
+mean that the lead runs without asking. In a wide column, **Auto-approve** is written beside them. For devs, it applies to those that start next: a dev
 that is already running keeps the old one.
 
 **With Ask first, the lead approves the devs' commands, not you.** It is told to stay within the task. If you want to approve each command
