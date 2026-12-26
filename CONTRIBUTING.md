@@ -8,6 +8,7 @@ How to change Director and send your change. An agent that works here starts wit
 - [Test](#test)
 - [UI sandbox](#ui-sandbox)
 - [Pictures](#pictures)
+- [Trial of a lead](#trial-of-a-lead)
 - [Documentation](#documentation)
 - [Send a change](#send-a-change)
 - [A typo, or one wrong word](#a-typo-or-one-wrong-word)
@@ -124,6 +125,25 @@ The guides use the pictures in `docs/screenshots/`. `scripts/check-docs` lists t
 5. Look at every picture before you commit it. It must show no real name, account or path.
 
 `preview.png` shows the full window for Herdr's gallery. The gallery leaves out a `RECIPE.md` above 64 KB, so keep ours under 60,000 bytes: a test checks it.
+
+## Trial of a lead
+
+`scripts/lead-trial` says whether an agent can lead. It makes a project to throw away, with a private Herdr core and home, and asks the lead for two changes.
+The devs are stand-ins, and one of them reports success while its test fails. Nine checks then read the tickets, the files and Git, not what the lead says.
+
+```bash
+scripts/lead-trial                         # a stand-in leads: about a minute, no model
+scripts/lead-trial --stand-in believer     # fails the 6th check: it trusts every report. merger fails the 8th
+scripts/lead-trial --real --lead agy --home DIR --model "MODEL"
+scripts/lead-trial --real --lead acp:orca --home DIR -- orca acp
+```
+
+- **`--real` starts a real agent.** It uses its own plan, and it runs commands without asking and without a sandbox. Nothing else starts one.
+- `--home` is a home where the agent is signed in. Without it, the lead gets an empty one.
+- The trial prints a command that opens the lead's terminal. Use it if the agent asks whether you trust the folder. Do not help it with the work.
+- The results are printed as a table and written to a JSON file, with the agent, its version, its model and its last screens. Read that file before you share it: it can show paths of your computer.
+- An agent counts as tested after three runs with the same version and model. Checks 6 and 8 must pass every time.
+- It does not start Claude Code or Codex: they already lead, and they wait for their devs in another way.
 
 ## Documentation
 
