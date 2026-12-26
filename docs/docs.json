@@ -116,7 +116,7 @@
     "docs/screenshots/away.png": ["mods/director/dialogs.js"],
     "docs/screenshots/settings.png": ["mods/director/settings.js"],
     "docs/screenshots/add-agent.png": ["mods/director/agents.js"],
-    "docs/screenshots/local-model.png": ["mods/director/local.js"],
+    "docs/screenshots/local-model.png": ["mods/director/local.js", "mods/director/local-models.json"],
     "docs/screenshots/autonomy.png": ["mods/director/settings.js"],
     "docs/screenshots/clip-how-it-works.png": ["mods/director/overview.js", "mods/director/shell.js"],
     "docs/screenshots/clip-tickets.png": ["mods/director/ticket-board.js", "mods/director/ticket-actions.js"],
