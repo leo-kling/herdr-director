@@ -3686,7 +3686,7 @@ def test_startup_exit_names_an_engine_missing_here(started, settings, monkeypatc
 def test_feed_says_why_the_engine_cannot_start(tmp_path):
     """The dev's terminal shows one line instead of a traceback."""
     done = subprocess.run([sys.executable, str(_PATH), "_feed", "codex", str(tmp_path / "nope")],
-                          capture_output=True, text=True, timeout=60)
+                          env={**os.environ, "HERDR_APP_HOME": str(tmp_path / "app")}, capture_output=True, text=True, timeout=60)
     assert done.returncode == 127
     assert done.stderr.startswith("director-dev: cannot start nope: ") and "Traceback" not in done.stderr
 
@@ -4372,8 +4372,8 @@ def test_acp_dev_finds_the_leads_programs_without_changing_its_identity(acp, set
     assert launches[0] == launches[1]
     shown = REAL_RUN([sys.executable, _PATH, "_feed", "acp:opencode", sys.executable, "-c",
                       "import os; print(os.environ['PATH'], 'DIRECTOR_PATH' in os.environ)"],
-                     env={"PATH": "/core", "DIRECTOR_PATH": "/lead"}, capture_output=True, text=True).stdout
-    assert shown == f"{_PATH.parent}:/core:/lead False\n"
+                     env={"PATH": "/core", "DIRECTOR_PATH": "/lead", "HERDR_APP_HOME": str(tmp_path / "app")}, capture_output=True, text=True).stdout
+    assert shown == f"{tmp_path}/app/data/director/sign/bin:{_PATH.parent}:/core:/lead False\n"
 
 
 @pytest.mark.parametrize("row, expected", [({}, "opencode"), ({"state": "sign_in"}, "codex"),

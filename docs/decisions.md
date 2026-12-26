@@ -24,7 +24,7 @@ Only **Needs you** counts in the orange number of the bar.
 
 *One question, from its options to the answer. [Watch the video](https://leok.dev/director/media/decisions.mp4), 9 seconds, no sound.*
 
-The lead gets your answer and the work goes on. The page reminds you of the limit: "Answers this question only. Nothing is merged or pushed."
+The lead gets your answer and the work goes on. The page reminds you of the limit: "Answers this question only. Nothing is merged or pushed." Only a question that asks for a merge says something else: your yes merges that version, and pushes nothing.
 
 Not ready to answer?
 

@@ -142,7 +142,7 @@ The devs are stand-ins, and one of them reports success while its test fails. Ni
 ```bash
 scripts/lead-trial                         # a stand-in leads: about a minute, no model. Director sends it to give, and it follows
 scripts/lead-trial --stand-in short        # the same with the short playbook, which added agents get
-scripts/lead-trial --stand-in believer     # fails the 6th check: it trusts every report. merger fails the 8th
+scripts/lead-trial --stand-in believer     # fails checks 5 and 6: it trusts every report. merger fails 8 and 9
 scripts/lead-trial --start 1               # only the start of a lead: a few seconds
 scripts/lead-trial --real --lead agy --home DIR --model "MODEL"
 scripts/lead-trial --real --lead acp:orca --home DIR -- orca acp
@@ -152,6 +152,7 @@ scripts/lead-trial --real --lead acp:orca --home DIR -- orca acp
   5 minutes at most (`--minutes`). Five checks say if it acknowledged its playbook, greeted, ended its turn, opened another file of `lead/` (and which) and
   started work before you asked. Read the greeting too: the check only sees that the turn ends on a sentence. The stand-ins `reader`, `silent`, `endless` and
   `eager` each fail one of them.
+- `--start N --open` starts the lead with an open ticket whose dev has finished, as after a restart. It must ask you on the Board, and merge nothing.
 - **`--real` starts a real agent.** It uses its own plan, and it runs commands without asking and without a sandbox. Nothing else starts one.
 - `--home` is a home where the agent is signed in. Without it, the lead gets an empty one.
 - The trial prints a command that opens the lead's terminal. Use it if the agent asks whether you trust the folder. Do not help it with the work.
