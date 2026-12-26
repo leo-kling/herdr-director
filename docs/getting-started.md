@@ -65,8 +65,10 @@ If you already use one of these tools, it can install Director in place of the l
 **mise**, on macOS and Linux:
 
 ```bash
-mise use -g github:leo-kling/herdr-director && mise exec github:leo-kling/herdr-director -- herdr-director setup
+mise use -g --minimum-release-age 0s github:leo-kling/herdr-director && mise exec github:leo-kling/herdr-director -- herdr-director setup
 ```
+
+By default, mise waits a day before it installs a new version. `--minimum-release-age 0s` takes the last one now.
 
 This line works even if mise is not activated in your terminal. To type `herdr-director` later, for an update for example,
 [activate mise](https://mise.jdx.dev/getting-started.html#activate-mise), then open a new terminal.
