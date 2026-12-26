@@ -85,7 +85,7 @@ The lead can lose its conversation, or you can change the agent that leads. So i
 | `learned.md` | Lessons from tickets that went wrong or changed hands |
 | `tickets.json` | Tickets and decisions |
 
-Each new lead reads the first three before it starts. They must stay short: when `learned.md` is long, `director-ticket learned` shows only the rule of its oldest lessons. The file keeps everything, and `director-ticket learned --all` prints it. It also reads the instructions you wrote for the other agents, such as `CLAUDE.md` or `AGENTS.md`.
+Each new lead reads the first three before it starts. They must stay short: when `learned.md` is long, `director-ticket learned` shows only the rule of its oldest lessons. The file keeps everything, and `director-ticket learned --all` prints it. It also reads the instructions you wrote for the other agents, such as `CLAUDE.md` or `AGENTS.md`, and [sends them to its provider](safety.md#privacy).
 
 To add a preference, tell the lead, or run this in your project:
 

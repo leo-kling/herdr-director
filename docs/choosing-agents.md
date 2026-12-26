@@ -8,7 +8,7 @@ You have one or two coding agents installed and wonder which can do what. One of
 | --- | --- | --- |
 | **Claude Code** | Yes | Yes |
 | **Codex** | Yes | Yes |
-| **Antigravity** | Yes, not tested yet | Yes |
+| **Antigravity** | Yes, tried once | Yes |
 | Agents you add | Yes, not tested yet | Yes |
 | Other agents that Herdr knows | No | Yes, with limits |
 
@@ -36,7 +36,13 @@ Effort is how long the model thinks before it acts. Codex calls it **Reasoning**
 
 The lead plans, gives out the work, checks it and merges it.
 
-**Claude Code and Codex are tested as leads. The others are not.** Settings lists them under **Not tested yet**. The way they wait for a dev was tried with stand-in agents, not with the real ones. Before you use one, Settings says what will be different:
+**Claude Code and Codex are tested as leads. The others are not.** Settings lists them under **Not tested yet**.
+
+- **Antigravity** was tried once with the real agent, on December 26, 2026. It gave two small changes to two stand-in devs, refused a wrong one, restarted and
+  merged both after a yes. This took 10 minutes and about 16% of the weekly limit of the plan we used. One run does not say how often it works, and yours can use more.
+- **Agents you add** were tried as leads in Director with stand-ins only.
+
+Before you use one, Settings says what will be different:
 
 | | Claude Code, Codex | Antigravity | Agents you add |
 | --- | --- | --- | --- |
@@ -44,7 +50,7 @@ The lead plans, gives out the work, checks it and merges it.
 | Messages in **Brief** | Shown | Not shown | Not shown |
 | Usage | Shown | Shown | Not shown |
 
-A new conversation does not lose the work: the lead starts again from its handoff, the note that says where things stand.
+A new conversation does not lose the work: the lead starts again from its handoff, the note that says where things stand. It is told to say so when something waits for you, such as a merge.
 
 These leads also need **Wake on events**, in **Settings → Automation**, because Director wakes them when a dev finishes. If it is off, Settings offers to turn it on.
 

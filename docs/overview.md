@@ -17,7 +17,7 @@ You do not need to talk to the devs. The lead tells them what to do, answers the
 
 ## The lead
 
-The header shows its agent, model and effort. A small gauge shows how full its context is, which is the amount of conversation it can keep in mind. It turns amber from 85%. A red shield means the lead acts without asking permission for each command. See [Agents](choosing-agents.md).
+The header shows its agent, model and effort. In a narrow column, it keeps only what fits: point at it to read the rest. A small gauge shows how full its context is, which is the amount of conversation it can keep in mind. It turns amber from 85%. A red shield means the lead acts without asking permission for each command. See [Agents](choosing-agents.md).
 
 Two views share the same space:
 

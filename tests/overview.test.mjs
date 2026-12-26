@@ -284,6 +284,24 @@ test("the context tooltip names a limit only when director-status gives one", as
     "Context: 45k / 1M tokens\n11% of about 400k, the limit behind Claude Code's own percentage");
 });
 
+test("a narrow header names the lead's agent when its model does not fit, and keeps the state alone after that", async () => {
+  const h = host(), { view, pane } = await h.main();
+  const head = h.init({ ...space, part: "head", slot: "lead" });
+  await h.drain();
+  view.live.batch = { lead: pane.terminal, status: { [pane.terminal]: { engine: "agy", model_label: "Gemini Helium (High)", effort: "high", state: "idle" } } };
+  const at = width => {
+    head.headW = width;
+    h.labels.length = 0;
+    head.renderHead(ui, h.cx);
+    return h.labels.filter(text => /Antigravity|Gemini/.test(text)).join();
+  };
+  assert.equal(at(900), "Antigravity · Gemini Helium · high");
+  assert.equal(at(360), "Gemini Helium · high");
+  assert.equal(at(310), "Antigravity");
+  assert.equal(at(260), "");
+  assert.ok(h.labels.includes("Idle"));
+});
+
 test("a late lookup keeps the last known values instead of blanking the header, until they are known again", async () => {
   const h = host();
   const full = { engine: "claude", session_id: "one", model: "opus", context: { used: 10, window: 100, percent: 10 }, limits: [], state: "idle" };

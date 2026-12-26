@@ -611,7 +611,7 @@ function leadHead(view, t, pub, roles, brief, cx) {
   }
   const model = st && (st.model_label || st.model), short = model && modelTag(engine, model, st.effort, true), full = model && hasModel(engine) && modelTag(engine, model, st.effort);
   const name = engine && paneEngine(view, engine, st?.engine_name);
-  const words = !st && view.ready ? "Waiting for the lead's first status…" : fitting([[name, full].filter(Boolean).join(" · "), full, short], room);
+  const words = !st && view.ready ? "Waiting for the lead's first status…" : fitting([[name, full].filter(Boolean).join(" · "), full, short, name], room);
   head.child(words ? text(t, words, "small", t.muted).flex_1().min_w(0).truncate().tooltip(tip) : div().flex_1())
     .children(marks);
   if (share != null) head.child(line(4).flex_none().tooltip(contextTip(engine, st.context)).child(gaugeIcon(t, share, share >= 85 ? t.attention : t.secondary))

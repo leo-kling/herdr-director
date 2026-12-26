@@ -94,6 +94,18 @@ Director has no account and no server, and it sends no usage statistics.
 **What Director reads.** To show your account and how much of your plan is used, it reads the local files of Claude Code, Codex and Antigravity, including the email of the
 account. It does not keep or show your sign-in tokens. For **Brief**, it reads the lead's conversation from the files that Claude Code or Codex keep.
 
+**The lead also reads the instructions you wrote for your other agents, and so sends them to its own provider.** For example, a lead on Antigravity sends
+your `~/.claude/CLAUDE.md` to Google. When it starts, each lead runs `director-dev context`, which shows it the first
+3,000 characters of these files and where the rest is:
+
+- `CLAUDE.md` in `~/.claude`, `AGENTS.md` in `~/.codex`, and `AGENTS.md` and `GEMINI.md` in `~/.gemini` and `~/.gemini/config`. It does not get those of its own agent
+  this way. If you chose another account folder for Claude Code or Codex, Director looks there.
+- The `CLAUDE.md` and `AGENTS.md` of your project.
+- The list of what Claude Code remembers about this project, `MEMORY.md`.
+
+To stop it for the first two, write `"shared_instructions": []` in `~/.config/herdr-app/data/director/config.json`. You can also list the files to give instead. The
+lead still gets `MEMORY.md`, and nothing stops an agent from opening a file by itself.
+
 **What uses the network:**
 
 | What | When |

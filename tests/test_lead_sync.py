@@ -364,6 +364,8 @@ def test_a_lead_that_is_woken_finds_its_steps():
     lead = BIN.parent / "lead"
     start, core = ((lead / name).read_text(encoding="utf-8") for name in ("event-lead-prompt.md", "LEAD.md"))
     assert start.startswith("{{CORE}}\n") and '"Any other lead" in part 5' in start
+    # After a restart with a new conversation, what waits for a yes must not look lost.
+    assert "greet the user in one line" in start and "waits for the user, such as a merge, a push or a question, add one line" in start
     steps = core.split("## 5. Dispatch")[1].split("## 6.")[0].split("- **Any other lead**")[1].split("\n- ")[0]
     # No second event comes for a report written before the end of the turn: only the long wait finishes it.
     for words in ("nothing in the background", "`--timeout 5`", "end your turn", "`<report>` exists", "`--timeout 60`", "director-dev stop"):
