@@ -41,6 +41,7 @@ KINDS = ("now", "cancel", "pause", "blocked", "close", "resume", "reopen", "impl
 PICKUPS = ("new", "now", "reopen", "implement")
 DECISION_EVENTS = {"answer": "answered", "drop": "dropped"}
 DECISION_KINDS = ("user_choice", "external_wait")
+MERGE_YES = "Yes, merge it"  # the option that lets director-dev land merge, for a lead on a short playbook
 INTEGRATION_LEVELS = ("ask", "merge", "push", "auto")
 LEAD_DECISIONS = ("decided_by_lead", "reverted")
 OUTCOMES = ("interrupted", "not-working", "not-running", "unverified", "failed")
@@ -253,6 +254,7 @@ def check_decisions(tickets: list[dict]) -> None:
                     or ("integration" in keys and d.get("integration") not in INTEGRATION_LEVELS[1:])
                     or ("integration" in d and "integration" not in keys)
                     or ("user_limit" in d and not valid_text(d["user_limit"]))
+                    or ("merge" in d and not (isinstance(d["merge"], dict) and all(valid_text(d["merge"].get(k)) for k in ("dev", "hash"))))
                     or not isinstance(d.get("history", []), list)):
                 raise ValueError(f"invalid decision metadata for {d['id']}")
             if len(labels) != len(options) or d.get("recommended") not in labels:
@@ -1323,7 +1325,9 @@ def add_decision(root: str, tickets: list[dict], args: argparse.Namespace) -> di
         if not valid_text(args.user_limit) or args.kind != "user_choice" or args.decided_by_lead is not None:
             raise ValueError("--user-limit requires a nonempty quote on an open user choice. " + WAIT_EXCEPTIONS)
         d["user_limit"] = args.user_limit.strip()
-    lead_question = (args.kind == "user_choice" and args.created_by == "lead"
+    if args.merge:
+        d["merge"] = {"dev": args.merge[0], "hash": args.merge[1]}
+    lead_question = (args.kind == "user_choice" and args.created_by == "lead" and not args.merge
                      and args.user_limit is None and args.decided_by_lead is None)
     if lead_question or args.category is not None or args.integration:
         if delegated(root, d, args, lead_question=lead_question) and lead_question:
@@ -1336,6 +1340,19 @@ def add_decision(root: str, tickets: list[dict], args: argparse.Namespace) -> di
     by_id[args.id].setdefault("decisions", []).append(d)
     check_decisions(tickets)
     return d
+
+
+def only_the_user(d: dict, args: argparse.Namespace) -> None:
+    """The yes to a merge is a click on the Board: Herdr's page runs the command. Its parents say so, and no terminal has them."""
+    if not d.get("merge") or args.action not in ("answer", "take"):
+        return
+    try:
+        tool = dev_tool()
+        clicked = tool["app_above"](tool["ancestors"]()) is not None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        clicked = False
+    if not clicked or args.action == "take" or not args.queue:
+        raise Refused(f"Only the user can answer {d['id']}, on the Board, in Decisions. Nothing was changed. Tell them that it waits there, then end your turn.")
 
 
 def take_decision(root: str, d: dict, args: argparse.Namespace) -> None:
@@ -1397,6 +1414,7 @@ def write_decision(meta: Folder, root: str, data: dict, args: argparse.Namespace
         if not d:
             log.error("unknown decision: %s", args.id)
             return 3
+        only_the_user(d, args)
         if args.action == "take":
             take_decision(root, d, args)
         elif args.action in ("ack", "revert"):
@@ -1419,6 +1437,8 @@ def write_decision(meta: Folder, root: str, data: dict, args: argparse.Namespace
         # Write the queue first under both locks. If ticket replacement fails, next rejects the orphan.
         with queue as q:
             events = [e for e in q.events() if (e.get("root"), e.get("id")) != (root, d["id"])]
+            if d.get("merge") and args.action == "answer":  # land reads this one: the checkout, where the lead writes, proves nothing
+                q.data.setdefault("merges", {}).setdefault(root, {})[d["id"]] = {**d["merge"], "answer": d["answer"], "at": d["answered_at"]}
             q.save(events + [dict(decision_event(root, d, args.action), at=now())])
             meta.write("tickets.json", dump(data))
     else:
@@ -1988,6 +2008,7 @@ def read_command(meta: Folder | None, root: str, args: argparse.Namespace) -> in
             names = member_names(root, tickets)
             for ticket in tickets:
                 print(summary(printable(ticket, LISTED, where), index, names))
+            print_next(root, args, tickets)
         return 0
     ticket = index.by_id.get(args.id)
     if ticket is None:
@@ -2002,7 +2023,15 @@ def read_command(meta: Folder | None, root: str, args: argparse.Namespace) -> in
         print(json.dumps(ticket, ensure_ascii=False))
     else:
         show(printable(ticket, SHOWN, where), index, member_names(root, [ticket]))
+        print_next(root, args, [ticket])
     return 0
+
+
+def print_next(root: str, args: argparse.Namespace, tickets: list[dict]) -> None:
+    """A lead on a short playbook gets the next command of each open ticket. The others know their playbook."""
+    lines = args.next_steps(root, tickets) if args.next_steps else []
+    if lines:
+        print("\n".join(("\nNext:", *lines)))
 
 
 def validate_slug(value: str) -> str:
@@ -2094,6 +2123,7 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--wait", action="store_true", help="mark linked tickets as waiting")
             p.add_argument("--decided-by-lead", metavar="LABEL", help="record the recommended choice without waiting")
             p.add_argument("--kind", choices=DECISION_KINDS, default="user_choice")
+            p.add_argument("--merge", nargs=2, metavar=("SLUG", "HASH"), help=argparse.SUPPRESS)  # asked by director-dev land
         else:
             p.add_argument("id", metavar="DECISION")
             p.add_argument("--revision", type=revision, required=True)
@@ -2222,16 +2252,20 @@ def main(argv: list[str]) -> int:
     logging.basicConfig(level=logging.DEBUG if debug else logging.WARNING,
                         format="director-ticket: %(message)s")
     terminal, added = os.environ.get("HC_TERMINAL_ID"), added_lead()
+    next_steps = None
     if terminal or added:
         try:
             home = Path(os.environ.get("HERDR_APP_HOME", Path.home() / ".config" / "herdr-app"))
             if added:
-                dev_tool()["warn_this_lead"]()
+                tool = dev_tool()
+                if tool["short_lead"](tool["warn_this_lead"]()):
+                    next_steps = tool["next_steps"]
             elif isinstance(entry := json.loads((home / "data/director/leads.json").read_text(encoding="utf-8")).get(terminal), dict):
                 dev_tool()["warn_lead"](entry)
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, ImportError):
             pass  # A warning must never change command output or exit status.
     args = parser().parse_args(argv)
+    args.next_steps = next_steps
     meta = None
     try:
         if args.root is None:

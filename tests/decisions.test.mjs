@@ -92,6 +92,14 @@ test("an answer takes two steps, sends the revision on screen and opens the next
   assert.ok(p.has("Nothing needs you"));
 });
 
+test("a question about a merge says that a yes merges, and the others that nothing does", async () => {
+  const p = await page([question(1), question(2, { question: "Merge the export into main?", merge: { dev: "export", hash: "0123456789" } })]);
+  assert.ok(p.has("Nothing is merged or pushed."));
+  p.part.show("D-2", p.cx);
+  assert.ok(p.has("With your yes, the lead merges this version. Nothing is pushed."));
+  assert.ok(!p.has("Nothing is merged or pushed."));
+});
+
 test("words alone are an answer, and a second click takes a choice back", async () => {
   const p = await page([question(1)]);
   await p.click("decision-option-0");

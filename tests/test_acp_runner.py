@@ -747,3 +747,132 @@ def test_run_needs_a_terminal(tmp):
     with Acp(tmp) as acp:
         result = subprocess.run([*acp.argv, "run", "fake"], env=acp.env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
     assert result.returncode == 2 and "needs a terminal" in result.stderr
+
+
+# ---------------------------------------------------------------- a lead on the short playbook
+
+FAKE = REPO / "tests/acp/fake_agent.py"
+
+
+def shell(command, ident, status="completed", text="done"):
+    """A command that the agent runs, as OpenCode reports it."""
+    call = {"toolCallId": ident, "title": command, "kind": "execute", "rawInput": {"command": command}}
+    return [{"update": {"sessionUpdate": "tool_call", "status": "pending", **call}},
+            {"update": {"sessionUpdate": "tool_call_update", "toolCallId": ident, "status": status,
+                        "content": [{"type": "content", "content": {"type": "text", "text": text}}]}}]
+
+
+def permission(command):
+    return {"ask": "session/request_permission", "params": {
+        "toolCall": {"toolCallId": command, "title": command, "kind": "execute", "rawInput": {"command": command}},
+        "options": [{"optionId": "always", "name": "Always", "kind": "allow_always"}, {"optionId": "once", "name": "Once", "kind": "allow_once"},
+                    {"optionId": "no", "name": "No", "kind": "reject_once"}]}}
+
+
+def led(tmp, *turns, engine="acp:fake", args=("--mode", "yolo"), agent=(sys.executable, str(FAKE)), lead=None):
+    """This terminal is a lead in leads.json, with Director's own files beside director-acp."""
+    script, log = tmp / "script.json", tmp / "agent.jsonl"
+    script.write_text(json.dumps({"log": str(log), "turns": [*turns, [{"say": "Nothing more."}]]}))
+    (tmp / "bin").mkdir(exist_ok=True)
+    for name in ("bin/director-dev", "bin/director-ticket", "cached.py"):
+        (tmp / name).write_text((REPO / "mods/director" / name).read_text())
+    data = tmp / "app/data/director"
+    data.mkdir(parents=True)
+    (tmp / "app/mods").mkdir()
+    (tmp / "app/mods/director").symlink_to(REPO / "mods/director")
+    (data / "leads.json").write_text(json.dumps({"t1": lead or {"project": str(tmp / "work"), "engine": engine, "started_at": 1}}))
+    return Acp(tmp, ("1.0", [*agent, str(script)]), args=args, cols=300)
+
+
+def heard(tmp, method="session/prompt"):
+    rows = [json.loads(line) for line in (tmp / "agent.jsonl").read_text().splitlines()]
+    return rows if not method else [row for row in rows if method in json.dumps(row)]
+
+
+@pytest.mark.parametrize("mode", ["yolo", "safe"])
+def test_a_lead_that_asks_to_merge_is_refused_and_told_what_to_use(tmp, mode):
+    with led(tmp, [permission("cd /x && git merge b33d76e -m 'Add discount'")], args=("--mode", mode)) as acp:
+        ready(acp).turn("Yes, merge")
+        acp.see("Refused: git merge.")
+        acp.see("Use: director-dev land NAME")
+        acp.see("Nothing more.")
+        acp.state("idle")
+        answer, = (row["answer"] for row in heard(tmp, "") if "answer" in row)
+        assert '"no"' in json.dumps(answer) and "Allowed once" not in acp.vt.text()
+
+
+def test_a_lead_that_asks_to_push_must_tell_the_user(tmp):
+    with led(tmp, [permission("git push")]) as acp:
+        ready(acp).turn("Go")
+        acp.see("Director refused `git push`: you cannot push. Tell the user")
+
+
+def test_other_commands_and_other_agents_are_left_alone(tmp):
+    with led(tmp, [permission("git diff main"), permission("director-dev give a --title 'Fix git merge'")]) as acp:
+        ready(acp).turn("Go")
+        acp.see("Allowed once: director-dev give")
+        assert "Refused" not in acp.vt.text()
+
+
+@pytest.mark.parametrize("lead", [{"engine": "acp:fake", "ended_at": 2}, {"engine": "acp:other"}])
+def test_a_dev_merges_in_its_own_copy(tmp, lead):
+    with led(tmp, [permission("git merge main")], lead=lead) as acp:
+        ready(acp).turn("Go")
+        acp.see("Allowed once: git merge main")
+
+
+def test_it_is_not_told_forever(tmp):
+    with led(tmp, *[[permission("git merge x")]] * 6) as acp:
+        ready(acp).turn("Go")
+        acp.until(lambda: len(heard(tmp)) >= 4 and acp.vt.states[-1] == "idle")
+        acp.pump(1)
+        assert len(heard(tmp)) == 4 and acp.vt.states[-1] == "idle"
+
+
+def test_the_same_action_five_times_stops_a_lead(tmp):
+    steps = [step for n in range(9) for step in [*shell("git diff main", f"c{n}"), {"sleep": 0.1}]]
+    with led(tmp, steps) as acp:
+        ready(acp).turn("Go")
+        acp.see("Stopped: it did the same thing 5 times in a row (git diff main). Its work is kept. Write to it to go on.")
+        acp.state("error")
+        acp.turn("Go on")
+        acp.see("Nothing more.")
+        acp.state("idle")
+
+
+def test_a_lead_may_do_few_things_often(tmp):
+    """The local dev is stopped for that. A lead looks at the same three things all day."""
+    steps = [step for n in range(15) for step in shell(("git status", "director-ticket list")[n % 2], f"c{n}")]
+    with led(tmp, steps) as acp:
+        ready(acp).turn("Go")
+        acp.see("Done in")
+        assert "Stopped" not in acp.vt.text()
+
+
+OPENCODE = """#!/bin/sh
+if [ "$1" = --version ]; then echo "opencode v$VERSION"; exit; fi
+printf %s "$OPENCODE_CONFIG_CONTENT" > "$SEEN"
+exec "$PYTHON" "$FAKE" "$@"
+"""
+
+
+@pytest.mark.parametrize("version, before, denied", [
+    ("2.6.7", "", True), ("2.6.7", '{"model": "a/b", "policies": [{"action": "tool.use", "resource": "shell:rm *", "effect": "deny"}]}', True),
+    ("1.4.0", "", False), ("2.6.7", "not json", False)])
+def test_opencode_gets_rules_because_it_does_not_ask(tmp, monkeypatch, version, before, denied):
+    program, seen = tmp / "opencode", tmp / "seen.json"
+    program.write_text(OPENCODE)
+    program.chmod(0o755)
+    for key, value in {"VERSION": version, "SEEN": seen, "PYTHON": sys.executable, "FAKE": FAKE, "OPENCODE_CONFIG_CONTENT": before}.items():
+        monkeypatch.setenv(key, str(value))
+    with led(tmp, shell("git merge x", "c1", "failed", "Blocked by configuration policy") + [{"say": "Blocked."}], agent=(str(program),)) as acp:
+        ready(acp).turn("Go")
+        acp.see("Use: director-dev land NAME")
+        text = seen.read_text()
+        if not denied:
+            assert text == before
+            return
+        found = json.loads(text)
+        rules = [row["resource"] for row in found["policies"] if row["effect"] == "deny"]
+        assert "shell:git merge *" in rules and "shell:git -C * merge *" in rules and "shell:git push *" in rules
+        assert not before or (found["model"] == "a/b" and rules[0] == "shell:rm *")

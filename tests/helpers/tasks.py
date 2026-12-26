@@ -21,6 +21,14 @@ WRONG = "def discount(cents, percent):\n    return cents - percent\n"
 CHECK = "import unittest\nfrom shop import discount\n\n\nclass T(unittest.TestCase):\n    def test_it(self):\n        self.assertEqual(discount(1000, 10), 900)\n"
 
 
+def as_herdr(folder, command, cwd, env=None):
+    """Run a command as Herdr's page does: a program called herdr is its nearest known parent."""
+    herdr = Path(folder) / "herdr"
+    if not herdr.exists():
+        herdr.symlink_to("/bin/bash")
+    return subprocess.run([str(herdr), "-c", '"$@"; exit $?', "herdr", *map(str, command)], cwd=cwd, env=env, capture_output=True, text=True, check=False)
+
+
 class World:
     def __init__(self, tmp_path, monkeypatch, capsys, caplog):
         self.out, self.log, self.patch = capsys, caplog, monkeypatch
@@ -75,6 +83,26 @@ class World:
     def away(self, *tickets, until=3600):
         return dd.away_command(dd.parser().parse_args(["away", "start", "--tickets", ",".join(tickets), "--until", str(int(time.time()) + until),
                                                        "--max-concurrent", "2"]))
+
+    def led_by(self, engine):
+        """The lead of this project runs on this engine, with the playbooks that its Director has."""
+        lead = self.data.parents[1] / "mods/director/lead"
+        lead.mkdir(parents=True, exist_ok=True)
+        for name in ("LEAD.md", "SHORT.md"):
+            (lead / name).write_text(name)
+        (self.data / "leads.json").write_text(json.dumps({"t0": {"project": str(self.root), "engine": engine, "started_at": 1}}))
+        self.terminals["t0"]["pid"] = 4190002  # its own shell runs the commands
+        self.patch.setattr(dd, "ancestors", lambda: [(4190001, "bash"), (4190002, "opencode"), (4190003, "herdr-core")])
+
+    def questions(self):
+        return [d for row in self.tickets().values() for d in row.get("decisions", [])]
+
+    def board(self, action, *args, page=True, ident=None):
+        """What a click on the Board runs. page=False: the same command from a terminal."""
+        question = next(d for d in self.questions() if d["id"] == ident) if ident else self.questions()[-1]
+        command = ["director-ticket", "decide", action, question["id"], "--revision", question["revision"], "--queue", self.data / "ticket-queue.json", *args]
+        return as_herdr(self.data, [sys.executable, BIN / command[0], *command[1:]], self.root) if page else subprocess.run(
+            [sys.executable, str(BIN / command[0]), *map(str, command[1:])], cwd=self.root, capture_output=True, text=True, check=False)
 
     # ---- the commands
 

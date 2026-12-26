@@ -492,7 +492,7 @@ export class DecisionsPart {
   }
   footer(t, d, asks) {
     const busy = Boolean(this.board.saving), row = line(8).w_full().flex_wrap(), hint = words => text(t, words, "small", t.muted).flex_1().min_w(160).whitespace_normal();
-    if (asks) return row.child(hint("Answers this question only. Nothing is merged or pushed."))
+    if (asks) return row.child(hint(d.merge ? "With your yes, the lead merges this version. Nothing is pushed." : "Answers this question only. Nothing is merged or pushed."))
       .child(menu(t, this, LATER, { label: "Later", search: false, anchor: "right", width: 240, items: () => [...laterDays().map(({ label, date, hint }) => ({ id: date, label, hint, run: cx => this.later(d, date, cx) })), "-",
         { id: "date", label: "Another date…", run: cx => this.setMode("later", cx) }],
       trigger: (toggle, open) => button(t, this, LATER, "Later", this.locked ? null : toggle, "ghost", uiIcon(t, "clock"), { tip: "Ask me again another day (H)" }).when(open, el => el.bg(t.selected)) }))

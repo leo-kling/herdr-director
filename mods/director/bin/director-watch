@@ -92,7 +92,16 @@ def enqueue(data, now, kind, id_="", instance="", **fields):
     data["next"] += 1
 
 
-def observe_devs(data, now, meta, tickets, devs, full):
+def briefed(directory, root, dev):
+    """Was something sent to this dev since it was opened? director-dev writes this file at each send."""
+    try:
+        sent = os.lstat(directory / "inboxes" / hashlib.sha256(root.encode()).hexdigest() / f"{dev['slug']}.lock")
+    except OSError:
+        return False
+    return sent.st_mtime * 1000 >= dev["started"]
+
+
+def observe_devs(data, now, meta, tickets, devs, full, directory):
     seen = data["watch"]["devs"]
     if full:
         for instance, old in list(seen.items()):
@@ -116,12 +125,18 @@ def observe_devs(data, now, meta, tickets, devs, full):
             ended = False
         if changed and old.get("state") in ("idle", "done", "error"):
             ended = False
+        # A dev that is only open has nothing to say: its first brief is still to come.
+        still = state in ("idle", "done")
+        opened = old.get("opened")
+        if opened is None and still:
+            opened = turn or 0
+        waits = still and not written and opened == (turn or 0) and dev.get("started") and not briefed(directory, data["root"], dev)
         kind = None
         if state == "blocked" and old.get("state") != state:
             kind = "dev-asking"
-        elif not ended and (written or state in ("done", "error") or
-                            (state == "idle" and (old.get("state") in ("working", "blocked") or
-                                                  (changed and turn) or not full))):
+        elif not waits and not ended and (written or state in ("done", "error") or
+                                            (state == "idle" and (old.get("state") in ("working", "blocked") or
+                                                                  (changed and turn) or not full))):
             kind, ended = "dev-ended", True
         elif state == "gone" and not ended:
             kind = "dev-gone"
@@ -134,7 +149,7 @@ def observe_devs(data, now, meta, tickets, devs, full):
         if state == "gone":
             seen.pop(instance, None)
         else:
-            seen[instance] = dict(slug=slug, state=state, turn=turn, report=report, ended=ended)
+            seen[instance] = dict(slug=slug, state=state, turn=turn, report=report, ended=ended, opened=opened)
 
 
 def active(item):
@@ -249,7 +264,7 @@ def observe_runs(data, now, tickets, ended):
         data["watch"]["runs"] = [run["id"] for run in ended]
 
 
-def scan(data, now, snapshot, full, news):
+def scan(data, now, snapshot, full, news, directory):
     """The tickets, or None when their file cannot be read: what is known of them and of the devs waits then."""
     devs = {d["instance"]: d for d in snapshot}
     if len(devs) != len(snapshot) or any(not key or not dev["slug"] for key, dev in devs.items()):
@@ -266,7 +281,7 @@ def scan(data, now, snapshot, full, news):
         tickets = source(path, read) if full else read()
         if tickets is None:
             return None
-        observe_devs(data, now, meta, tickets, devs, full)
+        observe_devs(data, now, meta, tickets, devs, full, directory)
         if full:
             if news:
                 observe_runs(data, now, tickets, news["ended"])
@@ -540,7 +555,7 @@ def update(args):
             full = args.cmd == "scan"
             if full and mentions is not None:
                 observe_chat(data, now, mentions)
-            items = scan(data, now, json.loads(args.devs), full, news) if enabled else None
+            items = scan(data, now, json.loads(args.devs), full, news, args.data) if enabled else None
             follow_ci = items is not None and full and settings.get("follow_ci") is True
             if args.claim and full:
                 kinds = KINDS if items is not None else {"chat"} if enabled else set()

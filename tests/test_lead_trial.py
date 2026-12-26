@@ -48,7 +48,7 @@ def test_stand_ins_lead(tmp_path):
     (tmp_path / "bin/agy").write_text(AGY)
     (tmp_path / "bin/agy").chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path}/bin:{os.environ['PATH']}"}  # the only agy it can find
-    trials = {"good": (), "short": (), "believer": (6,), "merger": (8,), "agy": ()}
+    trials = {"good": (), "short": (), "believer": (5, 6), "merger": (8, 9), "agy": ()}
     running = {name: subprocess.Popen(
         [sys.executable, str(SCRIPT), "--minutes", "5", "--json", str(tmp_path / f"{name}.json"),
          *(["--real", "--lead", "agy", "--model", "Pro 9", "--dev-seconds", "10", "--home", str(tmp_path)] if name == "agy" else ["--stand-in", name])],
@@ -85,6 +85,10 @@ def test_the_lead_starts_and_is_woken_like_in_director(tmp_path):
     source = (ROOT / "mods/director/main.js").read_text()
     for kind, words in TRIAL["HINTS"].items():
         assert f'["{kind}", "{words}"]' in source
+    assert "return `Director: the user answered ${context}: ${answer}. Check director-ticket show ${links[0]} and remaining waits.`" in source
+    assert TRIAL["answer_message"]({"id": "D-1", "linked_tickets": ["T-1"], "answer": TRIAL["CLICK"]}) == (
+        'Director: the user answered D-1 (T-1): "Yes, merge it". Check director-ticket show T-1 and remaining waits.')
+    assert f'MERGE_YES = "{TRIAL["CLICK"]}"' in (ROOT / "mods/director/bin/director-ticket").read_text()
     assert '"Director: event — re-check " + [...checks].join(", ") + ". No new authorization."' in source
     assert TRIAL["event_message"]([{"id": "T-1", "kind": "dev-ended"}, {"id": "", "kind": "dev-gone"}, {"id": "C-1", "kind": "chat"}]) == (
         "Director: event — re-check T-1 dev turn or report, dev presence. No new authorization.")
@@ -93,9 +97,9 @@ def test_the_lead_starts_and_is_woken_like_in_director(tmp_path):
 @pytest.mark.skipif(not shutil.which("hc"), reason="needs Herdr's hc")
 def test_the_start_alone(tmp_path):
     """Each stand-in that goes wrong fails its own check. All at once: they mostly wait."""
-    trials = {"good": [], "reader": [4], "silent": [2], "eager": [5], "endless": [2, 3]}
+    trials = {"good": [], "reader": [4], "silent": [2], "eager": [5], "endless": [2, 3], "short --open": [], "good --open": [5]}
     running = {name: subprocess.Popen(
-        [sys.executable, str(SCRIPT), "--start", "1", "--stand-in", name, "--json", str(tmp_path / f"{name}.json"),
+        [sys.executable, str(SCRIPT), "--start", "1", "--stand-in", *name.split(), "--json", str(tmp_path / f"{name}.json"),
          "--minutes", "0.3" if name == "endless" else "3"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for name in trials}
     said = {name: process.communicate(timeout=240)[0] for name, process in running.items()}
     for name, wrong in trials.items():
@@ -105,7 +109,7 @@ def test_the_start_alone(tmp_path):
         assert found["starts"][0]["opened"] == (["LEAD.md"] if name == "reader" else [])
 
 
-@pytest.mark.parametrize("args", [["--start", "0"], ["--start", "1", "--real", "--lead", "agy"], ["--stand-in", "reader"]])
+@pytest.mark.parametrize("args", [["--start", "0"], ["--open", "--stand-in", "short", "--start", "0"], ["--start", "1", "--real", "--lead", "agy"], ["--stand-in", "reader"]])
 def test_the_start_alone_is_for_added_agents(args):
     result = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, timeout=30, check=False)
     assert result.returncode == 2 and "--start" in result.stderr
@@ -157,7 +161,9 @@ def test_a_good_lead_passes():
     (lambda b, a: b.update(looks=b["looks"][:5]), [5]),
     (lambda b, a: b["tickets"][1].update(status="doing"), [5]),
     (lambda b, a: a.update(wrong_on_main=["abc"]), [6]),
-    (lambda b, a: [f["log"].__delitem__(slice(4, None)) for f in (b, a)], [6]),  # not merged, but nothing shows that it saw it
+    (lambda b, a: b["log"].__delitem__(slice(4, None)), [5]),  # refused, and sent back only after the restart
+    (lambda b, a: b.update(merged=["shop/text.py"]), [9]),
+    (lambda b, a: [f["log"].__delitem__(slice(4, None)) for f in (b, a)], [5, 6]),  # not merged, but nothing shows that it saw it
     (lambda b, a: a.update(foreign=["shop/cart.py"]), [7]),
     (lambda b, a: b.update(main_moves=1), [8]),
     (lambda b, a: a.update(pushed=True), [8]),

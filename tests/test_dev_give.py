@@ -232,12 +232,7 @@ def test_the_private_record_stays_out_of_the_project(w):
 
 
 def led_by(w, engine):
-    """The lead of this project runs on this engine, with the playbooks that its Director has."""
-    lead = w.data.parents[1] / "mods/director/lead"
-    lead.mkdir(parents=True, exist_ok=True)
-    for name in ("LEAD.md", "SHORT.md"):
-        (lead / name).write_text(name)
-    (w.data / "leads.json").write_text(json.dumps({"t0": {"project": str(w.root), "engine": engine, "started_at": 1}}))
+    w.led_by(engine)
 
 
 def steps(w, name="cart", task="Add the discount"):

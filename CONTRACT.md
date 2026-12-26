@@ -599,6 +599,15 @@ for the user.
   belonged to a message. A text being typed or pasted when the question came waits in the message line. A lone choice number sent within 5 s of a
   question that went away is not sent to the agent, and the transcript says so. `yolo` picks the agent's one-time allow choice and prints it, `safe`
   passes the question on. Neither is a sandbox: the agent decides what it asks, and some never ask. Forms (`elicitation`) ask one field at a time.
+- **A lead on a short playbook** (the row of this terminal in `leads.json`, when `director-acp` starts) does not merge or push with Git: `git merge`, `pull`, `rebase`,
+  `cherry-pick`, `am` and `push`, also after `git -C DIR`, and `gh pr merge`. With `push` in Integration, `git push` is open. With `+branches`, only the merges are refused.
+  - When the agent asks before a command, the answer is its one-time refusal, in `yolo` and in `safe`. When the turn is over, Director sends it one message with
+    `Use: director-dev land NAME`, three times at most until somebody else writes. An agent often ends its turn on a refusal without knowing the reason.
+  - OpenCode asks nothing by default, so it gets the same list as rules (`policies` in `OPENCODE_CONFIG_CONTENT`, beside the user's own), from version 2. It then refuses the
+    command itself and goes on.
+  - **This is a guard against a mistake, not a wall.** An agent that does not ask and is not OpenCode is not stopped, and neither is a script that runs Git.
+- **The same action five times.** After five identical actions in a row, the turn of such a lead is stopped, the state is `error`, and one line says what it repeated and that
+  the user can write to it to go on. The other limit of the [local dev](#in-director-dev), few different actions, is not for a lead.
 - **Sign-in.** When the agent asks for it, list its methods and stay `blocked`. Run the chosen one in this terminal. Never store or print a secret.
   `director-acp sign-in ID` is the same terminal, only for that: it writes no `live/` file and ends with 0 once the agent is ready. **Sign in** in
   Settings opens it in a tab.
@@ -1767,6 +1776,20 @@ options of `start`. Repeat `--check` for each command.
    undoes the merge and follows **Merge conflicts** in Decisions.
 5. It closes the dev, the copy and the ticket. Called again after an interruption, it goes on from the last step done.
 
+**A lead on a short playbook merges only after the user's yes on the Board**, for each version of the code. The other leads merge at step 4 as above.
+
+- `--reviewed HASH` puts one question in Decisions, "Merge TITLE into BASE?", linked to the tickets, with what was tested, and ends there. Called again, there is still
+  one question. Once the user chose **Yes, merge it** for this hash, `land <slug>` merges, with or without `--reviewed`.
+- Another answer is a no: exit 2, with the user's words, the `give` command for a correction and the command that asks again. New code, or a new round of `give`, drops an open
+  question and needs a new one. During an absence the question waits for the user. With `+branches` nothing merges, so nothing is asked.
+- **Who can say yes.** The question has `merge: {dev, hash}`. `decide answer` accepts it only when Herdr's page runs the command, read from the parents of the process, and then writes
+  the answer in `ticket-queue.json`, under `merges`. `land` reads it there, not in `.director/tickets.json`, which the lead can write. `decide take` is refused.
+  No command of Director gives the yes. The limit: the lead runs with the user's rights. It could write in Director's private folder, or start a program that calls itself Herdr.
+- Checks that fail, in the copy or after a merge that was undone, go to the dev as a new round, with their output. The ticket stays in `doing`, and the lead is told to end its
+  turn. That is twice at most for a task. The third time exits 2 and tells the lead to tell the user.
+- When another `land` is at work, it waits 10 seconds for it before it refuses.
+- `director-ticket list` and `show` end with `Next:` for such a lead: one line for each open ticket, with the command to run or what it waits for. Not with `--json`.
+
 With `+branches`, steps 4 and 5 become: make `feat/<ticket>-<slug>` on the dev's last commit, close the dev and the copy, and leave the ticket in
 `review` with a comment. The base is never touched.
 
@@ -1776,11 +1799,11 @@ do next. Files that tests leave in a project without a `.gitignore` (`__pycache_
 **Which commits are the dev's.** hc dates the last change of the dev's state (`status_ms`), and the branch's reflog dates each of its moves. The last
 move that is not later than the end of the dev's turn is where the dev left its branch. Another head is refused, with the command that puts the dev's
 version back. The first answer for a turn is kept. When the dev is closed and nothing was kept, `land` refuses. Limits: a commit made in the copy while
-the dev works, or in the same second as the end of its turn, counts as the dev's, and so does a commit whose date was forged. Director cannot stop a
-lead that runs `git merge` itself.
+the dev works, or in the same second as the end of its turn, counts as the dev's, and so does a commit whose date was forged. A lead that
+runs `git merge` itself is stopped only by the guard of `director-acp`, on a short playbook, and as far as that guard sees.
 
 **The record** of a task is `data/director/tasks/<sha256 of the root>/<slug>.json` (mode 0600, one command at a time): title, scope, checks, ticket,
-hashes of the goals, last send, where the dev left its branch, the commit that was tested, and the merge. It is outside the project, but it is not a
+hashes of the goals, last send, where the dev left its branch, the commit that was tested, the question to the user, how often failing checks went back to the dev, and the merge. It is outside the project, but it is not a
 wall: a dev runs with the user's rights.
 
 ## CLI help
@@ -2550,6 +2573,8 @@ a decision. Its revision starts at 1 and increases on every change.
   that future local date. Reads count due decisions as open without a write. `decide drop D-1
   --revision N` sets `dropped` without authorizing work. Both require the current revision and an
   unresolved decision under lock (otherwise exit 4). Comments never resolve a decision.
+- A question with `merge` comes from [`director-dev land`](#give-a-task-land-it-director-dev-give-and-director-dev-land). Only a click on the Board answers it (otherwise exit 4),
+  whatever the decision switches say. Its page says that a yes merges.
 - The Decisions page keeps one draft per project and decision, in memory: the option, the words and the revision they were for. Sending it
   ends it. A decision resolved by someone else keeps only the words, to copy or discard. If the revision changes, keep the draft and send nothing until the user confirms it or
   chooses again: typing more words does not confirm it. An answer always sends the revision on screen. Later, Drop and Revert end with the revision they were opened on.
@@ -2803,6 +2828,7 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
 - An event file that is not JSON (a power cut) moves to `<key>.bad` and the next scan observes everything again.
 - A source that cannot be read (away mandates, chat reminders, workflow news or `tickets.json`) stops only what depends on it.
   The scan prints its answer and exits 1 naming the file, so Director warns. With a `token` or `ci_due` it exits 0 first, and the next scan warns.
+- A dev that is open and has had no brief yet does not wake the lead by becoming idle. Its first send, a report, an error or a later turn does.
 - `dev-ended` covers a completed turn or fresh standard run report (file identity and time only),
   `dev-asking` a blocked dev, `dev-gone` a lost instance or a doing ticket without its dev for
   two minutes. `unblocked` means a nonempty computed `waiting_on` became empty, including when

@@ -1,4 +1,5 @@
 """The event queue survives independent invocations. No real agents or Herdr sockets."""
+import hashlib
 import json
 import os
 import runpy
@@ -504,3 +505,44 @@ def test_decision_answer_wakes_only_tickets_with_no_remaining_wait(project):
     answer = ticket("next", "--queue", user_queue)
     assert (answer["id"], answer["kind"], answer["answer"]) == ("D-1", "answer", "CSV")
     assert "CSV" not in path().read_text()
+
+
+def test_a_dev_that_is_only_open_wakes_nobody(project):
+    """Opening a dev ends in an idle terminal, seconds before its first brief."""
+    root, data, save, run, _, path = project
+    started = int(time.time() * 1000) - 5000
+    one = lambda state, turn: dict(dev(state=state, turn=turn), started=started)
+    assert run(one("working", 0))["pending"] == 0
+    assert run(one("idle", 1))["pending"] == run(one("idle", 1))["pending"] == 0
+    sent = data / "inboxes" / hashlib.sha256(str(root).encode()).hexdigest() / "one.lock"
+    sent.parent.mkdir(parents=True)
+    sent.write_text("1 0")
+    assert run(one("working", 1))["pending"] == 0
+    assert run(one("idle", 2), claim=True)["events"][0]["kind"] == "dev-ended"
+
+
+@pytest.mark.parametrize("last", ["gone", "error", "blocked", "by hand", "report"])
+def test_what_an_open_dev_without_a_brief_still_says(project, last):
+    root, _, _, run, _, _ = project
+    started = int(time.time() * 1000) - 5000
+    one = lambda state, turn: dict(dev(state=state, turn=turn), started=started)
+    run(one("working", 0))
+    run(one("idle", 1))
+    if last == "report":
+        report = root / ".director/runs/one/report.json"
+        report.parent.mkdir(parents=True)
+        report.write_text("{}")
+    then = {"gone": [], "error": [one("error", 1)], "blocked": [one("blocked", 1)], "by hand": [one("idle", 2)], "report": [one("idle", 1)]}[last]
+    kind = {"gone": "dev-gone", "blocked": "dev-asking"}.get(last, "dev-ended")
+    assert run(*then, claim=True)["events"][0]["kind"] == kind
+
+
+def test_a_dev_opened_again_after_an_earlier_brief(project):
+    root, data, _, run, _, _ = project
+    sent = data / "inboxes" / hashlib.sha256(str(root).encode()).hexdigest() / "one.lock"
+    sent.parent.mkdir(parents=True)
+    sent.write_text("1 0")
+    os.utime(sent, (time.time() - 100,) * 2)
+    later = dict(dev(state="idle", turn=1, instance="new"), started=int(time.time() * 1000) - 5000)
+    run(dict(later, state="working", turn=0))
+    assert run(later)["pending"] == 0

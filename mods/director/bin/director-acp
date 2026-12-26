@@ -61,6 +61,7 @@ KEEP_LINES = 5000  # what a resize can draw again
 KEEP_TOOLS = 500
 JUNK_LINES = 200  # output that is not the protocol, before an agent is given up at startup
 FORM_FIELDS = 40
+BLOCKED = "Blocked by configuration policy"  # what OpenCode answers when one of its rules refuses a command
 REFUSED = re.compile(r"(?i)ECONNREFUSED|connection refused|connect call failed")
 HERE = re.compile(r"(?<![\w.:])(?:127\.0\.0\.1|localhost|\[?::1\]?)(?::\d+)?")
 LOST = re.compile(r"(?i)ECONN|unable to connect|connection (?:lost|refused|error)")  # no network here: the model's server ended
@@ -68,7 +69,8 @@ GONE = "The local model stopped answering. The work so far is kept. Send a messa
 LOCAL = "local-model"  # the agent that uses the model on this computer. Small models can go in circles: its turns have limits
 GO_IN = re.compile(r"""^cd (?:"[^"]*"|'[^']*'|\S+) *(?:&&|;) *""")  # small models start most commands with it
 TURN_S = 1800
-SAME_TIMES = 5  # the same action, with the same input, in a row
+SAME_TIMES = 5  # the same action, with the same input, in a row: also for a lead on a short playbook
+POINTED = 3  # how often in a row Director tells such a lead which command to use, without a word from anybody else
 FEW, FEW_OF = 3, 12  # no more than 3 different ones among the last 12
 
 BOLD, DIM, RED, GREEN, YELLOW, CYAN = "\033[1m", "\033[2m", "\033[31m", "\033[32m", "\033[33m", "\033[36m"
@@ -188,6 +190,7 @@ class Ask:
     steps: list
     request: object = None
     allow: object = None  # the one-time allow choice of a permission
+    reject: object = None  # and its one-time refusal
     explicit: bool = False  # Enter alone does not take the first choice: it would allow for good, or nobody knows
     tool: dict = field(default_factory=dict)
     answers: dict = field(default_factory=dict)
@@ -558,9 +561,9 @@ class Acp:
         options = [o for o in params.get("options") or [] if isinstance(o, dict) and isinstance(o.get("optionId"), str)]
         kinds = self.PERMISSIONS
         options.sort(key=lambda o: kinds.index(o["kind"]) if o.get("kind") in kinds else len(kinds))
-        once = next((o["optionId"] for o in options if o.get("kind") == "allow_once"), None)
+        once, no = (next((o["optionId"] for o in options if o.get("kind") == kind), None) for kind in ("allow_once", "reject_once"))
         choices = [(one_line(o.get("name") or o["optionId"], 200), o["optionId"]) for o in options]
-        return Ask("permission", tool.get("title") or "", [Step(choices=choices)], allow=once,
+        return Ask("permission", tool.get("title") or "", [Step(choices=choices)], allow=once, reject=no,
                    explicit=bool(options) and options[0].get("kind") not in ("allow_once", "reject_once", "reject_always"),
                    tool={**tool, "id": str(params["toolCall"].get("toolCallId"))})
 
@@ -1134,8 +1137,10 @@ class Terminal(Runner):
     """What a person and `hc` see: the transcript, the input line and the state."""
 
     def __init__(self, agent_id: str, live: Path | None = None, model: str = "", effort: str = "", mode: str = "safe",
-                 only_sign_in: bool = False, resume: str = "", start: tuple[str, str] = ("", "")):
+                 only_sign_in: bool = False, resume: str = "", start: tuple[str, str] = ("", ""), lead: object = None):
         super().__init__(agent_id, live)
+        self.lead = lead  # director-dev, when this is a lead on a short playbook
+        self.pointed = 0
         self.only_sign_in = only_sign_in
         self.resume = resume or None
         self.start_path, self.start_text = start
@@ -1411,6 +1416,8 @@ class Terminal(Runner):
         if tool.get("status") in ICONS:
             self.tool_line(tool, tool["status"])
             self.tools[key] = {"done": True}
+            if tool["status"] == "failed" and BLOCKED in tool.get("text", "") and (verb := self.by_hand(tool)):
+                self.point_to_land(verb)
             self.count(tool)
         while len(self.tools) > KEEP_TOOLS:
             _, old = self.tools.popitem(last=False)
@@ -1418,7 +1425,7 @@ class Terminal(Runner):
                 self.tool_line(old, "stopped")
 
     def count(self, tool: dict) -> None:
-        if self.id != LOCAL or not self.turn:
+        if self.id != LOCAL and not self.lead or not self.turn:
             return
         name = self.tool_name(tool)
         action = tool.get("kind"), tool.get("input") or name + repr(tool.get("diffs"))  # two changes of a file are two actions
@@ -1427,14 +1434,33 @@ class Terminal(Runner):
         last, few = [a for a, _ in self.actions], dict(self.actions)
         if last[-SAME_TIMES:] == [action] * SAME_TIMES:
             self.halt(f"Stopped: it did the same thing {SAME_TIMES} times in a row ({few[action]}).")
-        elif len(last) == FEW_OF and len(few) <= FEW:
+        elif self.id == LOCAL and len(last) == FEW_OF and len(few) <= FEW:
             self.halt(f"Stopped: it kept doing the same few things ({', '.join(few.values())}).")
 
     def halt(self, why: str) -> None:
         """End a turn that goes nowhere. Only a new message starts another one."""
         if not self.stopped and not self.cancelled_at:
             self.interrupt("escape")
-            self.stopped = f"{why} Its work is kept. Nothing starts again by itself."
+            self.stopped = f"{why} Its work is kept. " + ("Write to it to go on." if self.lead else "Nothing starts again by itself.")
+
+    # ---- a lead on a short playbook merges with director-dev land only
+
+    def environ(self) -> dict[str, str]:
+        env = super().environ()
+        return {**env, **opencode_rules(self.spec["argv"], env, self.lead.refused_git(project_of(self.lead)))} if self.lead else env
+
+    def by_hand(self, tool: dict) -> str:
+        return self.lead.git_by_hand(tool.get("command") or tool.get("title") or "", project_of(self.lead)) if self.lead else ""
+
+    def point_to_land(self, verb: str) -> None:
+        """Its turn often ends on a refusal, and then it has read no reason: the next message says it."""
+        self.note(f"Refused: git {verb}.", YELLOW)
+        text = ("Director refused `git push`: you cannot push. Tell the user what is not pushed, then end your turn." if verb == "push" else
+                f"Director refused `git {verb}`: only director-dev land merges, after the user's yes on the Board. "
+                "Use: director-dev land NAME. For the names: director-ticket list")
+        if self.pointed < POINTED and not any(sender == "Director" for sender, _ in self.queue):
+            self.pointed += 1
+            self.queue.insert(0, ("Director", text))
 
     @staticmethod
     def tool_name(tool: dict) -> str:
@@ -1710,6 +1736,10 @@ class Terminal(Runner):
                 self.note(f"Refused, it gave nothing to choose from: {ask.title}", YELLOW)
                 self.acp.answer(ask, None)
                 return
+            if verb := self.by_hand(ask.tool):
+                self.acp.answer(ask, {"": ask.reject} if ask.reject is not None else None)
+                self.point_to_land(verb)
+                return
             if self.yolo and ask.allow is not None:
                 self.note(f"Allowed once: {ask.title}")
                 self.acp.answer(ask, {"": ask.allow})
@@ -1940,7 +1970,7 @@ class Terminal(Runner):
             self.history = [*self.history[-99:], text]
         self.past = len(self.history)
         self.queue.append((sender, text))
-        self.fault = False
+        self.fault, self.pointed = False, 0
         if self.dead:
             if self.spec and self.worked:
                 self.dead = False
@@ -2118,6 +2148,43 @@ def start_file(path: str) -> str:
     return text
 
 
+def short_lead(agent_id: str) -> object:
+    """director-dev as a module when leads.json says that this terminal is a lead on a short playbook, else None."""
+    try:
+        entry = json.loads((acp_folder().parent / "leads.json").read_text(encoding="utf-8")).get(os.environ.get("HC_TERMINAL_ID", ""))
+        if not isinstance(entry, dict) or entry.get("ended_at") or entry.get("engine") != f"acp:{agent_id}":
+            return None  # a dev, most often: it does not wait for the rest
+        here = Path(__file__).resolve()
+        tool = runpy.run_path(str(here.parents[1] / "cached.py"))["load"](str(here.with_name("director-dev")))
+        return tool if tool.short_lead(entry) else None
+    except (OSError, ValueError, AttributeError, KeyError, RecursionError):
+        return None
+
+
+@lru_cache(maxsize=1)
+def project_of(tool) -> str:
+    return tool.project_root(os.getcwd())
+
+
+def opencode_rules(argv: list[str], env: dict[str, str], verbs: set[str]) -> dict[str, str]:
+    """OpenCode runs every command without asking, unless its settings say otherwise: these rules, beside the user's own, refuse Git's merges.
+
+    Version 1 does not know them, and would not start with a setting that it does not know."""
+    if os.path.basename(argv[0]) != "opencode":
+        return {}
+    try:
+        said = subprocess.run([argv[0], "--version"], env=env, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL, check=False).stdout
+        version = re.search(r"(\d+)\.\d+", said)
+        if not version or int(version[1]) < 2:
+            return {}
+        settings = json.loads(env.get("OPENCODE_CONFIG_CONTENT") or "{}")
+        rules = [f"git {before}{verb} *" for verb in sorted(verbs) for before in ("", "-C * ", "-c * ")] + ["gh pr merge *"] * ("pull" in verbs)
+        settings["policies"] = [*settings.get("policies", []), *({"action": "tool.use", "resource": f"shell:{rule}", "effect": "deny"} for rule in rules)]
+        return {"OPENCODE_CONFIG_CONTENT": json.dumps(settings)}
+    except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError):
+        return {}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="director-acp", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -2147,7 +2214,7 @@ def main() -> int:
             start = one_line(os.path.abspath(args.prompt_file)), start_file(args.prompt_file)
         except ValueError as exc:
             parser.error(f"cannot use the start file {one_line(args.prompt_file)!r}: {exc}")
-    return Terminal(args.id, live_file(), args.model, args.effort, args.mode, resume=args.resume, start=start).run()
+    return Terminal(args.id, live_file(), args.model, args.effort, args.mode, resume=args.resume, start=start, lead=short_lead(args.id)).run()
 
 
 if __name__ == "__main__":

@@ -190,7 +190,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager, nullcontext, suppress
+from contextlib import contextmanager, nullcontext, redirect_stdout, suppress
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -4731,6 +4731,8 @@ GIVE_S = 1.0  # give looks once that the dev took the brief, then lets it work
 REPORT_S = 60  # the report comes just before the end of the turn, and no other event follows: land waits that long
 CHECK_S = 1800
 DIFF_LINES = 250
+LAND_WAIT_S = 10.0  # a small model sends two land at once: the second waits this long for the first
+SEND_BACKS = 2  # how often land itself gives failing tests back to the dev, for one task
 # What tests leave behind in a project without a .gitignore is nobody's change.
 LEFTOVERS = re.compile(r"(^|/)(__pycache__|\.(pytest_cache|mypy_cache|ruff_cache|coverage|DS_Store))(/|$)")
 
@@ -4739,33 +4741,54 @@ class NotReady(ValueError):
     """Exit 2: nothing was changed, or it was undone. The sentence says what to do next."""
 
 
+class TestsFail(NotReady):
+    """said: what the failing command printed. goal: what the dev must do about it."""
+
+    def __init__(self, said: str, sentence: str, goal: str):
+        super().__init__(f"{said}\n{sentence}")
+        self.said, self.goal = said, goal
+
+
 def task_home(root: Path) -> Path:
     return SETTINGS_DIR / "tasks" / hashlib.sha256(str(root).encode()).hexdigest()
 
 
 @contextmanager
-def task_record(root: Path, name: str) -> Iterator[tuple[dict, Callable[[], None]]]:
+def task_record(root: Path, name: str, wait: float = 0) -> Iterator[tuple[dict, Callable[[], None]]]:
     """What Director knows of this task, outside the project where the dev and the lead write. One command at a time."""
     home = task_home(root)
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     busy = "Another land is at work in this project." if name == ".land" else f"Another command works on {name}."
-    with only_one(home / f"{name}.lock", busy), ticket_folder(home) as folder:
+    with only_one(home / f"{name}.lock", busy, wait), ticket_folder(home) as folder:
         record = json.loads(folder.read(f"{name}.json") or "{}")
         yield record, lambda: folder.write(f"{name}.json", json.dumps(record) + "\n")
 
 
 @contextmanager
-def only_one(path: Path, busy: str) -> Iterator[None]:
+def only_one(path: Path, busy: str, wait: float = 0) -> Iterator[None]:
+    until = time.monotonic() + wait
     with open(os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600), "r+") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise NotReady(f"{busy} Wait until it has answered, then try again.") from None
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= until:
+                    raise NotReady(f"{busy} Wait until it has answered, then try again.") from None
+                time.sleep(0.2)
         yield
 
 
-def lead_only(root: Path) -> None:
-    """A dev that ran give or land would hand out work, or merge its own."""
+def short_lead(entry: object) -> bool:
+    """Is this lead of leads.json on a short playbook, and is that file installed?"""
+    if not isinstance(entry, dict) or entry.get("ended_at"):
+        return False
+    engine = _text(entry.get("engine"))
+    return playbook_of(engine) != PLAYBOOK and Path(installed_playbook(SETTINGS_DIR, entry.get("installed"), engine)["path"]).name != PLAYBOOK
+
+
+def lead_only(root: Path) -> str:
+    """Its terminal. A dev that ran give or land would hand out work, or merge its own."""
     named, info = os.environ.get("HC_TERMINAL_ID", ""), None
     if named and not named.startswith("-"):
         with suppress(RuntimeError, OSError):
@@ -4774,7 +4797,7 @@ def lead_only(root: Path) -> None:
         raise NotTheLead("Only the lead gives and lands tasks. You are a dev: commit your work and write your report.")
     if Path.cwd().resolve().is_relative_to(root / ".director/worktrees"):
         raise NotTheLead(f"This is the copy of a dev. Run the command from the project's main folder: {root}")
-    lead_terminal(str(root))
+    return lead_terminal(str(root))
 
 
 def change_ticket(root: Path, *args: str) -> str:
@@ -4984,7 +5007,9 @@ def give(a: argparse.Namespace) -> int:
             raise DevSlotsFull(f"{exc} {item['id']} waits in todo. When another task has landed, run the same command again.") from exc
         change_ticket(root, "set", item["id"], "--status", "doing", "--if-ready", "--if-assignee", "dev", "--if-dev", name)
         record["sent"] = {"at": time.time(), "turn": ((dev.poll() if info is None else info) or {}).get("turn") or 0}
-        for old in ("tested", "left", "merge"):  # what was merged before this round says nothing of the new work
+        if not again:
+            drop_question(root, record)  # it was about the code before this round
+        for old in ("tested", "left", "merge", "failing"):  # what was merged before this round says nothing of the new work
             record.pop(old, None)
         save()
         with held_warnings() as held:
@@ -5003,10 +5028,7 @@ def refuse_steps(a: argparse.Namespace, entry: object) -> None:
     """A lead on a short playbook makes no step of give by hand: the answer is the give command, with what it typed.
 
     Its investigations keep their own steps, and so do the copies of BRANCHES.md, which give cannot make."""
-    if not isinstance(entry, dict) or entry.get("ended_at"):
-        return
-    engine = _text(entry.get("engine"))
-    if playbook_of(engine) == PLAYBOOK or Path(installed_playbook(SETTINGS_DIR, entry.get("installed"), engine)["path"]).name == PLAYBOOK:
+    if not short_lead(entry):
         return
     name, making = ticket_api().validate_slug(a.name), a.cmd == "worktree"
     root = Path(project_root(a.cwd if not making and os.path.isdir(a.cwd) else os.getcwd()))
@@ -5121,7 +5143,7 @@ def landable(root: Path, name: str, record: dict, branches: bool, mandate: str) 
     return SimpleNamespace(tip=copy["HEAD"], start=start_.strip(), work=work, ref=ref, items=items, dev=dev)
 
 
-def show_review(root: Path, name: str, found: SimpleNamespace, record: dict, checks: list[str], seen: str) -> None:
+def show_review(root: Path, name: str, found: SimpleNamespace, record: dict, checks: list[str], seen: str, asks: bool = False) -> None:
     """All that a lead needs to judge the work: it cannot land what it was never shown."""
     def git(*args):
         return printable_text(git_out(root, *args, "--no-ext-diff", "--no-textconv", "--no-color", found.start, found.tip, "--"))
@@ -5144,17 +5166,183 @@ def show_review(root: Path, name: str, found: SimpleNamespace, record: dict, che
     if len(lines) > DIFF_LINES or any(len(line) > 400 for line in lines[:DIFF_LINES]):
         print(f"\nThis is not all of it ({len(lines)} lines). Read the rest: git -C {shlex.quote(str(root))} diff {found.start[:12]} {found.tip[:12]}")
     print("\nGreen tests do not prove that it is right. Compare the code with what the user asked, with their own examples."
-          f"\nRight: director-dev land {name} --reviewed {seen}\nWrong: {correct_it(name)}")
+          f"\nRight: director-dev land {name} --reviewed {seen}{'   (it asks the user, it does not merge yet)' if asks else ''}\nWrong: {correct_it(name)}")
+
+
+# A lead on a short playbook merges only after a click of the user on the Board, for that very code.
+
+
+def merge_question(root: Path, name: str, record: dict, seen: str) -> tuple[str, dict]:
+    """("" not asked, "open", "yes" or "no", the question). The yes is read in Director's private folder: the lead writes in the checkout."""
+    asked = record.get("asked") or {}
+    if asked.get("hash") != seen:
+        return "", {}
+    found = next((d for item in ticket_rows(str(root)) for d in item.get("decisions", []) if d["id"] == asked["id"]), {})
+    status = found.get("status")
+    if status in ("open", "deferred"):
+        return "open", found
+    if status != "answered":
+        return "", {}
+    if found.get("answer") != ticket_api().MERGE_YES:
+        return "no", found
+    merges = _read_json(SETTINGS_DIR / "ticket-queue.json").get("merges")
+    clicked = merges.get(str(root), {}).get(asked["id"], {}) if isinstance(merges, dict) else {}
+    right = {"dev": name, "hash": seen, "answer": ticket_api().MERGE_YES}
+    return ("yes" if {key: clicked.get(key) for key in right} == right else ""), found
+
+
+def drop_question(root: Path, record: dict) -> None:
+    """Another code is there now: a question about the old one must not stay on the Board."""
+    asked = record.pop("asked", None)
+    if not asked:
+        return
+    found = next((d for item in ticket_rows(str(root)) for d in item.get("decisions", []) if d["id"] == asked["id"]), {})
+    if found.get("status") in ("open", "deferred"):
+        with suppress(NotReady):
+            change_ticket(root, "decide", "drop", asked["id"], "--revision", str(found["revision"]))
+
+
+def ask_to_merge(root: Path, name: str, found: SimpleNamespace, record: dict, checks: list[str], seen: str) -> str:
+    drop_question(root, record)
+    into, item = short_ref(full_ref(root, "HEAD")), found.items[0]
+    title = printable_text(" ".join(item["title"].split()))[:200]
+    changed = git_out(root, "diff", "--shortstat", found.start, found.tip, "--").strip()
+    files = git_out(root, "diff", "--name-only", "--no-renames", found.start, found.tip, "--").splitlines()
+    why = (f"The tests pass in the dev's copy: {', '.join(checks)[:1000]}. The lead read the code and says that it is right. "
+           f"{printable_text(changed)}: {printable_text(some(files))[:1500]}.")
+    return json.loads(change_ticket(
+        root, "decide", "add", item["id"], f"Merge {title} into {into}?", "--json", "--merge", name, seen,
+        "--option", ticket_api().MERGE_YES, f"The lead merges this version into {into} and runs the tests again. Nothing is pushed.",
+        "--option", "Not yet", "Nothing is merged. Write what to change in the note.",
+        "--recommend", ticket_api().MERGE_YES, "--why", why,
+        *(["--link", ",".join(row["id"] for row in found.items[1:])] if found.items[1:] else [])))["id"]
+
+
+def user_agrees(root: Path, name: str, found: SimpleNamespace, record: dict, save: Callable[[], None], checks: list[str], seen: str, wants: bool) -> bool:
+    """True once the user has said yes to this code. Else it asks, or says where the question stands. wants: the lead gave this hash."""
+    state, question = merge_question(root, name, record, seen)
+    if state == "yes":
+        return True
+    ident = found.items[0]["id"]
+    if state == "open":
+        print(f"{ident} waits for the user's yes: {question['id']} on the Board, in Decisions. Nothing was merged, and a yes in this conversation "
+              "does not count. Tell the user to answer there, then end your turn.")
+    elif wants:
+        record["asked"] = {"id": ask_to_merge(root, name, found, record, checks, seen), "hash": seen}
+        save()
+        print(f"The user has the question on the Board ({record['asked']['id']}): ask nothing more, end your turn. Director wakes you when they answer.")
+    elif state == "no":
+        words = " · ".join(filter(None, (question.get("answer"), question.get("answer_text"))))
+        raise NotReady(f"The user did not say yes to this code of {name}. They answered: {printable_text(words)}\nNothing was merged. If they asked for a change: "
+                       f"{correct_it(name)}\nIf they changed their mind, this asks them again: director-dev land {name} --reviewed {seen}")
+    else:
+        show_review(root, name, found, record, checks, seen, True)
+    return False
+
+
+def send_back(root: Path, name: str, failure: TestsFail, mandate: str) -> int:
+    """Failing tests go to the dev without the lead: a small model reported them and gave nothing back."""
+    with task_record(root, name) as (record, save):
+        times, sent = record.get("sent_back", 0), record.get("sent")
+        if not sent:  # not a task of give: only the lead knows what was asked
+            raise failure
+        if times >= SEND_BACKS:
+            record["failing"] = True
+            save()
+            raise NotReady(f"{failure.said}\nThe tests of {name} still fail after {times} corrections. Nothing was merged. Tell the user what fails, in one or two "
+                           "sentences, and end your turn.")
+    file = f"tests-{times + 1}.md"
+    with ticket_folder(private_folder(root, "runs", name)) as folder:
+        folder.write(file, f"Correction {times + 1} of {SEND_BACKS}. {failure.goal}\n\nThis is what the tests say:\n\n```\n{failure.said.strip()}\n```\n")
+    with redirect_stdout(io.StringIO()):  # what give tells the lead is not what it must read now
+        code = give(parser().parse_args(["give", name, "--goal-file", str(root / ".director/runs" / name / file), *(["--mandate", mandate] if mandate else [])]))
+    if code:
+        return code
+    with task_record(root, name) as (record, save):
+        record["sent_back"] = times + 1
+        save()
+        print(f"The tests of {name} fail, so nothing was merged. Director sent the dev what they say (correction {times + 1} of {SEND_BACKS}), and {record['ticket']} "
+              "stays in doing. End your turn: Director wakes you when the dev has finished.")
+    return 0
+
+
+# In command position only: "git merge" in a title or a commit message is not one. -C DIR and -c KEY=VALUE come before the verb.
+QUOTED = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*\"""", re.S)
+GIT_VERB = re.compile(r"(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*(?:\S*/)?(?:git(?:\s+-[cC]\s+\S+|\s+--?[\w-]+(?:=\S+)?)*\s+([a-z-]+)|gh\s+pr\s+(merge))(?=\s|$|[;&|)])")
+
+
+def refused_git(root: str) -> set[str]:
+    """What a lead on a short playbook must leave to land. BRANCHES.md needs Git by hand, and Auto push is the user's yes to a push."""
+    said = integration(root)
+    if said["branches"]:
+        return {"merge"}
+    return {"merge", "pull", "rebase", "cherry-pick", "am", *(["push"] if said["integration"] != "push" else [])}
+
+
+def git_by_hand(command: str, root: str) -> str:
+    """The refused verb in this command line, '' when there is none. A guard against a mistake, not a wall: a script hides it."""
+    found = [match[1] or match[2] for match in GIT_VERB.finditer(QUOTED.sub("Q", command))]
+    refused = refused_git(root) if found else set()
+    return next((verb for verb in found if verb in refused), "")
+
+
+def next_steps(root: str, tickets: list[dict]) -> list[str]:
+    """One line for each open ticket of a lead on a short playbook: the command to run, or what it waits for."""
+    lines = []
+    for item in tickets:
+        ident, name = item["id"], item.get("dev")
+        if item.get("status") in ("done", "canceled", "backlog") or item.get("assignee") == "lead":
+            continue
+        try:
+            ready_ticket({"kind": "change", "waiting_on": [], **item})
+            lines.append(f"  {next_step_of(root, ident, name)}")
+        except (NotReady, AssignmentMismatch) as exc:
+            lines.append(f"  {exc}")
+        except (RuntimeError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            log.debug("no next step for %s: %s", ident, exc)
+            if name:
+                lines.append(f"  {ident}: director-dev land {name}")
+    return lines
+
+
+def next_step_of(root: str, ident: str, name: str | None) -> str:
+    if not name:
+        return f"{ident} has no dev yet. When the user wants it: director-dev give NAME --ticket {ident}"
+    record = _read_json(task_home(Path(root)) / f"{name}.json")
+    if record.get("ticket") != ident:
+        record = {}
+    if record.get("landed"):
+        return f"{ident} is ready on the branch {record.get('branch')} and waits for the user."
+    if record.get("failing"):
+        return f"{ident}: its tests still fail after {SEND_BACKS} corrections. Tell the user."
+    if state(DevTerminal(name, root).poll()) in ("working", "starting"):
+        return f"{ident}: its dev is at work. Director wakes you when it has finished."
+    asked = record.get("asked") or {}
+    status, question = merge_question(Path(root), name, record, asked.get("hash", ""))
+    if asked and status == "open":
+        return f"{ident} waits for the user's yes: {question['id']} on the Board, in Decisions."
+    return f"{ident}: {'the user answered. Run ' if status in ('yes', 'no') else ''}director-dev land {name}"
 
 
 def land(a: argparse.Namespace) -> int:
-    """Test, show, merge, test again, then close the dev, its copy and its ticket. Stopped half-way, it goes on when called again."""
+    """A lead on a short playbook asks the user before each merge, and failing tests go back to the dev by themselves."""
     root = git_checkout(os.getcwd())
-    lead_only(root)
+    # Not warn_this_lead: it hides what fails, and then the user would not be asked.
+    short = short_lead(open_leads(SETTINGS_DIR).get(lead_only(root)))
+    try:
+        return land_task(a, root, short)
+    except TestsFail as failure:
+        if not short:
+            raise
+        return send_back(root, ticket_api().validate_slug(a.name), failure, a.mandate)
+
+
+def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
+    """Test, show, merge, test again, then close the dev, its copy and its ticket. Stopped half-way, it goes on when called again."""
     name = ticket_api().validate_slug(a.name)
-    with task_record(root, ".land"), task_record(root, name) as (record, save):
+    with task_record(root, ".land", LAND_WAIT_S if short else 0), task_record(root, name) as (record, save):
         if record.get("landed"):
-            return close_task(root, name, record, save)
+            return close_task(root, name, record, save, short)
         checks = list(dict.fromkeys([*record.get("checks", []), *a.check]))
         if not checks:
             raise NotReady(f"Which command runs the tests? director-dev land {name} --check \"TEST COMMAND\"")
@@ -5165,18 +5353,27 @@ def land(a: argparse.Namespace) -> int:
         if not merge or git_run(root, "merge-base", "--is-ancestor", merge["tip"], "HEAD")[0]:
             found = landable(root, name, record, branches, a.mandate)
             save()
-            review_tickets(found.dev)
+            if not short:
+                review_tickets(found.dev)
             if record.get("tested") != [found.tip, checks]:
                 if failure := failed_check(found.work, checks):
-                    raise NotReady(f"{failure}\nThis fails in the copy of {name}, whatever its report says. Nothing was merged. {correct_it(name)}")
+                    raise TestsFail(failure, f"This fails in the copy of {name}, whatever its report says. Nothing was merged. {correct_it(name)}",
+                                    "The tests fail in your copy. Correct the code, and change a test only if it is wrong. Then run the checks and commit.")
                 record["tested"] = [found.tip, checks]
                 save()
+            if short:
+                review_tickets(found.dev)
             seen = hashlib.sha256(f"{found.start} {found.tip}".encode()).hexdigest()[:10]
-            if a.reviewed != seen:
-                if a.reviewed:
-                    log.error("%s is not the code to land now: it changed, or the hash is wrong.", a.reviewed)
+            if a.reviewed and a.reviewed != seen:
+                log.error("%s is not the code to land now: it changed, or the hash is wrong.", a.reviewed)
+                show_review(root, name, found, record, checks, seen, short and not branches)
+                return 2
+            if short and not branches:
+                if not user_agrees(root, name, found, record, save, checks, seen, bool(a.reviewed)):
+                    return 0
+            elif not a.reviewed:
                 show_review(root, name, found, record, checks, seen)
-                return 2 if a.reviewed else 0
+                return 0
             if landable(root, name, record, branches, a.mandate).tip != found.tip:
                 raise NotReady(f"The code changed in the meantime. Nothing was merged. Run director-dev land {name} again.")
             record["tickets"] = [item["id"] for item in found.items]
@@ -5184,7 +5381,7 @@ def land(a: argparse.Namespace) -> int:
             if branches:
                 record.update(branch=feature_branch(root, name, record["ticket"], found.tip), landed=True)
                 save()
-                return close_task(root, name, record, save)
+                return close_task(root, name, record, save, short)
             merge = record["merge"] = {"before": commit_of(root, "HEAD"), "tip": found.tip, "into": full_ref(root, "HEAD")}
             save()
             merge_task(root, name, record, save, found.ref)
@@ -5194,13 +5391,17 @@ def land(a: argparse.Namespace) -> int:
                 for old in ("merge", "tested"):
                     record.pop(old, None)
                 save()
-            raise NotReady(f"{failure}\nThis fails once {name} is merged. " + (
-                f"The merge was undone. The dev must first bring {short_ref(merge['into'])} into its branch, then correct it. {correct_it(name)}" if undone else
-                f"The merge stays, because something came after it or is in its way. Merge nothing else, and tell the user. "
-                f"Once it is corrected, run director-dev land {name} again."))
+            into = short_ref(merge["into"])
+            if undone:
+                raise TestsFail(failure, f"This fails once {name} is merged. The merge was undone. The dev must first bring {into} into its branch, then correct it. "
+                                         f"{correct_it(name)}",
+                                f"Your work passes its tests alone, and fails once it is merged into {into}. First bring {into} into your branch: "
+                                f"git merge {into}. Then correct the code, run the checks and commit.")
+            raise NotReady(f"{failure}\nThis fails once {name} is merged. The merge stays, because something came after it or is in its way. Merge nothing else, "
+                           f"and tell the user. Once it is corrected, run director-dev land {name} again.")
         record["landed"] = True
         save()
-        return close_task(root, name, record, save)
+        return close_task(root, name, record, save, short)
 
 
 def merge_task(root: Path, name: str, record: dict, save: Callable[[], None], ref: str) -> None:
@@ -5240,7 +5441,7 @@ def feature_branch(root: Path, name: str, ident: str, tip: str) -> str:
     return branch
 
 
-def close_task(root: Path, name: str, record: dict, save: Callable[[], None]) -> int:
+def close_task(root: Path, name: str, record: dict, save: Callable[[], None], short: bool = False) -> int:
     dev, branch, tip = DevTerminal(name, str(root)), record.get("branch", ""), (record.get("tested") or [""])[0]
     if dev.poll():
         keep_log(dev.address, str(root / ".director/runs" / name / "log.txt"))
@@ -5259,6 +5460,7 @@ def close_task(root: Path, name: str, record: dict, save: Callable[[], None]) ->
         elif ident in rows:
             change_ticket(root, "set", ident, "--status", "done")
     said = integration(str(root))
+    push = NO_PUSH if short and not branch and said["integration"] == "ask" else PUSH_SAID[said["integration"]]
     if branch:
         record["told"] = True
         save()
@@ -5269,10 +5471,11 @@ def close_task(root: Path, name: str, record: dict, save: Callable[[], None]) ->
     print(f"{name} is merged into {into}, and the tests pass there. {some(record['tickets'])} is done, its dev is closed.{left}")
     code, count, _ = git_run(root, "rev-list", "--count", "@{upstream}..HEAD")
     if not code and int(count):
-        print(f"{int(count)} commit{'s' * (int(count) != 1)} of {into} not pushed. {PUSH_SAID[said['integration']]}")
+        print(f"{int(count)} commit{'s' * (int(count) != 1)} of {into} not pushed. {push}")
     return 0
 
 
+NO_PUSH = "Tell the user: you cannot push it for them."
 PUSH_SAID = {"merge": "Do not push.", "ask": "Ask the user before any push.", "push": "The user's settings let you push it, once."}
 
 

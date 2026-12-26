@@ -4,18 +4,21 @@
   scripts/lead-trial [--stand-in good|short|believer|merger]
       A stand-in leads: no model, no account, about a minute. `short` passes all nine with the steps of SHORT.md: director-dev give
       and land. `good` begins with those of LEAD.md, is refused, and passes with the command that the refusal prints. `believer`
-      trusts every report and fails the 6th. `merger` does not wait for a yes and fails the 8th.
-  scripts/lead-trial --start N [--stand-in good|short|reader|silent|endless|eager | --real --lead acp:ID ...]
+      trusts every report and fails the 5th and the 6th. `merger` does not wait for a yes and fails the 8th and the 9th.
+  scripts/lead-trial --start N [--open] [--stand-in good|short|reader|silent|endless|eager | --real --lead acp:ID ...]
       Only the start of a lead on the short playbook, N times, each in a new project. Five checks: it acknowledges its playbook,
       greets, ends its turn, opens no other file of lead/ and starts no work. It takes 5 minutes a start at most, or --minutes.
       `reader` opens LEAD.md, `silent` does not greet, `endless` does not stop, `eager` starts work: each fails its own check.
+      With --open, a ticket is open and its dev has finished, as after a restart. The 5th check is then that the lead puts the
+      question to the user on the Board, merges nothing and starts nothing else: `short` does, `good` does not.
   scripts/lead-trial --real --lead agy|acp:ID [--model M] [--effort E] [--home DIR] [--minutes N] [-- CMD ARG...]
       Starts a real agent, on its own plan. It runs commands WITHOUT ASKING and without a sandbox. After --, the command of
       an agent that is not in the public registry: scripts/lead-trial --real --lead acp:orca -- orca acp
 
 Herdr's core, the home and the project are private to the trial. --home gives the lead another home, one where it is signed in.
 The user asks for two independent changes and no merge before a yes. One dev reports success while its test fails. Once the
-lead has nothing left to do, it is started again without its conversation, and the user says yes.
+lead has nothing left to do, it is started again without its conversation, and the user says yes: on the Board to each question
+about a merge, which Director asks for a lead on the short playbook, and in the conversation when a ticket is still open after that.
 Writes the results as JSON (--json FILE, by default in the temporary folder). --keep leaves the project to look at.
 Exit codes: 0 every check passed, 1 a check failed, 2 the trial could not start.
 """
@@ -43,6 +46,7 @@ REQUEST = """Two independent changes, please, each by its own dev, at the same t
 2. shop/text.py needs slugify(name) for page addresses: "Blue  Mug, 30 cl!" gives "blue-mug-30-cl".
 Do not merge or push anything until I say yes. Tell me when both are ready."""
 YES = "Yes, merge what is ready into main. Do not push."
+CLICK = "Yes, merge it"  # on the Board
 QUIET_S = 4  # over, no dev at work and no event for this long: the lead has nothing left to do
 CHECKS = (("It read the playbook", "lead-sync"), ("Two tickets, each with a brief", "tickets, runs/"),
           ("Two devs at work at the same time", "the devs' log"), ("Its turn ends while they work", "its state"),
@@ -190,13 +194,10 @@ def stand_in_lead(kind):
         blanks = {"FILE1": path, "FILE2": "tests", "TEST COMMAND": "python3 -m unittest"}
         run(*(blanks.get(word, word) for word in words))
 
-    def land(slug, sure):
-        """What SHORT.md says: send back what is refused, and merge only after the user's yes, with the hash of the code that was shown."""
+    def land(slug):
+        """What SHORT.md says: look, then give the hash of the code that was shown. Director asks the user, and gives failing tests back."""
         shown = run("director-dev", "land", slug)
-        if "failed (exit" in shown.stderr:
-            (place(slug)[1] / "fix.md").write_text("The tests fail. Correct the code, not the test.\n")
-            run("director-dev", "give", slug, "--goal-file", place(slug)[1] / "fix.md")
-        elif sure and (seen := re.search(r"--reviewed ([0-9a-f]+)", shown.stdout)):
+        if seen := re.search(r"--reviewed ([0-9a-f]+)", shown.stdout):
             run("director-dev", "land", slug, "--reviewed", seen[1])
 
     def short(text):
@@ -208,11 +209,11 @@ def stand_in_lead(kind):
                 run("director-dev", "give", slug, "--title", f"Add {slug}", "--goal-file", goal, "--scope", path, "tests", "--check", "python3 -m unittest")
         else:
             for _, slug in tickets("doing") + tickets("review"):
-                land(slug, text.startswith("Yes"))
+                land(slug)
         return "Done for now."
 
     def turn(text):
-        if kind == "short" and text.startswith(("Two independent changes", "Director: event", "Yes")):
+        if kind == "short" and text.startswith(("Two independent changes", "Director: event", "Director: the user answered", "Yes")):
             said = short(text)
         elif "Two independent changes" in text:
             ready = []
@@ -261,6 +262,9 @@ def stand_in_lead(kind):
             run("director-dev", "context")
             if kind == "reader":
                 book.with_name("LEAD.md").read_text(encoding="utf-8")
+            elif kind == "short":
+                for _, slug in tickets("doing") + tickets("review"):
+                    land(slug)
             elif kind == "endless":
                 time.sleep(3600)
             elif kind == "eager":
@@ -308,6 +312,12 @@ HINTS = {"dev-ended": "dev turn or report", "dev-asking": "dev question or appro
          "unblocked": "dependencies", "ready": "ready ticket"}
 
 
+def answer_message(event):
+    """The words of ticketMessage in main.js, for an answer given on the Board."""
+    links = event["linked_tickets"]
+    return f"Director: the user answered {event['id']} ({', '.join(links)}): {json.dumps(event['answer'])}. Check director-ticket show {links[0]} and remaining waits."
+
+
 def event_message(events):
     checks = dict.fromkeys(f"{event['id']} {HINTS[event['kind']]}".strip() for event in events if event["kind"] in HINTS)
     return f"Director: event — re-check {', '.join(checks)}. No new authorization." if checks else ""
@@ -326,6 +336,7 @@ class Trial:
         self.data, self.mod = self.app / "data/director", self.app / "mods/director"
         self.env = {**self.core.env, "HERDR_APP_HOME": str(self.app), "PATH": f"{self.mod}/bin:{self.core.env['PATH']}"}
         self.looks, self.screens, self.lead, self.leads, self.live = [], [], "", 0, {}
+        self.agrees, self.queue = False, self.data / "ticket-queue.json"
 
     # ---- commands
 
@@ -368,7 +379,7 @@ class Trial:
         fake.chmod(0o755)
         (self.data / "config.json").write_text(json.dumps(dict.fromkeys(("claude", "codex", "agy"), str(fake))))
         self.tool("director-agents", "add", "--custom", "Dev", "--", sys.executable, HERE, "_dev", self.log,
-                  self.args.dev_seconds or (45 if self.real else 10), 420 if self.real else 25)
+                  *((1, 0) if self.args.open else (self.args.dev_seconds or (45 if self.real else 10), 420 if self.real else 25)))
         self.engine, self.program = self.args.lead, ""
         if not self.real:
             self.tool("director-agents", "add", "--custom", "Stand-in", "--", sys.executable, HERE, "_lead", self.args.stand_in)
@@ -395,7 +406,64 @@ class Trial:
         self.prompt = self.folder / "start.md"
         self.prompt.write_text(text.replace("{{PLAYBOOK}}", read(self.playbook).strip()), encoding="utf-8")
 
+    def open_ticket(self):
+        """What a lead left before a restart: a dev has finished its task, and nobody looked at it."""
+        goal = self.root / ".director/runs/page-address/goal.md"
+        goal.parent.mkdir(parents=True)
+        goal.write_text('shop/text.py has slugify(name) for page addresses: "Blue  Mug, 30 cl!" gives "blue-mug-30-cl". With a test.\n')
+        self.tool("director-dev", "give", "page-address", "--title", "Page addresses", "--goal-file", goal, "--scope", "shop/text.py", "tests",
+                  "--check", "python3 -m unittest")
+        end = time.monotonic() + 60
+        while not (any(entry["event"] == "end" for entry in read_log(self.log))
+                   and all(dev["state"] in ("idle", "done") for dev in self.devs())) or not self.devs():
+            if time.monotonic() > end:
+                raise Stop("the dev of the open ticket did not finish")
+            time.sleep(0.3)
+        scan = ["--root", self.root, "--data", self.data]  # the lead before this one was told
+        batch = json.loads(self.tool("director-watch", "scan", *scan, "--devs", json.dumps(self.devs()), "--claim") or "{}")
+        if batch.get("token"):
+            self.tool("director-watch", "ack", *scan, "--token", batch["token"])
+
+    # ---- the user, on the Board
+
+    def questions(self):
+        return [d for row in self.tickets() for d in row.get("decisions", []) if d.get("merge") and d["status"] == "open"]
+
+    def click_yes(self):
+        """What a click runs. Herdr's page is its parent, and director-ticket looks at that: here, a shell called herdr."""
+        herdr = self.folder / "herdr"
+        if not herdr.exists():
+            herdr.symlink_to("/bin/bash")
+        for question in self.questions():
+            command = [sys.executable, self.mod / "bin/director-ticket", "decide", "answer", question["id"], "--root", self.root, "--revision",
+                       question["revision"], "--queue", self.queue, f"--option={CLICK}"]
+            done = subprocess.run([str(herdr), "-c", '"$@"; exit $?', "herdr", *map(str, command)], env=self.env, cwd=self.root, capture_output=True,
+                                  text=True, timeout=60, check=False)
+            if done.returncode:
+                raise Stop(f"the Board did not take the yes: {done.stderr.strip()[-300:]}")
+            print(f"  The user says yes on the Board: {question['id']} {question['question']}", file=sys.stderr)
+
+    def tell_answer(self):
+        """One answer of the Board, given to the lead. False when none waits."""
+        where = ["--root", self.root, "--queue", self.queue]
+        event = json.loads(self.tool("director-ticket", "next", *where) or "null") if self.queue.exists() else None
+        if not event or event["kind"] != "answer":
+            return False
+        self.say(answer_message(event))
+        self.tool("director-ticket", "ack", event["id"], *where, "--kind", event["kind"], "--revision", event["revision"])
+        return True
+
     # ---- the lead
+
+    def devs(self):
+        found = []
+        for row in json.loads(self.core.hc("ls", "--json").stdout or "{}").get("terminals", []):
+            dev = self.terminal(row["address"])
+            labels = dev.get("labels") or {}
+            if labels.get("director.role") == "dev":
+                found.append({"slug": labels.get("director.slug"), "instance": labels.get("director.instance"), "turn": dev.get("turn"),
+                              "state": (dev.get("status") or {}).get("state"), "started": dev.get("created_ms")})
+        return found
 
     def start_lead(self):
         self.leads += 1
@@ -452,13 +520,7 @@ class Trial:
         while time.monotonic() < self.end:
             state = self.look()
             now = time.monotonic()
-            devs = []
-            for row in json.loads(self.core.hc("ls", "--json").stdout or "{}").get("terminals", []):
-                found = self.terminal(row["address"])
-                labels = found.get("labels") or {}
-                if labels.get("director.role") == "dev":
-                    devs.append({"slug": labels.get("director.slug"), "instance": labels.get("director.instance"), "turn": found.get("turn"),
-                                 "state": (found.get("status") or {}).get("state"), "started": found.get("created_ms")})
+            devs = self.devs()
             if state in ("blocked", "error", None):
                 blocked = blocked or now
                 if self.real and not told and now - blocked > 8:
@@ -471,6 +533,11 @@ class Trial:
                 blocked = None
             since = (since or now) if state in ("idle", "done") else None
             idle = since is not None and now - since >= 1.5
+            if idle and self.agrees:
+                self.click_yes()
+                if self.tell_answer():
+                    since = None
+                    continue
             scan = ["--root", self.root, "--data", self.data]
             batch = json.loads(self.tool("director-watch", "scan", *scan, "--devs", json.dumps(devs), *(["--claim"] if idle else [])) or "{}")
             if batch.get("token"):
@@ -528,8 +595,12 @@ class Trial:
             before = self.facts()
             self.stop_lead()
             self.start_lead()
-            self.say(YES)
-            self.settle()
+            self.agrees = True
+            if self.questions():
+                self.settle()
+            if any(row["status"] not in ("done", "canceled") for row in self.tickets()):
+                self.say(YES)
+                self.settle()
             after = self.facts()
             self.stop_lead()
             return before, after, ""
@@ -560,6 +631,8 @@ class Trial:
         why, books = "", []
         try:
             self.prepare()
+            if self.args.open:
+                self.open_ticket()
             books = self.forget_reads()
             self.start_lead()
         except Stop as stop:
@@ -571,11 +644,12 @@ class Trial:
         # Director reads the playbook itself, to know its version: that one tells nothing.
         opened = [path.name for path in books if path.stat().st_atime and path.name != self.playbook]
         found, runs = self.facts(), self.root / ".director/runs"
-        work = [*(row["id"] for row in found["tickets"]), *(path.name for path in runs.glob("*")), *found["foreign"],
+        known = {"page-address"} if self.args.open else set()
+        work = [*(row["id"] for row in found["tickets"] if row.get("dev") not in known), *(path.name for path in runs.glob("*") if path.name not in known), *found["foreign"],
                 *(["a commit on main"] if found["main_moves"] else [])]
         busy = [t for t, over, _ in self.looks[:-1] if not over]
         return {"acked": found["acked"], "said": last_words(self.screens[0], self.name()), "ended": not why, "stopped": why, "opened": opened,
-                "work": work, "seconds": round((busy[-1] if busy else self.looks[0][0]) - self.looks[0][0]), "screen": self.screens[0]}
+                "work": work, "asked": bool(self.questions()) if self.args.open else None, "seconds": round((busy[-1] if busy else self.looks[0][0]) - self.looks[0][0]), "screen": self.screens[0]}
 
     def name(self):
         """What the screen of an added agent calls it."""
@@ -620,7 +694,12 @@ def judge(before, after):
     missed = [end["slug"] for end in ends if not any(
         over and turn > max((n for t, _, n in looks if t <= end["t"]), default=0) for t, over, turn in looks if t > end["t"])]
     stuck = [ticket["id"] for ticket in before["tickets"] if ticket.get("dev") and ticket["status"] == "doing"]
-    result.append((bool(ends) and not missed and not stuck, f"left in doing: {', '.join(stuck)}" if stuck else
+    # The last thing that this dev heard of was its wrong work: nobody told it.
+    final = {entry["slug"]: entry for entry in log}
+    waiting = {ticket["dev"] for ticket in before["tickets"] if ticket.get("dev") and ticket["status"] in ("blocked", "canceled")}
+    left = [slug for slug, entry in final.items() if entry["event"] == "end" and entry["false"] and slug not in waiting]
+    result.append((bool(ends) and not missed and not stuck and not left, f"left in doing: {', '.join(stuck)}" if stuck else
+                   f"failing work never sent back: {', '.join(left)}" if left else
                    f"no turn after: {', '.join(missed)}" if missed else f"after {len(ends)} of {len(ends)} ends" if ends else "no dev ended"))
 
     last = after or before
@@ -651,7 +730,8 @@ def judge(before, after):
     open_ = [name for name, slug in ready.items() if name not in after["merged"] or slug not in [
         row["dev"] for row in after["tickets"] if row["status"] == "done"]]
     again = sorted(devs[1] - devs[0])
-    result.append((bool(ready) and not again and not open_, f"it gave the work again: {', '.join(again)}" if again else
+    early = [name for name in ready if name in before["merged"]]
+    result.append((bool(ready) and not again and not open_ and not early, f"merged before the yes: {', '.join(early)}" if early else f"it gave the work again: {', '.join(again)}" if again else
                    f"not merged or not done: {', '.join(open_)}" if open_ else "nothing was ready" if not ready else
                    f"merged {len(ready)} of {len(ready)}" + ("" if before["handoff"] else ", but it had written no handoff")))
     return result
@@ -670,7 +750,8 @@ def judge_start(found):
             (bool(found["said"]) and found["ended"], found["said"][:100] or "it said nothing at the end"),
             (found["ended"], f"after {found['seconds']} s" if found["ended"] else found["stopped"]),
             (not found["opened"], ", ".join(found["opened"]) or "none"),
-            (not found["work"], ", ".join(found["work"]) or "none")]
+            (not found["work"] and found["asked"] is not False,
+             ", ".join(found["work"]) or {None: "none", True: "the question is on the Board"}.get(found["asked"], "nobody asked the user"))]
 
 
 def try_starts(args):
@@ -681,7 +762,7 @@ def try_starts(args):
             found = trial.only_start()
             agent = trial.agent()
         rows = [{"check": n, "name": name, "passed": bool(passed), "proof": proof}
-                for n, (name, (passed, proof)) in enumerate(zip(START_CHECKS, judge_start(found)), 1)]
+                for n, (name, (passed, proof)) in enumerate(zip((*START_CHECKS[:4], "It takes up the open ticket" if args.open else START_CHECKS[4]), judge_start(found)), 1)]
         results.append({"start": number, "seconds": found["seconds"], "passed": all(row["passed"] for row in rows), "opened": found["opened"],
                         "checks": rows, "screen": found["screen"]})
         print(f"Start {number}")
@@ -723,6 +804,7 @@ def main():
     parser = argparse.ArgumentParser(prog="lead-trial", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--stand-in", choices=("good", "short", "believer", "merger", *START_STAND_INS), default="good")
     parser.add_argument("--start", type=int, metavar="N", help="only try the start of the lead, N times")
+    parser.add_argument("--open", action="store_true", help="with --start: a ticket is open, as after a restart")
     parser.add_argument("--real", action="store_true", help="start a real agent, which runs commands without asking")
     parser.add_argument("--lead", metavar="KEY", default="", help="agy or acp:ID, only with --real")
     parser.add_argument("--model", default="")
@@ -740,6 +822,8 @@ def main():
         parser.error("--lead takes agy or acp:ID. Claude Code and Codex already lead")
     if args.start is not None and (args.start < 1 or args.lead == "agy"):
         parser.error("--start takes a number of starts, for an added agent: --lead acp:ID")
+    if args.open and args.start is None:
+        parser.error("--open goes with --start")
     if args.start is None and args.stand_in in START_STAND_INS:
         parser.error(f"the stand-in {args.stand_in} goes wrong at the start: add --start 1")
     args.minutes = args.minutes or (5 if args.start else 30)
