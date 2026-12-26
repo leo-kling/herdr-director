@@ -3,24 +3,32 @@ name: Release
 'on':
   push:
     branches: [main]
+  # Makes the missing files of a version that is already out: see CONTRIBUTING.md, "Versioning".
+  workflow_dispatch:
+    inputs:
+      version:
+        description: A version that has a tag, such as 0.1.83
+        required: true
 
 permissions:
   contents: read
 
 jobs:
   tests:
-    if: "${{ !startsWith(github.event.head_commit.message, 'release: v') }}"
+    if: "${{ github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'release: v') }}"
     uses: ./.github/workflows/tests.yml
 
   release:
     needs: tests
-    if: "${{ !startsWith(github.event.head_commit.message, 'release: v') }}"
+    if: "${{ github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'release: v') }}"
     permissions:
       contents: write
     concurrency:
       group: release
       cancel-in-progress: false
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.publish.outputs.version }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -44,11 +52,15 @@ jobs:
         run: scripts/release
 
       - name: Publish release
+        id: publish
         if: steps.release.outputs.version != ''
         shell: bash
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
         run: |
           # Keep the tag off the remote if the branch update is rejected.
           if git push origin main --follow-tags --atomic; then
+            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           remote=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
@@ -56,4 +68,82 @@ jobs:
             echo "::notice::main moved during release. The next run will release pending changes."
             exit 0
           fi
+          exit 1
+
+  # The version is out from here on. The jobs below only add its files, for mise, Homebrew and dnf: none of them can undo it.
+  # The scripts come from the commit that runs, and what they pack from the tag. So a fault in a script can be corrected for a version already out.
+  files:
+    needs: release
+    if: "${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.release.outputs.version != '') }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: registry.fedoraproject.org/fedora:45
+    env:
+      VERSION: ${{ inputs.version || needs.release.outputs.version }}
+    steps:
+      - name: Install Git, Python and rpmbuild
+        run: dnf install -y git python3 rpm-build
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Make the files
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          scripts/package "$VERSION" dist
+
+      # In this container, which is thrown away.
+      - name: Install the rpm and run it
+        run: |
+          dnf install -y ./dist/herdr-director.noarch.rpm
+          herdr-director --help
+          dnf remove -y herdr-director
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: files
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [release, files]
+    if: "${{ !cancelled() && needs.files.result == 'success' }}"
+    permissions:
+      contents: write
+    # One at a time for a version. Another version does not wait.
+    concurrency:
+      group: publish-${{ inputs.version || needs.release.outputs.version }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: files
+          path: dist
+
+      - name: Publish the files on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version || needs.release.outputs.version }}
+        run: scripts/publish "$VERSION" dist
+
+  missing:
+    needs: [release, files, publish]
+    if: "${{ always() && (inputs.version || needs.release.outputs.version) && needs.publish.result != 'success' }}"
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version || needs.release.outputs.version }}
+    steps:
+      - name: Say that the files are missing
+        run: |
+          echo "::error::The files of $VERSION for mise, Homebrew and dnf are not published. The version itself does not change. To try again: Run workflow, with the version $VERSION."
           exit 1

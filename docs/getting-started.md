@@ -57,6 +57,39 @@ cd herdr-director
 
 **You should see** a list of the installed files, then `Open it in Herdr: New tab -> Director`. Keep the `herdr-director` folder.
 
+### With mise, Homebrew or dnf
+
+If you already use one of these tools, it can install Director in place of the line above. You need Herdr first: `brew install --cask herdr-app` on a Mac, or
+[herdr.dev](https://herdr.dev) on Linux. Each tool only brings Director's files. **`herdr-director setup` then adds Director to Herdr**, and asks before it changes anything.
+
+**mise**, on macOS and Linux:
+
+```bash
+mise use -g github:leo-kling/herdr-director
+herdr-director setup
+```
+
+If your terminal does not know `herdr-director`, [activate mise](https://mise.jdx.dev/getting-started.html#activate-mise), then open a new terminal.
+
+**Homebrew**, on macOS and Linux:
+
+```bash
+brew install leo-kling/tap/herdr-director
+herdr-director setup
+```
+
+**dnf**, on Fedora:
+
+```bash
+sudo dnf install https://github.com/leo-kling/herdr-director/releases/latest/download/herdr-director.noarch.rpm
+herdr-director setup
+```
+
+This is a file of Director's last release, not a repository. So `dnf install herdr-director` does not find it, and `dnf upgrade` does not update it: you type the
+same line again. The file is not signed. Its checksum is in `SHA256SUMS`, on [the page of the release](https://github.com/leo-kling/herdr-director/releases/latest).
+
+**You should see** `Director … is installed`. To update or remove it, use the same tool, in the order that [Updating](updating.md#if-a-package-manager-installed-director) gives.
+
 ### If you see something else
 
 | Message | What to do |

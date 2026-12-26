@@ -1,0 +1,56 @@
+name: Update
+
+'on':
+  schedule:
+    - cron: '17 5 * * *'
+  # By hand, just after a release: Actions, Update, Run workflow.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Only this repository's own token, and only the last step gets it.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Look for a new release
+        id: look
+        run: |
+          python3 update
+          if git diff --quiet; then
+            exit 0
+          fi
+          version=$(sed -n 's|^  url ".*/download/v\([0-9.]*\)/.*|\1|p' Formula/herdr-director.rb)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "herdr-director $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # A formula that does not install is never pushed.
+      - name: Install it and test it
+        if: steps.look.outputs.version != ''
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew tap leo-kling/tap "$GITHUB_WORKSPACE"
+          brew install leo-kling/tap/herdr-director
+          brew test leo-kling/tap/herdr-director
+
+      - name: Push
+        if: steps.look.outputs.version != ''
+        env:
+          TOKEN: ${{ github.token }}
+        run: git push "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" HEAD:main

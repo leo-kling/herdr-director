@@ -26,11 +26,14 @@ def main():
     commands.add("mods/director/bin/herdr-director")
     require({p for p in index if p.startswith("mods/director/bin/")} == commands, "unexpected tool inventory")
     for path in commands | {"install.sh", "get.sh", "scripts/ui-sandbox", "scripts/release", "scripts/check-release", "scripts/check-docs", "scripts/check-push",
+                            "scripts/package", "scripts/publish", "packaging/homebrew/update",
                             "hooks/auto-update", "hooks/commit-msg-docs", "hooks/pre-push"}:
         require(index.get(path) == "100755", f"missing regular executable {path}")
     for path in ("skill/director/SKILL.md", "skill/director-issues/SKILL.md",
                  *(f"mods/director/lead/{name}.md" for name in ("LEAD", "AWAY", "BRANCHES", "CI", "DEVS", "INVESTIGATIONS", "ISSUES",
                                                                  "TEAM", "WORKFLOWS")), "mods/director/net.py",
+                 "packaging/rpm/herdr-director.spec", "packaging/homebrew/README.md", "packaging/homebrew/Formula/herdr-director.rb",
+                 "packaging/homebrew/.github/workflows/update.yml",
                  "mods/director/connect/postgres.py", "mods/director/connect/mcp.py", "migration/guide.py", "docs/docs.json",
                  *(f"mods/director/workflow/{name}.py" for name in ("graph", "n8n", "store", "bridge", "project", "ready")),
                  *(f"mods/director/local/{name}.py" for name in ("__init__", "catalog", "download", "server", "trial")), "mods/director/local-models.json",

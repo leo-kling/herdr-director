@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Make the files of a release from its tag: the archive for mise and Homebrew, the rpm for dnf, and SHA256SUMS.
+
+  scripts/package 0.1.83 OUT            everything. Needs rpmbuild
+  scripts/package 0.1.83 OUT --no-rpm   without the rpm, on a computer that has no rpmbuild
+
+It reads the tag, not the files on disk, and makes the same bytes each time. CONTRACT.md: "The files of a release".
+"""
+import argparse
+import hashlib
+import io
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zlib
+
+ROOT = Path(__file__).resolve().parents[1]
+NAME = "herdr-director"
+# What install.sh needs from its folder: CONTRACT.md, "Director from a package".
+KEPT = ("CHANGELOG.md", "LICENSE", "VERSION", "hooks", "install.sh", "migration", "mods", "skill")
+COMMAND = "mods/director/bin/herdr-director"
+RPM = f"{NAME}.noarch.rpm"  # no version in the name: the address of the last release never changes
+# How each tool updates the package. Homebrew's is in packaging/homebrew/Formula/herdr-director.rb.
+# mise leaves out a version that is less than a day old, but the bar has just said that it is out.
+MISE = f"mise upgrade --minimum-release-age 0s github:leo-kling/{NAME}"
+DNF = f"sudo dnf install https://github.com/leo-kling/{NAME}/releases/latest/download/{RPM}"
+
+
+def stop(message):
+    sys.exit(f"scripts/package: {message}")
+
+
+def git(*args):
+    done = subprocess.run(["git", "-C", str(ROOT), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+    if done.returncode:
+        stop(done.stderr.decode(errors="replace").strip())
+    return done.stdout
+
+
+def released(version):
+    """The files of the tag, {path: (mode, bytes)}, and its date."""
+    tag = f"refs/tags/v{version}"
+    if subprocess.run(["git", "-C", str(ROOT), "show-ref", "--verify", "--quiet", tag], check=False).returncode:
+        stop(f"there is no tag v{version}")
+    files = {}
+    with tarfile.open(fileobj=io.BytesIO(git("archive", "--format=tar", tag, "--", *KEPT))) as tar:
+        for item in tar:
+            if item.isfile():
+                files[item.name] = (0o755 if item.mode & 0o100 else 0o644, tar.extractfile(item).read())
+            elif not item.isdir():
+                stop(f"{item.name} is neither a file nor a folder")
+    if files["VERSION"][1].decode().strip() != version:
+        stop(f"VERSION is not {version} in v{version}")
+    if files.get(COMMAND, (0,))[0] != 0o755:
+        stop(f"v{version} has no {COMMAND}: it is from before the packages")
+    return files, int(git("log", "-1", "--format=%ct", tag))
+
+
+def gzipped(data):
+    """A .gz that is not compressed: zlib gives other bytes on another system, and Homebrew keeps the checksum. It is 3 MB."""
+    pieces = [data[at:at + 65535] for at in range(0, len(data), 65535)]
+    blocks = b"".join(struct.pack("<BHH", at == len(pieces) - 1, len(piece), len(piece) ^ 65535) + piece for at, piece in enumerate(pieces))
+    return b"\x1f\x8b\x08" + bytes(6) + b"\xff" + blocks + struct.pack("<II", zlib.crc32(data), len(data))
+
+
+def archive(files, version, date, packaged, link=None):
+    """A tar.gz with one folder. link: a folder of that name with the command in it, which mise puts on the PATH."""
+    top, out = f"{NAME}-{version}", io.BytesIO()
+    files = {**files, "PACKAGED": (0o644, f"{packaged}\n".encode())}
+    names = {str(parent) for name in files for parent in Path(name).parents if parent != Path(".")} | set(files) | {""}
+    links = {f"{link}/{NAME}": f"../{COMMAND}"} if link else {}
+    names |= set(links) | ({link} if link else set())
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        for name in sorted(names):
+            item = tarfile.TarInfo(f"{top}/{name}".rstrip("/"))
+            item.mtime, item.uname, item.gname = date, "root", "root"
+            if name in links:
+                item.type, item.linkname, item.mode = tarfile.SYMTYPE, links[name], 0o777
+                tar.addfile(item)
+            elif name in files:
+                item.mode, data = files[name]
+                item.size = len(data)
+                tar.addfile(item, io.BytesIO(data))
+            else:
+                item.type, item.mode = tarfile.DIRTYPE, 0o755
+                tar.addfile(item)
+    return gzipped(out.getvalue())
+
+
+def rpm(source, version, date, out):
+    with tempfile.TemporaryDirectory() as folder:
+        top = Path(folder)
+        (top / "SOURCES").mkdir()
+        (top / f"SOURCES/{NAME}-{version}.tar.gz").write_bytes(source)
+        # Fixed: the dates, the name of the computer. Off: what Fedora does to programs, such as new first lines in scripts.
+        fixed = {"_topdir": str(top), "director_version": version, "_buildhost": NAME, "use_source_date_epoch_as_buildtime": "1",
+                 "clamp_mtime_to_source_date_epoch": "1", "build_mtime_policy": "clamp_to_source_date_epoch",
+                 "source_date_epoch_from_changelog": "0", "__os_install_post": "%{nil}"}
+        done = subprocess.run(["rpmbuild", "-bb", *(word for key, value in fixed.items() for word in ("--define", f"{key} {value}")),
+                               str(ROOT / f"packaging/rpm/{NAME}.spec")], env={**os.environ, "SOURCE_DATE_EPOCH": str(date), "LC_ALL": "C"},
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", check=False)
+        made = list((top / "RPMS").rglob("*.rpm"))
+        if done.returncode or len(made) != 1:
+            stop(f"rpmbuild failed:\n{done.stdout}")
+        shutil.copyfile(made[0], out / RPM)
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="scripts/package", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("version")
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--no-rpm", action="store_true")
+    args = parser.parse_args()
+    if not re.fullmatch(r"(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}", args.version, re.ASCII):
+        stop("the version is X.Y.Z, without a v")
+    if not args.no_rpm and not shutil.which("rpmbuild"):
+        stop("rpmbuild is missing. Run it in Fedora, or add --no-rpm")
+    files, date = released(args.version)
+    args.out.mkdir(parents=True, exist_ok=True)
+    if any(args.out.iterdir()):
+        stop(f"{args.out} is not empty")
+    (args.out / f"{NAME}-{args.version}.tar.gz").write_bytes(archive(files, args.version, date, MISE, link="bin"))
+    if not args.no_rpm:
+        rpm(archive(files, args.version, date, DNF), args.version, date, args.out)
+    made = sorted(args.out.iterdir())
+    (args.out / "SHA256SUMS").write_text("".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in made))
+    print((args.out / "SHA256SUMS").read_text(), end="")
+
+
+if __name__ == "__main__":
+    main()

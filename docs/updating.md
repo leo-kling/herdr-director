@@ -35,6 +35,19 @@ The bar says why. The clone below is the `herdr-director` folder you installed f
 Then Director cannot update itself. When a version is out, the bar says **Director v… is out**. Click it, then **Copy the command**, and paste the command in a terminal.
 Then choose **Restart lead** in the project menu.
 
+The command has two parts. The first one updates the package, and `herdr-director setup` then puts the new version in Herdr:
+
+| Installed with | Command |
+| --- | --- |
+| mise | `mise upgrade --minimum-release-age 0s github:leo-kling/herdr-director && herdr-director setup` |
+| Homebrew | `brew update && brew upgrade leo-kling/tap/herdr-director && herdr-director setup` |
+| dnf | `sudo dnf install https://github.com/leo-kling/herdr-director/releases/latest/download/herdr-director.noarch.rpm && herdr-director setup` |
+
+- **After `mise upgrade` or `brew upgrade` for all your tools,** run `herdr-director setup` too. Until then, Herdr keeps the version it had.
+- **mise** leaves out a version that is less than a day old. `--minimum-release-age 0s` takes it now, for Director only.
+- **Homebrew** gets a new version about a day after its release at most. If it says that Director is already up to date, try again the next day.
+- **dnf** installs a file of the release, not a repository. `dnf upgrade` never finds a new version: the line above does.
+
 ## Update by hand
 
 Run `~/.local/bin/herdr-director update`. It does the same as the button.
@@ -107,12 +120,20 @@ Do this in order: after step 3, the commands of step 2 are gone.
 
    With `--no-bin`, run `./install.sh --uninstall` in the clone.
 
+   If mise, Homebrew or dnf installed Director, first run `herdr-director uninstall`, **then** remove the package. The other way round, the command is gone and Director stays in Herdr.
+
+   | Installed with | After `herdr-director uninstall` |
+   | --- | --- |
+   | mise | `mise unuse -g github:leo-kling/herdr-director`, then `mise uninstall --all github:leo-kling/herdr-director` |
+   | Homebrew | `brew uninstall herdr-director`, then `brew untap leo-kling/tap` |
+   | dnf | `sudo dnf remove herdr-director` |
+
 It removes the files it installed, the **New tab** entry, the shortcuts and what opens Director with each project. **These stay:**
 
 - Your settings and backups, in `~/.config/herdr-app/data/director/`. Agents you added are there too, in `acp/bin/` and
   `acp/npm/`, with the Node.js and mise that Director installed for them, in `runtimes/`. They can be large.
 - n8n and the secrets of your connections, if you skipped step 2. n8n keeps running, with its workflows.
-- The clone, and Herdr. You can delete the clone. If a package manager installed Director, use it to remove the package.
+- The clone, and Herdr. You can delete the clone.
 - Installed files that you edited.
 - A small cache, in `~/.cache/director/`.
 - In each project: the `.director/` folder, with its tickets and the devs' copies, and the `director/…` branches.

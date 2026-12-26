@@ -39,6 +39,7 @@ It is optional: each task runs plain commands, and this page has them all.
 | `migration/` | The upgrade from the project's earlier name |
 | `hooks/` | Three optional Git hooks |
 | `scripts/` | The checks, the release and the UI sandbox |
+| `packaging/` | The rpm, and the whole content of the Homebrew repository `leo-kling/homebrew-tap` |
 | `tests/` | Python and Node.js tests |
 
 [CONTRACT.md](CONTRACT.md) describes the commands and file formats. [RECIPE.md](RECIPE.md) describes the screens, and
@@ -210,6 +211,13 @@ You need no issue, no new test, no `--link` and no Herdr.
 Each push to `main` makes a release. The [Release workflow](.github/workflows/release.yml) runs the tests, adds one to the last number of `VERSION`, writes
 [CHANGELOG.md](CHANGELOG.md) from the commit subjects and adds the tag `vX.Y.Z`. So a commit subject is a line that users read: write it for them.
 
+The workflow then makes the files of the release, for mise, Homebrew and dnf, and publishes them on GitHub: [CONTRACT.md](CONTRACT.md#the-files-of-a-release) describes them.
+To look at the archive yourself, run `scripts/package 0.1.83 OUT --no-rpm` with a version that has a tag. Without `--no-rpm` it needs `rpmbuild`, which Fedora has.
+
+- **If only the files failed,** the version is out and does not change. The run is red and says so. On GitHub, open **Actions → Release → Run workflow** and give the version.
+  It takes the files from the tag and the scripts from `main`, so you can correct a script first. A release that has all its files is left as it is.
+- **The Homebrew formula follows by itself,** once a day, in `leo-kling/homebrew-tap`. **Actions → Update → Run workflow** there does it now. When you change `packaging/homebrew/`, copy
+  the change to that repository. Do not copy the `url` and `sha256` of the formula: ours are placeholders, and the workflow writes the real ones.
 - After a push to `main`, wait for the workflow, then run `git pull` to get the release commit.
 - For a larger step, write the new number in `VERSION` yourself, such as `0.2.0`. The workflow keeps it.
 - Before a release, `scripts/pinned` lists the programs whose exact version is in Director, such as Node.js and Crush, and says which ones are old.

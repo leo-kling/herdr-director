@@ -1323,7 +1323,7 @@ A package (Homebrew, mise, dnf) puts Director's files in a folder that is not a 
 What a package must hold:
 
 - `install.sh`, `VERSION`, `CHANGELOG.md`, `LICENSE`, `hooks/`, `migration/`, `mods/`, `skill/`, as in a release, with their executable bits. No `.git`.
-- **`PACKAGED`**, at the root: one line, the command that updates the package, such as `brew upgrade herdr-director`. 200 printable characters at most. It is shown, never run.
+- **`PACKAGED`**, at the root: one line, the command that updates the package: ["The files of a release"](#the-files-of-a-release) has the three. 200 printable characters at most. It is shown, never run.
 - `herdr-director` on the `PATH`: a symlink to `mods/director/bin/herdr-director`, not a copy, because the real path gives the folder.
 
 The files belong to the user or to root, and are not hard links. They may be read-only: the installed copies are made writable for the user.
@@ -1338,6 +1338,31 @@ The files belong to the user or to root, and are not hard links. They may be rea
 `director-update` reads `package`, not the folder: an upgrade may delete the folder of the version before. `check` asks GitHub for the tags without a clone and returns `available: false`, always, with
 `command`: what to type when `latest` is newer than `current`, else null. A clone has no `command` in its answer. `apply` exits 1 with that command and changes nothing.
 The bar and Settings then say that the version is out and copy the command. They have no Update button.
+
+## The files of a release
+
+`scripts/package X.Y.Z OUT` makes them from the tag `vX.Y.Z`, never from the files on disk. The same tag gives the same bytes: names in order, the date of the tagged commit, root as the owner. The archive
+is not compressed, so that it is the same on every system. The rpm is the same with the same rpmbuild. `OUT` must be new or empty. `--no-rpm` leaves the rpm out.
+
+| File | Content |
+| --- | --- |
+| `herdr-director-X.Y.Z.tar.gz` | One folder with what a package must hold, and `bin/herdr-director`, a link: mise puts `bin/` on the `PATH`. `PACKAGED` is mise's. Homebrew's formula uses the same archive, writes its own `PACKAGED` and leaves `bin/` out |
+| `herdr-director.noarch.rpm` | `/usr/share/herdr-director` and a link in `/usr/bin`. Needs bash, git ≥ 2.31 and python3 ≥ 3.9. No script runs when it is installed or removed. No version in its name, so that the address of the last one never changes. Not signed |
+| `SHA256SUMS` | The checksums of both |
+
+`PACKAGED` holds:
+
+- mise: `mise upgrade --minimum-release-age 0s github:leo-kling/herdr-director`. Without the option, mise leaves out a version that is less than a day old.
+- Homebrew: `brew update && brew upgrade leo-kling/tap/herdr-director`
+- dnf: `sudo dnf install https://github.com/leo-kling/herdr-director/releases/latest/download/herdr-director.noarch.rpm`
+
+**Publication.** In `release.yml`, `scripts/release` and the push of the tag come first. The jobs after them never touch the branch or the tag. `files` runs `scripts/package` in a Fedora container,
+installs the rpm there and runs it. `publish` is the only one of them that can write. It runs `scripts/publish X.Y.Z DIST`, which creates a draft, uploads the three files, then publishes it with the
+section of `CHANGELOG.md` as its text. A stop in between leaves a draft that nobody else sees. If a file is not published, the job `missing` ends the run in red and says it.
+Started by hand with a version, the workflow runs only these jobs. A published release that has the three files is never changed. Only the highest version becomes GitHub's "latest".
+
+**The tap.** `packaging/homebrew/` is the whole content of `leo-kling/homebrew-tap`. Its workflow runs `update` once a day or by hand: it finds the last release, compares the archive with `SHA256SUMS` and
+writes `url` and `sha256` in the formula. It then installs and tests the formula, and pushes with that repository's own token.
 
 ## Updates with `director-update`
 

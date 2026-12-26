@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Put the files of scripts/package on GitHub, as the release of their tag. The Release workflow runs it.
+
+  scripts/publish 0.1.83 DIST
+
+The release stays a draft, which nobody else sees, until it has every file. Run again, it finishes what an earlier run left.
+A release that is out with all its files is never changed: Homebrew knows their checksums.
+"""
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+def stop(message):
+    sys.exit(f"scripts/publish: {message}")
+
+
+def run(*args, stdin=None):
+    done = subprocess.run(args, input=stdin, capture_output=True, text=True, check=False)
+    if done.returncode:
+        stop(f"{' '.join(args[:3])} failed: {done.stderr.strip()}")
+    return done.stdout
+
+
+def number(version):
+    return tuple(map(int, version.split(".")))
+
+
+def notes(version):
+    """The section of CHANGELOG.md, without its title: the release has one."""
+    text = run("git", "show", f"refs/tags/v{version}:CHANGELOG.md")
+    found = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    if not found or not found[1].strip():
+        stop(f"CHANGELOG.md has no section for {version}")
+    return found[1].strip() + "\n"
+
+
+def checked(version, folder):
+    """The files, all there and as SHA256SUMS says."""
+    wanted = {f"herdr-director-{version}.tar.gz", "herdr-director.noarch.rpm"}
+    sums = dict(reversed(line.split("  ", 1)) for line in (folder / "SHA256SUMS").read_text().splitlines())
+    if set(sums) != wanted or {path.name for path in folder.iterdir()} != wanted | {"SHA256SUMS"}:
+        stop(f"{folder} does not hold the files of {version}")
+    for name, digest in sums.items():
+        if hashlib.sha256((folder / name).read_bytes()).hexdigest() != digest:
+            stop(f"{name} is not the file of SHA256SUMS")
+    return [folder / name for name in sorted(wanted | {"SHA256SUMS"})]
+
+
+def main():
+    if len(sys.argv) != 3 or not re.fullmatch(r"\d+\.\d+\.\d+", sys.argv[1], re.ASCII):
+        stop("give the version, such as 0.1.83, and the folder of its files")
+    version, folder = sys.argv[1], Path(sys.argv[2])
+    tag, files, text = f"v{version}", checked(version, folder), notes(version)
+    seen = subprocess.run(["gh", "release", "view", tag, "--json", "isDraft,assets"], capture_output=True, text=True, check=False)
+    if seen.returncode and "release not found" not in seen.stderr:
+        stop(f"GitHub did not say if {tag} has a release: {seen.stderr.strip()}")
+    if seen.returncode:
+        run("gh", "release", "create", tag, "--draft", "--verify-tag", "--title", f"Director {version}", "--notes-file", "-", stdin=text)
+    else:
+        release = json.loads(seen.stdout)
+        there = {asset["name"] for asset in release["assets"] if asset.get("state", "uploaded") == "uploaded"}
+        if not release["isDraft"] and there >= {path.name for path in files}:
+            print(f"{tag} is already out with all its files. Nothing was changed.")
+            return
+    run("gh", "release", "upload", tag, "--clobber", *map(str, files))
+    # "Latest" is the address that dnf uses. An old version that is repaired must not take it.
+    tags = [found[1:] for found in run("git", "tag", "--list", "v*").split() if re.fullmatch(r"v\d+\.\d+\.\d+", found, re.ASCII)]
+    latest = str(max(map(number, tags)) == number(version)).lower()
+    run("gh", "release", "edit", tag, "--draft=false", f"--latest={latest}", "--verify-tag", "--title", f"Director {version}", "--notes-file", "-", stdin=text)
+    print(f"{tag} is out with its files.")
+
+
+if __name__ == "__main__":
+    main()
