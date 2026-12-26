@@ -254,7 +254,7 @@ The rest is smaller:
   drawing is full, except Custom, which is amber only with a sensitive decision. Branches and Open PR/MR change no icon: the tooltip and the menu
   say them. Two arrows to the right (`fast-forward`) have one meaning: a session that runs commands without asking. They are `secondary` in the lead's
   header and `muted` on a dev, never red or amber: the user chose it, nothing is wrong. The header adds **Auto-approve**, the word of Settings, when
-  there is room. That word goes first. The arrows always stay.
+  there is room. The agent's name goes before that word, the model after it. The arrows always stay.
 - Use `engineIcon(t, engine, size, tint)` in compact rows, with `t.secondary` as the tint in a list or a header. Claude Code uses the coral asterisk, Codex the
   blue slashes, Antigravity the amber sparkle and other or unknown engines the purple grid. An added agent takes
   Herdr's own icon when it has one, else a gray grid.

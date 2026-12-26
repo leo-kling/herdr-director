@@ -613,11 +613,12 @@ function leadHead(view, t, pub, roles, brief, cx) {
   }
   const model = st && (st.model_label || st.model), short = model && modelTag(engine, model, st.effort, true), full = model && hasModel(engine) && modelTag(engine, model, st.effort);
   const name = engine && paneEngine(view, engine, st?.engine_name);
+  // "Auto-approve" goes before the model does, and after the agent's name, which the terminal below also says. It counts the longest
+  // state, so it does not come and go with each turn.
+  const sign = BASIC_MODES.yolo.length * 6 + 4, word = Boolean(full) && room - spare >= full.length * 6 + sign;
+  if (word && view.accessOf(st)?.danger) room -= sign;
   const words = !st && view.ready ? "Waiting for the lead's first status…" : fitting([[name, full].filter(Boolean).join(" · "), full, short], room)
     ?? (name && name.length * 5 <= room ? name : null); // the name alone may use the slack of the estimate, so it stays from Idle to Working
-  // "Auto-approve" is the first word to go. It counts the longest state, so it does not come and go with each turn. Measured
-  // together, both texts take 5.75 px a character: at 6 the word is missing from a column that has room for it.
-  const word = room - spare >= ([name, full].filter(Boolean).join(" · ").length + BASIC_MODES.yolo.length) * 5.75 + 4;
   head.child(words ? text(t, words, "small", t.muted).flex_1().min_w(0).truncate().tooltip(tip) : div().flex_1())
     .children(warnings(view, t, engine, st, { word }));
   if (share != null) head.child(line(4).flex_none().tooltip(contextTip(engine, st.context)).child(gaugeIcon(t, share, share >= 85 ? t.attention : t.secondary))

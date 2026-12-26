@@ -160,13 +160,13 @@ test("a session that asks for no permission shows two arrows, in a neutral color
     assert.ok(!mark(nodes) && !labels(nodes).includes("Auto-approve") && !nodes.some(el => el.path === arrows));
 });
 
-test("Auto-approve is written in the lead's header when there is room, and is the first word to go", () => {
+test("Auto-approve is written in the lead's header when there is room, and goes after the agent's name but before the model", () => {
   const at = (width, state) => labels(leadHead(width, { status: { ...lead, state }, state, program: { key: "claude" } }));
   assert.ok(at(620, "working").includes("Auto-approve") && at(620, "working").includes("Claude Code · Opus · high"));
   assert.ok(!at(337, "working").includes("Auto-approve"));
   for (let width = 200; width <= 900; width += 5) {
     const [working, idle] = ["working", "idle"].map(state => at(width, state));
-    if (working.includes("Auto-approve")) assert.ok(working.includes("Working") && working.includes("Claude Code · Opus · high"), `${width}: nothing else is cut`);
+    if (working.includes("Auto-approve")) assert.ok(working.includes("Working") && working.some(label => /^(Claude Code · )?Opus · high$/.test(label)), `${width}: the state and the model stay`);
     assert.equal(idle.includes("Auto-approve"), working.includes("Auto-approve"), `${width}: it stays from one turn to the next`);
   }
 });

@@ -85,7 +85,7 @@ The tab has four regions; every pane is a copy of the `director` mod except the 
      argument shows a warning. Each has its reason on hover.
      Then come a small ring for the context with its percent, **Brief | Terminal** and **⋯** (Lead settings, Restart lead when idle).
      Hover over the state for the account, access, folder, tokens, cost, skill and every limit.
-     In a narrow pane **Auto-approve** goes first, then the model, the state's name and the context. The arrows, the switch and the menu always stay.
+     In a narrow pane the agent's name goes first, then **Auto-approve**, the model, the state's name and the context. The arrows, the switch and the menu always stay.
 3. **Dev team** (right half, balanced with the lead in terminal columns). The `Dev team` header
    shows the live count and how many wait, a filter by agent and the way to Settings → Agents. The filter lists each agent allowed
    for new devs with its count and account; an agent that is not installed is dimmed, and a dev still running on an agent removed
