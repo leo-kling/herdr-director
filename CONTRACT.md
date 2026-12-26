@@ -580,7 +580,7 @@ for the user.
   allow or a refusal, Enter alone does not take it. An optional field has a Skip choice. Enter alone in the first second of a question is ignored: it
   belonged to a message. A text being typed or pasted when the question came waits in the message line. A lone choice number sent within 5 s of a
   question that went away is not sent to the agent, and the transcript says so. `yolo` picks the agent's one-time allow choice and prints it, `safe`
-  asks each time. Neither is a sandbox: the agent decides what it asks. Forms (`elicitation`) ask one field at a time.
+  passes the question on. Neither is a sandbox: the agent decides what it asks, and some never ask. Forms (`elicitation`) ask one field at a time.
 - **Sign-in.** When the agent asks for it, list its methods and stay `blocked`. Run the chosen one in this terminal. Never store or print a secret.
   `director-acp sign-in ID` is the same terminal, only for that: it writes no `live/` file and ends with 0 once the agent is ready. **Sign in** in
   Settings opens it in a tab.
@@ -593,6 +593,8 @@ for the user.
 - **Resume.** `--resume SESSION` reopens that conversation with `session/resume`, else `session/load`, without showing it again. When the agent
   cannot, one line says so and a new conversation begins. `SESSION` is `session` in `live/<terminal id>.json`, which is deleted when
   `director-acp` ends.
+- **Its gateway is missing.** When the agent cannot open a session and says that an address of this computer refused the connection, the message is that it needs its gateway
+  running, with the address. The version is not reported as failed.
 - **Agent stops.** During a turn: say why, restart once, reload the session when the agent can, and report `error`. Waiting messages are held until
   someone presses Enter. Between turns, a conversation that comes back returns to `idle`. Never send a
   message twice by itself. Only the start file is given again, to a new conversation.

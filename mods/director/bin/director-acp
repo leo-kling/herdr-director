@@ -11,7 +11,7 @@ director-acp probe ID --json
     Start the agent once without a prompt and print what it offers.
 
 ID is an agent added with director-agents, which gives the command to run. yolo answers permission requests with the
-agent's one-time allow choice, safe (the default) asks each time. Neither is a sandbox: the agent decides what it asks.
+agent's one-time allow choice, safe (the default) passes the question on. Neither is a sandbox: the agent decides what it asks.
 Enter sends, Ctrl+J adds a line, Esc or Ctrl+C interrupts the turn, Ctrl+C twice when idle, or while it
 is being interrupted, leaves.
 Exit codes: 0 done, 1 error, 2 usage, else the exit code of director-agents resolve.
@@ -61,6 +61,8 @@ KEEP_LINES = 5000  # what a resize can draw again
 KEEP_TOOLS = 500
 JUNK_LINES = 200  # output that is not the protocol, before an agent is given up at startup
 FORM_FIELDS = 40
+REFUSED = re.compile(r"(?i)ECONNREFUSED|connection refused|connect call failed")
+HERE = re.compile(r"(?<![\w.:])(?:127\.0\.0\.1|localhost|\[?::1\]?)(?::\d+)?")
 LOCAL = "local-model"  # the agent that uses the model on this computer. Small models can go in circles: its turns have limits
 TURN_S = 1800
 SAME_TIMES = 5  # the same action, with the same input, in a row
@@ -887,9 +889,19 @@ class Runner:
     def on_started(self) -> None:
         self.acp.open(self.session)
 
+    def no_gateway(self, reason: str) -> str:
+        """Some agents only start when their gateway already runs. Else all they say is a network error."""
+        said = [] if (self.spec or {}).get("model") else f"{reason}\n{self.stderr.decode('utf-8', 'replace')}".splitlines()
+        found = next((address for line in said if REFUSED.search(line) and (address := HERE.search(line))), None)
+        return f"it needs its gateway running, and nothing answers at {found[0]}. Start the gateway, then try again" if found else ""
+
     def on_failed(self, reason: str) -> None:
         """It did not open a session. A new version gives way, once, to the last one that worked."""
         self.stop_agent()
+        gateway = self.no_gateway(reason)
+        if gateway:  # not the fault of this version
+            self.on_dead(gateway)
+            return
         self.failure = reason
         if self.probing or self.worked or self.fell_back:
             self.on_dead(reason)
@@ -1525,7 +1537,7 @@ class Terminal(Runner):
             self.screen.add(" · ".join(filter(None, (f"{self.name} {self.spec['version'] or self.acp.version}".strip(), *self.chosen()))),
                             "", BOLD)
             self.screen.add(f"{os.getcwd()} · " + ("allows what the agent asks, once each time" if self.yolo else
-                                                     "asks you before what the agent wants approved"), "", DIM)
+                                                     "Director passes on what the agent asks"), "", DIM)
             if self.session == self.resume:
                 self.note("The earlier conversation goes on. It is not shown again here.")
         if self.acp.system:

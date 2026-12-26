@@ -236,6 +236,9 @@ if "stubborn" in flags:
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 if "crash" in flags:
     sys.exit("cannot find module 'x'")
+if "no-gateway" in flags:
+    print("Error: connect ECONNREFUSED 127.0.0.1:18977\n    at TCPConnectWrap.afterConnect\n\nNode.js v24.16.0", file=sys.stderr)
+    sys.exit(1)
 if "deaf" in flags:
     time.sleep(600)
 if "chatty" in flags:

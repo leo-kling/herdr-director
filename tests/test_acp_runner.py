@@ -1,17 +1,19 @@
 """Tests of bin/director-acp in a real pseudo-terminal, against a fake agent that can misbehave at every step."""
 import json
 import os
+import runpy
 import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 sys.path[:0] = [str(Path(__file__).parent / "helpers"), str(Path(__file__).parent / "acp")]
 import schema  # noqa: E402  pylint: disable=wrong-import-position
-from acp_pty import Acp, alive  # noqa: E402  pylint: disable=wrong-import-position
+from acp_pty import REPO, Acp, alive  # noqa: E402  pylint: disable=wrong-import-position
 
 NEW, OLD = "2.0", "1.0"
 
@@ -379,6 +381,36 @@ def test_an_agent_that_ignores_the_interruption_is_restarted(tmp):
         acp.see("It did not stop when asked: restarting it.")
         acp.see("echo: next")
         acp.state("idle")
+
+
+NO_GATEWAY = "it needs its gateway running, and nothing answers at 127.0.0.1:18977. Start the gateway, then try again"
+
+
+def test_an_agent_whose_gateway_is_not_running_says_so(tmp):
+    """The version is not at fault: no older one is tried, and the next start uses the same."""
+    with Acp(tmp, (NEW, "no-gateway"), (OLD, ""), cols=200) as acp:
+        acp.state("error")
+        acp.see(f"Fake is not running: {NO_GATEWAY}.")
+        acp.see("Send a message to start it again")
+        assert "ECONNREFUSED" not in acp.vt.text() and not acp.reports()
+    assert probe(tmp, "no-gateway")[::2] == (1, f"director-acp: Fake: {NO_GATEWAY}\n")
+
+
+@pytest.mark.parametrize("said, address", [
+    ("Error: connect ECONNREFUSED ::1:18977", "::1:18977"), ("[Errno 61] Connect call failed ('127.0.0.1', 9119)", "127.0.0.1"),
+    ("dial tcp 127.0.0.1:80: connect: connection refused", "127.0.0.1:80"), ("Connection refused by localhost:4000", "localhost:4000"),
+    ("connect ECONNREFUSED 203.0.113.7:443", ""), ("listening on 127.0.0.1:80\ncannot find module 'x'", ""),
+])
+def test_what_says_that_a_gateway_is_missing(said, address):
+    runner = SimpleNamespace(spec={}, stderr=said.encode())
+    why = runpy.run_path(str(REPO / "mods/director/bin/director-acp"))["Runner"].no_gateway(runner, "it stopped (exit code 1)")
+    assert (f"nothing answers at {address}." in why) if address else not why
+
+
+def test_the_header_promises_no_question(tmp):
+    """Some agents never ask: Director only passes on what they ask."""
+    with Acp(tmp, cols=200) as acp:
+        ready(acp).see("Director passes on what the agent asks")
 
 
 @pytest.mark.parametrize("flags,why", [
