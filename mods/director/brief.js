@@ -5,6 +5,7 @@ import { v_flex, Input } from "gpui-base";
 import { cell, emptyState, line, row, rowText, rowTitle, smallButton, statusIcon, text, uiIcon } from "./components.js";
 import { lineHeight, radius, size, type } from "./director.js";
 import { ago } from "./terms.js";
+import { leadEngine } from "./common.js";
 
 const clipped = (s, n = 140) => s.length > n ? s.slice(0, n - 1) + "…" : s;
 const paragraph = (t, words, color = t.text) => text(t, words, "body", color).min_w(0).max_w("100%").whitespace_normal();
@@ -46,7 +47,7 @@ function toneIcon(t, tone) {
   return status ? statusIcon(t, status) : uiIcon(t, name, 14, t.secondary);
 }
 
-export function renderBrief(t, view, brief, team, message, navigate, date) {
+export function renderBrief(t, view, brief, team, message, navigate, date, engineName) {
   const { turns = [], handoff, checks } = brief.files || {};
   const { results, waits, decisions } = ticketUpdates(brief.tickets || []);
   const narrow = view.headW < 480;
@@ -61,10 +62,11 @@ export function renderBrief(t, view, brief, team, message, navigate, date) {
     .child(rowText(t, stamped(source, at)).flex_none().max_w(narrow ? 120 : 220).tooltip(exact(source, at)));
   const turn = ({ role, text: words, at }) => v_flex().flex_none().gap(2).px(12).pb(8)
     .child(line(8).child(text(t, role === "assistant" ? "Tech lead" : "You", "control", t.secondary).font_medium())
-      .child(text(t, stamped(role === "assistant" && (brief.transcriptEngine === "codex" ? "Codex" : "Claude Code"), at), "small", t.muted).truncate().tooltip(date(at) || "No date")))
+      .child(text(t, stamped(role === "assistant" && engineName(brief.transcriptEngine || "claude"), at), "small", t.muted).truncate().tooltip(date(at) || "No date")))
     .child(paragraph(t, words, role === "assistant" ? t.text : t.secondary));
 
-  if (!turns.length && !checks && !results.length && !decisions.length && !waits.length && !team.length && !handoff?.text)
+  const empty = !turns.length && !checks && !results.length && !decisions.length && !waits.length && !team.length && !handoff?.text;
+  if (empty)
     body.child(emptyState(t, { icon: "note", title: "No updates yet", text: "The terminal shows what the lead does now.",
       action: smallButton(t, view, "lead-open", "Open terminal", () => view.selectLead(false), "secondary", null, { quiet: true }) }));
   // What needs the user and the latest exchange stay near the top, even on a busy board.
@@ -75,6 +77,10 @@ export function renderBrief(t, view, brief, team, message, navigate, date) {
       .child(rowText(t, (d.linked_tickets || []).join(", ")).flex_none().max_w(120));
   }));
   if (turns.length) section("Latest", ...turns.slice(-2).map(turn));
+  // Only the conversations of Claude Code and Codex can be read. The empty Brief already has this button.
+  else if (brief.engine && !leadEngine(brief.engine) && !empty) section("Latest", line(8).px(12)
+    .child(text(t, "Open the terminal to read the conversation.", "control", t.secondary).flex_1().min_w(0).whitespace_normal())
+    .child(smallButton(t, view, "lead-open", "Open terminal", () => view.selectLead(false), "secondary", null, { quiet: true })));
   const shown = [...results];
   if (checks) {
     const { passed, failed, unknown, at, slug } = checks;

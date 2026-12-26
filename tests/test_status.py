@@ -819,6 +819,29 @@ def test_acp_status_reads_what_the_session_reports(env, monkeypatch):
         "engine": "acp:opencode", "engine_name": "OpenCode", "account": None, "limits": None}
 
 
+def test_an_added_agent_that_leads_is_named_by_its_registration(env, monkeypatch):
+    data = env["tmp"] / "herdr/data/director"
+    (data / "acp/live").mkdir(parents=True)
+    (data / "acp/agents.json").write_text(json.dumps({"agents": [{"id": "opencode", "name": "OpenCode"}]}))
+    (data / "acp/live/t1.json").write_text(json.dumps({"engine": "acp:opencode", "model": "local/qwen", "session": "s1"}))
+    monkeypatch.setattr(cs, "process_tree", lambda pid: pytest.fail("no process inspection for added agents"))
+    _claude_term(env, labels={})
+    term = env["terms"]["t1"]
+    term["status"] = {"app": "director-acp", "state": "idle"}
+    term["argv"] = ["bash", "-i"]
+    term["foreground"] = {**(term.get("foreground") or {}), "argv": ["python3", "/x/director-acp", "run", "opencode", "--mode", "safe"]}
+    entry = {"engine": "acp:opencode", "started_at": term["created_ms"] + 5}
+
+    def status(entry):
+        (data / "leads.json").write_text(json.dumps({"t1": entry}))
+        return _run_status("t1")["t1"]
+    st = status(entry)
+    assert (st["engine"], st["engine_name"], st["model"], st["mode"], st["session_id"]) == ("acp:opencode", "OpenCode", "local/qwen", "safe", "s1")
+    # A lead that ended, another terminal with the same address, or an entry that is no added agent: never a guess.
+    for odd in ({**entry, "ended_at": 5}, {**entry, "started_at": 1}, {**entry, "engine": "claude"}, {**entry, "engine": 3}, []):
+        assert status(odd)["engine"] == "director-acp"
+
+
 def test_engine_proc_skips_wrappers():
     """`mise claude` is a wrapper: the claude process is the one below it."""
     procs = [(1, ["bash", "-c", "mise claude"]), (2, ["mise", "claude"]), (3, ["claude", "--effort", "high"])]

@@ -70,6 +70,7 @@ The tab has four regions; every pane is a copy of the `director` mod except the 
    The header is one line of 36 px.
    - Brief shows recent plain-text exchanges, the latest report’s check totals, Board decisions,
      CI, integration evidence, waits, live dev states and the handoff. Each update names its source.
+     The exchanges of a lead other than Claude Code and Codex cannot be read: it says so, with **Open terminal**.
      Closed tickets contribute their results only while among the ten most recently updated.
      **Answer** opens the question in Decisions. Empty projects offer **Open terminal**.
      If the Board is editing another ticket, it keeps that edit, asks you to finish it first and drops the request. A decision always opens.
@@ -252,7 +253,9 @@ agent's key.
   the row **Saved** for 1.5 s. A failure puts the old value back, and says why on the row with **Retry**. A text field saves on
   Enter and when the keyboard leaves it. Closing the dialog waits for the saves on their way. A reload never touches the field
   being typed in. If a reload fails, the page stays with a line on top and Director retries.
-- **Tech lead**: Claude Code or Codex (not Antigravity), then model, effort, permissions and account. Going back to an engine
+- **Tech lead**: the agent, then model, effort, permissions and account. Claude Code and Codex are side by side. With another agent
+  on this computer it is a menu: **Not tested yet** under a line, then those with basic support, which cannot lead, dimmed. Picking an untested one first
+  says what it lacks, once, with **Use …** and **Keep …**. If it needs **Wake on events** or a sign-in, a button goes there. Going back to an engine
   restores what it had while the dialog is open. When the running lead really differs from its settings, a strip at the bottom
   says with what it runs and offers **Restart lead**. An unknown value is never a difference.
 - **Autonomy** has the same controls as the bar's popover (`autonomyFields`): the integration level, **Branches** and
@@ -265,9 +268,9 @@ agent's key.
   - **Full support**: model, effort, permissions, account. On the lead's engine, Account reads **Same as lead · <label>** while
     multiple accounts are off. A model list that is a fallback says so under **Model**. An effort list that is empty reads
     **Not adjustable**. Saved IDs stay selectable.
-  - **Antigravity** (`agy`, devs only): its models are the labels of `agy models`. ID and label variants share one entry. Its
+  - **Antigravity** (`agy`): its models are the labels of `agy models`. ID and label variants share one entry. Its
     account is one read-only line.
-  - **Basic support**: permissions and an optional command. A basic default disables **⇄ Swap**.
+  - **Basic support**: permissions and an optional command. A basic default disables **⇄ Swap**, which gives the reason.
   - **ACP agents** show their state above the usual settings, with the button that helps, and **In every project** below.
 - **Add agent** (`agents.js`): search by name, description and publisher. What can be added comes first, then **Already built in**,
   then **Cannot run on this machine** with the reason. ↑, ↓ and Enter work from the search field and **Esc** goes back. The next

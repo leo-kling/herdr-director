@@ -347,6 +347,103 @@ test("the restart strip shows only for what the running lead really reports, and
   assert.ok(!h.labels.some(label => /restart/.test(label)), "a grant applies to the running lead");
 });
 
+// ── Other leads ──
+const AGY = full("agy", "Antigravity", { allowed: false });
+const added = (id, name, acp = {}) => ({ key: "acp:" + id, name, support: "acp", installed: true, allowed: true, supports: { model: true, effort: true, account: false },
+  settings: { model: "", effort: "", mode: "yolo" }, acp: { id, state: "ready", options: { checked_at: "2026-12-24T10:00:00Z", models: [{ id: "m1", name: "M1" }], efforts: [], load: true }, ...acp } });
+async function leadHost(engines, project = {}) {
+  const h = host();
+  h.init(space);
+  await h.readLeads();
+  return settingsHost({ h, project, section: "lead", engines });
+}
+const PI = { key: "pi", name: "Pi", support: "basic", installed: true, allowed: false };
+
+test("the lead's agent stays a choice of two until another one is on this computer", async () => {
+  for (const engines of [[CODEX, CLAUDE], [CODEX, CLAUDE, { ...AGY, installed: false }]])
+    assert.deepEqual((await leadHost(engines)).options("s-lead-engine"), ["Claude", "Codex"]);
+  const s = await leadHost([CODEX, CLAUDE, AGY, added("opencode", "OpenCode"), PI]);
+  const labels = s.click("s-lead-engine");
+  assert.deepEqual(s.options("s-lead-engine"), ["Claude", "Codex", "Antigravity", "OpenCode", "pi"]);
+  const at = words => labels.indexOf(words);
+  assert.ok(at("Codex") < at("Not tested yet") && at("Not tested yet") < at("Antigravity"), labels.join("|"));
+  assert.ok(at("OpenCode") < at("Cannot lead: basic support only") && at("Cannot lead: basic support only") < at("pi"));
+  assert.equal(s.h.clicks[s.named("s-lead-engine", "pi")], undefined, "an agent that cannot lead is not a choice");
+});
+
+test("an untested lead says what it lacks once, before it is chosen", async () => {
+  const s = await leadHost([CODEX, CLAUDE, AGY, added("opencode", "OpenCode")]);
+  s.pick("s-lead-engine", "OpenCode");
+  const shown = s.render();
+  assert.ok(shown.includes("Not tested as a lead yet. Try it on small work first."));
+  assert.ok(shown.includes("Brief does not show its messages.") && shown.includes("Its usage is not shown."));
+  assert.ok(!shown.some(words => /new conversation/.test(words)), "it can reopen its conversation");
+  assert.equal(s.saved().lead, undefined, "nothing is saved yet");
+  s.click("s-lead-keep");
+  assert.ok(!s.h.labels.some(words => /Not tested as a lead/.test(words)));
+  s.pick("s-lead-engine", "OpenCode");
+  s.click("s-lead-use");
+  const { lead } = await s.done();
+  assert.deepEqual([lead.engine, lead.model, lead.account], ["acp:opencode", "", ""]);
+});
+
+test("what a lead lacks is not said twice, nor on another page", async () => {
+  const s = await leadHost([CODEX, CLAUDE, AGY, added("opencode", "OpenCode")]);
+  s.pick("s-lead-engine", "Antigravity");
+  const shown = s.render();
+  assert.ok(shown.includes("A restart begins a new conversation. The handoff keeps the state of the work."));
+  assert.ok(!shown.includes("Its usage is not shown."));
+  s.go("general");
+  s.go("lead");
+  assert.ok(!s.h.clicks["s-lead-use"], "leaving the page drops the question");
+  s.popup.leadChoices = new Map([["acp:opencode", { model: "m1", effort: "", account: "" }]]); // used earlier in this dialog
+  s.pick("s-lead-engine", "OpenCode");
+  const { lead } = await s.done();
+  assert.deepEqual([lead.engine, lead.model], ["acp:opencode", "m1"]);
+});
+
+test("a lead that waits for events needs Wake on events, and only a click turns it on", async () => {
+  const s = await leadHost([CODEX, CLAUDE, AGY], { lead: { engine: "claude", watch: false } });
+  s.pick("s-lead-engine", "Antigravity");
+  assert.ok(s.render().includes("Antigravity needs Wake on events to lead."));
+  assert.ok(!s.h.clicks["s-lead-use"]);
+  assert.equal(s.saved().lead.watch, false);
+  s.click("s-lead-wake");
+  assert.equal((await s.done()).lead.watch, true);
+  assert.equal(s.saved().lead.engine, "claude");
+  s.click("s-lead-use");
+  assert.equal((await s.done()).lead.engine, "agy");
+  Object.assign(s.popup.draft.lead, { engine: "agy", watch: false });
+  s.go("automation");
+  assert.ok(s.render().includes("Antigravity needs Wake on events to lead."));
+  s.go("lead");
+  assert.ok(s.h.clicks["s-lead-wake"] && !s.h.clicks["s-lead-keep"], "the present lead says it too");
+});
+
+test("an agent that needs a sign-in leads to its page", async () => {
+  const s = await leadHost([CODEX, CLAUDE, added("goose", "Goose", { state: "sign_in", options: null })]);
+  s.pick("s-lead-engine", "Goose");
+  assert.ok(s.render().includes("Sign in to Goose first, in Settings → Agents.") && !s.h.clicks["s-lead-use"]);
+  s.click("s-lead-agent");
+  assert.deepEqual([s.popup.section, s.popup.agentPage], ["agents", "acp:goose"]);
+});
+
+test("Swap says the same words before the restart", async () => {
+  const swapOf = async (dev, lead = {}, acp) => {
+    const s = await leadHost([CODEX, CLAUDE, AGY, added("opencode", "OpenCode", acp)], { dev: { engine: dev }, lead });
+    const { view } = await s.h.main();
+    return s.h.commands(view).find(item => item.id === "swap");
+  };
+  let swap = await swapOf("codex");
+  assert.deepEqual([swap.disabled, swap.items.length], [false, 1]);
+  swap = await swapOf("acp:opencode", {}, { options: { checked_at: "x", models: [], efforts: [], load: false } });
+  assert.deepEqual([swap.disabled, swap.items[0].hint], [false, "OpenCode leads"]);
+  assert.deepEqual(Array.from(swap.items.slice(1), item => item.label), ["Not tested as a lead yet", "A restart begins a new conversation", "Brief does not show its messages", "Its usage is not shown", "You choose its model in the agent"]);
+  assert.ok(swap.items.slice(1).every(item => item.disabled));
+  assert.equal((await swapOf("acp:opencode", { watch: false })).tip, "OpenCode needs Wake on events to lead.");
+  assert.equal((await swapOf("acp:opencode", {}, { state: "sign_in" })).tip, "Sign in to OpenCode first, in Settings → Agents.");
+});
+
 // ── Autonomy and automation ──
 test("Autonomy shows Ask for a missing or invalid integration, and saves each level for this project only", async () => {
   for (const integration of [undefined, "AUTO", ["auto"], null]) {
@@ -560,7 +657,7 @@ test("the list shows every agent with its switch; the default is always allowed 
   const { view } = await h.main();
   const swap = h.commands(view).find(item => item.id === "swap"), before = h.files[state];
   assert.ok(swap.disabled);
-  assert.match(swap.tip, /Only Claude Code or Codex/);
+  assert.equal(swap.tip, "Gemini cannot lead: it tells Director too little about its work.");
   view.swapRoles(h.cx);
   await h.drain();
   assert.equal(h.files[state], before);

@@ -11,7 +11,7 @@ import { accentHex, accentHSV, accentKey, defaultAccent, parseAccent, presets } 
 import { accentPicker } from "./picker.js";
 import { layoutAction } from "./layout.js";
 import { acpCatalog } from "./agents.js";
-import { BASIC_MODES, CHANGELOG_LINKS, DECISION_PRESETS, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, accountDefaults, acpEngine, base, catalogKey, concrete, decisionEnabled, decisionLevel, defaultChoice, fullEngine, integrationOf, integrationTip, issuePrefs, issueTool, launcherWarning, leadEngine, live, loadChangelog, modelNote, programs, projectTag, projectTags, tilde, updates, validDevLimit, validText } from "./common.js";
+import { BASIC_MODES, CHANGELOG_LINKS, DECISION_PRESETS, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, accountDefaults, acpEngine, base, catalogKey, concrete, decisionEnabled, decisionLevel, defaultChoice, fullEngine, integrationOf, integrationTip, issuePrefs, issueTool, launcherWarning, leadEngine, leadRow, live, loadChangelog, modelNote, programs, projectTag, projectTags, tilde, updates, validDevLimit, validText } from "./common.js";
 
 let nextIssueCheck = 0;
 const SAVED_MS = 1500;        // how long "Saved" stays
@@ -267,7 +267,7 @@ function openSection(view, cx, section, target) {
   const key = sectionKeys.includes(section) ? section : "general";
   if (view.section === "agents" && !target && !view.agentsPart?.busy && view.agentsPart?.view) view.agentsPart.view = null;
   view.section = key;
-  view.agentPage = null;
+  view.agentPage = view.leadPick = null;
   if (view.connections) {
     if (key === "connections" && !view.connections.shown) view.connections.open(cx);
     view.connections.shown = key === "connections";
@@ -318,11 +318,29 @@ export function modelControls(t, view, id, { value, engine, catalog, defaults, p
     effort: select(t, view, id + "-effort", { label: name, value: level || "", items: efforts, width, disabled: !levels.length && !level, onPick: pick(picker.chooseEffort) }) };
 }
 
+// ── Who can lead: lead/engines.json, see leadRow. Settings and Swap say the same words ──
+// Why this agent cannot lead now, or null.
+export function leadNeeds(view, key, lead) {
+  const name = view.engineName(key), row = leadRow(key), state = acpAgents.get(key)?.state;
+  if (!leadEngine(key) && !row) return `${name} cannot lead: it tells Director too little about its work.`;
+  if (state === "missing") return `${name} cannot run on this machine.`;
+  if (state === "sign_in") return `Sign in to ${name} first, in Settings → Agents.`;
+  return row?.wait === "event" && lead.watch === false ? `${name} needs Wake on events to lead.` : null;
+}
+// What works with Claude Code and Codex and not with this agent, in a few words each.
+export function leadGaps(key) {
+  if (leadEngine(key)) return [];
+  const options = acpAgents.get(key)?.options, acp = acpEngine(key);
+  return [leadRow(key)?.tested === false && UNTRIED, (!leadRow(key)?.resume || options?.load === false) && NEW_TALK, "Brief does not show its messages", acp && "Its usage is not shown",
+    acp && options?.checked_at && !options.models?.length && "You choose its model in the agent"].filter(Boolean);
+}
+const UNTRIED = "Not tested as a lead yet", NEW_TALK = "A restart begins a new conversation";
+
 const accountTip = "Turn on Allow multiple account devs in Settings → Dev team to choose another account.";
 function accountControl(view, t, role, R, engine, defaults, change) {
   const { lead, dev } = view.draft, id = `s-${role}-account`, still = words => text(t, words, "control", t.secondary).max_w(240).truncate();
   // Antigravity signs in through the system keychain, not a config folder: one account, nothing to choose.
-  if (engine === "agy") return still(defaults.accountLabel || "Signed-in account").id(id + "-field").tooltip("Antigravity keeps its sign-in in the system keychain. Devs use the account agy is signed in with.");
+  if (engine === "agy") return still(defaults.accountLabel || "Signed-in account").id(id + "-field").tooltip("Antigravity keeps its sign-in in the system keychain. Director uses the account agy is signed in with.");
   if (role === "dev" && engine === lead.engine && !dev.multi_account?.enabled) {
     const folder = defaults.accountDir || view.leadAccountDir(lead);
     const match = view.accounts?.[engine]?.find(a => !folder || folder === "default" ? a.default : a.dir === tilde(folder));
@@ -365,7 +383,7 @@ function restartStrip(view, t, drift) {
       setShared("director.restart", { space: (props() || {}).space, folder: view.folder(), at: Date.now() });
       cx.timer.after(RESTART_MS, cx => cx.notify());
       cx.notify();
-    }, "secondary", null, { tip: "Resumes its conversation when the engine and the account stay the same." })));
+    }, "secondary", null, { tip: leadGaps(view.draft.lead.engine).includes(NEW_TALK) ? `${NEW_TALK}. The handoff keeps the state of the work.` : "Resumes its conversation when the engine and the account stay the same." })));
 }
 const warningsOf = (view, forLead) => {
   const batch = live.get(view.spaceId)?.batch;
@@ -426,7 +444,7 @@ function engineRows(view, t, cx, role, R, engine, change) {
   const lost = acp ? [R.model && !picker.rows.has(R.model) && R.model, R.effort && !picker.levels.includes(R.effort) && R.effort].filter(Boolean) : [];
   // Local lists take a moment: the menu says Loading, without a line that comes and goes. agy asks its server.
   if (offered) rows.push(field(view, t, id + "-model", "Model", acp || (engine === "agy" ? !catalog.loading && listed : catalog.loading || listed) ? "" : modelNote(engine, catalog, picker.selected), model,
-    lost.length && caution(t, `Not offered by this agent now: ${lost.join(", ")}. Devs use its default instead.`)));
+    lost.length && caution(t, `Not offered by this agent now: ${lost.join(", ")}. ${role === "dev" ? "Devs use" : "The lead uses"} its default instead.`)));
   if (levels) rows.push(field(view, t, id + "-effort", terms.effort, "", effort));
   if (acp && !offered && !levels) rows.push(line(0).py(12).child(note(t, acpAgents.get(engine)?.state === "sign_in" ? "Its models and efforts show here once you sign in and check again."
     : acpAgents.get(engine)?.options?.checked_at ? "This agent offers no choice of model or effort." : "Its models and efforts show here after the first check.")));
@@ -443,7 +461,8 @@ function modeRow(view, t, role, R, engine, label, model, row, change) {
   const options = modes.map(m => ({ value: m.value, label: BASIC_MODES[m.value], tip: m.label }));
   const review = engineReview(engine), reviewed = role === "dev" && leadEngine(engine) && !model?.auto_unavailable && row?.installed && row.auto_flags?.length;
   if (reviewed) options.push({ value: "auto", label: review.label, tip: `${engine} ${row.auto_flags.join(" ")}` });
-  const now = modes.find(m => m.value === R.mode), words = (now ? now.tip : review.tip).replace(/^(--[\w-]+): (\w)(.*)$/, (_, flag, first, rest) => `${first.toUpperCase()}${rest} (${flag}).`);
+  const now = modes.find(m => m.value === R.mode), words = (now ? now.tip : review.tip).replace(/^(--[\w-]+): (\w)(.*)$/, (_, flag, first, rest) => `${first.toUpperCase()}${rest} (${flag}).`)
+    .replace("The dev waits for the lead each time", role === "lead" ? "The lead waits for you each time" : "$&");
   const missing = role === "dev" && R.mode === "auto" && !reviewed
     && (model?.auto_unavailable ? "Engine review unavailable for this model." : `Engine review unavailable. ${row?.auto_error || "Choose another mode before launching."}`);
   return field(view, t, id, label, R.mode === "yolo" || missing ? "" : words,
@@ -457,12 +476,46 @@ function engineEdit(view, engine) {
   kept.set(lead.engine, { model: lead.model, account: lead.account, effort: lead.effort });
   return { engine, model: "", account: "", effort: "", ...kept.get(engine) };
 }
+// The two that everybody can use stay side by side. With another agent on this computer it is a menu.
+function leadChoice(view, t, lead, pick) {
+  const here = !leadRow("claude") ? [] : (view.engines || []).filter(row => !leadEngine(row.key) && (row.installed || row.key === lead.engine));
+  const options = LEAD_ENGINES.map(key => ({ value: key, label: view.engineName(key) }));
+  if (!here.length && leadEngine(lead.engine)) return segmented(t, view, "s-lead-engine", { label: "Agent", value: lead.engine, options, onChange: pick });
+  const keys = [...here.map(row => row.key), ...leadEngine(lead.engine) || here.some(row => row.key === lead.engine) ? [] : [lead.engine]];
+  const item = (key, more) => ({ id: key, label: view.engineName(key), icon: t => agentIcon(view, t, { key, name: view.engineName(key) }, 16), ...more });
+  const tested = keys.filter(key => leadRow(key)?.tested), untested = keys.filter(key => leadRow(key)?.tested === false), cannot = keys.filter(key => !leadRow(key));
+  const part = (heading, list) => list.length ? ["-", { heading }, ...list] : [];
+  return select(t, view, "s-lead-engine", { label: "Agent", value: lead.engine, width: 240, anchor: "right", search: false, onPick: (item, cx) => pick(item.id, cx), items: [
+    ...[...LEAD_ENGINES, ...tested].map(key => item(key)), ...part("Not tested yet", untested.map(key => item(key))),
+    ...part("Cannot lead: basic support only", cannot.map(key => item(key, { disabled: true, tip: leadNeeds(view, key, lead) })))] });
+}
+// Under the choice: what is missing with the agent just picked, said once, or what the present lead still needs.
+function leadNotes(view, t, lead, use) {
+  const key = view.leadPick || lead.engine, name = view.engineName(key), needs = leadNeeds(view, key, lead), picked = Boolean(view.leadPick);
+  if (!needs && !picked) return null;
+  const drop = cx => { view.leadPick = null; cx.notify(); }, state = acpAgents.get(key)?.state;
+  const more = { [UNTRIED]: " Try it on small work first.", [NEW_TALK]: " The handoff keeps the state of the work." };
+  const act = (id, label, run, variant) => smallButton(t, view, "s-lead-" + id, label, (_, cx) => run(cx), variant);
+  return v_flex().id("s-lead-notes").w_full().gap(8).py(12).role("status")
+    .child(needs ? caution(t, needs) : v_flex().gap(4).children(leadGaps(key).map(words => note(t, `${words}.${more[words] || ""}`, words === UNTRIED ? t.text : t.secondary))))
+    .child(line(8).children([
+      needs && leadRow(key)?.wait === "event" && lead.watch === false && !["missing", "sign_in"].includes(state) && act("wake", "Turn on Wake on events", cx => saveLeadField(view, cx, "s-lead-engine", { watch: true }), "secondary"),
+      needs && ["missing", "sign_in"].includes(state) && act("agent", `Open ${name}`, cx => { view.leadPick = null; openSection(view, cx, "agents", key); }, "secondary"),
+      !needs && act("use", `Use ${name}`, use, "secondary"),
+      picked && act("keep", `Keep ${view.engineName(lead.engine)}`, drop, "ghost")].filter(Boolean)));
+}
 function techLead(view, t, cx) {
   const { lead } = view.draft, change = (cx, id, edit) => saveLeadField(view, cx, id, edit);
   const { rows, catalog, defaults } = engineRows(view, t, cx, "lead", lead, lead.engine, change);
-  const engine = field(view, t, "s-lead-engine", "Agent", "The only agent you talk to.", segmented(t, view, "s-lead-engine", { label: "Agent", value: lead.engine,
-    options: LEAD_ENGINES.map(key => ({ value: key, label: view.engineName(key) })), onChange: (key, cx) => change(cx, "s-lead-engine", engineEdit(view, key)) }));
-  return { about: "It splits the work, briefs the devs and reviews what they do.", parts: [group(t, null, [engine, ...rows]), ...warningsOf(view, true).map(words => caution(t, words))],
+  const use = (key, cx) => { view.leadPick = null; if (key !== lead.engine) change(cx, "s-lead-engine", engineEdit(view, key)); };
+  // An agent used since this dialog opened has said what it lacks.
+  const pick = (key, cx) => {
+    if (key === lead.engine || view.leadChoices?.has(key) || (!leadNeeds(view, key, lead) && !leadGaps(key).length)) return use(key, cx);
+    view.leadPick = key;
+    cx.notify();
+  };
+  const engine = field(view, t, "s-lead-engine", "Agent", "The only agent you talk to.", leadChoice(view, t, lead, pick));
+  return { about: "It splits the work, briefs the devs and reviews what they do.", parts: [group(t, null, [engine, leadNotes(view, t, lead, cx => use(view.leadPick, cx)), ...rows]), ...warningsOf(view, true).map(words => caution(t, words))],
     foot: restartStrip(view, t, leadDrift(view, lead, { catalog, defaults })) };
 }
 
@@ -487,7 +540,8 @@ function automation(view, t) {
   const { lead } = view.draft, watch = lead.watch !== false;
   return { parts: [group(t, null, [
     field(view, t, "s-lead-watch", "Wake on events", "When idle, the lead checks dev updates and ready tickets, even if this tab is hidden. Each wake uses your plan.",
-      toggle(t, "s-lead-watch", "Wake on events", watch, (on, cx) => saveLeadField(view, cx, "s-lead-watch", { watch: on }), false, true)),
+      toggle(t, "s-lead-watch", "Wake on events", watch, (on, cx) => saveLeadField(view, cx, "s-lead-watch", { watch: on }), false, true),
+      !watch && leadRow(lead.engine)?.wait === "event" && caution(t, leadNeeds(view, lead.engine, lead))),
     field(view, t, "s-lead-ci", "Follow GitHub CI", watch ? "Uses your signed-in gh to check pushed commits every 2 min, for up to 24 h. A failure wakes the lead." : "Turn on Wake on events first.",
       toggle(t, "s-lead-ci", "Follow GitHub CI", watch && lead.follow_ci === true, (on, cx) => saveLeadField(view, cx, "s-lead-ci", { follow_ci: on }), !watch, true)),
   ])] };

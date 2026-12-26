@@ -646,5 +646,5 @@ export function renderHead(view, t, cx) {
       name: engine && paneEngine(view, engine, status?.engine_name), state: ICONS[state] ?? state, pct: progress?.pct, open: () => pickDev(view, dev.address) };
   });
   return v_flex().size_full().bg(t.panel).text_color(t.text).font_family(t.type.ui).child(header)
-    .child(renderBrief(t, view, brief, team, data.message, navigate, dateTime));
+    .child(renderBrief(t, view, brief, team, data.message, navigate, dateTime, engine => paneEngine(view, engine)));
 }

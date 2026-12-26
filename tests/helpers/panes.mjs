@@ -3,6 +3,7 @@
 import { directorHost, moduleSource, viewScope } from "../director-host.js";
 import { palette } from "../../mods/director/director.js";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { createHash } from "node:crypto";
 import * as terms from "../../mods/director/terms.js";
@@ -205,8 +206,8 @@ export function host() {
   });
   const tickets = load("tickets", "{ TicketsPart, leftTicketTexts, listTickets, message, readBoard, saveArgs, ticketCommand, ticketQueue }", { TextareaState: imports.InputState, viewHeader: (...args) => h.page.viewHeader(...args) });
   Object.assign(imports, load("layout", "{ layoutAction, registerBar }"));
-  const renderBrief = load("brief", "renderBrief", tickets);
-  const notes = load("notes", "{ NotesPart, leftNotes, notesDialog }", { ...tickets, ...git });
+  const { leadEngine, ...notes } = load("notes", "{ NotesPart, leadEngine, leftNotes, notesDialog }", { ...tickets, ...git });
+  const renderBrief = load("brief", "renderBrief", { ...tickets, leadEngine });
   const FilesPart = load("files", "FilesPart", { ...tickets, ...git, ...notes });
   const canvas = load("canvas", "{ FlowCanvas, canvasParts, nodeIcon, runIcon, runName }", { ...flow, View: class {}, PathBuilder: { stroke: element }, window: { paint_path: () => element() } });
   const workflows = load("workflows", "{ WorkflowsPart, wakeBridge }", { ...flow, ...canvas, ...tickets });
@@ -214,7 +215,7 @@ export function host() {
   // The update state lives on globalThis so that it outlives a module reload. Tests can reach it here.
   h.updatesStore = {};
   h.delivered = new Map(); // what the lead has already been told, kept the same way
-  const { Director, FEED_ARGV, ...app } = vm.runInNewContext(source + "\n({ Director, FEED_ARGV, commands, globalKeys, SHORTCUTS, barNotices, barStep, leadRoles, viewHeader, pageFrame, headState })",
+  const { Director, FEED_ARGV, ...app } = vm.runInNewContext(source + "\n({ Director, FEED_ARGV, commands, globalKeys, SHORTCUTS, barNotices, barStep, leadRoles, viewHeader, pageFrame, headState, readLeads })",
     { ...imports, ...tickets, ...workflows, ...git, ...notes, FilesPart, renderBrief, [Symbol.for("director.updates")]: h.updatesStore, [Symbol.for("director.delivered")]: h.delivered, [Symbol.for("director.bars")]: h.bars = new Map() });
   h.feedArgv = FEED_ARGV;
   h.heads = app.headState; // what the headers tell the bar
@@ -226,6 +227,12 @@ export function host() {
     return (item.items ? item.items[0] : item).run(h.cx);
   };
   h.commands = view => app.commands(view);
+  // lead/engines.json as installed, and who leads where. main.js calls it when it reads the settings.
+  h.readLeads = (leads = {}) => {
+    files["/app/mods/director/lead/engines.json"] = readFileSync(new URL("../../mods/director/lead/engines.json", import.meta.url), "utf8");
+    files["/app/data/director/leads.json"] = JSON.stringify(leads);
+    return app.readLeads();
+  };
   h.globalKeys = app.globalKeys;
   h.barStep = app.barStep;
   h.shortcuts = app.SHORTCUTS;

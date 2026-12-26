@@ -50,7 +50,7 @@ The lead is the agent you talk to. The devs are the agents it gives work to.
 
 ### Automation
 
-**Wake on events** tells the lead when a dev finishes or a ticket changes, so the work goes on without a message from you. Each wake uses your plan. If you turn it off, the lead waits for you to write.
+**Wake on events** tells the lead when a dev finishes or a ticket changes, so the work goes on without a message from you. Each wake uses your plan. If you turn it off, the lead waits for you to write. Every lead except Claude Code and Codex needs it: see [The lead](choosing-agents.md#the-lead).
 
 ### Appearance
 
@@ -76,7 +76,7 @@ What changed in each version, with links to GitHub and **Report a problem**. To 
 
 ## What the lead remembers
 
-The lead can lose its conversation, or you can swap Claude Code and Codex. So it keeps what matters in files, in the `.director/` folder of your project:
+The lead can lose its conversation, or you can change the agent that leads. So it keeps what matters in files, in the `.director/` folder of your project:
 
 | File | What it holds |
 | --- | --- |

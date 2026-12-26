@@ -118,6 +118,18 @@ test("Brief defaults to Terminal, remembers the project, and only resizes/refocu
   assert.deepEqual(h.keys, []);
 });
 
+test("Brief names the lead, and sends to the terminal for a conversation it cannot read", async () => {
+  const { h, view, render, select } = await briefHost();
+  await select("lead-brief");
+  const files = { turns: [{ role: "assistant", text: "Checking" }], handoff: { text: "Review next" } };
+  Object.assign(view.live.brief, { synced: h.now, transcriptEngine: "claude", files });
+  assert.ok(render().some(words => words.startsWith("Claude Code")));
+  Object.assign(view.live.brief, { engine: "acp:opencode", transcriptEngine: undefined, files: { ...files, turns: [] } });
+  assert.ok(render().includes("Open the terminal to read the conversation."));
+  view.live.brief.engine = "codex";
+  assert.ok(!render().includes("Open the terminal to read the conversation."), "Codex is only late");
+});
+
 test("Brief attributes evidence and opens the linked decision without assuming a merge or sending", async () => {
   const { h, view, render, select } = await briefHost();
   await select("lead-brief");

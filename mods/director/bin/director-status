@@ -2154,10 +2154,22 @@ def added_agents() -> dict[str, dict]:
     return {a["id"]: a for a in agents if isinstance(a, dict) and isinstance(a.get("id"), str)} if isinstance(agents, list) else {}
 
 
+def lead_engine(addr: str, info: dict) -> str | None:
+    """An added agent that leads has no engine label, and its pane only says director-acp: its registration has the id."""
+    entry = _dict(_read_json(_herdr_data() / "leads.json").get(addr))
+    engine = entry.get("engine")
+    if (entry.get("ended_at") or not isinstance(engine, str) or not engine.startswith("acp:")
+            or (_int(entry.get("started_at")) or 0) < (_int(info.get("created_ms")) or 0)):
+        return None
+    return engine
+
+
 def acp_status(addr: str, info: dict, engine: str) -> dict:
     """What director-acp says of the session it runs in this terminal. The agent decides what it reports."""
     st = {**empty_status(), "engine": engine, "engine_name": basic_names().get(engine, engine)}
-    argv = info.get("argv") if isinstance(info.get("argv"), list) else []
+    # A dev's terminal runs director-acp itself. A lead's runs a shell, with director-acp in front.
+    argv = next((a for a in (info.get("argv"), _dict(info.get("foreground")).get("argv"))
+                 if isinstance(a, list) and any(Path(str(x)).name == "director-acp" for x in a)), [])
     st["mode"] = _flag_value(argv, "--mode") or None
     live = _read_json(_herdr_data() / "acp/live" / f"{addr}.json") if "/" not in addr else {}
     if live.get("engine") != engine:  # an address can serve another terminal later
@@ -2188,6 +2200,8 @@ def status_of(addr: str, info: dict | None, cache: Cache) -> dict:
     before, inspected = len(_late), False
     try:
         engine = detect_engine(info, [])
+        if engine == "director-acp":
+            engine = lead_engine(addr, info) or engine
         if engine in (None, "claude", "codex", "agy", "antigravity"):
             inspected = True
             procs = whole_args(process_tree(info.get("pid") or _dict(info.get("foreground")).get("pid")), info)

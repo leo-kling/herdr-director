@@ -8,8 +8,8 @@ You have one or two coding agents installed and wonder which can do what. One of
 | --- | --- | --- |
 | **Claude Code** | Yes | Yes |
 | **Codex** | Yes | Yes |
-| **Antigravity** | No | Yes |
-| Agents you add | No | Yes |
+| **Antigravity** | Yes, not tested yet | Yes |
+| Agents you add | Yes, not tested yet | Yes |
 | Other agents that Herdr knows | No | Yes, with limits |
 
 You choose the model and effort of Claude Code, Codex and Antigravity, and Director shows how much of their plan is used. An agent you add offers its own models, or none, and its usage is not shown. Only Claude Code and Codex can use several accounts.
@@ -18,19 +18,37 @@ By default, Claude Code leads. Codex is the first choice for devs, and Claude Co
 
 One agent is enough: use the same one for the lead and the devs.
 
-The last line of the table is **Basic support**. Director starts these agents and follows their activity, no more. Some versions never tell Herdr what they are doing. Those cannot take a ticket. If the same agent exists in the list of agents to add, prefer that one.
+The last line of the table is **Basic support**. Director starts these agents and follows their activity, no more. They cannot lead, because they tell Director too little about their work. Some versions never tell Herdr what they are doing. Those cannot take a ticket. If the same agent exists in the list of agents to add, prefer that one.
 
 Gemini CLI is not listed, because Antigravity replaces it.
 
 ## Choose the agents
 
-- **The lead:** **Settings → Tech lead**. Choose the agent, the model, the effort and the permissions. A running lead keeps its old settings until you choose **Restart lead** in the project menu.
+- **The lead:** **Settings → Tech lead**. Choose the agent, the model, the effort and the permissions. Beside Claude Code and Codex, the list shows the agents that are on this computer. A running lead keeps its old settings until you choose **Restart lead** in the project menu.
 - **The devs:** **Settings → Agents**. Open an agent, turn on **Allowed**, and set its model and effort. **Use by default** makes it the first choice.
 - **To exchange them:** **Swap lead and devs**, in the project menu. It works when the dev's agent can lead, and not while the devs use **Engine review**.
 
 Changes for devs apply to the next dev. Running devs keep their settings.
 
 Effort is how long the model thinks before it acts. Codex calls it **Reasoning**. More effort is slower and uses more of your plan.
+
+## The lead
+
+The lead plans, gives out the work, checks it and merges it.
+
+**Claude Code and Codex are tested as leads. The others are not.** Settings lists them under **Not tested yet**. The way they wait for a dev was tried with stand-in agents, not with the real ones. Before you use one, Settings says what will be different:
+
+| | Claude Code, Codex | Antigravity | Agents you add |
+| --- | --- | --- | --- |
+| After a restart | Same conversation | New conversation | Same conversation, if the agent can reopen it |
+| Messages in **Brief** | Shown | Not shown | Not shown |
+| Usage | Shown | Shown | Not shown |
+
+A new conversation does not lose the work: the lead starts again from its handoff, the note that says where things stand.
+
+These leads also need **Wake on events**, in **Settings → Automation**, because Director wakes them when a dev finishes. If it is off, Settings offers to turn it on.
+
+Start with a small task, and read what it merges. To go back, choose Claude Code or Codex again, then **Restart lead**. Your tickets stay.
 
 ## Permissions
 

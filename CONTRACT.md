@@ -20,9 +20,10 @@ Use `DIRECTOR_` with `CLAUDE`, `CODEX`, `AGY`, `BIN`, `DEBUG`, `USER_STATUSLINE`
 ## Roles and engines
 
 - **Lead**: the one session the user talks to. It splits the work, briefs devs, answers their questions, reviews,
-  integrates, and only asks the user what belongs to the user. Engine: `claude` or `codex`.
+  integrates, and only asks the user what belongs to the user. Engine: one that has a row in
+  [`lead/engines.json`](#who-can-lead).
 - **Devs** run in individual worktrees. The lead can choose any installed engine allowed for this project.
-  Claude Code (`claude`), OpenAI Codex CLI (`codex`) and Google's Antigravity CLI (`agy`, devs only) have `full`
+  Claude Code (`claude`), OpenAI Codex CLI (`codex`) and Google's Antigravity CLI (`agy`) have `full`
   support. Other engines have `basic` support for launch, brief, wait, reply, stop, status and labels. Gemini CLI
   (Herdr key `gemini`) is superseded by Antigravity: Director hides it (no engine row, no Settings entry, a saved
   `dev.engine` / `dev.engines` naming it is ignored) unless `config.json`'s `engines` has a `gemini` entry, even `{}`.
@@ -83,7 +84,7 @@ clears its screen on every resize, so only its first draw lands at the bottom, u
 then a stdout-only PTY filter pads its short redraws down. It depends on Codex's current redraw sequences (checked
 with Codex 0.178), hence off by default.
 
-- `roles` sets the defaults until Settings saves them. The lead must use `claude` or `codex` (never `agy`).
+- `roles` sets the defaults until Settings saves them. The lead must use an engine that [can lead](#who-can-lead).
   The dev can use any known key.
 - `engines.<key>` adds a basic dev engine or overrides a display name or basic engine command.
   Supply a command for a new key. Within config, basic engines use `projects[<root>].<key>`, then the longest
@@ -358,7 +359,8 @@ with a warning: a ticket from a clone never brings a role along.
 
 Besides Claude Code, Codex and Antigravity in their own terminals, a dev can run on any agent that speaks the
 [Agent Client Protocol](https://agentclientprotocol.com). To the lead, the Board, Team and `director-dev` it is a dev like any other:
-a Herdr terminal with the same labels, states, exit codes, notes, pauses, slots and logs. The lead stays on `claude` or `codex`.
+a Herdr terminal with the same labels, states, exit codes, notes, pauses, slots and logs. It can
+also lead: see [who can lead](#who-can-lead).
 
 **Nothing about an agent is written in Director.** Names, versions and launch commands come from the public ACP registry. Models,
 efforts, modes and sign-in come from the agent. A new agent, a new version, a new launch command or a new model therefore
@@ -1359,13 +1361,32 @@ without the option and a wrapper that cannot see the file both end that way. No 
 Leads started by earlier versions, with the whole text in `--append-system-prompt`, are still recognized, and the wrapper check
 accepts both options.
 
+## Who can lead
+
+`mods/director/lead/engines.json` has one row per engine that can lead. `common.js` (`readLeads`, `leadRow`) and `director-dev` read it.
+An engine without a row cannot lead. `acp:*` stands for every added ACP agent, and a row `acp:<id>` replaces it for that agent.
+
+| Field | What it says |
+|---|---|
+| `apps` | the names that the agent's pane reports |
+| `prompt` | the file of `lead/` that starts it |
+| `wait` | how it waits for a dev: `background` (a background task), `shell` (a command that goes on after its turn) or `event` (it ends its turn and Director wakes it) |
+| `resume` | `true` when a restart can reopen its conversation. For an ACP agent, `options.load` must not be `false` either |
+| `tested` | `true` once a person has seen it lead. Settings shows the others under **Not tested yet** |
+
+- A lead whose `wait` is `event` needs **Wake on events** (`lead.watch`). Settings and **Swap** say so and refuse the choice until it is on. Only
+  the user turns it on.
+- The pane of an ACP lead only says `director-acp`. The `engine` of its entry in `leads.json` has the id: `engineIn` and `director-status` read it.
+- `leadNeeds(view, key, lead)` in `settings.js` gives the sentence that says why an engine cannot lead now, or `null`. `leadGaps(key)` lists what
+  works with Claude Code and Codex and not with it. Settings and **Swap** show the same words.
+
 ## Lead playbook and `director-dev lead-sync [--ack] [--json]`
 
 `mods/director/lead/LEAD.md` is what a lead reads at the start of each session, at most 28,000 bytes. The other `.md` files beside
 it, except `*-lead-prompt.md`, are its chapters: `AWAY`, `BRANCHES`, `CI`, `DEVS`, `INVESTIGATIONS`, `ISSUES`, `TEAM` and
 `WORKFLOWS`. `LEAD.md` names each one and says when to read it. They are installed with the mod and in `data/director/lead`.
 The `director` skill holds only `LEAD.md`, and `director-issues` also has `ISSUES.md`: a lead finds the chapters in the folder
-that `lead-sync` prints. Codex and Claude leads use the same files.
+that `lead-sync` prints. Every lead uses the same files, whatever its engine.
 
 `$HERDR_APP_HOME/data/director/leads.json` maps local terminal addresses to lead sessions. Writers lock
 the data directory and replace the file atomically with mode 0600. A typical entry looks like this.
@@ -1415,7 +1436,7 @@ the data directory and replace the file atomically with mode 0600. A typical ent
 
 Use the same main checkout as `director-ticket`. Outside Git use the current folder.
 `director-dev context [--engine KEY] [--json]` only reads local files, and asks mise for the project's tasks. The engine is the explicit
-key, the active terminal's registered lead, the project's lead, `roles.lead`, then `claude`.
+key (`claude`, `codex`, `agy` or `acp:<id>`), the active terminal's registered lead, the project's lead, `roles.lead`, then `claude`.
 This selection also stamps `state`. It doesn't change which engines can launch.
 
 Text headings and JSON fields follow this order. Each file has an absolute `path`, `text` (up to

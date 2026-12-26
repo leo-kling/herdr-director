@@ -5,7 +5,8 @@ import { button, closePopover, keyRouter, line, modeIcon, openCommands, openPopo
 import { boardPages, buttonSize } from "./director.js";
 import { ticketProgress } from "./ticket-model.js";
 import { awayDialog, newTicketDialog } from "./dialogs.js";
-import { awayActive, base, decisionCount, decisionLevel, integrationOf, leadEngine, openCount, projectTag, projectTags, tilde, updates } from "./common.js";
+import { leadGaps, leadNeeds } from "./settings.js";
+import { awayActive, base, decisionCount, decisionLevel, integrationOf, openCount, projectTag, projectTags, tilde, updates } from "./common.js";
 
 // A page is one line here, its name in boardPages (director.js) and its content in renderPage() (main.js). A page that is
 // not in boardPages does not exist yet, and is listed nowhere.
@@ -68,7 +69,7 @@ function leadCommands(view) {
   const show = brief => cx => { view.selectLead(brief); view.goTo("overview", cx); };
   const roles = leadRoles(view), dev = roles?.dev, away = awayState(view);
   const swap = !roles ? "Settings are not loaded yet" : dev.mode === "auto" ? "Engine review is for devs only"
-    : leadEngine(dev.engine) ? null : "Only Claude Code or Codex can lead";
+    : leadNeeds(view, dev.engine, roles.lead);
   const section = "Lead";
   return [
     { id: "lead-brief", label: "Show the brief", icon: "note", section, run: show(true) },
@@ -82,7 +83,9 @@ function leadCommands(view) {
       cx.notify();
     } },
     { id: "swap", label: "Swap lead and devs", icon: "merge", section, disabled: Boolean(swap), tip: swap, keywords: "roles engine",
-      items: [{ id: "swap-now", label: "Swap and restart the lead", hint: roles && `${view.engineName(dev.engine)} leads`, run: cx => view.swapRoles(cx) }] },
+      items: [{ id: "swap-now", label: "Swap and restart the lead", hint: roles && `${view.engineName(dev.engine)} leads`, run: cx => view.swapRoles(cx) },
+        // What Settings says before the same choice. Nothing to run.
+        ...roles ? leadGaps(dev.engine).map((label, i) => ({ id: "swap-gap-" + i, label, tip: label, disabled: true })) : []] },
   ];
 }
 export const AUTONOMY = "director-autonomy";
