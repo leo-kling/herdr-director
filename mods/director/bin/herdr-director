@@ -10,11 +10,13 @@ import runpy
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # never write in a package's folder
 HERDR = (0, 1, 21)
-HERDR_LINE = "curl -fsSL https://releases.herdr.dev/app/install.sh | sh"
+HERDR_INSTALLER = "https://releases.herdr.dev/app/install.sh"  # Herdr's own. get.sh has it too
+NO_HERDR = "Herdr is missing. Run: herdr-director setup"
 GUIDE = "https://leok.dev/director/docs/getting-started/"
 WARNING = f"""By default, the agents that Director starts run commands without asking you, and without a sandbox.
 To be asked first: {GUIDE}#to-be-asked-first"""
@@ -70,6 +72,32 @@ def dotted(version: tuple) -> str:
     return ".".join(map(str, version))
 
 
+def said(*command: str) -> str:
+    """The first line a command says, on either side."""
+    try:
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return next(iter((done.stdout + done.stderr).strip().splitlines()), "")
+
+
+def no_herdr() -> str:
+    """Why Herdr cannot be installed here, or NO_HERDR when it can. get.sh refuses the same, in the same words."""
+    mac, machine = said("uname", "-s") == "Darwin", said("uname", "-m")
+    folders = (Path.home() / "Applications", Path(os.environ.get("DIRECTOR_TEST_APPLICATIONS") or "/Applications"))
+    if mac and any((folder / "Herdr.app").exists() for folder in folders):
+        return "Herdr is on this Mac but was never opened: open it once, then run herdr-director setup."
+    # Rosetta says x86_64 on a Mac with an Apple chip.
+    if mac and machine == "x86_64" and said("sysctl", "-n", "hw.optional.arm64") != "1":
+        return "Herdr needs a Mac with an Apple chip, and this one has an Intel processor."
+    if machine not in ("x86_64", "amd64", "arm64", "aarch64"):
+        return f"Herdr has no version for this processor ({machine})."
+    for tool in ("curl", "tar"):
+        if not find(tool):
+            return f"Herdr is missing, and its installer needs {tool}. Install {tool} with your package manager, then run herdr-director setup."
+    return NO_HERDR
+
+
 def needs() -> list[tuple[bool, str]]:
     """What Director needs: (there, one line)."""
     lines = [(sys.version_info >= (3, 9), f"Python {dotted(sys.version_info[:3])}" + (
@@ -77,14 +105,14 @@ def needs() -> list[tuple[bool, str]]:
     git = version_of("git")
     lines.append((git >= (2, 31), f"Git {dotted(git)}" + ("" if git >= (2, 31) else " is too old. Director needs 2.31 or later.") if git
                   else "Git is missing. " + ("Run: xcode-select --install" if sys.platform == "darwin" else "Install it with your package manager.")))
-    herdr = version_of("herdr-app")
-    lines.append((herdr >= HERDR, f"Herdr {dotted(herdr)}" + ("" if herdr >= HERDR else f" is too old. Update it to {dotted(HERDR)} or later.") if herdr
-                  else "Herdr is installed but does not start here. Run herdr-app to see why." if find("herdr-app")
-                  else f"Herdr is missing. Run: {HERDR_LINE}"))
+    program, herdr = find("herdr-app"), version_of("herdr-app")
+    lines.append((herdr >= HERDR, f"Herdr {dotted(herdr)}" + ("" if herdr >= HERDR else f" is too old: Director needs {dotted(HERDR)} or later. Update Herdr.") if herdr
+                  else f"Herdr is installed but does not start here: {said(program, '--version')}. Herdr needs a desktop: install what this line names." if program
+                  else no_herdr()))
     if herdr:
         core = version_of("hc")
         lines.append((bool(core), f"Herdr's terminals (hc {dotted(core)})" if core
-                      else "hc, a part of Herdr, is missing. Open Herdr once: it installs it."))
+                      else "Herdr is not finished: open it once. It installs hc, its last part."))
     return lines
 
 
@@ -130,7 +158,7 @@ def can_open() -> bool:
 def open_herdr() -> None:
     program = find("herdr-app")
     if not program:
-        raise Stop(f"Herdr is missing. Run: {HERDR_LINE}")
+        raise Stop(NO_HERDR)
     if not can_open():
         raise Stop("There is no desktop here to open Herdr on.")
     bundle = next((str(p) for p in Path(program).resolve().parents if p.suffix == ".app"), None)
@@ -140,15 +168,38 @@ def open_herdr() -> None:
                      start_new_session=True, env={**os.environ, "PATH": PATH})
 
 
-def setup(args) -> None:
-    folder, saved = source(), manifest()
+def install_herdr() -> None:
+    print("Installing Herdr...", flush=True)
+    with tempfile.TemporaryDirectory() as private:  # a whole file, never a pipe: a download cut in the middle runs nothing
+        file, env = Path(private) / "herdr.sh", {**os.environ, "PATH": PATH}
+        if subprocess.run(["curl", "-fsSL", HERDR_INSTALLER, "-o", str(file)], stdin=subprocess.DEVNULL, env=env).returncode:
+            raise Stop("Herdr's installer did not download, so Director is not installed. Check your connection, then run the same line again.")
+        if subprocess.run(["sh", str(file)], stdin=subprocess.DEVNULL, env=env).returncode:
+            raise Stop("Herdr is not installed, so Director is not either: the lines above say why. Then run the same line again.")
+    if not find("herdr-app"):
+        raise Stop("Herdr's installer has ended, but Herdr is not there, so Director is not installed. Install Herdr from https://herdr.dev, then run the same line again.")
     missing = [line for there, line in needs() if not there]
     if missing:
-        raise Stop("Nothing was changed. First:\n" + "\n".join(f"  {line}" for line in missing))
+        raise Stop("\n".join([*missing, "Herdr is installed, but not Director yet. After that, run the same line again."]))
+
+
+def setup(args) -> None:
+    if os.geteuid() == 0 and os.environ.get("SUDO_USER"):
+        raise Stop("Run herdr-director setup without sudo: Director is installed for you, not for the whole computer. Nothing was changed.")
+    folder, saved = source(), manifest()
+    missing = [line for there, line in needs() if not there]
+    if [line for line in missing if line != NO_HERDR]:
+        raise Stop("\n".join([*(line for line in missing if line != NO_HERDR), "Nothing was changed."]))
     version = (folder / "VERSION").read_text().strip()
     if not args.asked:
-        print(f"Director {version} will be added to Herdr, from {folder}.\n\n{WARNING}\n")
-        agree("Add Director to Herdr?", args.yes)
+        print(f"""This will:
+  - install Herdr, the app where your agents run, with its own installer, from {HERDR_INSTALLER}
+  - add Director {version} to Herdr, from {folder}
+""" if missing else f"Director {version} will be added to Herdr, from {folder}.\n")
+        print(WARNING + "\n", flush=True)
+        agree("Install Herdr and add Director to it?" if missing else "Add Director to Herdr?", args.yes)
+    if missing:
+        install_herdr()
     flags = ["--link"] if saved.get("mode") == "link" and (folder / ".git").exists() else []
     if (saved.get("options") or {}).get("bin") is False:
         flags.append("--no-bin")
@@ -226,7 +277,7 @@ def doctor(args) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="herdr-director", description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("setup", help="add Director to Herdr")
+    p = sub.add_parser("setup", help="add Director to Herdr, and install Herdr if it is missing")
     p.add_argument("--yes", action="store_true", help="ask nothing")
     p.add_argument("--asked", action="store_true", help=argparse.SUPPRESS)
     sub.add_parser("update", help="install the new version")

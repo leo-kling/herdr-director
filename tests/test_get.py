@@ -2,6 +2,7 @@
 import json
 import os
 import pty
+import runpy
 import select
 import shutil
 import subprocess
@@ -80,6 +81,7 @@ def computer(tmp_path, published):
     script(tools / "sudo", 'echo "$@" >> "$HOME/sudo"')
     # Herdr's own installer, as it leaves things.
     script(tmp_path / "herdr-installer", f"""[ ! -e "$HOME/herdr-fails" ] || {{ echo 'herdr: download failed' >&2; exit 1; }}
+[ ! -e "$HOME/herdr-nothing" ] || exit 0
 mkdir -p "$HOME/.local/bin"
 cp "{tmp_path}/herdr-app" "$HOME/.local/bin/herdr-app"
 printf '#!/bin/sh\\necho hc 0.1.23\\n' > "$HOME/.local/bin/hc"
@@ -227,6 +229,14 @@ def test_the_same_line_goes_on_after_a_stop(computer):
     shutil.rmtree(c.app)
     done = c.get("y")
     assert done.returncode == 0 and "Downloading" not in done.said and c.manifest()["version"] == "1.0.1", done.said
+
+
+def test_an_installer_that_leaves_no_herdr_ends_it_before_director(computer):
+    c = computer
+    (c.home / "herdr-nothing").touch()
+    done = c.get("y")
+    assert done.returncode == 1 and "Herdr is not there" in done.said and "Downloading Director" not in done.said, done.said
+    assert not c.folder.exists()
 
 
 def old_clone(c, published):
@@ -494,8 +504,6 @@ def test_a_package_refuses_what_needs_a_clone(package, flag):
 def test_setup_asks_and_says_what_is_missing(computer, published):
     c = computer
     command = str(published / "mods/director/bin/herdr-director")
-    done = c.run(command, "setup", "--yes")
-    assert done.returncode == 1 and "Herdr is missing. Run: curl -fsSL https://releases.herdr.dev/app/install.sh | sh" in done.stderr
     c.give_herdr()
     before = tree(c.home)
     done = c.run(command, "setup")
@@ -504,6 +512,137 @@ def test_setup_asks_and_says_what_is_missing(computer, published):
     doctor = c.run(command, "doctor")
     assert doctor.returncode == 1 and "missing  Director is not installed" in doctor.stdout and "ok       Herdr 0.1.21" in doctor.stdout
     assert c.run(command, "uninstall", "--yes").stderr == "Director is not installed.\n"
+
+
+@pytest.fixture
+def alone(package):
+    """The same package on a computer that has no Herdr."""
+    shutil.rmtree(package.home / ".local")
+    return package
+
+
+def downloads(c):
+    path = c.home / "downloads"
+    return path.read_text().splitlines() if path.exists() else []
+
+
+def test_setup_from_a_package_installs_herdr_then_director_after_one_question(alone):
+    c = alone
+    done = c.talk(["herdr-director", "setup"], "y")
+    assert done.returncode == 0 and done.said.replace("Open Herdr now? [y/N]", "").count("[y/N]") == 1, done.said
+    before, after = done.said.split("Install Herdr and add Director to it? [y/N]")
+    assert "install Herdr" in before and "https://releases.herdr.dev/app/install.sh" in before and str(c.package) in before
+    assert WARNING in " ".join(before.split()) and "Installing Herdr" not in before
+    assert after.index("Installing Herdr") < after.index("Director 1.0.0 is installed")
+    assert c.manifest()["package"] == UPGRADE and not (c.home / "sudo").exists()
+    # A whole file in a private folder that is gone, not a pipe.
+    (line,) = downloads(c)
+    file = Path(line.split(" -o ")[1])
+    assert line.startswith("-fsSL https://releases.herdr.dev/app/install.sh -o /") and not file.parent.exists()
+    # Now Herdr is there: it is not installed again.
+    done = c.talk(["herdr-director", "setup"], "y")
+    assert done.returncode == 0 and "Add Director to Herdr? [y/N]" in done.said and "nstall Herdr" not in done.said and len(downloads(c)) == 1
+
+
+def test_setup_without_herdr_changes_nothing_without_a_yes(alone):
+    c = alone
+    for answer in ("n", ""):
+        done = c.talk(["herdr-director", "setup"], answer)
+        assert done.returncode == 1 and "Nothing was changed." in done.said and tree(c.home) == {}, done.said
+    done = c.run("herdr-director", "setup")
+    assert done.returncode == 1 and "no terminal" in done.stderr and "--yes" in done.stderr and tree(c.home) == {}
+    done = c.run("herdr-director", "setup", "--yes")
+    assert done.returncode == 0 and WARNING in " ".join(done.stdout.split()) and "install Herdr" in done.stdout, done.stdout + done.stderr
+    assert c.manifest()["version"] == "1.0.0" and not (c.home / "opened").exists()
+
+
+@pytest.mark.parametrize("fault, words", [
+    ("offline", "did not download"), ("herdr-fails", "the lines above say why"), ("herdr-nothing", "Herdr is not there")])
+def test_setup_goes_on_later_when_herdr_did_not_install(alone, fault, words):
+    c = alone
+    (c.home / fault).touch()
+    done = c.run("herdr-director", "setup", "--yes")
+    assert done.returncode == 1 and words in done.stderr and "run the same line again" in done.stderr, done.stdout + done.stderr
+    assert not c.app.exists() and "is installed" not in done.stdout and "Traceback" not in done.stderr
+    assert not Path(downloads(c)[0].split(" -o ")[1]).parent.exists()
+    (c.home / fault).unlink()
+    assert c.run("herdr-director", "setup", "--yes").returncode == 0 and c.manifest()["version"] == "1.0.0"
+
+
+def test_setup_stops_when_the_new_herdr_does_not_start(alone):
+    c = alone
+    script(c.tmp / "herdr-app", "echo 'herdr-app: cannot open libxcb.so.1' >&2; exit 127")
+    done = c.run("herdr-director", "setup", "--yes")
+    assert done.returncode == 1 and "does not start here: herdr-app: cannot open libxcb.so.1" in done.stderr
+    assert "Herdr is installed, but not Director yet" in done.stderr and not c.app.exists()
+    # The next time, nothing is installed over it.
+    assert "Nothing was changed." in c.run("herdr-director", "setup", "--yes").stderr and len(downloads(c)) == 1
+
+
+@pytest.mark.parametrize("env, words", [
+    (dict(SYSTEM="Darwin", MACHINE="x86_64"), "Herdr needs a Mac with an Apple chip, and this one has an Intel processor."),
+    (dict(MACHINE="riscv64"), "Herdr has no version for this processor (riscv64)."),
+])
+def test_setup_refuses_a_computer_that_herdr_does_not_support(alone, env, words):
+    for command in ("setup", "doctor"):
+        done = alone.run("herdr-director", command, *(["--yes"] if command == "setup" else []), **env)
+        assert done.returncode == 1 and words in done.stdout + done.stderr, done.stdout + done.stderr
+    assert tree(alone.home) == {}
+    assert words.split(",")[0].split(" (")[0] in (ROOT / "get.sh").read_text()  # the same words
+    done = alone.talk(["herdr-director", "setup"], "n", SYSTEM="Darwin", MACHINE="x86_64", APPLE_CHIP="1")
+    assert "Install Herdr and add Director to it?" in done.said
+
+
+def test_setup_does_not_install_a_second_herdr_on_a_mac(alone):
+    (alone.tmp / "Applications/Herdr.app").mkdir(parents=True)
+    done = alone.run("herdr-director", "setup", "--yes", SYSTEM="Darwin", MACHINE="arm64")
+    assert done.returncode == 1 and "Herdr is on this Mac but was never opened: open it once" in done.stderr and tree(alone.home) == {}
+
+
+def test_setup_leaves_a_herdr_that_is_old_or_not_finished(package):
+    c = package
+    before = tree(c.home)
+    done = c.run("herdr-director", "setup", "--yes", HERDR_VERSION="0.1.20")
+    assert done.returncode == 1 and "Herdr 0.1.20 is too old: Director needs 0.1.21 or later" in done.stderr and tree(c.home) == before
+    (c.home / ".local/bin/hc").unlink()
+    before = tree(c.home)
+    done = c.run("herdr-director", "setup", "--yes")
+    assert done.returncode == 1 and "Herdr is not finished: open it once" in done.stderr and "Nothing was changed." in done.stderr
+    assert tree(c.home) == before
+
+
+@pytest.mark.parametrize("tool, says, words", [
+    ("git", "echo git version 2.25.1", "Git 2.25.1 is too old"), ("git", "exit 1", "Git is missing"), ("curl", None, "its installer needs curl")])
+def test_setup_does_not_install_herdr_when_another_tool_is_missing(alone, tool, says, words):
+    c = alone
+    bare = c.tmp / "bare"
+    bare.mkdir()
+    for name in ("sh", "env", "tar", "python3", "git", "curl", "uname", "herdr-director"):
+        (bare / name).symlink_to(c.tools / name if (c.tools / name).exists() else shutil.which(name))
+    (bare / tool).unlink()
+    if says:
+        script(bare / tool, says)
+    done = c.run("herdr-director", "setup", "--yes", PATH=str(bare))
+    assert done.returncode == 1 and words in done.stderr and "Nothing was changed." in done.stderr, done.stdout + done.stderr
+    assert "herdr-director setup" not in done.stderr or tool == "curl"
+    assert tree(c.home) == {}
+
+
+def test_only_setup_installs_herdr(alone):
+    c = alone
+    for command in ("doctor", "open"):
+        done = c.run("herdr-director", command, DISPLAY=":0")
+        assert done.returncode == 1 and "Herdr is missing. Run: herdr-director setup\n" in done.stdout + done.stderr
+    assert c.run("herdr-director", "update").returncode == 1 and tree(c.home) == {}
+
+
+def test_setup_with_sudo_is_refused(monkeypatch, capsys):
+    command = runpy.run_path(str(ROOT / "mods/director/bin/herdr-director"), run_name="herdr_director")
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    monkeypatch.setenv("SUDO_USER", "you")
+    monkeypatch.setattr(sys, "argv", ["herdr-director", "setup", "--yes"])
+    monkeypatch.setitem(command["setup"].__globals__, "source", lambda: pytest.fail("it went on"))
+    assert command["main"]() == 1 and "without sudo" in capsys.readouterr().err
 
 
 def test_the_installed_command_updates_checks_and_removes_the_clone(computer):

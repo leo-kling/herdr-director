@@ -59,23 +59,22 @@ cd herdr-director
 
 ### With mise, Homebrew, apt or dnf
 
-If you already use one of these tools, it can install Director in place of the line above. You need Herdr first: `brew install --cask herdr-app` on a Mac, or
-[herdr.dev](https://herdr.dev) on Linux. Each tool only brings Director's files. **`herdr-director setup` then adds Director to Herdr**, and asks before it changes anything.
+If you already use one of these tools, it can install Director in place of the line above. It brings Director's files, then
+**`herdr-director setup` installs Herdr if you do not have it, adds Director to it, and asks first.** If you already have Herdr, from Homebrew for example, you keep it.
 
 **mise**, on macOS and Linux:
 
 ```bash
-mise use -g github:leo-kling/herdr-director
-herdr-director setup
+mise use -g github:leo-kling/herdr-director && mise exec github:leo-kling/herdr-director -- herdr-director setup
 ```
 
-If your terminal does not know `herdr-director`, [activate mise](https://mise.jdx.dev/getting-started.html#activate-mise), then open a new terminal.
+This line works even if mise is not activated in your terminal. To type `herdr-director` later, for an update for example,
+[activate mise](https://mise.jdx.dev/getting-started.html#activate-mise), then open a new terminal.
 
 **Homebrew**, on macOS and Linux:
 
 ```bash
-brew install leo-kling/tap/herdr-director
-herdr-director setup
+brew install leo-kling/tap/herdr-director && herdr-director setup
 ```
 
 **apt**, on Debian and Ubuntu:
@@ -90,8 +89,7 @@ The file is not signed. Its checksum is in `SHA256SUMS`, on [the page of the rel
 **dnf**, on Fedora:
 
 ```bash
-sudo dnf install https://github.com/leo-kling/herdr-director/releases/latest/download/herdr-director.noarch.rpm
-herdr-director setup
+sudo dnf install https://github.com/leo-kling/herdr-director/releases/latest/download/herdr-director.noarch.rpm && herdr-director setup
 ```
 
 This is a file of Director's last release, not a repository. So `dnf install herdr-director` does not find it, and `dnf upgrade` does not update it: you type the
@@ -110,7 +108,9 @@ same line again. The file is not signed. Its checksum is in `SHA256SUMS`, on [th
 | `Herdr is installed but does not start here` | Usually a Linux without a desktop, such as a server. Install the library it names, then paste the line again. |
 | `Herdr needs a Mac with an Apple chip` | Herdr has no version for Macs with an Intel processor. |
 | `Director does not run on Windows` | Director runs on macOS and Linux only. WSL may work: nobody has tested it. |
-| `There is no terminal to ask you in` | Paste the line in a terminal. In a script, end it with `sh -s -- --yes`: it then asks nothing. |
+| `There is no terminal to ask you in` | Paste the line in a terminal. In a script, end it with `sh -s -- --yes`: it then asks nothing. With a package, end it with `herdr-director setup --yes`. |
+| `Herdr's installer did not download` | Check your connection, then paste the line again. |
+| `Herdr is not installed` or `Herdr is not there` | Read the lines above it, from Herdr's installer. Then paste the line again, or install Herdr from [herdr.dev](https://herdr.dev) first. |
 | `… has changes of its own` | Files were changed in the `herdr-director` folder. Move it elsewhere, then paste the line again. |
 | `Nothing was changed. Missing:` | Install or update the tools it lists, then run `./install.sh` again. |
 | `these paths exist and were not installed by Director` | Look at the files it names. To move them to a backup folder and go on, run `./install.sh --backup` in the `herdr-director` folder. |

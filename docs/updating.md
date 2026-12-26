@@ -45,6 +45,7 @@ The command has two parts. The first one updates the package, and `herdr-directo
 | dnf | `sudo dnf install https://github.com/leo-kling/herdr-director/releases/latest/download/herdr-director.noarch.rpm && herdr-director setup` |
 
 - **After `mise upgrade` or `brew upgrade` for all your tools,** run `herdr-director setup` too. Until then, Herdr keeps the version it had.
+- **If your terminal does not know `herdr-director`** after an install with mise, [activate mise](https://mise.jdx.dev/getting-started.html#activate-mise), then open a new terminal.
 - **mise** leaves out a version that is less than a day old. `--minimum-release-age 0s` takes it now, for Director only.
 - **Homebrew** gets a new version about a day after its release at most. If it says that Director is already up to date, try again the next day.
 - **apt and dnf** install a file of the release, not a repository. `apt upgrade` and `dnf upgrade` never find a new version: the lines above do.

@@ -19,11 +19,9 @@ class HerdrDirector < Formula
 
   def caveats
     <<~EOS
-      Director runs in Herdr. If you do not have Herdr yet:
-        brew install --cask herdr-app
-
-      Then add Director to Herdr, now and after each upgrade:
+      Add Director to Herdr, now and after each upgrade:
         herdr-director setup
+      If you do not have Herdr, it installs it too. It asks first.
 
       Before you uninstall this formula:
         herdr-director uninstall

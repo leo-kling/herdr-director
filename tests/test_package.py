@@ -131,7 +131,12 @@ def test_the_guides_give_the_commands_of_the_packages():
     for line in (SCRIPT["MISE"], SCRIPT["APT"], SCRIPT["DNF"], formula):
         assert f"`{line} && herdr-director setup`" in updating and f"`{line}`" in (ROOT / "CONTRACT.md").read_text()
     assert f"{formula} && herdr-director setup" in (ROOT / "packaging/homebrew/README.md").read_text()
-    assert SCRIPT["APT"] + " && herdr-director setup" in start and SCRIPT["DNF"] in start and start.index("get.sh | sh") < start.index("### With mise, Homebrew, apt or dnf")
+    brew, mise = "brew install leo-kling/tap/herdr-director", "github:leo-kling/herdr-director"
+    # One line for each. mise's works in a terminal where mise is not activated, and does not install the tools of the folder it is typed in.
+    for line in (SCRIPT["APT"], SCRIPT["DNF"], brew, f"mise use -g {mise} && mise exec {mise} --"):
+        assert f"\n{line}{'' if line.endswith('--') else ' &&'} herdr-director setup\n" in start
+    assert f"\n{brew} && herdr-director setup\n" in (ROOT / "packaging/homebrew/README.md").read_text() and "herdr-app" not in start
+    assert start.index("get.sh | sh") < start.index("### With mise, Homebrew, apt or dnf")
 
 
 def members(data):
@@ -284,7 +289,7 @@ def test_the_formula_never_writes_in_a_home_and_says_what_to_do_next():
     # Homebrew moves CHANGELOG.md and LICENSE out of libexec.
     assert f'bin.install_symlink pkgshare/"{COMMAND}"' in install and "libexec." not in install
     caveats = text[text.index("def caveats"):text.index("test do")]
-    assert caveats.index("brew install --cask herdr-app") < caveats.index("herdr-director setup") < caveats.index("herdr-director uninstall")
+    assert caveats.index("herdr-director setup") < caveats.index("installs it too") < caveats.index("herdr-director uninstall") and "--cask" not in caveats
 
 
 # ---------------------------------------------------------------- the release on GitHub

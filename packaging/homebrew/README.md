@@ -5,12 +5,11 @@
 ## Install
 
 ```bash
-brew install --cask herdr-app                 # only if you do not have Herdr
-brew install leo-kling/tap/herdr-director
-herdr-director setup
+brew install leo-kling/tap/herdr-director && herdr-director setup
 ```
 
-`herdr-director setup` adds Director to Herdr. It asks before it changes anything.
+`herdr-director setup` installs Herdr if you do not have it, with Herdr's own installer, then adds Director to it. It asks before it changes anything.
+If you have Herdr from Homebrew, you keep it.
 
 > [!IMPORTANT]
 > **By default, the agents that Director starts run commands without asking and without a sandbox.**

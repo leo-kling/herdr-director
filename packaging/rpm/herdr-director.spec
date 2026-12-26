@@ -17,7 +17,8 @@ Director adds a team to Herdr, an app where you run coding agents. You talk to
 one agent, the lead. It splits your request into tickets, gives each one to
 another agent, then reviews and merges what comes back.
 
-Herdr is not in this package. When you have it, run: herdr-director setup
+After the install, run: herdr-director setup
+It installs Herdr if you do not have it, adds Director to it, and asks first.
 
 %prep
 %setup -q

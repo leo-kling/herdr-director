@@ -1308,7 +1308,7 @@ its real path is in, else `source` of `install.json`. Exit codes: 0 done, 1 refu
 
 | Command | Effect |
 | --- | --- |
-| `setup [--yes]` | checks Git, Python and Herdr, says what it will do and that agents run commands without asking, asks, runs `install.sh` with the options of the last install, says what to do next and offers to open Herdr. `--asked`, for `get.sh`: the question was answered |
+| `setup [--yes]` | checks Git, Python and Herdr, says what it will do and that agents run commands without asking, asks once, installs Herdr if it is missing, runs `install.sh` with the options of the last install, says what to do next and offers to open Herdr. `--asked`, for `get.sh`: the question was answered |
 | `update` | `director-update apply`, in words. For a package, the command to type, exit 1 |
 | `uninstall [--yes]` | says what to stop first and what stays, asks, runs `install.sh --uninstall`. Deletes neither the clone nor the package |
 | `doctor` | what is there and what is missing, one line each. Changes nothing. Exit 1 when something Director needs is missing |
@@ -1316,9 +1316,15 @@ its real path is in, else `source` of `install.json`. Exit codes: 0 done, 1 refu
 
 Without a terminal, `setup` and `uninstall` refuse unless `--yes`.
 
+**Herdr missing.** `setup` alone installs it. It downloads Herdr's official installer, the same address as `get.sh`, whole, to a private temporary file, runs it with `sh`, looks again, then goes on with Director.
+It refuses what `get.sh` refuses, with nothing changed: a Mac with an Intel processor, a processor Herdr has no version for, a Herdr on the Mac that was never opened, `sudo`. It never replaces a Herdr that
+is too old, not finished or does not start. The installer needs `curl` and `tar`: without them it refuses too. If the installer fails, does not download or leaves no Herdr that starts,
+Director is not installed, the exit code is 1 and the same command goes on later. `doctor` and `open` only name `herdr-director setup`.
+
 ## Director from a package
 
-A package (Homebrew, mise, apt, dnf) puts Director's files in a folder that is not a clone and that Director never writes to. The user then runs `herdr-director setup`.
+A package (Homebrew, mise, apt, dnf) puts Director's files in a folder that is not a clone and that Director never writes to. The user then runs `herdr-director setup`,
+which installs Herdr if it is missing. The package never does: it runs as root, or without a question.
 
 What a package must hold:
 

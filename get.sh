@@ -154,6 +154,7 @@ get_herdr() {
   curl -fsSL "$herdr_installer" -o "$temporary/herdr.sh" || stop "Herdr's installer did not download. Check your connection, then run the same line again."
   sh "$temporary/herdr.sh" || stop "Herdr is not installed: the lines above say why. Then run the same line again."
   look_herdr
+  [ -n "$herdr" ] || stop "Herdr's installer has ended, but Herdr is not there. Install it from https://herdr.dev, then run the same line again."
 }
 
 last_release() { git -C "$1" describe --tags --abbrev=0 --match 'v[0-9]*' origin/main; }
