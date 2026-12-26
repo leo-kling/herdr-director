@@ -2,6 +2,57 @@
 
 Every push to main bumps the patch version; entries come from commit subjects.
 
+## [0.1.82] - 2026-12-26
+
+Use the agent you want. Director now installs what an agent needs, in its own folder, and other agents than Claude Code and Codex can lead.
+It can also set up a model that runs on your computer, without an account.
+
+### Add an agent without preparing anything
+
+- **Add agent** says what will be installed, from where and how big, shows the progress, and goes on where it stopped (30607c4)
+- An agent needs Node.js? Director installs its own copy, at an exact version with a checksum. Yours does not change (0a5751a)
+- npm agents are installed once, without their install scripts, and start faster (0a5751a)
+- Crush, Hermes, oh-my-pi and OpenClaw join the list. Agents already on your computer come first (1be3092, 2fb7081)
+- The page says what must be there first, asks which model to use, and warns when OpenCode's own models run on its servers (b7cddaf)
+- A new version waits a day before Director uses it. **Update now** ends the wait (2fb7081)
+- Ask your lead: "I want Kimi as a dev". It shows a notice, and one click opens the right page (fe44232)
+
+### Choose who leads
+
+- Antigravity and the agents you add can lead. Director starts them, wakes them when a dev ends, and restarts them (6add183)
+- Settings lists them under **Not tested yet**. Antigravity was tried once with the real agent, and the guide says what it did (68d1b31, 4c207eb)
+- An agent you add gets a short playbook. Director runs the tests and shows it the code before it can merge (bb7507d)
+- A lead that starts again says what waits for you, such as a merge (4c207eb)
+- The guide says which of your instructions a lead sends to its provider, and how to stop it (4c207eb)
+
+### A model on your computer (experimental)
+
+- One page proposes a model for your computer, downloads it, tries it and adds its agent (96d9eba)
+- It starts on demand, sleeps when idle and stops by itself (6779e30)
+- We gave it five tickets on a Mac with 16 GB: four right, in 3 to 5 minutes each, and one too large that it did not do. The guide shows them (47aca95)
+- It does not read your own `CLAUDE.md` or skills, and Director refuses its `git push` (47aca95)
+- It is slow and good for small tasks only. The lead uses it only when you name it, and it never leads (09cd4e5, 0629dd4)
+
+### Install with one line
+
+- Paste one line in a terminal. It says what it will install and from where, asks once, then installs Herdr if you do not have it, and Director. If you have Herdr, it only adds Director (cbb5655)
+- If it stops half-way, the same line goes on. It never touches changes you made in its folder (26abd1b)
+- On a Linux where Herdr cannot start, it says why (db1912a)
+- The new command `herdr-director` updates, checks, opens and removes Director (cbb5655)
+
+### Also
+
+- Director offers once to put its logo on its tab. One click adds it (0636bd2)
+- Director can open by itself with each project, or with the ones you choose. It is off until you turn it on, in the bar or in **Settings → Startup**. At each start it checks that this still works, puts it back if Herdr lost it, and says so (7baf677)
+- Settings has two groups, **This project** and **Global**. Each page says if a change applies to this project or to Director in every project (07d8037)
+- The lead's header says **Auto-approve** with two arrows when the lead runs commands without asking. The red shield is gone (59586ba)
+
+### For people who change Director
+
+- `scripts/pinned` says which pinned programs are old, and writes a newer version with its checksums (59ebca6)
+- `scripts/lead-trial` tries an agent as a lead on a throwaway project: nine checks (e9b87c1)
+- The window of `scripts/ui-sandbox` opens behind yours (d5b02e5)
+
 ## [0.1.81] - 2026-12-26
 
 - Hiding the Inspector is one move, showing it takes a second, and the loading screen fits Herdr's other layouts (e5430c3)
