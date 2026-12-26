@@ -92,7 +92,8 @@ print(json.dumps({"args":sys.argv[1:], "t":{"engine":"codex","session_id":"test-
       pane.program = { shell: true };
       term.status = null;
       probe.afterKeys?.(term);
-    } else {
+    } else if (pane.typed && !args[2].startsWith("bash -c '")) pane.typed.push(args[2]); // a message, where the test expects some
+    else {
       assert.match(args[2], /^bash -c '/);
       const dir = sandbox(args[2].match(/\/tmp\/director\.\w+/)[0]);
       if (pane.failSend) return { code: 1 };
@@ -144,4 +145,17 @@ print(json.dumps({"args":sys.argv[1:], "t":{"engine":"codex","session_id":"test-
   const save = (roles) => writeFileSync(state, JSON.stringify({ projects: { [root]: roles } }));
   const records = () => read(log)?.trim().split("\n").map((line) => JSON.parse(line)) || [];
   return { root, folder, mod, app, data, config, state, account, env, pane, term, pub, sent, commands, view, cx, ok, save, records, restart, probe };
+}
+
+// Antigravity and an added agent, "opencode", as stand-ins that record how they were started.
+export function otherLeads(f) {
+  const source = new URL("../../mods/director/lead/", import.meta.url), home = f.env.HOME;
+  for (const name of ["engines.json", "event-lead-prompt.md"]) writeFileSync(f.mod + "/lead/" + name, readFileSync(new URL(name, source)));
+  const standIn = readFileSync(home + "/codex", "utf8");
+  writeFileSync(home + "/agy", standIn, { mode: 0o700 });
+  writeFileSync(f.mod + "/bin/director-acp", standIn);
+  mkdirSync(f.data + "/acp/live", { recursive: true });
+  const live = (data, terminal = "t") => writeFileSync(`${f.data}/acp/live/${terminal}.json`, JSON.stringify(data));
+  const leads = data => writeFileSync(f.data + "/leads.json", JSON.stringify(data));
+  return { live, leads };
 }

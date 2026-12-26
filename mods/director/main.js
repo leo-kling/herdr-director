@@ -58,7 +58,7 @@ import { DecisionsPart, leftAnswers } from "./decisions.js";
 import { TeamPart, teamPath } from "./team.js";
 import { WorkflowsPart, wakeBridge } from "./workflows.js";
 import { EditorPart } from "./editor.js";
-import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, MOD, MODULE, PROJECT, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectTag, readNotes, redraw, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
+import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, MOD, MODULE, PROJECT, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectTag, readLeads, readNotes, redraw, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
 import { exitCurrent, exitDevs, exitProject, initExit, leadRunning, loadAway, openExit, renderAway, renderExit, initAway } from "./dialogs.js";
 import { applyAccent, refreshIssues, renderSettings, finishSettings, initSettings, modelControls, reloadSettings, showAgent, showSettings, takeSettings } from "./settings.js";
 import { devBanner, initInbox, initNewTicket, leadAccountDir, pollDevCards, renderHead, renderInbox, shownDev, teamAccount, teamEngines } from "./overview.js";
@@ -117,6 +117,8 @@ function learnAcp(rows) {
 }
 let nextAgentCheck = 0;
 const lookups = new Map(); // the agents and the hourly update check, see shareWork
+// Claude Code and Codex always can, even without lead/engines.json. The others are its rows, see readLeads.
+const canLead = (key) => leadEngine(key) || Boolean(leadRow(key));
 const leadTools = ["director-dev", "director-ticket", "director-restart-lead", "director-issue"];
 
 // Herdr keeps the environment it was started with. Started from a terminal, it carries that terminal's
@@ -799,6 +801,8 @@ export default class Director extends View {
       if (!this.ready) return;
       if (!this.releasePicture && /^director-[a-f0-9]{12}$/.test(shared("layout"))) registerBar(this);
       this.pollAway(cx);
+      this.followAcpLead(cx);
+      this.sayLeadTrouble(cx);
       this.deliverMessage(cx);
       this.deliverTickets(cx);
       this.watchProject(cx);
@@ -1106,6 +1110,7 @@ export default class Director extends View {
         return { text, data };
       } catch { throw new Error(`Cannot read or parse ${name} in ${settingsDir()}`); }
     };
+    await readLeads();
     const { data: config } = await read("config.json");
     const { text: stateText, data: stateFile } = await read("state.json");
     // Match director-dev's real paths for project aliases and folder rules. Resolve only paths, never commands.
@@ -1141,7 +1146,7 @@ print(json.dumps([os.path.realpath(os.path.expanduser(p)) for p in sys.argv[1:]]
       throw new Error("Invalid commands or roles in config.json");
     for (const role of ["lead", "dev"]) {
       const r = project?.[role];
-      const valid = role === "lead" ? leadEngine : validKey;
+      const valid = role === "lead" ? canLead : validKey;
       if (config.roles && role in config.roles && !valid(config.roles[role])) throw new Error(`Invalid roles.${role} in config.json`);
       if (r !== undefined && (!object(r) || ("engine" in r && !valid(r.engine))
           || (role === "dev" && "engines" in r && (!Array.isArray(r.engines) || r.engines.some((key) => !validKey(key))))
@@ -1183,6 +1188,7 @@ print(json.dumps([os.path.realpath(os.path.expanduser(p)) for p in sys.argv[1:]]
         this.live.reducedMotion = snapshot.config.reduced_motion === true;
       }
       this.settingsError = null;
+      if (this.prompts && acpEngine(this.leadAccount?.engine) && !this.prompts.eventFile) await this.loadPrompts();
       return true;
     } catch (e) {
       if (request !== this.loadingSettings) return;
@@ -1361,6 +1367,7 @@ print(json.dumps([os.path.realpath(os.path.expanduser(p)) for p in sys.argv[1:]]
   // The environment takes precedence over this configured fallback (see prepareLead).
   engineBase(engine, { config: c, commands }) {
     const f = this.project;
+    if (acpEngine(engine)) return `${interpreter()} ${quote(toolPath("director-acp"))} run ${quote(engine.slice(4))}`;
     if (commands?.[engine]?.trim()) return commands[engine];
     const rule = (c.rules || [])
       .filter((r) => r.prefix && r[engine]?.trim() && (f === r.prefix || f.startsWith(`${norm(r.prefix)}/`)))
@@ -1370,15 +1377,19 @@ print(json.dumps([os.path.realpath(os.path.expanduser(p)) for p in sys.argv[1:]]
   async prepareLead(snapshot) {
     const { lead } = this.roles(snapshot);
     // Use the bundled dev resolver for both launches. Only the selected command enters the view.
+    // The leads that are not Claude Code or Codex also take their model, effort and mode from it, as devs do.
+    const { engine, model, effort, mode } = lead, native = leadEngine(engine);
     const result = await exec("python3", ["-I", "-c", `import json, os, runpy, shlex, sys
-engine, fallback, selected, root, *tools = sys.argv[1:]
+engine, fallback, selected, root, spec, *tools = sys.argv[1:]
 missing = [os.path.basename(t) for t in tools if not os.path.isfile(t) or not os.access(t, os.R_OK)]
 dev = runpy.run_path(tools[0])
 words = dev["_envify"](shlex.split(os.environ.get("DIRECTOR_" + engine.upper()) or fallback))
 directory, absent = dev["lead_account"](engine, selected, words, root)
+if spec:
+    words = dev["build_argv"](dev["DevSpec"](base=words, **json.loads(spec)))
 print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", absent]))
 `, lead.engine, this.engineBase(lead.engine, snapshot), lead.account, this.project,
-      ...[...leadTools, "director-status", "director-accounts", "director-statusline"].map(toolPath)])
+      native ? "" : JSON.stringify({ engine, model, effort, mode }), ...[...leadTools, "director-status", "director-accounts", "director-statusline"].map(toolPath)])
       .catch(() => { throw new Error("Cannot run python3 to prepare the lead"); });
     if (result.code !== 0) throw new Error(`Cannot parse the ${lead.engine} command. Check config.json and DIRECTOR_${lead.engine.toUpperCase()}.`);
     const [words, dir, missing, shell, absent] = JSON.parse(result.stdout);
@@ -1395,7 +1406,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       } catch { snapshot.toolError ||= "Cannot read accounts with director-accounts"; }
     }
     snapshot.leadBase = this.withAccount(words, lead.engine, dir);
-    snapshot.leadBase.argv = this.leadEngineFlags(lead, snapshot.leadBase.argv);
+    if (native) snapshot.leadBase.argv = this.leadEngineFlags(lead, snapshot.leadBase.argv);
   }
   // Keep requests in this dialog only. Replacing a map entry detaches a late reply, even for A → B → A.
   syncModelChoices(cx, draft) {
@@ -1544,14 +1555,16 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
   leadCommand({ lead }, resume, stamp = true, inline = !stamp) {
     const { prefix, argv } = this.leadBase;
     const build = (extra) => [...prefix.map(quote), 'PATH="$lead_path"', ...[...argv, ...extra].map(quote)].join(" ");
-    const prompt = this.prompts?.[lead.engine];
-    const claude = lead.engine === "claude";
+    const claude = lead.engine === "claude", native = leadEngine(lead.engine), acp = acpEngine(lead.engine);
+    const prompt = native ? this.prompts?.[lead.engine] : this.prompts?.event;
     // Claude Code does not document which wins when a command has both options. The last of two texts does.
     const own = argv.some(a => /^--append-system-prompt(=|$)/.test(a));
     const file = !inline && !own && claude && prompt && this.prompts.file;
     const text = claude && prompt ? ["--append-system-prompt", inline ? prompt : this.prompts.short ?? prompt] : [];
     const system = file ? ["--append-system-prompt-file", file] : text;
-    const fresh = build(!claude && prompt ? [prompt] : system);
+    // director-acp reads the file, and begins a new conversation itself when the agent cannot reopen one.
+    const other = acp ? ["--prompt-file", this.prompts?.eventFile ?? "", ...(resume ? [`--resume=${resume}`] : [])] : prompt ? ["-i", prompt] : [];
+    const fresh = build(!native ? other : !claude && prompt ? [prompt] : system);
     if (!stamp) return fresh; // Compare an older guarded launcher during pane adoption.
     // The split knows its terminal address only once Bash runs. Stamp before the agent can call either CLI.
     const account = claude ? `CLAUDE_CONFIG_DIR=${quote(this.leadDir || "")} ` : "";
@@ -1566,7 +1579,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     }
     const register = action => {
       const command = `${account}python3 ${quote(toolPath("director-dev"))} _lead ${action} ${quote(settingsDir())} ${quote(this.project)} ${lead.engine}`;
-      if (action === "end" || program === lead.engine) return command;
+      if (action === "end" || acp || program === lead.engine) return command;
       let check;
       if (action === "resume") check = "resume";
       else if (claude && prompt) check = "system";
@@ -1578,9 +1591,12 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       return check ? `${command} --wrapper ${quote(check + ":" + launcher)}` : command;
     };
     const launch = (system, fresh) => {
+      if (!native) return `${register(resume ? "resume" : "start")}; ${fresh}`;
       const start = `${register("start")}; ${fresh}`;
       return resume ? `${register("resume")}; ${build([...system, claude ? "--resume" : "resume", resume])} || { ${start}; }` : start;
     };
+    if (acp && !this.prompts?.eventFile)
+      return `printf '%s\\n' ${quote(`Director: the lead was not started. Its instructions could not be written in ${settingsDir()}/lead-prompts. Check that folder, then use Start lead.`)}`;
     const run = `PATH="$lead_path" command -v -- ${quote(argv[0])} > /dev/null || printf '%s\\n' ${
       quote(`Director: ${program} is not installed. Install it, or choose another agent in Settings, then use Start lead.`)}\n${launch(system, fresh)}`;
     if (!file) return `${run}\n${register("end")}`;
@@ -1602,14 +1618,16 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
         return fill(await readTextFile(`${dir}/${name}`) ?? await readTextFile(`${legacy}/${name}`) ?? shortLeadPrompt);
       };
       const core = await read("claude"), claude = book ? core + "\n\n" + book : core;
-      const codex = (await read("codex")).replace("{{CORE}}", () => core);
-      this.prompts = { codex, claude, short: fill(shortLeadPrompt), file: await this.saveLeadPrompt(claude) };
+      const [codex, event] = (await Promise.all([read("codex"), read("event")])).map(text => text.replace("{{CORE}}", () => core));
+      this.prompts = { codex, claude, event, short: fill(shortLeadPrompt), file: await this.saveLeadPrompt(claude),
+        eventFile: acpEngine(this.leadAccount?.engine) ? await this.saveLeadPrompt(event, ".event") : null };
     } catch { this.notice = `Cannot read lead prompts in ${dir}`; }
   }
   // Claude reads its role and the playbook from this file: in its command line, another project's `pkill -f` could match them.
   // One per space, like the saved session, since each space has one lead. Returns null when it cannot be written.
-  async saveLeadPrompt(text) {
-    const dir = `${settingsDir()}/lead-prompts`, path = `${dir}/${encodeURIComponent(this.spaceId)}.md`;
+  // kind: ".event" for the lead that director-acp runs.
+  async saveLeadPrompt(text, kind = "") {
+    const dir = `${settingsDir()}/lead-prompts`, path = `${dir}/${encodeURIComponent(this.spaceId)}${kind}.md`;
     const stage = `${path}.${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
     try {
       if (await readTextFile(path).catch(() => null) === text) return path;
@@ -1619,7 +1637,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       return path;
     } catch {
       await exec("rm", ["-f", "--", stage]).catch(() => {});
-      if (this.roles().lead.engine === "claude")
+      if (!kind && this.roles().lead.engine === "claude")
         this.notice = `Could not write the lead's prompt file in ${dir}. The lead will read the playbook itself.`;
       return null;
     }
@@ -1675,7 +1693,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     }
     if (!w[i]) throw new Error("Missing lead command");
     if (dir) sets.push(`${v}=${dir}`);
-    else opts.push("-u", v);
+    else if (v) opts.push("-u", v);
     if (!legacy && appHome() !== `${home()}/.config/herdr-app`) sets.push(`HERDR_APP_HOME=${appHome()}`);
     return { prefix: [head || "env", ...opts, ...sets], argv: w.slice(i), path };
   }
@@ -2478,7 +2496,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     if (!localTerminal(term) || term.program?.shell || term.address !== terminal || term.created_ms !== idle.target.created
         || term.turn !== idle.turn || !turnOver(term) || term.labels?.[ROLE] === "dev"
         || (idle.pid != null && term.foreground?.pid !== idle.pid)
-        || (term.status?.app && engineIn({ app: term.status.app }) !== idle.engine)
+        || (term.status?.app && engineIn({ app: term.status.app, terminal }) !== idle.engine)
         || this.leadFolder(term) !== this.folder() || !ready()) return false;
     if (request) request.attempted = true;
     this.deliveringEvents = true;
@@ -2555,6 +2573,43 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
         pending.due = Date.now() + POLL_MS;
       }
     });
+  }
+
+  // The pane of an added agent only says director-acp. leads.json has its id, written by the launch. Its conversation is
+  // saved as it goes, so that it comes back after a restart of the computer too.
+  followAcpLead(cx) {
+    const pane = this.leadOf(this.inTab()), engine = engineIn(pane);
+    if (pane?.app !== "director-acp" || pane.program?.shell || this.followingAcp
+        || (engine && Date.now() < (this.nextAcpRead || 0))) return;
+    this.nextAcpRead = Date.now() + POLL_MS;
+    this.followingAcp = true;
+    cx.spawn(async () => {
+      try {
+        await readLeads();
+        const now = engineIn(pane);
+        if (now !== engine) redraw();
+        if (now && !this.launching && !this.restarting) await this.acpSession(pane.terminal, now);
+      } finally { this.followingAcp = false; }
+    });
+  }
+  // What keeps a lead other than Claude Code and Codex from working, and what to do.
+  leadTrouble() {
+    const pane = this.leadOf(this.inTab()), engine = engineIn(pane);
+    if (!engine || leadEngine(engine) || !this.ready || this.settingsError) return null;
+    const term = once(terminals).find(t => t.address === pane.terminal), name = this.engineName(engine), state = stateOf(term);
+    const said = (typeof term?.status === "object" ? term.status : term?.report) || {};
+    if (state === "blocked" && said.kind === "auth") return `${name} needs you to sign in. Follow the steps in the lead's terminal.`;
+    if (state === "error") return `${name} stopped. The lead's terminal says why. Then choose Restart lead.`;
+    return leadRow(engine)?.wait === "event" && this.roles().lead.watch === false
+      ? `${name} needs Wake on events to lead: without it, nothing tells it that a dev has finished. Turn it on in Settings → Automation.` : null;
+  }
+  // Said once: a notice the user dismissed comes back only after its cause went away.
+  sayLeadTrouble(cx) {
+    const said = this.leadTrouble(), old = this.saidTrouble ?? null;
+    if (said === old || (said && this.notice && this.notice !== old)) return;
+    if (said || this.notice === old) this.notice = said;
+    this.saidTrouble = said;
+    cx.notify();
   }
 
   watchProject(cx) {
@@ -2708,7 +2763,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
   leadSummary(lead, cx) {
     const mode = this.modeChoices(lead.engine).find((m) => m.value === lead.mode);
     const model = concrete(lead.model) || accountDefaults(this, cx, lead.engine, this.leadDir ?? lead.account).model || "Default";
-    return `${this.engineName(lead.engine)} · account ${this.leadLabel} · ${mode.label} · model ${model}`;
+    return `${this.engineName(lead.engine)}${leadEngine(lead.engine) ? ` · account ${this.leadLabel}` : ""} · ${mode.label} · model ${model}`;
   }
   paneShell(pane) {
     if (pane?.program?.shell !== true) return false;
@@ -2846,9 +2901,10 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
   // One private record per space, independent of Herdr's props-based localStorage key.
   sessionPath() { return `${settingsDir()}/lead-sessions/${encodeURIComponent(this.spaceId)}.json`; }
   async saveLeadSession({ terminal, marker, created }, st, reopen = false) {
-    if (!leadEngine(st?.engine) || !validText(st.session_id) || !validText(st.account?.dir)) return;
+    const acp = acpEngine(st?.engine); // an added agent has no account
+    if (!(acp || (leadEngine(st?.engine) && validText(st.account?.dir))) || !validText(st.session_id)) return;
     const text = JSON.stringify({ folder: this.folder(), terminal, marker, created,
-      engine: st.engine, account: { dir: st.account.dir }, session_id: st.session_id, reopen: reopen || undefined }) + "\n";
+      engine: st.engine, account: acp ? undefined : { dir: st.account.dir }, session_id: st.session_id, reopen: reopen || undefined }) + "\n";
     if (text === this.lastSessionText) return;
     try {
       const path = this.sessionPath(), old = await readTextFile(path);
@@ -2869,7 +2925,9 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     } catch { return null; }
   }
   async matchingSession(st, engine) {
-    if (st?.engine !== engine || !validText(st.session_id) || !validText(st.account?.dir)) return null;
+    if (st?.engine !== engine || !validText(st.session_id)) return null;
+    if (acpEngine(engine)) return st.session_id;
+    if (!validText(st.account?.dir)) return null;
     const dir = this.leadDir || `${home()}/.${engine}`;
     // test -ef follows symlinks, including a symlinked default folder.
     const same = await exec("test", [dir, "-ef", st.account.dir], { timeout: 500 });
@@ -2885,6 +2943,8 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
   // The session to resume, null to start fresh (another account, no session yet), false when the answer never came.
   // undefined also starts fresh: some wrappers and Codex on Linux never show their account, however often it is asked.
   async leadSession(terminal, roles, waiting = () => true) {
+    if (acpEngine(roles.lead.engine)) return this.acpSession(terminal, roles.lead.engine);
+    if (leadRow(roles.lead.engine)?.resume === false) return null; // it reads the handoff instead
     for (let attempt = 0; attempt < 3 && waiting(); attempt++) {
       const st = await this.leadStatus(terminal, 5000);
       // A late answer can lack its account or session for now. Without the mark, what it lacks is final.
@@ -2897,6 +2957,16 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       } catch {}
     }
     return false;
+  }
+  // director-acp removes this file when it ends: read it before the lead is stopped.
+  async acpSession(terminal, engine) {
+    try {
+      const live = JSON.parse(await readTextFile(`${settingsDir()}/acp/live/${terminal}.json`));
+      if (live.engine !== engine) return false;
+      if (!validText(live.session)) return null; // no conversation yet
+      await this.saveLeadSession(this.owned.lead, { engine, session_id: live.session });
+      return live.session;
+    } catch { return false; }
   }
   currentLead(target) {
     if (!target || target !== this.owned.lead || this.building || !this.onScreen()) return;
@@ -2925,7 +2995,9 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
   restartIdle(req) {
     const pane = this.currentLead(req.target), engine = engineIn(pane);
     const term = engine && once(terminals).find((t) => t.address === pane.terminal && localTerminal(t));
-    if (!term || term.program?.shell || !["idle", "done"].includes(stateOf(term))
+    // An added agent that stopped stays on screen in "error", and only a restart helps it.
+    const still = ["idle", "done", ...(acpEngine(engine) ? ["error"] : [])];
+    if (!term || term.program?.shell || !still.includes(stateOf(term))
         || (this.spaceFolder && this.leadFolder(term) !== this.folder())) {
       req.since = null;
       return false;
@@ -3032,7 +3104,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
   }
   swapRoles(cx) {
     const { dev } = this.roles();
-    if (!leadEngine(dev.engine) || dev.mode === "auto") return;
+    if (!canLead(dev.engine) || dev.mode === "auto") return;
     if (this.building) return this.afterLayout("swap", cx, cx => this.swapRoles(cx));
     if (this.settingsError) return; // the bar says it
     if (this.swapping) return;

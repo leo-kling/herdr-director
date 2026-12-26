@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ask Director to restart a lead on its session once its turn ends."""
+"""Ask Director to restart a lead once its turn ends, on its session when its agent can reopen one."""
 import argparse
 import json
 import os
@@ -23,6 +23,19 @@ def remove_expired(folder):
             pass  # already gone, or not ours to remove: the request below matters more
 
 
+def keeps_session(data, terminal):
+    """False only for an agent that lead/engines.json says cannot reopen its conversation."""
+    def read(path):
+        try:
+            found = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return found if isinstance(found, dict) else {}
+    lead = read(data / "leads.json").get(terminal)
+    row = read(Path(__file__).resolve().parents[1] / "lead/engines.json").get(lead.get("engine") if isinstance(lead, dict) else None)
+    return not isinstance(row, dict) or row.get("resume") is not False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("terminal", nargs="?", default=os.environ.get("HC_TERMINAL_ID"),
@@ -43,7 +56,11 @@ def main():
         os.replace(tmp.name, folder / f"restart-{terminal}.json")  # one file each: leads never replace each other's
     finally:
         Path(tmp.name).unlink(missing_ok=True)
-    print(f"Restart requested for {terminal}: the lead restarts on its session once its turn ends.")
+    if keeps_session(folder, terminal):
+        print(f"Restart requested for {terminal}: the lead restarts on its session once its turn ends.")
+    else:
+        print(f"Restart requested for {terminal}: once its turn ends, the lead restarts with a new conversation. "
+              "Write what it must know in the handoff now, before you end the turn.")
 
 
 def report_crash(error):

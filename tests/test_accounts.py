@@ -225,6 +225,17 @@ def test_restart_requests_of_two_leads_are_both_kept(home):
     assert sorted(p.name for p in root.iterdir()) == sorted(kept + ["restart-t1.json", "restart-t2b.json"])
 
 
+def test_a_lead_that_cannot_reopen_its_conversation_is_told_to_write_the_handoff(home):
+    root = Path(os.environ["HERDR_APP_HOME"]) / "data/director"
+    root.mkdir(exist_ok=True, parents=True)
+    engines = {"t1": "agy", "t2": "claude", "t3": "acp:opencode", "t4": "gone"}
+    (root / "leads.json").write_text(json.dumps({term: {"engine": engine} for term, engine in engines.items()}))
+    said = {term: subprocess.run([_PATH.with_name("director-restart-lead"), term], check=True, capture_output=True, text=True).stdout
+            for term in (*engines, "t5")}
+    assert "with a new conversation" in said["t1"] and "handoff" in said["t1"]
+    assert all("restarts on its session" in said[term] for term in ("t2", "t3", "t4", "t5"))
+
+
 @pytest.mark.parametrize("term", ["../t1", "vps/t3", "t1/", "t 1", "t1\n", ".", "t" * 65, 't"1'])
 def test_restart_refuses_a_terminal_that_is_not_a_local_address(home, term):
     root = Path(os.environ["HERDR_APP_HOME"]) / "data/director"
