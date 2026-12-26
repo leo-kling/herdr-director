@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make the files of a release from its tag: the archive for mise and Homebrew, the rpm for dnf, and SHA256SUMS.
+"""Make the files of a release from its tag: the archive for mise and Homebrew, the .deb for apt, the rpm for dnf, and SHA256SUMS.
 
   scripts/package 0.1.83 OUT            everything. Needs rpmbuild
   scripts/package 0.1.83 OUT --no-rpm   without the rpm, on a computer that has no rpmbuild
@@ -25,11 +25,16 @@ NAME = "herdr-director"
 # What install.sh needs from its folder: CONTRACT.md, "Director from a package".
 KEPT = ("CHANGELOG.md", "LICENSE", "VERSION", "hooks", "install.sh", "migration", "mods", "skill")
 COMMAND = "mods/director/bin/herdr-director"
-RPM = f"{NAME}.noarch.rpm"  # no version in the name: the address of the last release never changes
+# No version in these names: the address of the last release never changes.
+DEB = f"{NAME}.deb"
+RPM = f"{NAME}.noarch.rpm"
+LATEST = f"https://github.com/leo-kling/{NAME}/releases/latest/download"
 # How each tool updates the package. Homebrew's is in packaging/homebrew/Formula/herdr-director.rb.
 # mise leaves out a version that is less than a day old, but the bar has just said that it is out.
 MISE = f"mise upgrade --minimum-release-age 0s github:leo-kling/{NAME}"
-DNF = f"sudo dnf install https://github.com/leo-kling/{NAME}/releases/latest/download/{RPM}"
+# apt takes a file, not an address. It reads the file as the user _apt, who cannot enter a home folder but can read /tmp.
+APT = f"curl -fsSL {LATEST}/{DEB} -o /tmp/{DEB} && sudo apt install /tmp/{DEB}"
+DNF = f"sudo dnf install {LATEST}/{RPM}"
 
 
 def stop(message):
@@ -69,13 +74,14 @@ def gzipped(data):
     return b"\x1f\x8b\x08" + bytes(6) + b"\xff" + blocks + struct.pack("<II", zlib.crc32(data), len(data))
 
 
-def archive(files, version, date, packaged, link=None):
-    """A tar.gz with one folder. link: a folder of that name with the command in it, which mise puts on the PATH."""
-    top, out = f"{NAME}-{version}", io.BytesIO()
-    files = {**files, "PACKAGED": (0o644, f"{packaged}\n".encode())}
-    names = {str(parent) for name in files for parent in Path(name).parents if parent != Path(".")} | set(files) | {""}
-    links = {f"{link}/{NAME}": f"../{COMMAND}"} if link else {}
-    names |= set(links) | ({link} if link else set())
+def with_line(files, packaged):
+    return {**files, "PACKAGED": (0o644, f"{packaged}\n".encode())}
+
+
+def tarred(top, files, links, date):
+    """A tar.gz with one folder, top. links: {path: target}."""
+    out, paths = io.BytesIO(), {*files, *links}
+    names = paths | {str(parent) for name in paths for parent in Path(name).parents if parent != Path(".")} | {""}
     with tarfile.open(fileobj=out, mode="w", format=tarfile.USTAR_FORMAT) as tar:
         for name in sorted(names):
             item = tarfile.TarInfo(f"{top}/{name}".rstrip("/"))
@@ -91,6 +97,23 @@ def archive(files, version, date, packaged, link=None):
                 item.type, item.mode = tarfile.DIRTYPE, 0o755
                 tar.addfile(item)
     return gzipped(out.getvalue())
+
+
+def archive(files, version, date, packaged, link=None):
+    """link: a folder of that name with the command in it, which mise puts on the PATH."""
+    return tarred(f"{NAME}-{version}", with_line(files, packaged), {f"{link}/{NAME}": f"../{COMMAND}"} if link else {}, date)
+
+
+def deb(files, version, date):
+    """An ar file with three members, made here: no Debian tool is needed, and the bytes are the same on every system."""
+    inside = {f"usr/share/{NAME}/{name}": item for name, item in with_line(files, APT).items()}
+    inside[f"usr/share/doc/{NAME}/copyright"] = files["LICENSE"]  # where Debian looks for it
+    size = sum(-(-len(data) // 1024) for _, data in inside.values())
+    control = (ROOT / "packaging/deb/control").read_text().replace("@VERSION@", version).replace("@SIZE@", str(size))
+    members = {"debian-binary": b"2.0\n", "control.tar.gz": tarred(".", {"control": (0o644, control.encode())}, {}, date),
+               "data.tar.gz": tarred(".", inside, {f"usr/bin/{NAME}": f"../share/{NAME}/{COMMAND}"}, date)}
+    return b"!<arch>\n" + b"".join(f"{name:<16}{date:<12}{0:<6}{0:<6}{100644:<8}{len(data):<10}`\n".encode() + data + b"\n" * (len(data) % 2)
+                                   for name, data in members.items())
 
 
 def rpm(source, version, date, out):
@@ -126,6 +149,7 @@ def main():
     if any(args.out.iterdir()):
         stop(f"{args.out} is not empty")
     (args.out / f"{NAME}-{args.version}.tar.gz").write_bytes(archive(files, args.version, date, MISE, link="bin"))
+    (args.out / DEB).write_bytes(deb(files, args.version, date))
     if not args.no_rpm:
         rpm(archive(files, args.version, date, DNF), args.version, date, args.out)
     made = sorted(args.out.iterdir())

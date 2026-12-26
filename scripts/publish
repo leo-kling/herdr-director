@@ -4,7 +4,8 @@
   scripts/publish 0.1.83 DIST
 
 The release stays a draft, which nobody else sees, until it has every file. Run again, it finishes what an earlier run left.
-A release that is out with all its files is never changed: Homebrew knows their checksums.
+A release that is out with all its files is never changed: Homebrew knows their checksums. "All" is what its own SHA256SUMS lists,
+so a release from before a file existed, such as the .deb, is whole without it.
 """
 import hashlib
 import json
@@ -38,10 +39,15 @@ def notes(version):
     return found[1].strip() + "\n"
 
 
+def listed(text):
+    """What SHA256SUMS says: {name: checksum}."""
+    return dict(reversed(line.split("  ", 1)) for line in text.splitlines())
+
+
 def checked(version, folder):
     """The files, all there and as SHA256SUMS says."""
-    wanted = {f"herdr-director-{version}.tar.gz", "herdr-director.noarch.rpm"}
-    sums = dict(reversed(line.split("  ", 1)) for line in (folder / "SHA256SUMS").read_text().splitlines())
+    wanted = {f"herdr-director-{version}.tar.gz", "herdr-director.deb", "herdr-director.noarch.rpm"}
+    sums = listed((folder / "SHA256SUMS").read_text())
     if set(sums) != wanted or {path.name for path in folder.iterdir()} != wanted | {"SHA256SUMS"}:
         stop(f"{folder} does not hold the files of {version}")
     for name, digest in sums.items():
@@ -63,11 +69,12 @@ def main():
     else:
         release = json.loads(seen.stdout)
         there = {asset["name"] for asset in release["assets"] if asset.get("state", "uploaded") == "uploaded"}
-        if not release["isDraft"] and there >= {path.name for path in files}:
+        if not release["isDraft"] and "SHA256SUMS" in there and there >= set(listed(
+                run("gh", "release", "download", tag, "--pattern", "SHA256SUMS", "--output", "-"))):
             print(f"{tag} is already out with all its files. Nothing was changed.")
             return
     run("gh", "release", "upload", tag, "--clobber", *map(str, files))
-    # "Latest" is the address that dnf uses. An old version that is repaired must not take it.
+    # "Latest" is the address that apt and dnf use. An old version that is repaired must not take it.
     tags = [found[1:] for found in run("git", "tag", "--list", "v*").split() if re.fullmatch(r"v\d+\.\d+\.\d+", found, re.ASCII)]
     latest = str(max(map(number, tags)) == number(version)).lower()
     run("gh", "release", "edit", tag, "--draft=false", f"--latest={latest}", "--verify-tag", "--title", f"Director {version}", "--notes-file", "-", stdin=text)

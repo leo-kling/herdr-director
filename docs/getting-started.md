@@ -57,7 +57,7 @@ cd herdr-director
 
 **You should see** a list of the installed files, then `Open it in Herdr: New tab -> Director`. Keep the `herdr-director` folder.
 
-### With mise, Homebrew or dnf
+### With mise, Homebrew, apt or dnf
 
 If you already use one of these tools, it can install Director in place of the line above. You need Herdr first: `brew install --cask herdr-app` on a Mac, or
 [herdr.dev](https://herdr.dev) on Linux. Each tool only brings Director's files. **`herdr-director setup` then adds Director to Herdr**, and asks before it changes anything.
@@ -77,6 +77,15 @@ If your terminal does not know `herdr-director`, [activate mise](https://mise.jd
 brew install leo-kling/tap/herdr-director
 herdr-director setup
 ```
+
+**apt**, on Debian and Ubuntu:
+
+```bash
+curl -fsSL https://github.com/leo-kling/herdr-director/releases/latest/download/herdr-director.deb -o /tmp/herdr-director.deb && sudo apt install /tmp/herdr-director.deb && herdr-director setup
+```
+
+The first part downloads a file of Director's last release, not a repository. So `apt upgrade` does not update Director: you type the same line again.
+The file is not signed. Its checksum is in `SHA256SUMS`, on [the page of the release](https://github.com/leo-kling/herdr-director/releases/latest).
 
 **dnf**, on Fedora:
 

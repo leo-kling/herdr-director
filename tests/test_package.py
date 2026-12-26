@@ -18,6 +18,7 @@ VERSION = "9.8.7"
 COMMAND = "mods/director/bin/herdr-director"
 FORMULA = ROOT / "packaging/homebrew/Formula/herdr-director.rb"
 SPEC = ROOT / "packaging/rpm/herdr-director.spec"
+DEB, RPM = "herdr-director.deb", "herdr-director.noarch.rpm"
 SCRIPT = runpy.run_path(str(ROOT / "scripts/package"), run_name="package")
 TAP = runpy.run_path(str(ROOT / "packaging/homebrew/update"), run_name="update")
 
@@ -92,8 +93,8 @@ def test_the_same_bytes_twice_and_their_checksums(clone, made, tmp_path):
     run(clone, "scripts/package", VERSION, tmp_path / "again", "--no-rpm", TZ="Asia/Tokyo", LC_ALL="C")
     files = {path.name: path.read_bytes() for path in made.iterdir()}
     assert files == {path.name: path.read_bytes() for path in (tmp_path / "again").iterdir()}
-    archive = f"herdr-director-{VERSION}.tar.gz"
-    assert files["SHA256SUMS"].decode() == f"{hashlib.sha256(files[archive]).hexdigest()}  {archive}\n"
+    names = [f"herdr-director-{VERSION}.tar.gz", DEB]
+    assert files["SHA256SUMS"].decode() == "".join(f"{hashlib.sha256(files[name]).hexdigest()}  {name}\n" for name in names)
 
 
 def test_it_refuses_what_is_not_a_release(clone, tmp_path):
@@ -112,7 +113,8 @@ def test_install_sh_accepts_the_line_of_each_package(unpacked, tmp_path):
     """--link stops before anything else, and only in a folder that PACKAGED makes a package."""
     formula = re.search(r'"PACKAGED"\)\.atomic_write "(.*)\\n"', FORMULA.read_text())[1]
     assert (unpacked / "PACKAGED").read_text() == SCRIPT["MISE"] + "\n"
-    for line, tool in ((SCRIPT["MISE"], "mise upgrade "), (SCRIPT["DNF"], "sudo dnf install https://"), (formula, "brew update && brew upgrade ")):
+    for line, tool in ((SCRIPT["MISE"], "mise upgrade "), (SCRIPT["APT"], "curl -fsSL https://"), (SCRIPT["DNF"], "sudo dnf install https://"),
+                       (formula, "brew update && brew upgrade ")):
         assert line.startswith(tool) and len(line) <= 200 and line.isprintable()
         (unpacked / "PACKAGED").write_text(line + "\n")
         done = run(unpacked, "bash", "install.sh", "--link", ok=False, HOME=str(tmp_path / "home"), HERDR_APP_HOME=str(tmp_path / "home/herdr"))
@@ -126,10 +128,75 @@ def test_install_sh_accepts_the_line_of_each_package(unpacked, tmp_path):
 def test_the_guides_give_the_commands_of_the_packages():
     formula = re.search(r'"PACKAGED"\)\.atomic_write "(.*)\\n"', FORMULA.read_text())[1]
     updating, start = (ROOT / "docs/updating.md").read_text(), (ROOT / "docs/getting-started.md").read_text()
-    for line in (SCRIPT["MISE"], SCRIPT["DNF"], formula):
+    for line in (SCRIPT["MISE"], SCRIPT["APT"], SCRIPT["DNF"], formula):
         assert f"`{line} && herdr-director setup`" in updating and f"`{line}`" in (ROOT / "CONTRACT.md").read_text()
     assert f"{formula} && herdr-director setup" in (ROOT / "packaging/homebrew/README.md").read_text()
-    assert SCRIPT["DNF"] in start and start.index("get.sh | sh") < start.index("### With mise, Homebrew or dnf")
+    assert SCRIPT["APT"] + " && herdr-director setup" in start and SCRIPT["DNF"] in start and start.index("get.sh | sh") < start.index("### With mise, Homebrew, apt or dnf")
+
+
+def members(data):
+    """What an ar file holds, read by its header: {name: bytes}, in order."""
+    assert data[:8] == b"!<arch>\n"
+    found, at = {}, 8
+    while at < len(data):
+        head = data[at:at + 60]
+        assert len(head) == 60 and head[58:] == b"`\n" and head[28:48].split() == [b"0", b"0", b"100644"]
+        size = int(head[48:58])
+        found[head[:16].decode().rstrip()] = data[at + 60:at + 60 + size]
+        at += 60 + size + size % 2
+    assert at == len(data)
+    return found
+
+
+@pytest.fixture
+def inside(made):
+    """The control file of the .deb and what it installs."""
+    parts = members((made / DEB).read_bytes())
+    assert list(parts) == ["debian-binary", "control.tar.gz", "data.tar.gz"] and parts["debian-binary"] == b"2.0\n"
+    with tarfile.open(fileobj=io.BytesIO(parts["control.tar.gz"])) as tar:
+        assert tar.getnames() == [".", "./control"]  # no script runs when it is installed or removed
+        control = tar.extractfile("./control").read().decode()
+    with tarfile.open(fileobj=io.BytesIO(parts["data.tar.gz"])) as tar:
+        yield control, tar
+
+
+def test_the_deb_installs_the_files_of_the_archive_and_a_link(clone, inside, unpacked):
+    _, tar = inside
+    items = {item.name: item for item in tar.getmembers()}
+    assert list(items) == sorted(items) and len(items) == len(tar.getmembers())
+    date = int(run(clone, "git", "log", "-1", "--format=%ct", f"v{VERSION}").stdout)
+    assert {(item.mtime, item.uid, item.gid, item.uname, item.gname) for item in items.values()} == {(date, 0, 0, "root", "root")}
+    # Each folder is there, before what it holds.
+    assert all(str(Path(name).parent) in ("", ".") or f"./{Path(name).parent}" in items for name in items)
+    assert {item.mode for item in items.values() if item.isdir()} == {0o755}
+    link = "./usr/bin/herdr-director"
+    assert [item.name for item in items.values() if item.issym()] == [link]
+    assert os.path.normpath(f"usr/bin/{items[link].linkname}") == f"usr/share/herdr-director/{COMMAND}"
+    top, notice = "./usr/share/herdr-director/", "./usr/share/doc/herdr-director/copyright"
+    files = {name: (item.mode, tar.extractfile(item).read()) for name, item in items.items() if item.isfile()}
+    assert files.pop(notice) == (0o644, (unpacked / "LICENSE").read_bytes())
+    assert files.pop(top + "PACKAGED") == (0o644, f"{SCRIPT['APT']}\n".encode())
+    assert files == {top + str(path.relative_to(unpacked)): (0o755 if path.stat().st_mode & 0o100 else 0o644, path.read_bytes())
+                     for path in unpacked.rglob("*") if path.is_file() and not path.is_symlink() and path.name != "PACKAGED"}
+
+
+def test_the_deb_says_what_it_needs_and_names_nobody(inside):
+    control, tar = inside
+    fields = dict(re.findall(r"^([A-Z][\w-]*): (.+)$", control, re.M))
+    assert (fields["Package"], fields["Version"], fields["Architecture"]) == ("herdr-director", VERSION, "all")
+    assert fields["Depends"] == "bash, git (>= 1:2.31), python3 (>= 3.9)"  # Debian's Git has the epoch 1
+    assert fields["Maintainer"].endswith("@director.invalid>")  # .invalid: a name that nobody can own
+    size = sum(item.size for item in tar.getmembers()) / 1024
+    assert size <= int(fields["Installed-Size"]) <= size + len(tar.getmembers())
+    assert "@" not in control.replace("@director.invalid", "") and control.endswith("\n") and "\n\n" not in control
+    assert SCRIPT["APT"].count(f"/tmp/{DEB}") == 2 and f"/releases/latest/download/{DEB} " in SCRIPT["APT"]
+
+
+@pytest.mark.skipif(not shutil.which("dpkg-deb"), reason="needs dpkg-deb")
+def test_the_real_dpkg_reads_the_deb(made, tmp_path):
+    assert run(tmp_path, "dpkg-deb", "--field", made / DEB, "Version").stdout == f"{VERSION}\n"
+    run(tmp_path, "dpkg-deb", "--extract", made / DEB, tmp_path / "root")
+    assert "herdr-director" in run(tmp_path, tmp_path / "root/usr/bin/herdr-director", "--help").stdout
 
 
 def test_the_rpm_follows_the_version_and_never_touches_a_home(clone, tmp_path):
@@ -157,8 +224,8 @@ mkdir -p "$top/RPMS/noarch" && echo rpm > "$top/RPMS/noarch/herdr-director-{VERS
     with tarfile.open(tmp_path / "source.tar.gz") as tar:
         top = f"herdr-director-{VERSION}"
         assert tar.extractfile(f"{top}/PACKAGED").read().decode() == SCRIPT["DNF"] + "\n" and f"{top}/bin" not in tar.getnames()
-    assert sorted(path.name for path in (tmp_path / "out").iterdir()) == ["SHA256SUMS", f"herdr-director-{VERSION}.tar.gz", "herdr-director.noarch.rpm"]
-    assert len((tmp_path / "out/SHA256SUMS").read_text().splitlines()) == 2
+    assert sorted(path.name for path in (tmp_path / "out").iterdir()) == ["SHA256SUMS", f"herdr-director-{VERSION}.tar.gz", DEB, RPM]
+    assert len((tmp_path / "out/SHA256SUMS").read_text().splitlines()) == 3
 
 
 def test_without_rpmbuild_it_says_so_and_makes_nothing(clone, tmp_path):
@@ -245,6 +312,9 @@ if words[0] == "create": release = {{"isDraft": True, "assets": [], "notes": sys
 if words[0] == "upload":
     names = {{Path(w).name for w in words[2:] if w != "--clobber"}} | {{a["name"] for a in release["assets"]}}
     release["assets"] = [{{"name": name, "state": "uploaded"}} for name in sorted(names)]
+    release["sums"] = next(Path(w) for w in words[2:] if Path(w).name == "SHA256SUMS").read_text()
+if words[0] == "download":
+    print(release["sums"], end="")
 if words[0] == "edit": release.update(isDraft=False, latest="--latest=true" in words, notes=sys.stdin.read())
 state.write_text(json.dumps(release))
 """)
@@ -262,9 +332,23 @@ state.write_text(json.dumps(release))
 def test_a_release_is_out_only_with_all_its_files(hub):
     release = hub().release
     assert (release["isDraft"], release["latest"], release["notes"]) == (False, True, "- Something new\n")
-    assert [asset["name"] for asset in release["assets"]] == ["SHA256SUMS", f"herdr-director-{VERSION}.tar.gz", "herdr-director.noarch.rpm"]
+    assert [asset["name"] for asset in release["assets"]] == ["SHA256SUMS", f"herdr-director-{VERSION}.tar.gz", DEB, RPM]
     again = hub()
-    assert "Nothing was changed" in again.stdout and [line.split()[0] for line in again.said] == ["view"]
+    assert "Nothing was changed" in again.stdout and [line.split()[0] for line in again.said] == ["view", "download"]
+
+
+def test_a_release_from_before_the_deb_stays_as_it_is(hub):
+    release = hub().release
+    old = {**release, "assets": [asset for asset in release["assets"] if asset["name"] != DEB],
+           "sums": "".join(line for line in release["sums"].splitlines(True) if DEB not in line)}
+    hub.state.write_text(json.dumps(old))
+    done = hub()
+    assert "Nothing was changed" in done.stdout and done.release == old
+    # One that lost the .deb it had gets it back.
+    hub.state.write_text(json.dumps({**old, "sums": release["sums"]}))
+    assert hub().release == release
+    # GitHub does not answer: nothing is sent.
+    assert "no answer" in hub(ok=False, FAIL="download").stderr and hub(ok=False, FAIL="download").release == release
 
 
 @pytest.mark.parametrize("step", ["create", "upload", "edit"])
@@ -272,7 +356,7 @@ def test_a_run_that_stopped_leaves_a_draft_and_the_next_one_finishes(hub, step):
     stopped = hub(ok=False, FAIL=step)
     assert "no answer" in stopped.stderr and (stopped.release is None or stopped.release["isDraft"])
     done = hub()
-    assert not done.release["isDraft"] and len(done.release["assets"]) == 3
+    assert not done.release["isDraft"] and len(done.release["assets"]) == 4
     assert sum(line.startswith("create") for line in done.said) == (step == "create")  # never two drafts
 
 
@@ -285,7 +369,7 @@ def test_a_file_that_is_missing_comes_back_and_an_old_version_is_not_the_latest(
         done = hub()
     finally:
         run(clone, "git", "tag", "-d", "v9.10.0")
-    assert len(done.release["assets"]) == 3 and done.release["latest"] is False
+    assert len(done.release["assets"]) == 4 and done.release["latest"] is False
 
 
 def test_nothing_is_sent_when_github_does_not_answer_or_a_file_is_wrong(hub):
@@ -311,9 +395,13 @@ def test_the_workflow_adds_the_files_after_the_version_and_only_one_job_can_writ
         "release": {"contents": "write"}, "publish": {"contents": "write"}}
     # By hand, a version that is out gets its files: no test, no new version.
     assert all("github.event_name == 'push'" in jobs[name]["if"] for name in ("tests", "release"))
-    assert jobs["files"]["needs"] == "release" and "files" in jobs["publish"]["needs"] and "!= 'success'" in jobs["missing"]["if"]
+    assert jobs["files"]["needs"] == "release" and {"files", "apt"} <= set(jobs["publish"]["needs"]) and "!= 'success'" in jobs["missing"]["if"]
     commands = "\n".join(step["run"] for job in jobs.values() for step in job.get("steps", []) if "run" in step)
     assert "${{" not in commands and 'scripts/package "$VERSION" dist' in commands and 'scripts/publish "$VERSION" dist' in commands
+    # Each package is installed and run by the tool it is for, before anybody can download it.
+    assert all(f"needs.{name}.result == 'success'" in jobs["publish"]["if"] for name in ("files", "apt")) and jobs["apt"]["needs"] == "files"
+    assert f"dnf install -y ./dist/{RPM}\nherdr-director --help" in commands and "debian" in jobs["apt"]["container"]
+    assert f"apt-get install -y --no-install-recommends ./dist/{DEB}\nherdr-director --help" in commands
     for name in ("files", "publish"):
         (checkout,) = [step["with"] for step in jobs[name]["steps"] if step.get("uses", "").startswith("actions/checkout@")]
         assert checkout == {"fetch-depth": 0, "persist-credentials": False}

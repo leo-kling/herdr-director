@@ -70,7 +70,7 @@ jobs:
           fi
           exit 1
 
-  # The version is out from here on. The jobs below only add its files, for mise, Homebrew and dnf: none of them can undo it.
+  # The version is out from here on. The jobs below only add its files, for mise, Homebrew, apt and dnf: none of them can undo it.
   # The scripts come from the commit that runs, and what they pack from the tag. So a fault in a script can be corrected for a version already out.
   files:
     needs: release
@@ -108,9 +108,30 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish:
-    needs: [release, files]
+  # The .deb comes from Fedora too: scripts/package needs no Debian tool. Here a real apt installs it.
+  apt:
+    needs: files
     if: "${{ !cancelled() && needs.files.result == 'success' }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: debian:trixie-slim
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: files
+          path: dist
+
+      # In this container, which is thrown away.
+      - name: Install the .deb and run it
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ./dist/herdr-director.deb
+          herdr-director --help
+          apt-get remove -y herdr-director
+
+  publish:
+    needs: [release, files, apt]
+    if: "${{ !cancelled() && needs.files.result == 'success' && needs.apt.result == 'success' }}"
     permissions:
       contents: write
     # One at a time for a version. Another version does not wait.
@@ -137,7 +158,7 @@ jobs:
         run: scripts/publish "$VERSION" dist
 
   missing:
-    needs: [release, files, publish]
+    needs: [release, files, apt, publish]
     if: "${{ always() && (inputs.version || needs.release.outputs.version) && needs.publish.result != 'success' }}"
     runs-on: ubuntu-latest
     env:
@@ -145,5 +166,5 @@ jobs:
     steps:
       - name: Say that the files are missing
         run: |
-          echo "::error::The files of $VERSION for mise, Homebrew and dnf are not published. The version itself does not change. To try again: Run workflow, with the version $VERSION."
+          echo "::error::The files of $VERSION for mise, Homebrew, apt and dnf are not published. The version itself does not change. To try again: Run workflow, with the version $VERSION."
           exit 1

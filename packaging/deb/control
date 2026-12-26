@@ -1,0 +1,15 @@
+Package: herdr-director
+Version: @VERSION@
+Architecture: all
+Maintainer: Director <noreply@director.invalid>
+Installed-Size: @SIZE@
+Depends: bash, git (>= 1:2.31), python3 (>= 3.9)
+Section: devel
+Priority: optional
+Homepage: https://leok.dev/director/docs/
+Description: team of coding agents in Herdr
+ Director adds a team to Herdr, an app where you run coding agents. You talk to
+ one agent, the lead. It splits your request into tickets, gives each one to
+ another agent, then reviews and merges what comes back.
+ .
+ Herdr is not in this package. When you have it, run: herdr-director setup

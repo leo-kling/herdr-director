@@ -41,12 +41,13 @@ The command has two parts. The first one updates the package, and `herdr-directo
 | --- | --- |
 | mise | `mise upgrade --minimum-release-age 0s github:leo-kling/herdr-director && herdr-director setup` |
 | Homebrew | `brew update && brew upgrade leo-kling/tap/herdr-director && herdr-director setup` |
+| apt | `curl -fsSL https://github.com/leo-kling/herdr-director/releases/latest/download/herdr-director.deb -o /tmp/herdr-director.deb && sudo apt install /tmp/herdr-director.deb && herdr-director setup` |
 | dnf | `sudo dnf install https://github.com/leo-kling/herdr-director/releases/latest/download/herdr-director.noarch.rpm && herdr-director setup` |
 
 - **After `mise upgrade` or `brew upgrade` for all your tools,** run `herdr-director setup` too. Until then, Herdr keeps the version it had.
 - **mise** leaves out a version that is less than a day old. `--minimum-release-age 0s` takes it now, for Director only.
 - **Homebrew** gets a new version about a day after its release at most. If it says that Director is already up to date, try again the next day.
-- **dnf** installs a file of the release, not a repository. `dnf upgrade` never finds a new version: the line above does.
+- **apt and dnf** install a file of the release, not a repository. `apt upgrade` and `dnf upgrade` never find a new version: the lines above do.
 
 ## Update by hand
 
@@ -120,12 +121,13 @@ Do this in order: after step 3, the commands of step 2 are gone.
 
    With `--no-bin`, run `./install.sh --uninstall` in the clone.
 
-   If mise, Homebrew or dnf installed Director, first run `herdr-director uninstall`, **then** remove the package. The other way round, the command is gone and Director stays in Herdr.
+   If mise, Homebrew, apt or dnf installed Director, first run `herdr-director uninstall`, **then** remove the package. The other way round, the command is gone and Director stays in Herdr.
 
    | Installed with | After `herdr-director uninstall` |
    | --- | --- |
    | mise | `mise unuse -g github:leo-kling/herdr-director`, then `mise uninstall --all github:leo-kling/herdr-director` |
    | Homebrew | `brew uninstall herdr-director`, then `brew untap leo-kling/tap` |
+   | apt | `sudo apt remove herdr-director` |
    | dnf | `sudo dnf remove herdr-director` |
 
 It removes the files it installed, the **New tab** entry, the shortcuts and what opens Director with each project. **These stay:**

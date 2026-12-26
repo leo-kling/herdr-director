@@ -32,7 +32,7 @@ def main():
     for path in ("skill/director/SKILL.md", "skill/director-issues/SKILL.md",
                  *(f"mods/director/lead/{name}.md" for name in ("LEAD", "AWAY", "BRANCHES", "CI", "DEVS", "INVESTIGATIONS", "ISSUES",
                                                                  "TEAM", "WORKFLOWS")), "mods/director/net.py",
-                 "packaging/rpm/herdr-director.spec", "packaging/homebrew/README.md", "packaging/homebrew/Formula/herdr-director.rb",
+                 "packaging/deb/control", "packaging/rpm/herdr-director.spec", "packaging/homebrew/README.md", "packaging/homebrew/Formula/herdr-director.rb",
                  "packaging/homebrew/.github/workflows/update.yml",
                  "mods/director/connect/postgres.py", "mods/director/connect/mcp.py", "migration/guide.py", "docs/docs.json",
                  *(f"mods/director/workflow/{name}.py" for name in ("graph", "n8n", "store", "bridge", "project", "ready")),

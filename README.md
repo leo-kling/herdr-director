@@ -31,7 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/leo-kling/herdr-director/main/get.s
 It says what it will install and from where, then asks before it changes anything. If you do not have Herdr, it installs it with Herdr's own installer. If you do, it only adds Director.
 You can add a coding agent later, from Director. [Step by step](https://leok.dev/director/docs/getting-started/), or [with Git](docs/getting-started.md#i-already-have-herdr).
 
-You can also install it [with mise, Homebrew or dnf](docs/getting-started.md#with-mise-homebrew-or-dnf).
+You can also install it [with mise, Homebrew, apt or dnf](docs/getting-started.md#with-mise-homebrew-apt-or-dnf).
 
 If you installed Director under its earlier name, read [the upgrade guide](docs/UPGRADING.md) **before you pull**.
 
