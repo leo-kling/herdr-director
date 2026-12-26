@@ -243,12 +243,13 @@ test("the same edit made on both sides is not a conflict", () => {
 test("a graph of 60 steps is searched and compared well within a frame", () => {
   const nodes = Array.from({ length: 60 }, (_, i) => node("n" + i, i % 10 * 224, Math.floor(i / 10) * 208));
   const graph = { nodes, edges: nodes.slice(1).map((n, i) => edge("n" + i, n.id)), notes: [] };
-  const history = new flow.History(graph), start = performance.now();
+  const history = new flow.History(graph), start = process.cpuUsage(); // not the clock: a busy computer must not fail it
   for (let i = 0; i < 200; i++) {
     history.do([{ op: "move", node: "n30", x: i * 3, y: i }], "drag");
     flow.links(history.graph);
     flow.hit(history.graph, { x: i * 7, y: i * 5 }, 0.6);
     void history.ops;
   }
-  assert.ok((performance.now() - start) / 200 < 4);
+  const { user, system } = process.cpuUsage(start);
+  assert.ok((user + system) / 1000 / 200 < 4);
 });
