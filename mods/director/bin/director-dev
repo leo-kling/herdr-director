@@ -4949,7 +4949,7 @@ def give_ticket(root: Path, name: str, wanted: str, record: dict) -> dict | None
 def give(a: argparse.Namespace) -> int:
     """Ticket, copy, brief and dev. Every step looks at what is there first: called again, it goes on where it stopped."""
     root = git_checkout(os.getcwd())
-    lead_only(root)
+    short = short_lead(open_leads(SETTINGS_DIR).get(lead_only(root)))
     name = ticket_api().validate_slug(a.name)
     goal = Path(a.goal_file).read_text(encoding="utf-8").strip()
     if not 1 <= len(goal) <= 20_000:
@@ -4977,6 +4977,9 @@ def give(a: argparse.Namespace) -> int:
             raise NotReady(f"{called(dev)} is still at work. End your turn: Director wakes you when it has finished. Then run this again.")
         ran = sent and (report.exists() and report.stat().st_mtime >= sent["at"] or info and (info.get("turn") or 0) != sent["turn"])
         if again and ran:
+            if short:
+                replace_checks(root, record, a.check)
+                save()
             print(f"{called(dev)} has finished this task. Nothing was sent again. Next: director-dev land {name}")
             return 0
         copy = copies(root).get(name)
@@ -5219,13 +5222,22 @@ def drop_question(root: Path, record: dict) -> None:
             change_ticket(root, "decide", "drop", asked["id"], "--revision", str(found["revision"]))
 
 
+def replace_checks(root: Path, record: dict, checks: list[str]) -> None:
+    """A small model names a test command that cannot work, then finds the right one. The user reads both in the question."""
+    if checks and checks != record.get("checks"):
+        drop_question(root, record)  # it named the command from before
+        record.update(checks_before=record.get("checks_before") or record.get("checks") or [], checks=checks)
+
+
 def ask_to_merge(root: Path, name: str, found: SimpleNamespace, record: dict, checks: list[str], seen: str) -> str:
     drop_question(root, record)
     into, item = short_ref(full_ref(root, "HEAD")), found.items[0]
     title = printable_text(" ".join(item["title"].split()))[:200]
     changed = git_out(root, "diff", "--shortstat", found.start, found.tip, "--").strip()
     files = git_out(root, "diff", "--name-only", "--no-renames", found.start, found.tip, "--").splitlines()
-    why = (f"The tests pass in the dev's copy: {', '.join(checks)[:1000]}. The lead read the code and says that it is right. "
+    before = record.get("checks_before")
+    instead = f" The lead replaced its first test command: {', '.join(before)[:500]}." if before and before != checks else ""
+    why = (f"The tests pass in the dev's copy: {', '.join(checks)[:1000]}.{instead} The lead read the code and says that it is right. "
            f"{printable_text(changed)}: {printable_text(some(files))[:1500]}.")
     return json.loads(change_ticket(
         root, "decide", "add", item["id"], f"Merge {title} into {into}?", "--json", "--merge", name, seen,
@@ -5268,8 +5280,8 @@ def send_back(root: Path, name: str, failure: TestsFail, mandate: str) -> int:
             record["failing"] = True
             save()
             raise NotReady(f"{failure.said}\nThe tests of {name} still fail after {times} corrections. Nothing was merged. Tell the user what fails, in one or two "
-                           "sentences, and end your turn. If the user says that the test command is wrong: "
-                           f'director-dev give {name} --goal-file .director/runs/{name}/fix.md --check "TEST COMMAND"')
+                           "sentences, and end your turn. If the code is right and only the test command is wrong, this replaces it: "
+                           f'director-dev land {name} --check "TEST COMMAND"')
     file = f"tests-{times + 1}.md"
     with ticket_folder(private_folder(root, "runs", name)) as folder:
         folder.write(file, f"Correction {times + 1} of {SEND_BACKS}. {failure.goal}\n\nThis is what the tests say:\n\n```\n{failure.said.strip()}\n```\n")
@@ -5364,6 +5376,8 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
     with task_record(root, ".land", LAND_WAIT_S if short else 0), task_record(root, name) as (record, save):
         if record.get("landed"):
             return close_task(root, name, record, save, short)
+        if short:
+            replace_checks(root, record, a.check)
         checks = list(dict.fromkeys([*record.get("checks", []), *a.check]))
         if not checks:
             raise NotReady(f"Which command runs the tests? director-dev land {name} --check \"TEST COMMAND\"")
@@ -5381,6 +5395,7 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
                     raise TestsFail(failure, f"This fails in the copy of {name}, whatever its report says. Nothing was merged. {correct_it(name)}",
                                     "The tests fail in your copy. Correct the code, and change a test only if it is wrong. Then run the checks and commit.")
                 record["tested"] = [found.tip, checks]
+                record.pop("failing", None)
                 save()
             if short:
                 review_tickets(found.dev)

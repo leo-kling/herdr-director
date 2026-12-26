@@ -164,19 +164,30 @@ def test_failing_tests_go_back_to_the_dev_twice(w):
         assert "990 != 900" in (w.run_folder() / f"round-{number + 1}.md").read_text()
     code, said = w.land()
     assert code == 2 and "still fail after 2 corrections" in said and "Tell the user what fails" in said and "990 != 900" in said and len(w.sent) == 3
-    assert '--goal-file .director/runs/cart/fix.md --check "TEST COMMAND"' in said
+    assert 'director-dev land cart --check "TEST COMMAND"' in said
     assert "Tell the user" in w.ticket("list") and untouched(w, before)
     w.give(goal="The user says: divide by 100.", first=False)
     assert "Nothing is merged yet" in w.land()[1]
 
 
-def test_a_wrong_test_command_can_be_replaced(w):
-    """Seen in a real run: the command named a test file that nobody wrote, so the right code was refused each time."""
+@pytest.mark.parametrize("command", ["land", "give"])
+def test_a_wrong_test_command_can_be_replaced(w, command):
+    """Seen in a real run: the command tested nothing, the lead found the right one, and Director went on with the first."""
     w.turns["cart"] = [w.work(GOOD + f"# {number}\n") for number in range(4)]
     w.give("cart", "--title", "Add the discount", "--scope", "shop.py", "--check", "python3 -m unittest test_nowhere", first=False)
     assert [w.land()[0] for _ in range(3)] == [0, 0, 2]
-    w.give("cart", "--check", "python3 -m unittest -q", goal="The user gave another test command.", first=False)
+    sent, right = len(w.sent), ("--check", "python3 -m unittest -q")
+    if command == "land":
+        assert "Nothing is merged yet" in w.land("cart", *right)[1]
+    else:
+        assert "Next: director-dev land cart" in w.give("cart", *right, goal=(w.run_folder() / "tests-2.md").read_text(), first=False)[1]
     asked(w)
+    why = w.questions()[0]["why"]
+    assert "copy: python3 -m unittest -q. The lead replaced its first test command: python3 -m unittest test_nowhere." in why
+    assert len(w.sent) == sent and "waits for the user's yes" in w.ticket("list")
+    w.board("answer", YES)
+    before = w.git("rev-parse", "main")
+    assert "Nothing is merged yet" in w.land("cart", "--check", "true")[1] and w.git("rev-parse", "main") == before  # the yes named the other command
 
 
 def test_land_takes_the_ticket_too(w):
