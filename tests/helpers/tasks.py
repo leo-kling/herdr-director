@@ -43,7 +43,7 @@ class World:
                            "GIT_COMMITTER_NAME": "Acme", "GIT_COMMITTER_EMAIL": "you@example.com"}.items():
             monkeypatch.setenv(key, value)
         for name, value in {"SETTINGS_DIR": self.data, "CONFIG": self.data / "config.json", "STATE": self.data / "state.json",
-                            "AGENTS": self.data / "agents.json", "POLL_S": 0.01, "GIVE_S": 0.05, "REPORT_S": 0.5, "hc_call": self.hc,
+                            "AGENTS": self.data / "agents.json", "POLL_S": 0.01, "GIVE_S": 0.05, "REPORT_S": 0.5, "hc_call": self.hc, "ancestors": lambda: [],
                             "statusline_command": lambda: "", "spread_options": lambda *args: {}}.items():
             monkeypatch.setattr(dd, name, value)
         (self.data / "config.json").write_text('{"codex": "codex"}')

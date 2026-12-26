@@ -1785,7 +1785,8 @@ options of `start`. Repeat `--check` for each command.
   question and needs a new one. During an absence the question waits for the user. With `+branches` nothing merges, so nothing is asked.
 - **Who can say yes.** The question has `merge: {dev, hash}`. `decide answer` accepts it only when Herdr's page runs the command, read from the parents of the process, and then writes
   the answer in `ticket-queue.json`, under `merges`. `land` reads it there, not in `.director/tickets.json`, which the lead can write. `decide take` is refused.
-  No command of Director gives the yes. The limit: the lead runs with the user's rights. It could write in Director's private folder, or start a program that calls itself Herdr.
+  No command of Director gives the yes. `land` knows such a lead from its entry in `leads.json` or from its parents (`director-acp run`), so ending the entry changes nothing.
+  The limit: the lead runs with the user's rights. It could write in Director's private folder, give `HERDR_APP_HOME` a folder of its own, or start a program that calls itself Herdr.
 - Checks that fail, in the copy or after a merge that was undone, go to the dev as a new round, with their output. The ticket stays in `doing`, and the lead is told to end its
   turn. That is twice at most for a task. The third time exits 2 and tells the lead to tell the user.
 - When another `land` is at work, it waits 10 seconds for it before it refuses.

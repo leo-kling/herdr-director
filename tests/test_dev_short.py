@@ -291,3 +291,15 @@ def test_a_check_that_fails_does_not_open_the_merge(w, monkeypatch):
     monkeypatch.setattr(dd, "warn_this_lead", lambda: None)
     code, said = w.land("cart", "--reviewed", re.search(r"--reviewed ([0-9a-f]{10})", said)[1])
     assert code == 0 and "Ask nothing more" in said and untouched(w, before)
+
+
+@pytest.mark.parametrize("line, asks", [
+    ("/usr/bin/python3 /x/mods/director/bin/director-acp run opencode --mode yolo", True), ("bash -c python3 /x/director-acp run opencode", False), ("claude", False)])
+def test_a_lead_that_ends_its_own_entry_still_asks(w, monkeypatch, line, asks):
+    before = w.git("rev-parse", "main")
+    w.give()
+    dd.mod_lead("end", str(w.data), str(w.root), "acp:opencode")  # director-dev _lead end
+    assert not dd.open_leads(w.data)
+    monkeypatch.setattr(dd, "command_lines", lambda pids: {pids[-1]: line})
+    code, said = w.reviewed()
+    assert code == 0 and ("Ask nothing more" in said) == asks == untouched(w, before)

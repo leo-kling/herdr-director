@@ -1664,11 +1664,9 @@ def ancestors() -> list[tuple[int, str]]:
     return found
 
 
-def gateways(pids: list[int]) -> set[int]:
-    """Those of these processes that are an agent's gateway: `hermes gateway run`, `openclaw gateway`, `openclaw-gateway`.
-    It serves several terminals, so what it runs does not belong to the terminal it was started in."""
+def command_lines(pids: list[int]) -> dict[int, str]:
     if not pids:
-        return set()
+        return {}
     if Path("/proc/self/cmdline").is_file():
         lines = {}
         for pid in pids:
@@ -1678,8 +1676,25 @@ def gateways(pids: list[int]) -> set[int]:
         res = subprocess.run(["ps", "-ww", "-o", "pid=,args=", "-p", ",".join(map(str, pids))], env={**os.environ, "LC_ALL": "C"},
                              timeout=5, capture_output=True, text=True, errors="replace", check=False)  # 1 when one has ended
         lines = {int(pid): line for pid, _, line in (row.strip().partition(" ") for row in res.stdout.splitlines()) if pid.isdigit()}
+    return lines
+
+
+def added_agent() -> str:
+    """The engine of the added agent that runs this command, read from its parents: its entry in leads.json can be ended by a command."""
+    with suppress(OSError, subprocess.SubprocessError):
+        for line in command_lines([pid for pid, _ in ancestors()]).values():
+            words = line.split()[:4]
+            # The text of a shell command can say anything: the program itself must be director-acp.
+            if len(words) == 4 and os.path.basename(words[0]).lower().startswith("python") and os.path.basename(words[1]) == "director-acp" and words[2] == "run":
+                return ACP + words[3]
+    return ""
+
+
+def gateways(pids: list[int]) -> set[int]:
+    """Those of these processes that are an agent's gateway: `hermes gateway run`, `openclaw gateway`, `openclaw-gateway`.
+    It serves several terminals, so what it runs does not belong to the terminal it was started in."""
     found = set()
-    for pid, line in lines.items():
+    for pid, line in command_lines(pids).items():
         words = [os.path.basename(w) for w in line.split()[:6]]
         # The text of a shell command can say anything, such as `cd gateway`.
         if words and words[0].lstrip("-") not in SHELLS and any(re.search(r"(^|-)gateway$", w) for w in words):
@@ -5330,7 +5345,7 @@ def land(a: argparse.Namespace) -> int:
     """A lead on a short playbook asks the user before each merge, and failing tests go back to the dev by themselves."""
     root = git_checkout(os.getcwd())
     # Not warn_this_lead: it hides what fails, and then the user would not be asked.
-    short = short_lead(open_leads(SETTINGS_DIR).get(lead_only(root)))
+    short = short_lead(open_leads(SETTINGS_DIR).get(lead_only(root))) or short_lead({"engine": added_agent()})
     try:
         return land_task(a, root, short)
     except TestsFail as failure:
