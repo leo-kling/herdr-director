@@ -141,7 +141,10 @@ def test_its_settings_name_the_server_and_only_the_server(local):
     provider = settings["providers"]["director"]
     assert provider["settings"]["baseURL"] == local.connection["url"] and provider["models"]["local"]["limit"]["context"] == 32768
     assert provider["settings"]["headerTimeout"] == provider["settings"]["chunkTimeout"] == 30 * 60 * 1000
-    assert [(p["effect"], p["resource"]) for p in settings["policies"]] == [("deny", "*"), ("allow", "director")]
+    assert [(p["effect"], p["action"], p["resource"]) for p in settings["policies"]] == [
+        ("deny", "provider.use", "*"), ("allow", "provider.use", "director"), ("deny", "skill.use", "*"), ("deny", "tool.use", "shell:git push *")]
+    rules = (local.agents.data / "acp/local-model/config/AGENTS.md").read_text()  # without it, OpenCode reads the user's ~/.claude/CLAUDE.md
+    assert "If the project has an AGENTS.md, read it" in rules and "git push" in rules and "write the report file" in rules
     assert out["env"]["OPENCODE_CONFIG"] is None and out["env"]["OPENCODE_CONFIG_DIR"].startswith(home)
     assert out["env"]["OPENCODE_DB"].startswith(home) and out["env"]["OPENCODE_DISABLE_FREE_MODELS"] == "1"
     assert out["env_files"] == {"DIRECTOR_LOCAL_KEY": local.connection["key_file"]} and KEY not in json.dumps(out)
@@ -234,6 +237,7 @@ def test_a_model_that_ends_during_the_work_is_said_plainly_and_starts_again(loca
 
 @pytest.mark.parametrize("circle, why", [
     ("repeat 5 git push", "Stopped: it did the same thing 5 times in a row (git push)."),
+    ("repeat 5 cd /a/folder/with/a/long/name && make test", "Stopped: it did the same thing 5 times in a row (make test)."),
     ("repeat 12 git config,git push", "Stopped: it kept doing the same few things (git config, git push)."),
     ("repeat 12 git add,git config,git push", "Stopped: it kept doing the same few things (git add, git config, git push)."),
 ])

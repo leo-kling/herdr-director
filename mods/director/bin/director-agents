@@ -1045,6 +1045,15 @@ def local_model(data: Path) -> bool:
         return False
 
 
+# Read by the agent at each start. A small model forgets the end of a long brief. With this file, ~/.claude/CLAUDE.md is not read in its place.
+LOCAL_RULES = """You are a dev of a small team. The first message gives the path of your brief: read it, then do only what it says.
+If the project has an AGENTS.md, read it before you change anything, and follow it.
+Never run `git push`: it is refused here, and somebody else does it. Commit with plain `git commit -m`: give no name and no email, and do not change Git's settings.
+Work in this order: change the code, run the checks, commit, then write the report file that the brief names, even if something failed.
+When the report is written, stop. Do nothing after it.
+"""
+
+
 def local_start(home: Path, connection: object) -> dict:
     """What makes LOCAL_AGENT use the local model and nothing else. connection is the answer of `director-local ensure`.
     None removes a variable. env_files gives the variables whose value is in a file: the key is never in an answer."""
@@ -1061,7 +1070,9 @@ def local_start(home: Path, connection: object) -> dict:
             "settings": {"baseURL": url, "apiKey": "{env:DIRECTOR_LOCAL_KEY}", "headerTimeout": ANSWER_MS, "chunkTimeout": ANSWER_MS},
             "models": {"local": {"modelID": model, "name": "Local", "capabilities": {"tools": True}, "limit": {"context": context, "output": 8192}}}}},
         # Its maker's free models, the user's accounts and an Ollama found here would all be offered too.
-        "policies": [{"action": "provider.use", "resource": "*", "effect": "deny"}, {"action": "provider.use", "resource": "director", "effect": "allow"}]}
+        # The skills are those of the user's other agents, and one of its own publishes issues. A push is refused with an error that the model reads.
+        "policies": [{"action": action, "resource": resource, "effect": effect} for action, resource, effect in (
+            ("provider.use", "*", "deny"), ("provider.use", "director", "allow"), ("skill.use", "*", "deny"), ("tool.use", "shell:git push *", "deny"))]}
     env = {**{name: None for name in os.environ if name.startswith("OPENCODE_")},
            "OPENCODE_CONFIG_CONTENT": json.dumps(settings), "OPENCODE_CONFIG_DIR": str(home / "config"), "OPENCODE_DB": str(home / "opencode.db"),
            **dict.fromkeys(("OPENCODE_CONFIG_PROJECT_DISABLE", "OPENCODE_DISABLE_FREE_MODELS", "OPENCODE_DISABLE_MODELS_FETCH", "OPENCODE_DISABLE_AUTOUPDATE"), "1")}
@@ -1765,6 +1776,8 @@ def run(store: Store, args: argparse.Namespace) -> None:
         out = resolve(store, args.id, not args.no_download, show_line if args.progress else lambda line: None)
         if more:
             home.mkdir(mode=0o700, exist_ok=True)
+            (home / "config").mkdir(exist_ok=True)
+            (home / "config/AGENTS.md").write_text(LOCAL_RULES, encoding="utf-8")
             for start in filter(None, (out, out["previous"])):
                 start.update(more, env={**start["env"], **more["env"]})
         line = shlex.join(out["argv"])

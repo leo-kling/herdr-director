@@ -26,11 +26,30 @@ Then ask your lead for it by name: "Give this ticket to the local model." It is 
 
 ## How slow it is
 
-We measured one Mac, an M2 with 16 GB of memory, while other work was running. The model read about 150 tokens a second and wrote 10 to 12. A token is a piece of a word. An agent often reads 10,000 of them before it starts, so its first sign takes more than a minute.
+We measured one Mac, an M2 with 16 GB of memory, while other work was running. The model read about 150 tokens a second and wrote 10 to 12. A token is a piece of a word. The agent reads about 5,000 of them before it starts, so its first sign takes 40 seconds to a minute.
 
 Your computer will differ. After the small task, the agent's page shows your own numbers.
 
 **Not tested by us** means that we have not put this model through our own series of tasks. The small task then tells you more than we can.
+
+## What we tried
+
+On Dec 26, 2026, on that Mac, we set up MiMo-V2.6 9B as this page says, then gave it five tickets in a very small Python project. We read the code each time.
+
+| Ticket | What came out | Time |
+| --- | --- | --- |
+| Fix a rounding bug | Right, with a test | 4 min 37 s |
+| Add the missing tests of a function | Right | 2 min 58 s |
+| Add a small function | Right, with tests | 3 min 52 s |
+| Rename a function in two files and its test | Right | 3 min 28 s |
+| Add a whole command line tool, too large on purpose | Not done. It copied the work of another ticket, then Director stopped it because it went in circles | 4 min 10 s |
+
+It committed and wrote its report on the first four. It used up to 7.2 GB of memory.
+
+**What this does not say.** Five tickets are few, and each one was done once. The project was tiny and each ticket said exactly what to do. Your code is larger, so expect more failures. Before these five, with other settings, it got the small function wrong and asked a question,
+then finished it after the answer. So read the code, not only the report.
+
+The agent cannot run `git push`: that is for your lead. It does not read your own `CLAUDE.md` or your skills. It reads the `AGENTS.md` of the project.
 
 ## Use it day to day
 

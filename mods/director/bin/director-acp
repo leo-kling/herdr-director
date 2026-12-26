@@ -66,6 +66,7 @@ HERE = re.compile(r"(?<![\w.:])(?:127\.0\.0\.1|localhost|\[?::1\]?)(?::\d+)?")
 LOST = re.compile(r"(?i)ECONN|unable to connect|connection (?:lost|refused|error)")  # no network here: the model's server ended
 GONE = "The local model stopped answering. The work so far is kept. Send a message to go on: Director starts the model again first."
 LOCAL = "local-model"  # the agent that uses the model on this computer. Small models can go in circles: its turns have limits
+GO_IN = re.compile(r"""^cd (?:"[^"]*"|'[^']*'|\S+) *(?:&&|;) *""")  # small models start most commands with it
 TURN_S = 1800
 SAME_TIMES = 5  # the same action, with the same input, in a row
 FEW, FEW_OF = 3, 12  # no more than 3 different ones among the last 12
@@ -1421,7 +1422,8 @@ class Terminal(Runner):
             return
         name = self.tool_name(tool)
         action = tool.get("kind"), tool.get("input") or name + repr(tool.get("diffs"))  # two changes of a file are two actions
-        self.actions = [*self.actions, (action, cut(one_line(name), 80))][-FEW_OF:]
+        shown = GO_IN.sub("", one_line(name))  # a long path would hide what it does
+        self.actions = [*self.actions, (action, cut(shown, 80))][-FEW_OF:]
         last, few = [a for a, _ in self.actions], dict(self.actions)
         if last[-SAME_TIMES:] == [action] * SAME_TIMES:
             self.halt(f"Stopped: it did the same thing {SAME_TIMES} times in a row ({few[action]}).")

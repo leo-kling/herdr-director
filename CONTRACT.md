@@ -1025,6 +1025,9 @@ Once `local.json` has a `mode`, `director-agents add local-model` adds the agent
 - **Always the local model.** Without `--connection`, or when it does not name a model and a loopback address, `resolve` exits 2 and downloads nothing. The settings allow this provider only. When the session opens on another model,
   `director-acp` stops the agent before any message, and it does the same if the model changes later: with another one, the code would leave the computer.
 - **Its own settings**, in `acp/local-model/`. The user's settings for OpenCode, those of the project and every `OPENCODE_` variable are neither used nor changed.
+  Its `config/AGENTS.md`, written at each start, takes the place of the user's `~/.claude/CLAUDE.md`. It says to read the project's `AGENTS.md`, to commit, to write the report and to stop. No skill is offered, the user's or its own.
+  OpenCode keeps its logs and its snapshots of the code in `~/.local/share/opencode`, also when the user has an OpenCode.
+- **It cannot push** with `git push`: OpenCode refuses the command and the model reads the refusal. This stops a mistake, not somebody who wants to go around it: `git -C . push` and a script still pass.
 - **One dev at a time**, in all projects: the server has one place. A second one gets exit 75 and the name of the first, as for a dev slot. Devs on other agents keep their places.
 - **Only when it is named**, with `--engine acp:local-model`, and allowed in the project. It is never the default agent, never chosen by Spread load, never picked for a teammate who has other agents, and never a lead.
   `director-dev engines --json` says `only_named: true` on its row. It takes no `--model` and no `--effort`.
