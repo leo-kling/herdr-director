@@ -64,6 +64,7 @@ FORM_FIELDS = 40
 LOCAL = "local-model"  # the agent that uses the model on this computer. Small models can go in circles: its turns have limits
 TURN_S = 1800
 SAME_TIMES = 5  # the same action, with the same input, in a row
+FEW, FEW_OF = 3, 12  # no more than 3 different ones among the last 12
 
 BOLD, DIM, RED, GREEN, YELLOW, CYAN = "\033[1m", "\033[2m", "\033[31m", "\033[32m", "\033[33m", "\033[36m"
 RESET = "\033[0m"
@@ -1140,7 +1141,7 @@ class Terminal(Runner):
         self.restarted = False  # since the last turn that ended well
         self.fault = False  # a person must look
         self.stopped = ""  # why Director ended this turn
-        self.same, self.times = None, 0  # the last action, and how often it came in a row
+        self.actions: list[tuple] = []  # the last ones of this turn: what makes them the same, then their name
         self.asked_at = self.waited = 0.0  # a turn does not count the time spent on questions
         self.unsure = False  # is the local model still there?
         self.began = time.monotonic()  # this turn, or this start
@@ -1319,7 +1320,7 @@ class Terminal(Runner):
         self.screen.add("")
         self.turn, self.began, self.heard = True, time.monotonic(), time.monotonic()
         self.activity, self.message_id, self.plan = "", None, []
-        self.stopped, self.same, self.times, self.waited = "", None, 0, 0.0
+        self.stopped, self.actions, self.waited = "", [], 0.0
         self.acp.prompt(text)
         self.dirty = True
 
@@ -1401,10 +1402,16 @@ class Terminal(Runner):
                 self.tool_line(old, "stopped")
 
     def count(self, tool: dict) -> None:
-        action = tool.get("kind"), tool.get("input") or self.tool_name(tool)
-        self.same, self.times = action, self.times + 1 if action == self.same else 1
-        if self.id == LOCAL and self.turn and self.times >= SAME_TIMES:
-            self.halt(f"Stopped: it did the same thing {SAME_TIMES} times in a row ({cut(one_line(self.tool_name(tool)), 80)}).")
+        if self.id != LOCAL or not self.turn:
+            return
+        name = self.tool_name(tool)
+        action = tool.get("kind"), tool.get("input") or name + repr(tool.get("diffs"))  # two changes of a file are two actions
+        self.actions = [*self.actions, (action, cut(one_line(name), 80))][-FEW_OF:]
+        last, few = [a for a, _ in self.actions], dict(self.actions)
+        if last[-SAME_TIMES:] == [action] * SAME_TIMES:
+            self.halt(f"Stopped: it did the same thing {SAME_TIMES} times in a row ({few[action]}).")
+        elif len(last) == FEW_OF and len(few) <= FEW:
+            self.halt(f"Stopped: it kept doing the same few things ({', '.join(few.values())}).")
 
     def halt(self, why: str) -> None:
         """End a turn that goes nowhere. Only a new message starts another one."""

@@ -129,13 +129,19 @@ def turn(text):  # returns the stop reason, or None to give no answer
         while read().get("method") != "session/cancel":
             pass
         return "cancelled"
-    elif word == "same" or word == "between":  # small models can repeat an action: "same 5", or "between 9" with two in turn
-        for i in range(int(rest)):
-            command = "git push" if word == "same" or i % 2 else "git status"
-            update("tool_call", toolCallId=f"s{i}", title=command, kind="execute", status="in_progress", rawInput={"command": command})
+    elif word == "repeat":  # small models can go in circles. "repeat 12 git config,git push": 12 actions, these in turn
+        count, _, names = rest.partition(" ")
+        names = names.split(",")
+        for i in range(int(count)):
+            title = names[i % len(names)]
+            tool = {"kind": "execute", "rawInput": {"command": title}}
+            if title.startswith("edit"):  # each change is another one: "edit" says it in its input, "edit-diff" in what it shows
+                tool = {"kind": "edit", "rawInput": {"path": "app.py", "newString": f"x = {i}"}} if title == "edit" else {
+                    "kind": "edit", "content": [{"type": "diff", "path": "app.py", "oldText": "x", "newText": f"x = {i}"}]}
+            update("tool_call", toolCallId=f"s{i}", title=title, status="in_progress", **tool)
             update("tool_call_update", toolCallId=f"s{i}", status="completed")
         say("I go on")
-        return turn("wait") if word == "same" else "end_turn"
+        return turn("wait")
     elif word == "model":  # one request to the model, as its settings say
         row = local["providers"]["director"]["settings"]
         key = re.sub(r"\{env:(\w+)\}", lambda m: os.environ[m[1]], row["apiKey"])

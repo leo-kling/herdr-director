@@ -990,8 +990,8 @@ Once `local.json` has a `mode`, `director-agents add local-model` adds the agent
 - **One dev at a time**, in all projects: the server has one place. A second one gets exit 75 and the name of the first, as for a dev slot. Devs on other agents keep their places.
 - **Only when it is named**, with `--engine acp:local-model`, and allowed in the project. It is never the default agent, never chosen by Spread load, never picked for a teammate who has other agents, and never a lead.
   `director-dev engines --json` says `only_named: true` on its row. It takes no `--model` and no `--effort`.
-- **A turn has limits:** 30 minutes, without the time spent on questions, or the same action with the same input five times in a row. `director-acp` stops the turn, says why and that the work is kept, and its state is `error` (exit 3 for the lead).
-  An agent that ignores this is ended. What was waiting to be sent waits, and only a new message or Enter goes on. Two actions that alternate are not caught before the 30 minutes.
+- **A turn has limits:** 30 minutes, without the time spent on questions, the same action with the same input five times in a row, or three different ones at most among the last twelve. `director-acp` stops the turn, says why and that the work is kept, and its state is `error` (exit 3 for the lead).
+  An agent that ignores this is ended. What was waiting to be sent waits, and only a new message or Enter goes on. "Change the code, run the test" is not stopped: each change is another action.
 - An answer can take minutes: the agent waits 30 minutes for one.
 
 ### HTTPS certificates

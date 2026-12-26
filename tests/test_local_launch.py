@@ -201,20 +201,37 @@ def test_an_agent_that_changes_its_model_is_stopped(local):
         assert not alive(str(local.tmp / "app/data"))
 
 
-def test_five_times_the_same_action_ends_the_turn(local):
+@pytest.mark.parametrize("circle, why", [
+    ("repeat 5 git push", "Stopped: it did the same thing 5 times in a row (git push)."),
+    ("repeat 12 git config,git push", "Stopped: it kept doing the same few things (git config, git push)."),
+    ("repeat 12 git add,git config,git push", "Stopped: it kept doing the same few things (git add, git config, git push)."),
+])
+def test_an_agent_that_goes_in_circles_is_stopped(local, circle, why):
     local.add()
     with local.run() as dev:
         dev.state("idle")
-        dev.turn("between 9")  # two actions in turn are not the same one
-        dev.state("idle")
-        dev.turn("same 5")
+        dev.turn(circle)
         dev.state("error")
-        dev.see("Stopped: it did the same thing 5 times in a row (git push). Its work is kept. Nothing starts again by itself.")
+        dev.see(f"{why} Its work is kept. Nothing starts again by itself.")
         dev.pump(1)
-        assert dev.prompts() == ["between 9", "same 5"] and dev.vt.states[-1] == "error"
+        assert dev.prompts() == [circle] and dev.vt.states[-1] == "error"
         assert len(dev.received("session/cancel")) == 1 and len(dev.received("initialize")) == 1
         dev.turn("next")  # a person, or the lead, decides
         dev.see("echo: next")
+
+
+@pytest.mark.parametrize("work", [
+    "repeat 4 git push", "repeat 11 git config,git push", "repeat 24 ls,git status,git diff,make test",
+    "repeat 24 edit,make test", "repeat 24 edit-diff,make test",  # change the code, run the test
+])
+def test_work_that_goes_on_is_not_stopped(local, work):
+    local.add()
+    with local.run() as dev:
+        dev.state("idle")
+        dev.send(work)
+        dev.see("I go on")
+        dev.pump(0.5)
+        assert dev.vt.states[-1] == "working" and "Stopped" not in dev.vt.text() and not dev.received("session/cancel")
 
 
 @pytest.mark.parametrize("turn", ["wait", "hang"])
@@ -234,7 +251,7 @@ def test_a_turn_ends_at_its_limit(local, turn):
 def test_another_agent_has_none_of_these_limits(tmp_path):
     with Acp(tmp_path, patch={"TURN_S": 0}) as dev:
         dev.state("idle")
-        dev.send("same 6")
+        dev.send("repeat 13 git push")
         dev.see("I go on")
         dev.pump(1)
         assert dev.vt.states[-1] == "working" and not (tmp_path / "bin/ensure.jsonl").exists()
