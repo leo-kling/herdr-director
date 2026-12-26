@@ -201,7 +201,7 @@ function itemRow(t, id, item, i, state, { choose, over }, { high, icons, checks 
     .when(item.keys, el => el.child(keycap(t, item.keys)))
     .when(item.items, el => el.child(uiIcon(t, "chevron-right", 12, t.muted)));
 }
-const headingRow = (t, title) => line(0).w_full().flex_none().h(HEADING).px(8).child(text(t, title, "small", t.muted));
+const headingRow = (t, title) => line(0).w_full().flex_none().h(HEADING).px(8).child(text(t, title, "small", t.muted).min_w(0).truncate());
 function listRows(t, id, rows, state, moves, high) {
   const looks = { high, icons: rows.some(item => item.icon), checks: rows.some(item => item.checked != null) };
   const heights = rows.map(item => item === "-" ? DIVIDER : item.heading ? HEADING : high);

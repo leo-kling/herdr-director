@@ -243,10 +243,10 @@ explains whether the ticket awaits checks, failure verification, a manual check 
 In the side panel, **Display** › **Show done and canceled** adds the closed tickets, with dim titles. **All** does so on the Board.
 Both remember their settings for each project.
 
-**Settings** is a dialog of 960×680 (at most 90% by 86% of the window) with a 200 px list of sections: **General**,
-**Tech lead**, **Autonomy**, **Automation** · **Dev team**, **Agents** · **Appearance**, **Connections**, **Keyboard**,
-**Changelog**. Under 720 px wide the list becomes a menu in the header. Every page is one 640 px column, so its left edge never
-moves, and starts with its title and one line at most. `view.openSettings(section, target)` opens any of them. `target` is an
+**Settings** is a dialog of 960×680 (at most 90% by 86% of the window) with a 200 px list of two groups. **This project**, with its name: **General**,
+**Tech lead**, **Autonomy**, **Automation**, **Dev team**, **Agents**. **Global**, with **Every project**: **Startup**, **Appearance**, **Connections**, **Keyboard**,
+**Changelog**. Under 720 px wide the list becomes a menu in the header, with the same groups, as in the command menu. Every page is one 640 px column, so its left edge never
+moves, and starts with its title, what it applies to (this project and its name, or Director in every project) and one line at most. `view.openSettings(section, target)` opens any of them. `target` is an
 agent's key.
 
 - **A row** (`settingRow`) has its label and hint on the left and its control on the right. Under 560 px the control goes below.
@@ -255,6 +255,8 @@ agent's key.
   the row **Saved** for 1.5 s. A failure puts the old value back, and says why on the row with **Retry**. A text field saves on
   Enter and when the keyboard leaves it. Closing the dialog waits for the saves on their way. A reload never touches the field
   being typed in. If a reload fails, the page stays with a line on top and Director retries.
+- **Startup**: **Open Director with each project**, and under it whether it works, was put back or is blocked, with the reason. In **General**,
+  **Open Director with this project** is **As everywhere (On)** or **(Off)**, **Always** or **Never**. Both use `startup.js`, and are not there without it.
 - **Tech lead**: the agent, then model, effort, permissions and account. Claude Code and Codex are side by side. With another agent
   on this computer it is a menu: **Not tested yet** under a line, then those with basic support, which cannot lead, dimmed. Picking an untested one first
   says what it lacks, once, with **Use …** and **Keep …**. If it needs **Wake on events** or a sign-in, a button goes there. Going back to an engine
@@ -273,7 +275,7 @@ agent's key.
   - **Antigravity** (`agy`): its models are the labels of `agy models`. ID and label variants share one entry. Its
     account is one read-only line.
   - **Basic support**: permissions and an optional command. A basic default disables **⇄ Swap**, which gives the reason.
-  - **ACP agents** show their state above the usual settings, with the button that helps, and **In every project** below.
+  - **ACP agents** show their state above the usual settings, with the button that helps, then **In this project** and **In every project**.
 - **Add agent** (`agents.js`): search by name, description and publisher. Agents found on this computer come first, then what can be added (an agent the user installs from its website reads **Not installed**), then **Already built in**,
   then **Cannot run on this machine** with the reason. ↑, ↓ and Enter work from the search field and **Esc** goes back. The next
   page goes from there to a ready agent: publisher, license, exact command and **What will be installed** (each part with its version, source and

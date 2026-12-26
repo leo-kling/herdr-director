@@ -2,7 +2,7 @@
 // view is the main class's instance. Never import main.js.
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
-import { engineReview, modelPicker, dateTime } from "./terms.js";
+import { EVERY_PROJECT, engineReview, modelPicker, dateTime } from "./terms.js";
 import { props, settings, shared, setShared, closeOverlay } from "herdr";
 import { acpAgents, button, createInput, data, engineIcon, focusKey, groupHeader, iconButton, input, keycap, keyRouter, line, modeInk, popover, row, rowText, rowTitle, segmented, select, settingGroup, settingRow, smallButton, text, toggle, typing, uiIcon, viewport } from "./components.js";
 import { buttonSize, radius } from "./director.js";
@@ -20,14 +20,24 @@ const RESTART_MS = 60000;     // how long the strip waits for a restart it asked
 const NARROW = 720, NAV = 200, PAGE = 640;
 const copy = value => JSON.parse(JSON.stringify(value));
 
-// The sections, in the order of the list. openSettings(section, target) takes these names, and an agent's key as the target.
+// The sections, in the order of the list: those saved for one project, then those of Director itself, the same in every project.
+// openSettings(section, target) takes these names, and an agent's key as the target.
 export const SECTIONS = [
-  ["This project", [["general", "General"], ["lead", "Tech lead"], ["autonomy", "Autonomy"], ["automation", "Automation"]]],
-  ["Devs", [["dev", "Dev team"], ["agents", "Agents"]]],
-  ["App", [["appearance", "Appearance"], ["connections", "Connections"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]],
+  ["This project", [["general", "General"], ["lead", "Tech lead"], ["autonomy", "Autonomy"], ["automation", "Automation"], ["dev", "Dev team"], ["agents", "Agents"]]],
+  ["Global", [["startup", "Startup"], ["appearance", "Appearance"], ["connections", "Connections"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]],
 ];
-const sectionKeys = SECTIONS.flatMap(([, items]) => items.map(([key]) => key));
 const sectionName = Object.fromEntries(SECTIONS.flatMap(([, items]) => items));
+const isGlobal = key => SECTIONS[1][1].some(([name]) => name === key);
+// Opening Director with a project is the work of startup.js. Without that file, its page and its row are not there.
+let startupTools = null;
+import("./startup.js").then(tools => { startupTools = tools; }, () => {});
+export const sections = () => SECTIONS.map(([title, items]) => [title, items.filter(([key]) => key !== "startup" || startupTools)]);
+const sectionKeys = () => sections().flatMap(([, items]) => items.map(([key]) => key));
+// Under the name of a group, and at the top of each page: what a change there applies to.
+const groupScope = (view, title) => title === "Global" ? "Every project" : base(view.folder());
+// mixed: a page with a part of each says which on its groups, and only names the project here.
+const scopeLine = (view, t, mixed) => isGlobal(view.section) ? text(t, EVERY_PROJECT, "control", t.muted).id("s-scope").whitespace_normal()
+  : text(t, mixed ? `Project: ${base(view.folder())}` : `Applies to this project: ${base(view.folder())}.`, "control", t.muted).id("s-scope").whitespace_normal().tooltip(view.folder());
 
 // Release notes carry a day without a time. Read its parts: Date would take it as UTC and could show the day before.
 const releaseDate = words => {
@@ -137,7 +147,7 @@ const allowedEngines = (view, dev) => {
   return list.includes(dev.engine) ? list : [...list, dev.engine];
 };
 export function showSettings(view) {
-  const draft = { ...copy(view.draftBase), tag: view.tagBase, issue: view.issueSaved }, before = view.draft;
+  const draft = { ...copy(view.draftBase), tag: view.tagBase, issue: view.issueSaved, startup: { ...view.startup } }, before = view.draft;
   if (view.engines) {
     if (!view.engines.some(row => row.key === draft.dev.engine)) draft.dev.engine = view.engines.find(row => row.default).key;
     draft.dev.engines = allowedEngines(view, draft.dev);
@@ -181,7 +191,7 @@ function markSetting(view, id, state) {
   else view.settingState.delete(id);
   return state;
 }
-/* Saves one field. id: the row that says "Saved" or what went wrong. apply(draft) makes the change on { lead, dev, tag, issue }.
+/* Saves one field. id: the row that says "Saved" or what went wrong. apply(draft) makes the change on { lead, dev, tag, issue, startup }.
  * lead: the fields of the lead to write. write: another way to save. Without both, the dev settings are written.
  * One at a time, in order: each one merges into what the one before has written. */
 function saveSetting(view, cx, id, apply, { lead, write } = {}) {
@@ -265,7 +275,7 @@ export function initSettings(view, cx) {
 // target: an agent's key. Called from an event, never from a render: a page can make the fields it needs.
 function openSection(view, cx, section, target) {
   saveTyped(view, cx);
-  const key = sectionKeys.includes(section) ? section : "general";
+  const key = sectionKeys().includes(section) ? section : "general";
   if (view.section === "agents" && !target && !view.agentsPart?.busy && view.agentsPart?.view) view.agentsPart.view = null;
   view.section = key;
   view.agentPage = view.leadPick = null;
@@ -275,6 +285,7 @@ function openSection(view, cx, section, target) {
   }
   if (key === "changelog" && !updates.loading && !updates.releases?.length) cx.spawn(() => loadChangelog(view));
   if (key === "agents" && target) showAgent(view, cx, target);
+  if (key === "startup") refreshStartup(view, cx);
   view.pageScroll?.scroll_to_item(0);
   cx.notify();
 }
@@ -408,6 +419,48 @@ function field(view, t, id, label, hint, control, says) {
 const problemRow = (view, t, words) => v_flex().gap(12).child(note(t, words.replace(/^Lead paused\. /, ""), t.danger))
   .child(line(0).child(button(t, view, "s-retry", "Retry", (_, cx) => view.retrySettings(cx), "secondary", null, { loading: Boolean(view.retrying) })));
 
+// ── Opening Director with a project: Startup for all of them, General for this one ──
+// Read when Settings opens and when Startup is shown: Herdr or another window may have changed it since.
+export function refreshStartup(view, cx) {
+  const root = view.project, request = view.startupRead = {};
+  if (!startupTools || !root) return;
+  cx.spawn(async cx => {
+    let found = null, problem = null;
+    try { found = await startupTools.readStartup(root); } catch (e) { problem = String(e?.message ?? e); }
+    if (view.closed || request !== view.startupRead) return; // a save or a later read knows better
+    if (found) view.startup = found;
+    view.startupProblem = problem;
+    if (view.draft) showSettings(view);
+    cx.notify();
+  });
+}
+const saveOpening = (view, cx, id, change, where) => saveSetting(view, cx, id, draft => Object.assign(draft.startup, change), { write: async () => {
+  view.startup = await startupTools.saveStartup({ ...where, ...change });
+  view.startupRead = view.startupProblem = null; // a read that began before this one is late
+} });
+const startupUnread = (view, t) => view.startupProblem && line(8).role("alert").items_start().child(note(t, view.startupProblem, t.danger).flex_1().min_w(0))
+  .child(smallButton(t, view, "s-startup-again", "Retry", (_, cx) => refreshStartup(view, cx)));
+function startup(view, t) {
+  const now = view.draft.startup, { state, problem } = view.startup || {}, kept = now.every === view.startup?.every; // not while a change is on its way
+  const [words, tone] = kept && { works: ["It works.", "working"], repaired: ["Something it needs was missing. Director put it back.", "working"],
+    blocked: [problem || "It cannot work now.", "danger"] }[state] || [];
+  const says = words && line(6).id("s-startup-state").role("status").items_start().child(line(0).h(16).flex_none().child(div().size(6).rounded_full().bg(t[tone])))
+    .child(note(t, words, tone === "danger" ? t.danger : t.secondary).flex_1().min_w(0));
+  return { parts: [group(t, null, [
+    field(view, t, "s-startup-every", "Open Director with each project", "Every project. You can choose otherwise for one project in General.",
+      toggle(t, "s-startup-every", "Open Director with each project", now.every === true, (on, cx) => saveOpening(view, cx, "s-startup-every", { every: on }), !view.startup, true),
+      startupUnread(view, t) || says),
+  ])] };
+}
+const HERE = { always: true, never: false };
+function startupHere(view, t) {
+  const now = view.draft.startup, { opens, state, problem } = view.startup || {}, label = "Open Director with this project";
+  const options = [{ value: "everywhere", label: `As everywhere${view.startup ? ` (${now.every ? "On" : "Off"})` : ""}`, tip: "What Startup says, in Global" }, { value: "always", label: "Always" }, { value: "never", label: "Never" }];
+  return field(view, t, "s-startup-here", label, "", segmented(t, view, "s-startup-here", { label, disabled: !view.startup, options,
+    value: Object.keys(HERE).find(key => HERE[key] === now.here) || "everywhere", onChange: (value, cx) => saveOpening(view, cx, "s-startup-here", { here: HERE[value] ?? null }, { root: view.project }) }),
+    startupUnread(view, t) || opens && state === "blocked" && problem && note(t, problem, t.danger));
+}
+
 function general(view, t) {
   const { tag, issue } = view.draft, status = issue !== view.issueSaved ? "" : issue ? view.issueStatus || "Checking GitHub…" : "";
   const saveTag = (key, cx) => saveSetting(view, cx, "s-tag", draft => { draft.tag = key; }, { write: async () => {
@@ -427,6 +480,7 @@ function general(view, t) {
     field(view, t, "s-auto-issue", "Auto issue", "Posts public issues to leo-kling/herdr-director from your GitHub account, with versions, OS, engine, command, error type and Director stack frames or a filtered lead description. Turning it off clears the pending reports of this project.",
       toggle(t, "s-auto-issue", "Auto issue", Boolean(issue), saveIssue, view.issueSaved == null, true),
       status && note(t, status, status.startsWith("Active") ? t.secondary : /^(Paused|Temporary)/.test(status) ? t.attention : t.muted)),
+    startupTools && startupHere(view, t),
   ])] };
 }
 
@@ -617,7 +671,7 @@ function agentPage(view, t, cx, about) {
   const { key, name, installed, yolo_flags } = about, { dev } = view.draft, agent = dev.agents[key], acp = acpEngine(key), [kind, tip] = support(key);
   const isDefault = dev.engine === key, allowed = dev.engines.includes(key), first = choosesFirst(view.draft, key), change = (cx, id, edit) => saveAgent(view, cx, id, key, edit);
   const rows = [
-    field(view, t, "s-dev-allowed", "Allowed", isDefault ? "The default agent is always allowed." : first && installed ? "Choose its model below first." : installed || allowed ? "The lead may start devs on it, in this project." : "Install it first.", allowAgent(view, t, "s-dev-allowed", about)),
+    field(view, t, "s-dev-allowed", "Allowed", isDefault ? "The default agent is always allowed." : first && installed ? "Choose its model below first." : installed || allowed ? "The lead may start devs on it." : "Install it first.", allowAgent(view, t, "s-dev-allowed", about)),
     !about.only_named && field(view, t, "s-dev-default", "Default agent", isDefault ? "New devs run on it unless the lead chooses another." : "",
       isDefault ? text(t, "Default", "control", t.secondary) : button(t, view, "s-dev-default", "Use by default", !installed || first ? null : (_, cx) => saveSetting(view, cx, "s-dev-default", ({ dev }) => {
         dev.engines = [...new Set([...allowedEngines(view, dev), key])];
@@ -630,8 +684,8 @@ function agentPage(view, t, cx, about) {
   else rows.push(modeRow(view, t, "dev", agent, key, "Mode", null, about, change),
     field(view, t, "s-dev-command", "Command", `Leave it empty for the usual command. ${yolo_flags?.length ? `${BASIC_MODES.yolo} adds ${yolo_flags.join(" ")}.` : `${BASIC_MODES.yolo} has no effect until you add the agent’s own flag here.`}`,
       div().w(view.pageNarrow ? "100%" : 280).child(input(t, view, "s-dev-command", { label: "Command", mono: true }))));
-  return { back: ["Agents", cx => leaveAgent(view, cx)], icon: agentIcon(view, t, about, 24), title: name, about: `${kind}${acp ? "" : installed ? " · installed" : " · not installed"}`, tip,
-    parts: [acp ? view.agentsPart.status(t, key, name, about.acp) : !fullEngine(key) && view.agentsPart?.basic(t, key, name), group(t, null, rows), ...acp ? [view.agentsPart.about(t, key, name, about.acp, view.pageNarrow, isDefault)] : []].filter(Boolean) };
+  return { back: ["Agents", cx => leaveAgent(view, cx)], icon: agentIcon(view, t, about, 24), title: name, mixed: acp, about: `${kind}${acp ? "" : installed ? " · installed" : " · not installed"}`, tip,
+    parts: [acp ? view.agentsPart.status(t, key, name, about.acp) : !fullEngine(key) && view.agentsPart?.basic(t, key, name), group(t, acp ? "In this project" : null, rows), ...acp ? [view.agentsPart.about(t, key, name, about.acp, view.pageNarrow, isDefault)] : []].filter(Boolean) };
 }
 function agents(view, t, cx) {
   const about = view.agentPage && view.engines.find(row => row.key === view.agentPage);
@@ -665,7 +719,7 @@ function accentRow(view, t) {
   const hex = typing(view, line(0).id("s-accent-hex").w(92).h(28).px(8).rounded(radius.action).border_1().border_color(view.invalidAccent ? t.danger : t.control).bg(t.tile).cursor_text()
     .on_mouse_down("left", (_, cx) => cx.stop_propagation())
     .child(Input.new(view.accentInput).h_full().flex_1().min_w(0).font_family(t.type.data).text_size(12).text_color(t.text).accessibility_label("Accent color in hex")));
-  return settingRow(t, { label: "Accent color", hint: "For every project, at once.", narrow: true, error: view.invalidAccent && `Use #RRGGBB. Kept ${view.accentColor}.`,
+  return settingRow(t, { label: "Accent color", narrow: true, error: view.invalidAccent && `Use #RRGGBB. Kept ${view.accentColor}.`,
     control: line(12).flex_wrap().child(line(2).ml(-6).children(swatches)).child(line(6).child(picker).child(hex)) });
 }
 // A choice made here also answers the offer in the bar.
@@ -740,9 +794,9 @@ function changelog(view, t) {
 }
 
 // ── The dialog ──
-const PAGES = { general, lead: techLead, autonomy, automation, dev: devTeam, agents, keyboard, changelog,
+const PAGES = { general, lead: techLead, autonomy, automation, dev: devTeam, agents, startup, keyboard, changelog,
   appearance: (view, t) => ({ parts: [group(t, null, [accentRow(view, t), layoutRow(view, t)])] }) };
-const NEEDS_FILE = ["general", "lead", "autonomy", "automation", "dev", "agents"], NEEDS_AGENTS = ["dev", "agents"];
+const NEEDS_FILE = ["general", "lead", "autonomy", "automation", "dev", "agents", "startup"], NEEDS_AGENTS = ["dev", "agents"];
 
 function sectionPage(view, t, cx) {
   const key = view.section, blocked = NEEDS_FILE.includes(key) && (view.settingsError || (!view.draft && "loading"))
@@ -752,15 +806,16 @@ function sectionPage(view, t, cx) {
 }
 // One tab stop for the whole list, like radio buttons: the arrows change the section.
 function sectionList(view, t) {
-  const go = (key, cx) => openSection(view, cx, key), at = sectionKeys.indexOf(view.section);
+  const go = (key, cx) => openSection(view, cx, key), names = sectionKeys(), at = names.indexOf(view.section);
   const keys = (e, cx) => {
-    const next = { up: at - 1, down: at + 1, home: 0, end: sectionKeys.length - 1 }[e.key];
+    const next = { up: at - 1, down: at + 1, home: 0, end: names.length - 1 }[e.key];
     if (next == null) return;
     cx.stop_propagation();
-    if (sectionKeys[next]) go(sectionKeys[next], cx);
+    if (names[next]) go(names[next], cx);
   };
   return v_flex().id("s-sections").role("tab_list").flex_none().w(NAV).h_full().min_h(0).overflow_y_scroll().bg(t.backdrop).rounded_bl(radius.dialog - 1).border_r_1().border_color(t.divider).px(8).py(12).gap(16)
-    .children(SECTIONS.map(([title, items]) => v_flex().w_full().gap(1).child(line(0).h(24).px(8).child(text(t, title, "small", t.muted)))
+    .children(sections().map(([title, items]) => v_flex().w_full().gap(1)
+      .child(v_flex().px(8).pb(4).child(text(t, title, "small", t.secondary).font_medium()).child(text(t, groupScope(view, title), "small", t.muted).truncate()))
       .children(items.map(([key, label]) => {
         const on = key === view.section;
         return line(0).id("s-section-" + key).relative().w_full().h(28).px(8).rounded(radius.action).cursor_pointer().role("tab").aria_selected(on).accessibility_label(label)
@@ -773,10 +828,9 @@ export function renderSettings(view, t, cx) {
   const zoom = settings().zoom || 1, width = view.sw ? view.sw / zoom : 960, narrow = width < NARROW;
   Object.assign(view, { pageWidth: width - (narrow ? 0 : NAV), pageNarrow: width - (narrow ? 0 : NAV) < 560 });
   const head = line(8).id("s-head").flex_none().h(44).pl(16).pr(8).border_b_1().border_color(t.divider)
-    .child(text(t, "Settings", "control", t.text).font_medium().flex_none())
-    .child(text(t, base(view.folder()), "control", t.muted).id("s-project").min_w(0).truncate().tooltip(view.folder())).child(div().flex_1())
+    .child(text(t, "Settings", "control", t.text).font_medium().flex_none()).child(div().flex_1())
     .when(narrow, el => el.child(select(t, view, "s-section", { label: "Section", value: view.section, width: 160, anchor: "right", search: false,
-      items: SECTIONS.flatMap(([title, items]) => [{ heading: title }, ...items.map(([id, label]) => ({ id, label }))]), onPick: (item, cx) => openSection(view, cx, item.id) })))
+      items: sections().flatMap(([title, items]) => [{ heading: `${title} · ${groupScope(view, title)}` }, ...items.map(([id, label]) => ({ id, label }))]), onPick: (item, cx) => openSection(view, cx, item.id) })))
     .child(iconButton(t, view, "s-close", uiIcon(t, "close"), "Close (Esc)", () => closeOverlay((props() || {}).overlay), { small: true }));
   if (view.draft && !view.settingsError) view.syncModelChoices(cx, view.draft);
   if (view.engines) known.engines.set(view.folder(), view.engines);
@@ -789,7 +843,7 @@ export function renderSettings(view, t, cx) {
     const top = v_flex().w_full().gap(12)
       .when(page.back, el => el.child(line(0).child(smallButton(t, view, "s-back", page.back[0], (_, cx) => page.back[1](cx), "ghost", uiIcon(t, "back", buttonSize.smallIcon), { tip: "Back (Esc)" }).ml(-8))))
       .child(line(12).w_full().items_start().when(page.icon, el => el.child(line(0).h(28).flex_none().child(page.icon)))
-        .child(v_flex().flex_1().min_w(0).gap(4).child(text(t, page.title || sectionName[view.section], "title", t.text).font_semibold().whitespace_normal())
+        .child(v_flex().flex_1().min_w(0).gap(4).child(text(t, page.title || sectionName[view.section], "title", t.text).font_semibold().whitespace_normal()).child(scopeLine(view, t, page.mixed))
           .when(page.about, el => el.child(typeof page.about === "string" ? div().id("s-about").when(page.tip, el => el.tooltip(page.tip)).child(text(t, page.about, "control", t.secondary).whitespace_normal()) : page.about)))
         .when(page.action, el => el.child(div().flex_none().child(page.action))));
     content.when(view.reloadError, el => el.child(line(0).id("s-reload").flex_none().px(pad).py(8).border_b_1().border_color(t.divider).role("alert")

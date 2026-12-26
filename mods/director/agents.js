@@ -341,7 +341,8 @@ export class AgentsPart {
       .child(line(0).child(smallButton(t, this, "agents-back", list ? "Agents" : "All agents", this.held() ? null : (_e, cx) => this.leave(cx), "ghost",
         uiIcon(t, "back", buttonSize.smallIcon), { tip: "Back (Esc)" }).ml(-8)))
       .child(line(12).w_full().child(text(t, title, "title", t.text).font_semibold().flex_1().min_w(0).truncate())
-        .when(list, el => el.child(this.freshness(t))).when(this.view === "local", el => el.child(badge(t, "Experimental"))));
+        .when(list, el => el.child(this.freshness(t))).when(this.view === "local", el => el.child(badge(t, "Experimental"))))
+      .child(this.note(t, "You add it once, for every project. Then each project chooses to use it or not.", t.muted, "control").mt(-8));
     const page = (el, ...children) => el.w_full().max_w(COLUMN + 2 * pad).px(pad).pt(24).children(children);
     const root = v_flex().id("agents-page").flex_1().min_h(0).min_w(0).items_center()
       .on_key_down((e, cx) => {

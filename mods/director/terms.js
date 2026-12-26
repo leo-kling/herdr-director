@@ -1,6 +1,9 @@
 // Director: the words each engine uses for its own settings, and small formatters for the headers.
 import { agentIdentity } from "./director.js";
 
+// At the top of the Global pages of Settings.
+export const EVERY_PROJECT = "Applies to Director in every project.";
+
 export function engineTint(key, t) {
   return agentIdentity(t, key).color;
 }

@@ -11,7 +11,8 @@ import * as flow from "../../mods/director/flow.js";
 import * as git from "../../mods/director/gitstat.js";
 import { entity, strict } from "./strict.mjs";
 
-export const source = moduleSource("main");
+// startup.js is a stand-in: host({ startup }) gives one, and without it the file is not there.
+export const source = moduleSource("main").replace('import("./startup.js")', "startupModule()");
 export const engine = { key: "claude", shell: false }, shell = { key: "shell", shell: true };
 export const ui = { ...palette("dark", true), action: "blue", accent: "blue", attention: "yellow", ansi3: "yellow",
   stroke: "gray", border: "gray", selected: "filled", hover: "highlight" };
@@ -24,7 +25,7 @@ const anonHc = (args, hc) => {
   return hc(args.slice(5));
 };
 
-export function host() {
+export function host({ startup } = {}) {
   const timers = [], tasks = [], calls = [], keys = [], reads = [], writes = [], published = [];
   const storage = {}, shared = {}, files = {}, scope = viewScope();
   const tab = { id: "tab", active: true };
@@ -148,7 +149,7 @@ export function host() {
     View: class {}, checking: () => h.checking ?? false, props: () => h.props,
     spaces: () => h.spaces, terminals: () => h.terms, panes: () => h.panes, focused: () => h.focus,
     ...directorHost(element, k => shared[k], undefined, { page: () => h.page, layout: () => h.layout, ui: { InputState: Field, TextareaState: Field } }), settings: () => ({ zoom: h.zoom }), window: () => ({ visible: h.visible ?? true }), Date: class extends Date { static now() { return h.now; } },
-    home: () => "/home/test", appHome: () => "/app", createHash,
+    startupModule: async () => { if (!startup) throw Error("No startup.js"); return startup; }, home: () => "/home/test", appHome: () => "/app", createHash,
     shared: (k) => shared[k], setShared(k, v) { published.push([k, v]); shared[k] = v; },
     localStorage: { getItem: k => store()[k] ?? null, setItem(k, v) { store()[k] = v; } },
     run(name, args) {

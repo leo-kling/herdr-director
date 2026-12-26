@@ -60,7 +60,7 @@ import { WorkflowsPart, wakeBridge } from "./workflows.js";
 import { EditorPart } from "./editor.js";
 import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, LOCAL_MODEL, MOD, MODULE, PASS_ON, PROJECT, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectTag, readLeads, readNotes, redraw, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
 import { exitCurrent, exitDevs, exitProject, initExit, leadRunning, leaveSignIn, loadAway, needsSignIn, openExit, renderAway, renderExit, initAway } from "./dialogs.js";
-import { applyAccent, refreshIssues, renderSettings, finishSettings, initSettings, modelControls, reloadSettings, showAgent, showSettings, takeSettings } from "./settings.js";
+import { applyAccent, refreshIssues, renderSettings, finishSettings, initSettings, modelControls, refreshStartup, reloadSettings, showAgent, showSettings, takeSettings } from "./settings.js";
 import { devBanner, initInbox, initNewTicket, leadAccountDir, pollDevCards, renderHead, renderInbox, shownDev, teamAccount, teamEngines } from "./overview.js";
 import { barSpace, pageFrame, renderShell, viewHeader } from "./shell.js";
 import { readProposal } from "./proposal.js";
@@ -630,6 +630,7 @@ export default class Director extends View {
       if (this.part === "main" || this.part === "settings") this.refreshIssues(cx, true);
       if (this.part === "away") await loadAway(this);
       if (this.part === "settings") {
+        refreshStartup(this, cx);
         if (lookups.has("agents")) await this.refreshAgents(cx);
         if (!this.settingsError) await this.loadEngines(cx);
       }

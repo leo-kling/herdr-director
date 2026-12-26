@@ -2,7 +2,7 @@
 
 Something does not work the way you want, and you look for the switch. Open **Settings** with the sliders at the end of the bar, or press `G` then `S`.
 
-![The Settings page: the sections on the left, one section on the right](screenshots/settings.png)
+![The Settings page: on the left, the sections of This project and those of Global. On the right, one section](screenshots/settings.png)
 
 Each change is saved at once. There is no button to press. If a change cannot be saved, the page says so and offers **Retry**.
 
@@ -21,8 +21,14 @@ Each change is saved at once. There is no button to press. If a change cannot be
 | Change the accent color | **Appearance** | [Below](#appearance) |
 | See every shortcut | **Keyboard** | [Below](#keyboard) |
 | Read what changed, or report a problem | **Changelog** | [Below](#changelog) |
+| Open Director by itself when you open a project | **Startup** | [Below](#startup) |
 
-**General**, **Tech lead**, **Autonomy**, **Automation**, **Dev team** and **Agents** apply to the project you are in. **Appearance**, **Connections**, **Keyboard** and **Changelog** are the same everywhere.
+The list has two groups. The top of each page says which one it belongs to:
+
+- **This project**: **General**, **Tech lead**, **Autonomy**, **Automation**, **Dev team** and **Agents**. A change there applies to one project, the one whose name you see.
+- **Global**: **Startup**, **Appearance**, **Connections**, **Keyboard** and **Changelog**. A change there applies to Director in every project.
+
+**Agents** has a part of each. You add an agent once, for every project. Then each project chooses to use it or not. On the page of an agent you added, the rows are under **In this project** and **In every project**.
 
 The lead is the agent you talk to. The devs are the agents it gives work to.
 
@@ -40,6 +46,7 @@ The lead is the agent you talk to. The devs are the agents it gives work to.
 | **Max concurrent devs** | Empty: no limit |
 | **Spread load across providers** | On |
 | **Auto issue** | Off |
+| **Open Director with each project** | Off |
 
 ## The sections with no guide of their own
 
@@ -47,10 +54,17 @@ The lead is the agent you talk to. The devs are the agents it gives work to.
 
 - **Project tag** marks the project as **Work** or **Personal**. You see it in the project menu. It changes nothing else.
 - **Auto issue** reports Director's own errors. When it is on, it posts **public** issues to Director's repository, from your GitHub account. It includes versions, your system, the agent, the command, the type of error and, in some cases, a filtered description from the lead. Leave it off if your project's details must stay private. [Safety](safety.md#auto-issue) says exactly what is sent.
+- **Open Director with this project** changes, for this project only, what [Startup](#startup) says. **As everywhere** follows it, and shows if it is on or off. **Always** and **Never** do not.
 
 ### Automation
 
 **Wake on events** tells the lead when a dev finishes or a ticket changes, so the work goes on without a message from you. Each wake uses your plan. If you turn it off, the lead waits for you to write. Every lead except Claude Code and Codex needs it: see [The lead](choosing-agents.md#the-lead).
+
+### Startup
+
+**Open Director with each project** opens the Director tab by itself when you open a project. It is off at first. To choose otherwise for one project, go to **General** in that project.
+
+When it is on, the page says if it works, or that something it needs was missing and that Director put it back. If it cannot work, the page says why.
 
 ### Appearance
 
@@ -182,6 +196,6 @@ Outside macOS, use Ctrl in place of ⌘.
 ## If something goes wrong
 
 - **A change has no effect.** Changes for the lead need **Restart lead**, in the project menu. Changes for devs apply to the next one.
-- **The settings of another project appear.** Most sections belong to one project. Its name is next to the title of the page.
+- **The settings of another project appear.** The sections under **This project** belong to one project. Its name is in the list, and under the title of each of these pages.
 
 Next: [Integration](integration.md), for how finished work reaches your branch and GitHub.

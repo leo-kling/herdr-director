@@ -46,6 +46,127 @@ test("the section list is one tab stop with arrows, and a menu in the header und
   assert.equal(popup.section, "autonomy");
 });
 
+// ── This project and Global ──
+const EVERYWHERE = "Applies to Director in every project.", HERE = "Applies to this project: project.";
+test("the list has two groups, and each page says once, at its top, what it applies to", async () => {
+  const s = await settingsHost({ h: host({ startup: standIn().tools }) }), at = label => s.h.labels.indexOf(label);
+  const pages = { [HERE]: ["general", "lead", "autonomy", "automation", "dev", "agents"], [EVERYWHERE]: ["startup", "appearance", "connections", "keyboard", "changelog"] };
+  s.render();
+  assert.deepEqual(Object.keys(s.h.controls).filter(id => id.startsWith("s-section-") && id !== "s-section-key").map(id => id.slice(10)), Object.values(pages).flat());
+  assert.deepEqual([at("project") - at("This project"), at("Every project") - at("Global")], [1, 1], "under the name of each group");
+  for (const [line, sections] of Object.entries(pages)) for (const section of sections) {
+    s.go(section);
+    await s.h.drain();
+    const labels = s.render(), said = labels.filter(label => [HERE, EVERYWHERE].includes(label));
+    assert.deepEqual(said, [line], section);
+  }
+});
+
+test("a page that has both says it on each group: an added agent", async () => {
+  const s = await settingsHost({ section: "agents", target: "claude", engines: [CODEX, CLAUDE] });
+  assert.ok(!s.render().includes("In this project"), "everything on the page of a built-in agent is for this project");
+  const row = { key: "acp:kimi", name: "Kimi", support: "acp", installed: true, allowed: true };
+  s.popup.engines = [CODEX, CLAUDE, row];
+  s.popup.draft.dev.agents[row.key] = { model: "", effort: "", mode: "yolo" };
+  s.popup.showAgent(row.key, s.h.cx);
+  const labels = s.render();
+  assert.ok(labels.includes("Project: project") && !labels.includes(HERE), "its top does not say that all of it is for this project");
+  assert.ok(labels.indexOf("In this project") > 0 && labels.indexOf("In every project") > labels.indexOf("In this project"));
+});
+
+test("the narrow list and the command menu name the same groups and sections", async () => {
+  const h = host({ startup: standIn().tools }), { view } = await h.main();
+  const groups = new Map();
+  for (const { id, label, section } of h.commands(view)) if (section?.startsWith("Settings · ")) groups.set(section, [...groups.get(section) || [], label]);
+  assert.deepEqual([...groups], [["Settings · This project", ["General", "Tech lead", "Autonomy", "Automation", "Dev team", "Agents"]],
+    ["Settings · Global", ["Startup", "Appearance", "Connections", "Keyboard", "Changelog"]]]);
+  const s = await settingsHost({ h });
+  s.popup.sw = 500;
+  s.click("s-section");
+  assert.ok(s.h.labels.includes("This project · project") && s.h.labels.includes("Global · Every project"));
+  assert.deepEqual(s.options("s-section"), [...groups.values()].flat());
+});
+
+// ── Startup ──
+// A stand-in for startup.js: what it keeps, and what it was asked.
+function standIn(first = {}) {
+  const saved = { every: false, here: null, state: "off", problem: "", ...first }, asked = [];
+  const now = () => ({ ...saved, opens: saved.here ?? saved.every });
+  return { kept: saved, asked, tools: {
+    async readStartup(root) { asked.push(root); if (saved.unreadable) throw Error(saved.unreadable); return now(); },
+    async saveStartup(change) {
+      asked.push({ ...change });
+      if (saved.refuses) throw Error(saved.refuses);
+      Object.assign(saved, "every" in change ? { every: change.every } : { here: change.here });
+      saved.state = now().opens ? "works" : "off";
+      return now();
+    } } };
+}
+async function startupPage(more, section = "startup") {
+  const fake = standIn(more), h = host({ startup: fake.tools });
+  await new Promise(setImmediate); // the mod was loaded before anybody opens Settings
+  return Object.assign(await settingsHost({ h, section }), fake);
+}
+
+test("Startup opens Director with each project, and says whether it works", async () => {
+  const s = await startupPage();
+  assert.equal(s.asked[0], "/project");
+  assert.equal(s.h.controls["s-startup-every"].checked, false);
+  assert.ok(!s.h.controls["s-startup-state"], "nothing to say while it is off");
+  s.set("s-startup-every", true);
+  assert.equal(s.h.controls["s-startup-every"].checked, true, "shown at once");
+  await s.done();
+  assert.deepEqual(s.asked.at(-1), { every: true });
+  assert.ok(s.h.labels.includes("Saved") && s.h.labels.includes("It works."));
+  for (const [state, problem, words] of [["repaired", "", /Director put it back/], ["blocked", "This layout is locked.", /This layout is locked\./]]) {
+    const other = await startupPage({ every: true, state, problem });
+    assert.match(other.text(), words, state);
+  }
+});
+
+test("a project follows Startup, or always or never opens Director", async () => {
+  const s = await startupPage({ every: true, state: "works" }, "general");
+  assert.deepEqual(s.options("s-startup-here"), ["As everywhere (On)", "Always", "Never"]);
+  assert.equal(s.chosen("s-startup-here"), "As everywhere (On)");
+  for (const [label, here] of [["Never", false], ["Always", true], ["As everywhere (On)", null]]) {
+    s.pick("s-startup-here", label);
+    await s.done();
+    assert.deepEqual(s.asked.at(-1), { root: "/project", here });
+    assert.equal(s.chosen("s-startup-here"), label);
+  }
+  assert.equal((await startupPage({}, "general")).chosen("s-startup-here"), "As everywhere (Off)");
+  const blocked = { every: true, state: "blocked", problem: "This layout is locked." };
+  assert.match((await startupPage(blocked, "general")).text(), /This layout is locked\./);
+  assert.doesNotMatch((await startupPage({ ...blocked, here: false }, "general")).text(), /locked/, "it does not open here anyway");
+});
+
+test("a startup choice that is refused goes back and says why, and one that cannot be read offers Retry", async () => {
+  const s = await startupPage({ refuses: "Herdr did not answer." });
+  s.set("s-startup-every", true);
+  await s.done();
+  assert.equal(s.error("s-startup-every"), "Herdr did not answer.");
+  assert.equal(s.h.controls["s-startup-every"].checked, false);
+  s.kept.refuses = "";
+  s.click("s-startup-every-retry");
+  await s.done();
+  assert.equal(s.h.controls["s-startup-every"].checked, true);
+  const lost = await startupPage({ unreadable: "Cannot read startup.json." });
+  assert.match(lost.text(), /Cannot read startup\.json\./);
+  assert.equal(lost.h.controls["s-startup-every"].disabled, true);
+  lost.kept.unreadable = "";
+  lost.click("s-startup-again");
+  await lost.h.drain();
+  assert.doesNotMatch(lost.text(), /Cannot read/);
+  assert.equal(lost.h.controls["s-startup-every"].disabled, false);
+});
+
+test("without startup.js, neither its page nor its row shows, and a link to it opens General", async () => {
+  const h = host(), { view } = await h.main(), s = await settingsHost({ h, section: "startup" });
+  assert.equal(s.popup.section, "general");
+  assert.ok(!s.h.controls["s-section-startup"] && !s.h.labels.includes("Open Director with this project"));
+  assert.ok(!h.commands(view).some(item => item.id === "settings-startup"));
+});
+
 // ── Saving ──
 test("a change writes only its own field, says Saved for a moment and keeps what it does not know", async () => {
   const lead = { engine: "claude", model: "sonnet", future: 7 }, dev = { engine: "codex", extra: true };

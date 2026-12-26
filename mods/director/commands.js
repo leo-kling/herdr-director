@@ -5,7 +5,7 @@ import { button, closePopover, keyRouter, line, modeIcon, openCommands, openPopo
 import { boardPages, buttonSize } from "./director.js";
 import { ticketProgress } from "./ticket-model.js";
 import { awayDialog, newTicketDialog } from "./dialogs.js";
-import { leadGaps, leadNeeds } from "./settings.js";
+import { leadGaps, leadNeeds, sections } from "./settings.js";
 import { awayActive, base, decisionCount, decisionLevel, integrationOf, openCount, projectTag, projectTags, tilde, updates } from "./common.js";
 
 // A page is one line here, its name in boardPages (director.js) and its content in renderPage() (main.js). A page that is
@@ -18,10 +18,6 @@ export const appPages = [
   { id: "team", label: "Team", icon: "team", key: "t", tip: "Who your lead can hand work to" },
   { id: "workflows", label: "Workflows", icon: "workflow", key: "w", tip: "Work that runs by itself" },
 ].filter(page => page.id === "overview" || boardPages.includes(page.id));
-
-// The sections of Settings, in its order. Each one has a direct way in: openSettings(id).
-const settingsSections = [["general", "General"], ["lead", "Tech lead"], ["autonomy", "Autonomy"], ["automation", "Automation"],
-  ["dev", "Dev team"], ["agents", "Agents"], ["appearance", "Appearance"], ["connections", "Connections"], ["keyboard", "Keyboard"]];
 
 // What a page has to say from outside: its count, and whether it waits for the user. The words go with the color.
 export function pageState(view, { id, tip }) {
@@ -115,13 +111,14 @@ function appCommands(view) {
   const version = view.versionInfo(), folder = view.folder(), tag = leadRoles(view) && projectTag(view), label = tag && tag !== "none" && projectTags[tag];
   const update = updates.latest && !updates.busy;
   return [
-    ...settingsSections.map(([id, label]) => ({ id: "settings-" + id, label, icon: "settings", section: "Settings", keywords: "settings " + label,
-      keys: id === "keyboard" ? "?" : undefined, run: () => view.openSettings(id) })),
+    // The sections of Settings, in its order and its groups. Each one has a direct way in. The Changelog is the last one, under its own id.
+    ...sections().flatMap(([title, items]) => items.filter(([id]) => id !== "changelog").map(([id, label]) => ({ id: "settings-" + id, label, icon: "settings",
+      section: "Settings · " + title, keywords: `settings ${label} ${title}`, keys: id === "keyboard" ? "?" : undefined, run: () => view.openSettings(id) }))),
+    { id: "changelog", label: "Changelog", icon: "note", section: "Settings · Global", keywords: "releases what's new", run: () => view.openSettings("changelog") },
     { id: "side-panel", label: view.filesWanted() ? "Hide the Inspector" : "Show the Inspector", icon: "panel", section: "View", keywords: "files tickets usage",
       run: cx => view.toggleFiles(cx) },
     { id: "layout", label: "Reset the layout", icon: "grid", section: "View", keywords: "panes columns sizes", tip: "Recreate missing panes and set the sizes again",
       run: cx => { view.goTo("overview", cx); view.ensure(true, cx); } },
-    { id: "changelog", label: "Changelog", icon: "note", section: "App", keywords: "releases what's new", run: () => view.openSettings("changelog") },
     { id: "update", label: update ? `Update to v${updates.latest}` : updates.busy ? "Updating…" : updates.checking ? "Checking for updates…" : "Check for updates",
       icon: "push", section: "App", disabled: Boolean(updates.busy || updates.checking), run: cx => update ? view.installUpdate(cx) : view.checkForUpdate(cx) },
     ...(version ? [{ id: "version", label: version.label, icon: "link", section: "App", hint: "Copy", tip: version.tip, keywords: "version commit copy",

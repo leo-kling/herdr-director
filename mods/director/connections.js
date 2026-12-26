@@ -6,7 +6,7 @@
 import { div } from "gpui-kit";
 import { v_flex, ScrollHandle } from "gpui-base";
 import { appHome, exec, writeTextFile } from "herdr";
-import { ago } from "./terms.js";
+import { EVERY_PROJECT, ago } from "./terms.js";
 import { buttonSize, radius } from "./director.js";
 import { splitCommand } from "./agents.js";
 import { button, createInput, data, emptyState, focusKey, iconButton, initControls, input, line, releaseControls, removeInput, segmented, select, settingGroup, settingRow, smallButton, syncControls, text, toggle, uiIcon, statusIcon } from "./components.js";
@@ -378,7 +378,7 @@ export class ConnectionsPart {
   }
   title(t, words, hint, action) {
     return line(12).w_full().items_start()
-      .child(v_flex().flex_1().min_w(0).gap(4).child(text(t, words, "title", t.text).font_semibold().truncate())
+      .child(v_flex().flex_1().min_w(0).gap(4).child(text(t, words, "title", t.text).font_semibold().truncate()).child(this.note(t, EVERY_PROJECT, t.muted, "control"))
         .when(hint, el => el.child(this.note(t, hint, t.secondary, "control")))).when(action, el => el.child(action));
   }
   back(t, label) {
@@ -391,7 +391,7 @@ export class ConnectionsPart {
     const add = some && button(t, this, "connections-add", "Add connection", this.providers.length ? (_e, cx) => { this.show("add"); cx.notify(); } : null, "secondary", uiIcon(t, "plus"));
     const again = smallButton(t, this, "connections-again", "Try again", (_e, cx) => this.open(cx));
     const all = this.checkable, busy = all.length > 0 && all.every(row => this.checking.has(row.id));
-    const page = [this.title(t, "Connections", "The outside tools Director can use, in every project.", add)];
+    const page = [this.title(t, "Connections", "The outside tools Director can use.", add)];
     if (failed && list) page.push(line(12).w_full().px(12).py(8).rounded(radius.card).bg(t.tile).role("alert").child(this.note(t, failed, t.danger).flex_1()).child(again));
     if (!list) return [...page, failed ? emptyState(t, { title: "Your connections cannot be read", text: failed, action: again })
       : line().child(statusIcon(t, "working", { label: "Working" })).child(this.note(t, "Loading your connections…", t.secondary, "control"))];
