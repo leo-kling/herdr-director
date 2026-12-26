@@ -2679,16 +2679,19 @@ def test_agy_catalog_alias_is_one_full_engine(settings):
     assert cd.resolve_spec(root, "agy").model == "gemini-b"
 
 
-def test_agy_is_never_a_lead_or_multi_account_engine(settings):
-    """A lead saved as agy falls back to Claude; multiple accounts without a list allow only Claude and Codex."""
+def test_agy_leads_but_is_never_a_multi_account_engine(settings):
+    """A lead saved as agy is kept, an engine that cannot lead falls back to Claude. Multiple accounts without a list
+    allow only Claude and Codex."""
     root = settings.root
     project = {"lead": {"engine": "agy"}, "dev": {"engine": "codex",
                "multi_account": {"enabled": True, "ack_at": "2026-12-17T13:20:00Z"}}}
     settings.write(state={"projects": {root: project}})
-    assert cd.DevSettings(root).lead_engine == "claude"
+    assert cd.DevSettings(root).lead_engine == "agy"
     assert cd.DevSettings(root).allowed == {"codex", "claude"}
     with pytest.raises(cd.EngineMismatch):
         cd.resolve_spec(root, "agy")
+    settings.write(state={"projects": {root: {"lead": {"engine": "gemini"}}}})
+    assert cd.DevSettings(root).lead_engine == "claude"
 
 
 def test_agy_env_override_and_config(settings, monkeypatch):

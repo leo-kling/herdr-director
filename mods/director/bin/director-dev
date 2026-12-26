@@ -193,7 +193,7 @@ SEND_TAIL_LINES = 12  # the bottom of the screen, where an agent's prompt shows 
 HISTORY_LINES = 20000  # history kept by --log
 HISTORY_TIMEOUT_S = 30.0  # reading that much history is far slower than other hc calls
 FULL_ENGINES = {"codex": "Codex", "claude": "Claude Code", "agy": "Antigravity"}
-LEAD_ENGINES = ("codex", "claude")  # engines that can lead, and the ones with account folders
+LEAD_ENGINES = ("codex", "claude")  # they lead even without lead/engines.json, and their accounts are folders
 ENGINE_ALIASES = {"antigravity": "agy"}  # Herdr's catalog key for the Antigravity CLI
 AGY_PROGRAMS = ("agy", "antigravity")  # the Antigravity CLI's executable and its symlink
 # Herdr catalog agents another engine replaces: hidden unless config.json's "engines" names them.
@@ -379,14 +379,31 @@ def is_acp(key: object) -> bool:
     return isinstance(key, str) and key.startswith(ACP)
 
 
+@lru_cache(maxsize=1)
+def lead_table() -> dict:
+    """lead/engines.json: one row per engine that can lead, read by common.js too. "acp:*" stands for every added agent."""
+    # A copy of this tool in another folder has no lead/ beside it.
+    folders = (Path(__file__).resolve().parents[1], SETTINGS_DIR.parents[1] / "mods/director")
+    return next(filter(None, (_read_json(folder / "lead/engines.json") for folder in folders)), {})
+
+
+def can_lead(key: str) -> bool:
+    if is_acp(key):
+        return bool(ACP_ID.fullmatch(key[len(ACP):])) and not lead_table().keys().isdisjoint((key, ACP + "*"))
+    return key in LEAD_ENGINES or key in lead_table()
+
+
+def saved_agents(data: Path) -> list[dict]:
+    saved = _read_json(data / "acp/agents.json").get("agents")
+    return [a for a in saved if isinstance(a, dict) and ACP_ID.fullmatch(_text(a.get("id")))] if isinstance(saved, list) else []
+
+
 def added_agents(data: Path) -> list[dict]:
     """The ACP agents the user added, as director-agents describes them. With none added, nothing is started."""
-    path = data / "acp/agents.json"
-    saved = _read_json(path).get("agents")
-    known = [a for a in saved if isinstance(a, dict) and ACP_ID.fullmatch(_text(a.get("id")))] if isinstance(saved, list) else []
+    known = saved_agents(data)
     if not known:
         return []
-    info = path.stat()
+    info = (data / "acp/agents.json").stat()
     rows = _agent_rows(data, (info.st_ino, info.st_mtime_ns))
     # Without an answer they stay known but cannot run: a launch must not fall back to another engine in silence.
     return [rows.get(a["id"]) or {**a, "state": "missing", "problem": "Director could not check this agent."} for a in known]
@@ -680,7 +697,7 @@ class DevSettings:
         self.default = next((e for e in (self.dev.get("engine"), canon(roles.get("dev")))
                              if _text(e) in self.engines), "codex")
         self.lead_engine = next((e for e in (self.lead.get("engine"), roles.get("lead"))
-                                 if _text(e) in LEAD_ENGINES), "claude")
+                                 if _text(e) in self.engines and can_lead(e)), "claude")
         self.multi = _multi_account_enabled(self.dev.get("multi_account"))
         self.allowed = {self.default}
         if "engines" in self.dev:
@@ -900,6 +917,8 @@ def _launches_full_engine(argv: list[str]) -> bool:
 
 def lead_account(engine: str, selected: str, argv: list[str], root: str) -> tuple[str, str]:
     """Used by main.js and dev dispatch. Return the effective folder and any missing selection."""
+    if engine not in ACCOUNT_ENV:
+        return "", ""
     if not _text(selected):
         selected = _account_prefix(argv, ACCOUNT_ENV[engine])[-1]
     if not selected or selected == "default":
@@ -2143,7 +2162,7 @@ INSTRUCTION_LIMIT = 12
 def context_engine(args, settings: DevSettings, entry: object) -> str:
     active = entry.get("engine") if isinstance(entry, dict) and not entry.get("ended_at") else None
     key = canon(args.engine or _text(active) or settings.lead_engine)
-    if not re.fullmatch(r"[a-zA-Z0-9._-]{1,64}", key):
+    if not re.fullmatch(r"(acp:)?[a-zA-Z0-9._-]{1,64}", key):
         raise ValueError("Invalid lead engine")
     return key
 
@@ -3149,9 +3168,11 @@ def lead_sync(ack: bool, as_json: bool) -> int:
 
 def mod_lead(action: str, data: str, project: str, engine: str, terminal: str = "", created: str = "0",
              notified: str = "", started: str = "0", *, wrapper: str = "") -> None:
-    if action not in ("start", "resume", "observe", "notified", "end") or engine not in LEAD_ENGINES:
+    if action not in ("start", "resume", "observe", "notified", "end") or not can_lead(engine):
         raise ValueError("invalid lead registration")
     if action in ("start", "resume"):
+        if is_acp(engine) and engine[len(ACP):] not in [a["id"] for a in saved_agents(Path(data))]:
+            raise ValueError(f"{engine} is not an added agent")
         ticket_api().gate_project(Path(project), Path(data))
     if engine == "claude" and action in ("start", "resume"):
         ensure_claude_skill(Path(data), os.environ.get("CLAUDE_CONFIG_DIR", ""))

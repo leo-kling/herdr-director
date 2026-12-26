@@ -3,11 +3,13 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import stat
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -51,6 +53,41 @@ def test_wrapper_stamp_tracks_resume_fallback_and_replacement(app):
     mod("end")
     mod("start")
     assert "wrapper" not in entry()
+
+
+def test_any_described_agent_can_lead(app):
+    cli, _, path, data = app
+    (data / "acp").mkdir()
+    (data / "acp/agents.json").write_text('{"agents":[{"id":"opencode"}]}')
+
+    def lead(action, engine, *args, **kwargs):
+        return cli("_lead", action, data, path.parents[4], engine, *args, **kwargs)
+
+    for engine in ("claude", "codex", "agy", "acp:opencode"):
+        lead("start", engine)
+        assert json.loads((data / "leads.json").read_text())["t1"]["engine"] == engine
+        assert json.loads(lead("observe", engine, "t1", "1").stdout)["known"]
+        cli("lead-sync", "--ack")
+        lead("resume", engine)
+        lead("end", engine)
+    for engine in ("gemini", "acp:goose", "acp:*", "acp:", "acp:Open Code", ""):
+        lead("start", engine, code=1)
+    # An agent removed in Settings can still end the session it leads.
+    (data / "acp/agents.json").unlink()
+    lead("end", "acp:opencode")
+
+
+def test_the_table_of_leads():
+    lead = BIN.parent / "lead"
+    rows = json.loads((lead / "engines.json").read_text(encoding="utf-8"))
+    assert {"claude", "codex", "agy", "acp:*"} <= set(rows)
+    for key, row in rows.items():
+        assert set(row) == {"apps", "prompt", "wait", "resume", "tested"}, key
+        assert row["apps"] and (lead / row["prompt"]).is_file() and row["wait"] in ("background", "shell", "event"), key
+    # Without the table, in an older or damaged copy, Claude Code and Codex still lead.
+    dev = SimpleNamespace(**runpy.run_path(str(BIN / "director-dev")))
+    dev.can_lead.__globals__["lead_table"] = dict
+    assert [k for k in ("claude", "codex", "agy", "acp:opencode") if dev.can_lead(k)] == ["claude", "codex"]
 
 
 def test_registration_ack_and_installed_bytes(app):

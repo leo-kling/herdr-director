@@ -45,7 +45,7 @@
     "choosing-agents": {
       "title": "Agents",
       "summary": "Which agents can work for you, their models, permissions and usage limits.",
-      "covers": ["mods/director/agents.js", "mods/director/settings.js", "mods/director/terms.js", "mods/director/bin/director-accounts", "mods/director/bin/director-acp", "mods/director/bin/director-agents", "mods/director/bin/director-dev", "mods/director/bin/director-status", "mods/director/bin/director-restart-lead"]
+      "covers": ["mods/director/agents.js", "mods/director/lead/engines.json", "mods/director/settings.js", "mods/director/terms.js", "mods/director/bin/director-accounts", "mods/director/bin/director-acp", "mods/director/bin/director-agents", "mods/director/bin/director-dev", "mods/director/bin/director-status", "mods/director/bin/director-restart-lead"]
     },
     "workflows": {
       "title": "Workflows",

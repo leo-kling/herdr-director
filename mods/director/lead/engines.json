@@ -1,0 +1,6 @@
+{
+  "claude": {"apps": ["claude", "claude-code"], "prompt": "claude-lead-prompt.md", "wait": "background", "resume": true, "tested": true},
+  "codex": {"apps": ["codex"], "prompt": "codex-lead-prompt.md", "wait": "shell", "resume": true, "tested": true},
+  "agy": {"apps": ["antigravity"], "prompt": "event-lead-prompt.md", "wait": "event", "resume": false, "tested": false},
+  "acp:*": {"apps": ["director-acp"], "prompt": "event-lead-prompt.md", "wait": "event", "resume": true, "tested": false}
+}

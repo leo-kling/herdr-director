@@ -108,6 +108,24 @@ def test_account_env_and_registered_engine(project):
     assert "engine: claude" in p.cli("state", "--show")
 
 
+def test_a_lead_without_account_folders(project):
+    p = project
+    put(p.home / ".claude/CLAUDE.md", "claude rules")
+    for engine in ("agy", "acp:opencode"):
+        put(p.data / "state.json", json.dumps({"projects": {str(p.root): {"lead": {"engine": "agy"}}}}))
+        p.env["HC_TERMINAL_ID"] = "t1"
+        put(p.data / "leads.json", json.dumps({"t1": {"engine": engine}}))
+        assert "claude rules" in p.cli("context")
+        p.cli("state", "--file", put(p.home / "file", "Ready"))
+        assert f"engine: {engine}" in p.cli("state", "--show")
+    del p.env["HC_TERMINAL_ID"]
+    p.cli("state", "--file", p.home / "file")
+    assert "engine: agy" in p.cli("state", "--show")  # the project's lead
+    put(p.data / "state.json", json.dumps({"projects": {str(p.root): {"lead": {"engine": "acp:gone"}}}}))
+    p.cli("state", "--file", p.home / "file")
+    assert "engine: claude" in p.cli("state", "--show")  # an agent that was removed
+
+
 def test_override_and_caps(project):
     p = project
     put(p.root / "AGENTS.md", "ignored")

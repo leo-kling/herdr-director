@@ -44,7 +44,7 @@ export async function projectWorktrees(folder) {
 }
 export const ROLE = "director.role", TASK = "director.task", PROJECT = "director.project", ENGINE = "director.engine";
 export const outsideGit = "This folder is not a Git repository. Open a project folder or choose Start anyway.";
-export const LEAD_ENGINES = ["claude", "codex"];           // can lead; their accounts are folders
+export const LEAD_ENGINES = ["claude", "codex"];           // offered as lead; their accounts are folders
 // In order of autonomy: the index is the permission rank. icon: a drawing in brand/, never the shield, which says that a
 // session runs commands without asking. alone: the lead acts without the user, so modeIcon draws it in amber.
 // said: the end of a sentence that starts with the label.
@@ -103,6 +103,18 @@ export const validText = (value) => typeof value === "string" && Boolean(value.t
 export const validKey = (key) => validText(key) && key !== MOD;
 export const fullEngine = (key) => FULL_ENGINES.includes(key);
 export const leadEngine = (key) => LEAD_ENGINES.includes(key);
+// lead/engines.json: one row per agent that can lead, read by director-dev too. Herdr cannot import JSON:
+// until readLeads has run, only Claude Code and Codex are recognized.
+// "acp:*" stands for every added agent. An ACP agent's pane only says director-acp: leads.json has its id, by terminal.
+let leadRows = {}, acpLeads = {};
+export const leadRow = key => Object.hasOwn(leadRows, key) ? leadRows[key] : acpEngine(key) ? leadRows["acp:*"] : undefined;
+export async function readLeads() {
+  const read = async path => { try { return JSON.parse(await readTextFile(path)); } catch { return null; } };
+  const [rows, registered] = await Promise.all([read(`${modDir()}/lead/engines.json`), read(`${settingsDir()}/leads.json`)]);
+  if (object(rows)) leadRows = rows;
+  acpLeads = Object.fromEntries(Object.entries(object(registered) ? registered : {})
+    .filter(([, lead]) => acpEngine(lead?.engine) && !lead.ended_at).map(([terminal, lead]) => [terminal, lead.engine]));
+}
 export const acpEngine = (key) => String(key).startsWith("acp:"); // an agent added with director-agents
 export const hasModel = (key) => fullEngine(key) || acpEngine(key); // Director sets its model, effort and permissions
 export const changedPlaybookCopy = s => !s.current && s.version === s.current_version && /^\d+\.\d+\.\d+$/.test(s.version)
@@ -279,13 +291,14 @@ export function projectTag(snapshot) {
 export const validDevLimit = n => Number.isSafeInteger(n) && n > 0;
 export const launcherWarning = name => `${name} drops arguments. Forward "$@".`;
 
-// An agent runs in the pane (not its shell): Claude Code or Codex.
+// The agent that runs in the pane (not its shell), if it can lead.
 export const engineIn = (p) => {
   const k = p?.program?.key, a = p?.app;
   if (p?.program?.shell) return null;
   if (k === "claude" || a === "claude-code") return "claude";
   if (k === "codex" || a === "codex") return "codex";
-  return null;
+  const found = Object.keys(leadRows).find(key => leadRows[key].apps.some(app => app === k || app === a));
+  return (acpEngine(found) ? acpLeads[p.terminal] : found) ?? null;
 };
 export const BASIC_MODES = { yolo: "Auto-approve", safe: "Ask first" };
 export const settingsDir = () => `${appHome()}/data/director`;
