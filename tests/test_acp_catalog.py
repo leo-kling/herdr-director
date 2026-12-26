@@ -1137,13 +1137,14 @@ def test_a_check_that_hangs_ends_with_its_whole_group(agents, tmp_path, monkeypa
 FAKE = Path(__file__).resolve().parent / "acp/fake_agent.py"
 SAYS = "import json, os, shutil, sys\nprint(json.dumps([sys.argv[1:], shutil.which('pi')]))\n"
 OLD_NODE = "#!/bin/sh\necho old\n"
+MISE_NOW, NODE_NOW = (json.loads((BIN.parent / "runtimes.json").read_text())[name]["version"] for name in ("mise", "node"))
 
 
 def nothing_yet(agents):
     """A computer without Node.js nor mise, where both can be fetched from the loopback server."""
     from test_runtimes import MISE, PLATFORMS  # pylint: disable=import-outside-toplevel,cyclic-import
     catalog = json.loads((BIN.parent / "runtimes.json").read_text())
-    for name, files in (("mise", {"mise/bin/mise": MISE.replace("VERSION", "2026.12.19").encode()}),
+    for name, files in (("mise", {"mise/bin/mise": MISE.replace("VERSION", MISE_NOW).encode()}),
                         ("node", {"bin/node": npm.node(agents.npm).encode(), "lib/node_modules/npm/bin/npm-cli.js": b""})):
         body = tar(files)
         agents.web.pages[f"/{name}.tar.gz"] = body
@@ -1173,14 +1174,14 @@ def test_from_a_computer_without_node_to_a_ready_agent(agents, tmp_path):
     assert "Orca needs Node.js, which Director can install" in said and agents("list")["added"] == []
     plan = agents("plan", "orca")
     assert [(i["name"], i["version"], i["source"]) for i in plan["items"]] == [
-        ("mise", "2026.12.19", agents.web.url[7:]), ("node", "24.24.0", agents.web.url[7:]), ("agent", "1.0.0", "npm")]
+        ("mise", MISE_NOW, agents.web.url[7:]), ("node", NODE_NOW, agents.web.url[7:]), ("agent", "1.0.0", "npm")]
     assert plan["items"][2]["url"] == "https://www.npmjs.com/package/orca/v/1.0.0" and plan["items"][2]["disk"] is None
     assert plan["disk"] == 2000 and plan["free"] > 0 and not (agents.data / "runtimes").exists()
 
     assert "changed" in agents("add", "orca", "--install", "0" * 12, code=4) and not (agents.data / "runtimes").exists()
     result = agents.raw("add", "orca", "--install", plan["hash"], "--progress", "--json")
     assert result.returncode == 0, result.stderr
-    assert "1 of 3: mise 2026.12.19, " in result.stderr and "2 of 3: Node.js 24.24.0, " in result.stderr and "3 of 3: Orca 1.0.0" in result.stderr
+    assert f"1 of 3: mise {MISE_NOW}, " in result.stderr and f"2 of 3: Node.js {NODE_NOW}, " in result.stderr and "3 of 3: Orca 1.0.0" in result.stderr
     out = json.loads(result.stdout)
     assert (out["state"], out["needs"], out["version"]) == ("new", [], "1.0.0") and agents.installs() == ["1.0.0"]
     assert agents("check", "orca")["state"] == "ready"
@@ -1191,7 +1192,7 @@ def test_from_a_computer_without_node_to_a_ready_agent(agents, tmp_path):
     rows = {r["name"]: r for r in agents("runtimes")["runtimes"]}
     assert rows["node"]["users"] == ["acp:orca"] and agents("runtimes", "--remove")["removed"] == []
     agents("rm", "orca")
-    assert agents.installs() == [] and agents("runtimes", "--remove")["removed"] == ["Node.js 24.24.0", "mise 2026.12.19"]
+    assert agents.installs() == [] and agents("runtimes", "--remove")["removed"] == [f"Node.js {NODE_NOW}", f"mise {MISE_NOW}"]
 
 
 def test_a_launch_never_installs_node(agents):
@@ -1217,14 +1218,14 @@ def test_a_newer_node_waits_for_a_yes(agents):
     agents.package(program=SAYS)
     agents("add", "orca", "--install", agents("plan", "orca")["hash"])
     first = agents.works("orca") and agents("resolve", "orca")["argv"][0]
-    catalog["node"]["version"] = "24.30.0"
+    catalog["node"]["version"] = "24.99.0"
     (agents.tools.parent / "runtimes.json").write_text(json.dumps(catalog))
     assert agents("resolve", "orca")["argv"][0] == first and agents.state("orca")["needs"] == []
-    assert [(r["version"], r["latest"]) for r in agents("runtimes")["runtimes"] if r["name"] == "node"] == [("24.24.0", "24.30.0")]
+    assert [(r["version"], r["latest"]) for r in agents("runtimes")["runtimes"] if r["name"] == "node"] == [(NODE_NOW, "24.99.0")]
     plan = agents("plan", "orca")
-    assert [(i["name"], i["version"]) for i in plan["items"]] == [("node", "24.30.0")]
+    assert [(i["name"], i["version"]) for i in plan["items"]] == [("node", "24.99.0")]
     agents("add", "orca", "--install", plan["hash"])
-    assert "/24.30.0-" in agents("resolve", "orca")["argv"][0]
+    assert "/24.99.0-" in agents("resolve", "orca")["argv"][0]
 
 
 def test_an_npx_agent_added_before_works_until_it_has_moved(agents):
@@ -1289,9 +1290,9 @@ def test_a_second_program_comes_with_its_agent_and_last_on_the_path(agents):
     wrong = tools.read_text()
     agents.package("pi-acp@1.0.0", program=SAYS)
     agents("list", "--refresh")
-    assert "with pi 1.12.0" in agents("list")["agents"][0]["command"]
+    assert f"with pi {pi['version']}" in agents("list")["agents"][0]["command"]
     plan = agents("plan", "pi-acp")
-    assert plan["items"][0]["also"] == {"name": "pi", "version": "1.12.0"}
+    assert plan["items"][0]["also"] == {"name": "pi", "version": pi["version"]}
     agents("add", "pi-acp", "--install", plan["hash"], code=4)  # not the content that Director names
     import base64  # pylint: disable=import-outside-toplevel
     tools.write_text(wrong.replace(pi["sha512"], "sha512-" + base64.b64encode(hashlib.sha512(body).digest()).decode()))
