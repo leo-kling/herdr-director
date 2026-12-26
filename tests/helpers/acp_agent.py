@@ -5,12 +5,16 @@ Everything received is appended to $ACP_LOG.
 """
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
 import time
+import urllib.request
 
 flags = set(sys.argv[1:])
+# With the settings of the local model, it offers their models, like OpenCode.
+local = json.loads(os.environ.get("OPENCODE_CONFIG_CONTENT") or "null") if "opencode" in flags else None
 out = sys.stdout.buffer
 session = "s-1"
 last_id = 100
@@ -66,6 +70,11 @@ def form(**properties):
 
 
 def config(model="small", effort="low"):
+    if "opencode" in flags:
+        named = [f"{p}/{m}" for p, row in ((local or {}).get("providers") or {}).items() for m in row["models"]]
+        current = "opencode/free" if "stray" in flags or not local else local["model"] if model == "small" else model
+        return [{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": current,
+                 "options": [{"value": v, "name": v} for v in ["opencode/free", *named]]}]
     return [{"id": "m", "name": "Model", "category": "model", "type": "select", "currentValue": model, "options": [
                 {"group": "g", "name": "All", "options": [{"value": "small", "name": "Small One"}, {"value": "big", "name": "Big One"}]}]},
             {"id": "t", "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": effort,
@@ -120,6 +129,22 @@ def turn(text):  # returns the stop reason, or None to give no answer
         while read().get("method") != "session/cancel":
             pass
         return "cancelled"
+    elif word == "same" or word == "between":  # small models can repeat an action: "same 5", or "between 9" with two in turn
+        for i in range(int(rest)):
+            command = "git push" if word == "same" or i % 2 else "git status"
+            update("tool_call", toolCallId=f"s{i}", title=command, kind="execute", status="in_progress", rawInput={"command": command})
+            update("tool_call_update", toolCallId=f"s{i}", status="completed")
+        say("I go on")
+        return turn("wait") if word == "same" else "end_turn"
+    elif word == "model":  # one request to the model, as its settings say
+        row = local["providers"]["director"]["settings"]
+        key = re.sub(r"\{env:(\w+)\}", lambda m: os.environ[m[1]], row["apiKey"])
+        request = urllib.request.Request(row["baseURL"] + "/chat/completions", b"{}", {"Authorization": f"Bearer {key}"})
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            say(answer.read().decode())
+    elif word == "drift":
+        update("config_option_update", configOptions=config("opencode/free"))
+        return turn("wait")
     elif word == "hang":
         time.sleep(600)
     elif word == "crash":

@@ -50,3 +50,7 @@ things are the user's alone. Tell them, and never do them yourself:
   never signed in. The user can sign in earlier with **Sign in** in **Settings → Agents**.
 - **A held update.** `director-dev engines --json` shows `acp.state` as `held`, with its `problem`. The last good version still runs: go on,
   and tell the user once. Never run `director-agents accept`, `add`, `rm` or `set`: that code runs with the user's rights.
+
+**The local model (`acp:local-model`)** runs on the user's computer: slow, and good for small work only. Name it yourself, with `--engine acp:local-model`, for a small ticket that has a
+test and touches one to three files. It takes one dev at a time: on exit 75, wait or use another agent. A turn stops after 30 minutes, or when it does the same thing five times in a
+row: exit 3, and the work so far is in the worktree. Read it, then send one precise note, or give the ticket to another agent. Never send the same brief again.

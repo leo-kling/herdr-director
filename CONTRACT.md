@@ -486,7 +486,7 @@ the exact command. Director installs nothing before that.
 | `accept ID [--hold H]` / `retry ID` | release a held update / forget a failed version, try a failed download again, and end the 24 hours |
 | `runtimes [--remove \| --stop]` | what Director installed for its agents, see below. `--remove` deletes what nobody uses and no process runs. `--stop` ends the install going on, whoever started it: that one exits 1 with "Stopped. Nothing was added." |
 | `check ID` | starts it once in an empty private folder, without any prompt, and stores what it offers. A failure is shown, never a rollback |
-| `resolve ID [--no-download] [--progress]` | `{id, engine, name, version, argv, env, source, previous}` for the next launch, downloading if needed. `previous` is null or `{version, argv, env}`. `--no-download` makes no request and no change. `--progress` writes "Downloading Orca 2.0.0, 12 of 80 MB" to stderr, each line ended by a carriage return |
+| `resolve ID [--no-download] [--progress]` | `{id, engine, name, version, argv, env, source, previous}` for the next launch, downloading if needed. `previous` is null or `{version, argv, env}`. `--no-download` makes no request and no change. `--progress` writes "Downloading Orca 2.0.0, 12 of 80 MB" to stderr, each line ended by a carriage return. `local-model` needs `--connection JSON`: [From the server to a dev](#from-the-server-to-a-dev) |
 | `report ID --version V (--ok [--options JSON] \| --failed TEXT)` | from `director-acp`. `--options=-` reads the JSON from the input |
 
 `add`, `set`, `accept`, `retry`, `check` and `report` return the added row with `revision`, `rm` returns `{id, revision}`. The revision moves on the
@@ -978,13 +978,21 @@ llama-server -m FILE --host 127.0.0.1 --port PORT --alias local -c 65536 -np 1 -
 
 #### From the server to a dev
 
-Not built yet. The agent is one of [ACP agents](#acp-agents), OpenCode by default, with what it needs to find the model:
+Once `local.json` has a `mode`, `director-agents add local-model` adds the agent `acp:local-model`, **Local model**. It is one of the [ACP agents](#acp-agents), and it runs OpenCode, from the registry, apart from an OpenCode that the user added.
+`LOCAL_AGENT` and `local_start()` in `director-agents` hold its name and its settings: another agent is a change there. `list` does not offer it in `agents`. Without a `mode`, `add` exits 5 and its row is `missing`.
 
-- `director-acp` runs `director-local ensure --for "Dev #2" --pid <its own pid>` before it starts the agent. While that takes time, the transcript says "Starting the local model".
-- The agent gets `url`, `model`, the real `context` and the key by variables, with settings folders of its own. The user's settings for the same agent are neither read nor changed.
-- The local model is always named. Without it, OpenCode picks a model on its maker's servers, and the code would leave the computer.
-- One dev at a time: the server has one place, and a second request waits for the first to finish. Devs on other agents keep their places.
-- An answer can take minutes. The agent's own limit must be 30 minutes.
+- **Start.** `director-acp` writes "Starting the local model" and runs `director-local ensure --for "Dev #2" --pid <its own pid>`: the model stays there as long as the dev. `director-dev` gives the name in `DIRECTOR_DEV`. Then
+  `director-agents resolve local-model --connection JSON` takes that answer. `resolve` adds `model`, the one that must be in use, and `env_files`, the variables whose value is in a file. A null in `env` removes a variable.
+- **The key** goes from its file to the variable `DIRECTOR_LOCAL_KEY` of the agent, and nowhere else. A server of the user has none.
+- **Always the local model.** Without `--connection`, or when it does not name a model and a loopback address, `resolve` exits 2 and downloads nothing. The settings allow this provider only. When the session opens on another model,
+  `director-acp` stops the agent before any message, and it does the same if the model changes later: with another one, the code would leave the computer.
+- **Its own settings**, in `acp/local-model/`. The user's settings for OpenCode, those of the project and every `OPENCODE_` variable are neither used nor changed.
+- **One dev at a time**, in all projects: the server has one place. A second one gets exit 75 and the name of the first, as for a dev slot. Devs on other agents keep their places.
+- **Only when it is named**, with `--engine acp:local-model`, and allowed in the project. It is never the default agent, never chosen by Spread load, never picked for a teammate who has other agents, and never a lead.
+  `director-dev engines --json` says `only_named: true` on its row. It takes no `--model` and no `--effort`.
+- **A turn has limits:** 30 minutes, without the time spent on questions, or the same action with the same input five times in a row. `director-acp` stops the turn, says why and that the work is kept, and its state is `error` (exit 3 for the lead).
+  An agent that ignores this is ended. What was waiting to be sent waits, and only a new message or Enter goes on. Two actions that alternate are not caught before the 30 minutes.
+- An answer can take minutes: the agent waits 30 minutes for one.
 
 ### HTTPS certificates
 

@@ -61,6 +61,9 @@ KEEP_LINES = 5000  # what a resize can draw again
 KEEP_TOOLS = 500
 JUNK_LINES = 200  # output that is not the protocol, before an agent is given up at startup
 FORM_FIELDS = 40
+LOCAL = "local-model"  # the agent that uses the model on this computer. Small models can go in circles: its turns have limits
+TURN_S = 1800
+SAME_TIMES = 5  # the same action, with the same input, in a row
 
 BOLD, DIM, RED, GREEN, YELLOW, CYAN = "\033[1m", "\033[2m", "\033[31m", "\033[32m", "\033[33m", "\033[36m"
 RESET = "\033[0m"
@@ -531,6 +534,8 @@ class Acp:
         if isinstance(raw, dict) and isinstance(raw.get("command"), (str, list)):
             command = raw["command"]
             fields["command"] = clean(command if isinstance(command, str) else " ".join(map(str, command)))
+        if raw:
+            fields["input"] = hash(fields.get("command") or json.dumps(raw, sort_keys=True))
         if isinstance(u.get("locations"), list):
             fields["paths"] = [one_line(x["path"]) for x in u["locations"][:20] if isinstance(x, dict) and x.get("path")]
         if isinstance(u.get("content"), list):
@@ -635,13 +640,13 @@ def guard(live: Path | None) -> int:
 
 
 class Job:
-    """A director-agents call that does not hold the screen."""
+    """A call to director-agents, or to another of Director's commands, that does not hold the screen."""
 
-    def __init__(self, runner: Runner, args: list[str], done):
+    def __init__(self, runner: Runner, args: list[str], done, tool: str = "director-agents"):
         self.runner, self.done = runner, done
         self.text = {"out": bytearray(), "err": bytearray()}
         self.process = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve().with_name("director-agents")), *args], stdin=subprocess.DEVNULL,
+            [sys.executable, str(Path(__file__).resolve().with_name(tool)), *args], stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         self.open = {"out": self.process.stdout, "err": self.process.stderr}
         for name, pipe in list(self.open.items()):
@@ -704,8 +709,8 @@ class Runner:
 
     # ---- director-agents
 
-    def call(self, args: list[str], done) -> None:
-        self.jobs.append(Job(self, args, done))
+    def call(self, args: list[str], done, tool: str = "director-agents") -> None:
+        self.jobs.append(Job(self, args, done, tool))
 
     def report(self, args: list[str], done=lambda *_: None) -> None:
         """Tell director-agents how this version did. Its answer never changes what happens here."""
@@ -715,21 +720,42 @@ class Runner:
         self.call(["report", self.id, f"--version={self.spec['version']}", *args], done)
 
     def launch(self) -> None:
-        self.call(["resolve", self.id, "--json", "--progress"], self.resolved)
+        if self.id != LOCAL:
+            self.call(["resolve", self.id, "--json", "--progress"], self.resolved)
+            return
+        self.note("Starting the local model")
+        # The model stays loaded as long as this process lives.
+        self.call(["ensure", "--for", os.environ.get("DIRECTOR_DEV") or "An agent", f"--pid={os.getpid()}", "--json"], self.connected, "director-local")
+
+    def connected(self, code: int, out: str, err: str) -> None:
+        if code:
+            self.code = code
+            self.on_dead(one_line(err.rpartition("\n")[2]).replace("director-local: ", "", 1) or "the local model did not start")
+        else:
+            self.call(["resolve", self.id, "--json", "--progress", "--connection=" + out.strip()], self.resolved)
 
     def resolved(self, code: int, out: str, err: str) -> None:
         last = one_line(err.rpartition("\n")[2]).replace("director-agents: ", "", 1)
         try:
             spec = json.loads(out) if not code else {}
             argv, env = spec["argv"], spec.get("env") or {}
-            if not argv or not all(isinstance(a, str) for a in [*argv, *env, *env.values()]):
+            if not argv or not all(isinstance(a, str) for a in [*argv, *env, *(v for v in env.values() if v is not None)]):
+                raise ValueError
+            model = spec.get("model") or ""
+            if self.id == LOCAL and not model:
                 raise ValueError
         except (AttributeError, KeyError, TypeError, ValueError):
             self.code = code or 1
             self.on_dead(last or "director-agents gave no command for it")
             return
+        try:
+            env = {**env, **{name: Path(path).read_text(encoding="utf-8").strip() for name, path in (spec.get("env_files") or {}).items()}}
+        except OSError as exc:
+            self.code = 1
+            self.on_dead(f"the key of the local model cannot be read: {exc.strerror}")
+            return
         failed = self.spec if self.fell_back else {}
-        spec = {"argv": argv, "env": env, "version": one_line(spec.get("version"), 80), "name": one_line(spec.get("name") or self.id, 60)}
+        spec = {"argv": argv, "env": env, "model": model, "version": one_line(spec.get("version"), 80), "name": one_line(spec.get("name") or self.id, 60)}
         if spec == failed:
             self.on_dead(self.failure)
             return
@@ -749,7 +775,7 @@ class Runner:
         self.acp = Acp(os.getcwd(), FETCH_START_S if fetches else START_S)
         try:
             self.agent = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                          bufsize=0, env={**os.environ, **self.spec["env"]}, start_new_session=True)
+                                          bufsize=0, env=self.environ(), start_new_session=True)
         except (OSError, ValueError) as exc:
             self.on_failed(f"cannot start {one_line(argv[0])}: {getattr(exc, 'strerror', None) or exc}")
             return
@@ -759,6 +785,20 @@ class Runner:
             self.selector.register(pipe, selectors.EVENT_READ, read)
         os.set_blocking(self.agent.stdin.fileno(), False)
         self.acp.start()
+
+    def environ(self) -> dict[str, str]:
+        return {name: value for name, value in {**os.environ, **self.spec["env"]}.items() if value is not None}
+
+    def astray(self) -> bool:
+        """The local agent may only use the local model. With another one, the code would leave this computer: it ends before any message."""
+        if not self.spec["model"] or self.acp.choices("model")[1] == self.spec["model"]:
+            return False
+        if self.probing or not self.turn:
+            self.on_failed("it did not take the local model, so Director stopped it")
+        else:
+            self.end_turn("It changed to another model than the local one: Director stopped it.", RED)
+            self.on_dead("it did not keep the local model")
+        return True
 
     def stop_agent(self) -> None:
         agent, self.agent, self.writing = self.agent, None, False
@@ -900,7 +940,7 @@ class Runner:
     def close(self) -> None:
         self.stop_agent()
         for job in self.jobs:
-            if job.process.args[2] == "resolve":
+            if job.process.args[2] in ("resolve", "ensure"):
                 finish(job.process.pid, job.process)
 
 
@@ -921,11 +961,13 @@ class Probe(Runner):
         self.code = self.code or 1
 
     def on_ready(self, sign_in: bool = False) -> None:
+        if self.astray():
+            return
         print(json.dumps(self.options(sign_in), ensure_ascii=False))
         self.code = 0
 
     def on_sign_in(self, _message: str) -> None:
-        self.on_ready(True)
+        self.on_ready(True)  # the local agent has no model then, so it is refused
 
     def on_ask(self, ask: Ask) -> None:
         self.acp.answer(ask, None)
@@ -1097,6 +1139,10 @@ class Terminal(Runner):
         self.is_ready = self.dead = self.turn = self.signing = self.header = False
         self.restarted = False  # since the last turn that ended well
         self.fault = False  # a person must look
+        self.stopped = ""  # why Director ended this turn
+        self.same, self.times = None, 0  # the last action, and how often it came in a row
+        self.asked_at = self.waited = 0.0  # a turn does not count the time spent on questions
+        self.unsure = False  # is the local model still there?
         self.began = time.monotonic()  # this turn, or this start
         self.heard = self.began
         self.busy_until = self.settled = self.cancelled_at = 0.0
@@ -1195,15 +1241,23 @@ class Terminal(Runner):
             return
         if self.cancelled_at and now - self.cancelled_at > CANCEL_S:
             self.cancelled_at = 0.0
-            self.end_turn("It did not stop when asked: restarting it.", YELLOW)
-            self.restart()
+            self.end_turn(self.stopped or "It did not stop when asked: restarting it.", RED if self.stopped else YELLOW)
+            if self.stopped:
+                self.on_dead("it did not stop when asked, so Director ended it")
+            else:
+                self.restart()
+        if self.id == LOCAL and self.turn and not self.asks and now - self.began - self.waited > TURN_S:
+            self.halt(f"Stopped after {TURN_S / 60:.0f} minutes, the limit for one turn on the local model.")
         if self.is_ready and not (self.turn or self.asks or self.signing):
             if self.unsent:  # also when a person must look: what waits comes after it
                 self.unsent, self.first = False, True
                 self.begin_turn("Director", self.start_text, f"Start file {self.start_path}")
                 self.giving = True
             elif self.queue and not self.fault:
-                self.begin_turn(*self.queue.pop(0))
+                if self.unsure:
+                    self.restart()
+                else:
+                    self.begin_turn(*self.queue.pop(0))
         state = self.current(now)
         if state != self.state and state[:4] == "idle":
             self.screen.close()
@@ -1265,6 +1319,7 @@ class Terminal(Runner):
         self.screen.add("")
         self.turn, self.began, self.heard = True, time.monotonic(), time.monotonic()
         self.activity, self.message_id, self.plan = "", None, []
+        self.stopped, self.same, self.times, self.waited = "", None, 0, 0.0
         self.acp.prompt(text)
         self.dirty = True
 
@@ -1287,13 +1342,17 @@ class Terminal(Runner):
             return
         took, giving = elapsed(time.monotonic() - self.began), self.giving
         used = self.used()
-        if self.cancelled_at or reason == "cancelled":
+        if self.stopped:
+            self.fault = True
+            self.end_turn(self.stopped, RED)
+        elif self.cancelled_at or reason == "cancelled":
             self.end_turn("Interrupted.", YELLOW)
         elif reason == "done":
             self.restarted = False
             self.end_turn(f"Done in {took}" + (f" · {used}" if used else ""))
         else:
             self.fault = reason != "sign_in"
+            self.unsure = self.id == LOCAL
             self.end_turn({"limit": "It stopped before the end: it reached one of its limits.", "sign_in": "It needs you to sign in again.",
                            "refused": "It refused to continue."}.get(reason, f"It stopped with an error: {hide(message)}"), RED)
             if reason == "sign_in":
@@ -1335,10 +1394,23 @@ class Terminal(Runner):
         if tool.get("status") in ICONS:
             self.tool_line(tool, tool["status"])
             self.tools[key] = {"done": True}
+            self.count(tool)
         while len(self.tools) > KEEP_TOOLS:
             _, old = self.tools.popitem(last=False)
             if not old.get("done"):
                 self.tool_line(old, "stopped")
+
+    def count(self, tool: dict) -> None:
+        action = tool.get("kind"), tool.get("input") or self.tool_name(tool)
+        self.same, self.times = action, self.times + 1 if action == self.same else 1
+        if self.id == LOCAL and self.turn and self.times >= SAME_TIMES:
+            self.halt(f"Stopped: it did the same thing {SAME_TIMES} times in a row ({cut(one_line(self.tool_name(tool)), 80)}).")
+
+    def halt(self, why: str) -> None:
+        """End a turn that goes nowhere. Only a new message starts another one."""
+        if not self.stopped and not self.cancelled_at:
+            self.interrupt("escape")
+            self.stopped = f"{why} Its work is kept. Nothing starts again by itself."
 
     @staticmethod
     def tool_name(tool: dict) -> str:
@@ -1389,6 +1461,8 @@ class Terminal(Runner):
 
     def on_offers(self) -> None:
         self.dirty = True
+        if self.is_ready:
+            self.astray()
 
     # ---- start, sign-in and stop
 
@@ -1415,6 +1489,8 @@ class Terminal(Runner):
     def choose_next(self, left: list[str]) -> None:
         """Select the saved model, then the effort it offers. Never a reason to fail."""
         self.choosing = left
+        if self.spec["model"]:
+            self.wanted = {"model": self.spec["model"], "effort": ""}
         while left:
             what = left.pop(0)
             wanted = self.wanted[what]
@@ -1429,6 +1505,8 @@ class Terminal(Runner):
                 self.acp.choose(what, found)
                 return
             self.fallback(what, "it no longer offers it" if rows else f"it offers no choice of {what}")
+        if self.astray():
+            return
         self.is_ready = True
         self.report_ok()
         if self.only_sign_in:
@@ -1456,6 +1534,8 @@ class Terminal(Runner):
         return [n for n in names if n]
 
     def fallback(self, what: str, why: str) -> None:
+        if self.spec["model"]:  # astray() ends it
+            return
         current = self.chosen()[:1] if what == "model" else []
         self.note(f"The {what} “{one_line(self.wanted[what], 100)}” is not used: {clause(why)}. "
                   f"Using {current[0] if current else 'the agent’s own choice'}.", YELLOW)
@@ -1477,6 +1557,9 @@ class Terminal(Runner):
 
     def on_sign_in(self, message: str) -> None:
         self.is_ready = self.signing = False
+        if self.spec["model"]:
+            self.on_failed("it asked for an account, which the local model does not need")
+            return
         if not self.worked:
             self.report_ok(True)
         methods = [(" · ".join(filter(None, (m["name"], m["description"]))), m) for m in self.acp.methods]
@@ -1504,7 +1587,7 @@ class Terminal(Runner):
         termios.tcsetattr(0, termios.TCSADRAIN, self.cooked)
         try:
             self.login = subprocess.Popen([*self.spec["argv"], *method["args"]],
-                                          env={**os.environ, **self.spec["env"], **method["env"]})
+                                          env={**self.environ(), **method["env"]})
         except (OSError, ValueError) as exc:
             self.note(f"Cannot start the sign-in: {exc}", RED)
             self.login = subprocess.Popen(["false"])
@@ -1540,7 +1623,7 @@ class Terminal(Runner):
     def on_gone(self, reason: str) -> None:
         self.signing = False
         if self.turn:
-            self.end_turn(f"{self.name} stopped during the turn ({reason}).", RED)
+            self.end_turn(self.stopped or f"{self.name} stopped during the turn ({reason}).", RED)
             self.fault = True
         elif not self.worked:
             self.on_failed(f"it stopped ({reason})")
@@ -1560,7 +1643,11 @@ class Terminal(Runner):
         self.is_ready, self.busy_until, self.began = False, 0.0, time.monotonic()
         self.note("Starting it again.")
         self.stop_agent()
-        self.start()
+        if self.id == LOCAL:  # the server may have ended too, or have another port
+            self.unsure = self.fell_back = False
+            super().launch()
+        else:
+            self.start()
 
     def on_dead(self, reason: str) -> None:
         self.stop_agent()
@@ -1578,6 +1665,10 @@ class Terminal(Runner):
         if bool(asks) != bool(before):  # what was being typed is not an answer
             self.draft, self.text = (self.text, "") if asks else ("", self.draft)
             self.at = len(self.text)
+            if asks:
+                self.asked_at = now
+            else:
+                self.waited += now - self.asked_at
         self.asks, self.dirty = asks, True
         if first is not last:
             self.touched, self.changed_at, self.hint = False, now, ""

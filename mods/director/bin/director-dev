@@ -214,6 +214,7 @@ AGY_YOLO = "--dangerously-skip-permissions"
 YOLO_FLAGS = {"codex": [CODEX_YOLO], "claude": [CLAUDE_YOLO], "agy": [AGY_YOLO], "gemini": ["--yolo"]}
 ACCOUNT_ENV = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 ACP = "acp:"  # the engine key of an added ACP agent is acp:<id>
+LOCAL = ACP + "local-model"  # the model on this computer: one dev at a time, and only when it is named
 ACP_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 ACP_READY_S = 600  # director-acp works before it is ready: a new version may have to be downloaded
 AGENTS_TIMEOUT_S = 10.0
@@ -388,6 +389,8 @@ def lead_table() -> dict:
 
 
 def can_lead(key: str) -> bool:
+    if key == LOCAL:
+        return False
     if is_acp(key):
         return bool(ACP_ID.fullmatch(key[len(ACP):])) and not lead_table().keys().isdisjoint((key, ACP + "*"))
     return key in LEAD_ENGINES or key in lead_table()
@@ -453,6 +456,8 @@ def acp_engine(row: dict) -> Engine:
 
 def supports(key: str, entry: Engine | None = None) -> dict[str, bool]:
     """What an engine accepts from Settings, flags and teammates. The one place that knows."""
+    if key == LOCAL:
+        return {"model": False, "effort": False, "account": False}
     if entry and entry.acp:
         return {"model": bool(entry.acp["options"].get("models")), "effort": bool(entry.acp["options"].get("efforts")),
                 "account": False}
@@ -695,7 +700,7 @@ class DevSettings:
         self.lead = project["lead"] if isinstance(project.get("lead"), dict) else {}
         roles = self.cfg.get("roles") if isinstance(self.cfg.get("roles"), dict) else {}
         self.default = next((e for e in (self.dev.get("engine"), canon(roles.get("dev")))
-                             if _text(e) in self.engines), "codex")
+                             if _text(e) in self.engines and e != LOCAL), "codex")
         self.lead_engine = next((e for e in (self.lead.get("engine"), roles.get("lead"))
                                  if _text(e) in self.engines and can_lead(e)), "claude")
         self.multi = _multi_account_enabled(self.dev.get("multi_account"))
@@ -800,6 +805,8 @@ class DevSettings:
         defaults = agent if agent is not None else legacy
         spec.model = model if model is not None else _text(defaults.get("model"))
         spec.effort = effort if effort is not None else _text(defaults.get("effort"))
+        if key == LOCAL:
+            spec.model = spec.effort = ""
         if key not in ACCOUNT_ENV:
             # Antigravity keeps its sign-in in the OS keyring, not in a folder, and ACP agents keep their own:
             # one account, never switched.
@@ -1750,7 +1757,8 @@ def run_args(name: str, cwd: str, spec: DevSpec, task: str, root: str, instance:
     if is_acp(spec.engine):
         # hc starts it with the core's PATH, which may lack the npx or uvx that made this agent available here.
         path = f"DIRECTOR_PATH={os.environ.get('PATH', os.defpath)}"
-        launch = [*launch[:2], path, *launch[2:]] if launch[0] == "env" else ["env", path, *launch]
+        more = [path, *([f"DIRECTOR_DEV=Dev #{number}"] if spec.engine == LOCAL else [])]
+        launch = [*launch[:2], *more, *launch[2:]] if launch[0] == "env" else ["env", *more, *launch]
     return ["run", "--bg", "--no-parent", "--name", term_name(name), *labels_for(spec, task or name, root),
             "--label", f"director.slug={name}", "--label", f"director.number={number}",
             "--label", f"director.launch={launch_id}",
@@ -1863,6 +1871,8 @@ def list_engines(root: str, cwd: str = "") -> list[dict]:
                 review["command_account"] = command_account
         if entry.acp:
             review["acp"] = entry.acp
+        if key == LOCAL:
+            review["only_named"] = True
         rows.append({"key": key, "name": entry.name, "installed": spec.installed,
                      "allowed": key in settings.allowed, "default": key == settings.default,
                      "support": "acp" if entry.acp else "full" if key in FULL_ENGINES else "basic", "command": command,
@@ -3273,7 +3283,7 @@ def spread_options(root: str, cwd: str, mode: str) -> dict[str, SpreadOption]:
     if settings.dev.get("spread_load") is False:
         return {}
     # A stable order breaks the last tie: the default first, then the full engines and the added agents.
-    others = [*FULL_ENGINES, *(k for k, e in settings.engines.items() if e.acp and not e.doubt())]
+    others = [*FULL_ENGINES, *(k for k, e in settings.engines.items() if e.acp and not e.doubt() and k != LOCAL)]
     keys = [settings.default, *(k for k in others if k in settings.allowed and k != settings.default)]
     if keys == [settings.default]:
         return {}
@@ -3360,6 +3370,8 @@ def teammate_crew(choice: Teammate, agents: tuple[tuple[str, str, str], ...], ro
     ready, doubtful, refused = {}, {}, {}
     for key in own:
         why = settings.unusable(key, cwd)
+        if not why and key == LOCAL and len(own) > 1:
+            why = f"It is only used when it is named: --engine {LOCAL}."
         if not why:
             try:
                 with held_warnings() as held:
@@ -3429,6 +3441,27 @@ def spread_spec(name: str, cwd: str, root: str, mode: str, options: dict[str, Sp
     for record in options[picked].warnings:
         log.handle(record)
     return options[picked].spec
+
+
+@contextmanager
+def local_place(name: str, root: str, spec: DevSpec) -> Iterator[None]:
+    """The local model has one place on this computer, whatever the project. Held until the new dev shows in Herdr."""
+    if spec.engine != LOCAL:
+        yield
+        return
+    folder = SETTINGS_DIR / "local"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(folder / "dev.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        for info in list_devs():
+            labels = info["labels"]
+            if labels.get("director.engine") == LOCAL and (labels["director.project"], labels["director.slug"]) != (root, name):
+                raise DevSlotsFull(f"The local model takes one dev at a time, and {labels['director.slug']} in {labels['director.project']} "
+                                   "uses it. Retry when that dev exits, or use another agent.")
+        yield
+    finally:
+        os.close(fd)
 
 
 def launch_dev(name: str, cwd: str, task: str, root: str, spec: DevSpec, mandate: str = "",
@@ -3531,7 +3564,8 @@ def start(name: str, cwd: str, task: str = "", effort: str | None = None, model:
         devs = list_devs() if options else None
         if options:
             spec = spread_spec(name, cwd, root, mode, options, devs, crew)
-        dev, info = launch_dev(name, cwd, task, root, spec, mandate, devs, choice)
+        with local_place(name, root, spec):
+            dev, info = launch_dev(name, cwd, task, root, spec, mandate, devs, choice)
     ticket_api().label_project(root)
     term = dev.display()
     if not dev.fresh:

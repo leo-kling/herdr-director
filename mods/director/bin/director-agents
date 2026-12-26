@@ -77,6 +77,10 @@ SHARED_HOSTS = tuple((re.compile(host), re.compile(owner)) for host, owner in (
     (r"s3(?:[.-][a-z0-9-]+)*\.amazonaws\.com(?:\.cn)?", r"[^/]+"),
     (r"(?:codeberg|bitbucket)\.org", r"(?!api/)[^/]+/[^/]+"),
     (r"huggingface\.co", r"(?!api/)(?:(?:datasets|spaces)/)?[^/]+/[^/]+")))
+# The local model of director-local is used through this agent of the registry, as an agent of its own. local_start() has its settings:
+# these two change together to use another one.
+LOCAL, LOCAL_AGENT = "local-model", "opencode"
+ANSWER_MS = 30 * 60 * 1000  # a model on this computer can take minutes to read a long conversation
 # Variables that change how programs load: an update may not start setting one by itself.
 LOADER_ENV = re.compile(r"PATH|HOME|(?:NODE_|NPM_|UV_|PYTHON|LD_|DYLD_).*|.*_PROXY|BASH_ENV|ENV|SHELL", re.I)
 # A program that an agent calls by name, which the registry does not mention. It is installed with its agent, and comes
@@ -461,6 +465,8 @@ def read_rows(body: object) -> dict[str, dict]:
             "id": item["id"], "name": clean(item.get("name"), 60) or item["id"], "version": item["version"],
             "description": clean(item.get("description"), 400), **links, "license": clean(item.get("license"), 60),
             "authors": [a for a in (clean(a, 80) for a in authors[:20]) if a], "distribution": item["distribution"]}
+    if LOCAL_AGENT in rows:
+        rows[LOCAL] = {**rows[LOCAL_AGENT], "id": LOCAL, "name": "Local model"}
     return rows
 
 
@@ -967,6 +973,37 @@ class Store:
 # ---------------------------------------------------------------- what the next launch runs
 
 
+def local_model(data: Path) -> bool:
+    """Has the user set up a model on this computer?"""
+    try:
+        return json.loads((data / "local/local.json").read_text(encoding="utf-8")).get("mode") in ("managed", "yours")
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def local_start(home: Path, connection: object) -> dict:
+    """What makes LOCAL_AGENT use the local model and nothing else. connection is the answer of `director-local ensure`.
+    None removes a variable. env_files gives the variables whose value is in a file: the key is never in an answer."""
+    try:
+        url, model, context, key = (connection[k] for k in ("url", "model", "context", "key_file"))
+        if not (is_loopback(url) and isinstance(model, str) and model and type(context) is int and context > 0):
+            raise ValueError
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise Invalid("Its launch must name the local model: --connection takes the answer of `director-local ensure --json`.") from exc
+    settings = {
+        "model": "director/local", "share": "disabled", "update": "disable",
+        "providers": {"director": {
+            "name": "On this computer", "package": "@opencode/ai/providers/openai-compatible",
+            "settings": {"baseURL": url, "apiKey": "{env:DIRECTOR_LOCAL_KEY}", "headerTimeout": ANSWER_MS, "chunkTimeout": ANSWER_MS},
+            "models": {"local": {"modelID": model, "name": "Local", "capabilities": {"tools": True}, "limit": {"context": context, "output": 8192}}}}},
+        # Its maker's free models, the user's accounts and an Ollama found here would all be offered too.
+        "policies": [{"action": "provider.use", "resource": "*", "effect": "deny"}, {"action": "provider.use", "resource": "director", "effect": "allow"}]}
+    env = {**{name: None for name in os.environ if name.startswith("OPENCODE_")},
+           "OPENCODE_CONFIG_CONTENT": json.dumps(settings), "OPENCODE_CONFIG_DIR": str(home / "config"), "OPENCODE_DB": str(home / "opencode.db"),
+           **dict.fromkeys(("OPENCODE_CONFIG_PROJECT_DISABLE", "OPENCODE_DISABLE_FREE_MODELS", "OPENCODE_DISABLE_MODELS_FETCH", "OPENCODE_DISABLE_AUTOUPDATE"), "1")}
+    return {"model": settings["model"], "env": env if key else {**env, "DIRECTOR_LOCAL_KEY": "none"}, "env_files": {"DIRECTOR_LOCAL_KEY": key} if key else {}}
+
+
 def find(saved: dict, agent: str) -> dict:
     entry = next((a for a in saved["agents"] if a["id"] == agent), None)
     if not entry:
@@ -1027,6 +1064,8 @@ def plan(store: Store, entry: dict, copy: dict | None) -> SimpleNamespace:
                 state, problem = "missing", f"It needs {good['kind']}."
     if not state and failed and (entry["source"] != "registry" or failed.get("key") == digest(launch)):
         state, problem = "failed", failed["error"]
+    if entry["id"] == LOCAL and not local_model(store.data):
+        launch, state, problem = None, "missing", "No local model is set up on this computer."
     options = entry.get("options")
     state = state or ("new" if not options else "sign_in" if options.get("sign_in") else "ready")
     # What accept takes: exactly this launch and, when only a download showed it, this content.
@@ -1085,7 +1124,7 @@ def listing(store: Store, args: argparse.Namespace) -> dict:
     added = {a["id"] for a in saved["agents"] if a["source"] != "custom"}
     basic = basic_engines(store.data)
     return {"registry": {"url": store.url, "fetched_at": copy and copy["fetched_at"], "stale": store.stale(copy), "error": error},
-            "agents": [agent_row(store, r, added, basic) for r in copy["rows"].values()] if copy else [],
+            "agents": [agent_row(store, r, added, basic) for r in copy["rows"].values() if r["id"] != LOCAL] if copy else [],
             "added": [added_row(store, a, copy) for a in saved["agents"]], "revision": saved["revision"]}
 
 
@@ -1216,6 +1255,8 @@ def add(store: Store, args: argparse.Namespace) -> dict:
     else:
         if args.id in NATIVE:
             raise Invalid("Director already runs this agent in its own terminal. There is nothing to add.")
+        if args.id == LOCAL and not local_model(store.data):
+            raise CannotRun("No local model is set up on this computer.")
         copy = known_copy(store, args.id)
         row = copy["rows"][args.id]
         entry.update(id=row["id"], name=row["name"])
@@ -1236,7 +1277,7 @@ def add(store: Store, args: argparse.Namespace) -> dict:
     with store.edit() as saved:
         taken = {a["id"] for a in saved["agents"]}
         if args.custom is not None:
-            taken |= {*NATIVE, *(copy["rows"] if copy else ())}
+            taken |= {*NATIVE, LOCAL, *(copy["rows"] if copy else ())}
             base, n = entry["id"], 1
             while entry["id"] in taken:
                 n += 1
@@ -1309,6 +1350,8 @@ def remove(store: Store, args: argparse.Namespace) -> dict:
         for old in store.downloads(args.id).iterdir():
             shutil.rmtree(old, ignore_errors=True)
         packages().remove(store.path / "npm" / args.id)
+        if args.id == LOCAL:
+            shutil.rmtree(store.path / LOCAL, ignore_errors=True)
         runtimes().release(store.data, f"acp:{args.id}")
     return {"id": args.id, "revision": saved["revision"]}
 
@@ -1572,7 +1615,17 @@ def run(store: Store, args: argparse.Namespace) -> None:
         out = remove(store, args)
         line = f"Removed {args.id}"
     elif args.cmd == "resolve":
+        try:
+            connection = json.loads(args.connection) if args.connection else None
+        except (ValueError, RecursionError) as exc:
+            raise Invalid("--connection needs JSON.") from exc
+        home = store.path / LOCAL
+        more = local_start(home, connection) if args.id == LOCAL else None  # refused before anything is downloaded
         out = resolve(store, args.id, not args.no_download, show_line if args.progress else lambda line: None)
+        if more:
+            home.mkdir(mode=0o700, exist_ok=True)
+            for start in filter(None, (out, out["previous"])):
+                start.update(more, env={**start["env"], **more["env"]})
         line = shlex.join(out["argv"])
     else:
         if args.cmd == "add":
@@ -1639,6 +1692,7 @@ def parser() -> argparse.ArgumentParser:
         if cmd == "resolve":
             p.add_argument("--no-download", action="store_true", help="only say what would run: no request, no change")
             p.add_argument("--progress", action="store_true", help="write the progress of a download to stderr, on one line")
+            p.add_argument("--connection", metavar="JSON", help=f"for {LOCAL}: what `director-local ensure --json` answered")
         if cmd == "accept":
             p.add_argument("--hold", metavar="HASH", help="refuse if what waits is no longer what `list` showed with this hash")
         if cmd == "report":

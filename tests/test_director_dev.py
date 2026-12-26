@@ -4423,3 +4423,59 @@ def test_a_send_that_is_cut_gives_the_report_back(tmp_path, name):
         ask.send_signal(number)
         assert ask.wait(10) == 128 + number
     assert report.read_text() == "before" and not list(tmp_path.glob(".director-previous-*"))
+
+
+# ---------------------------------------------------------------- the model on this computer
+
+LOCAL_ROW = {**OPENCODE, "id": "local-model", "engine": "acp:local-model", "name": "Local model"}
+
+
+@pytest.fixture
+def local_dev(started, settings, added):
+    added(LOCAL_ROW, OPENCODE)
+    settings.write(state={"projects": {settings.root: {"dev": {"engine": "codex", "engines": ["acp:local-model"], "agents": {
+        "acp:local-model": {"model": "opencode/free", "effort": "high"}}}}}})
+    return started([None, "starting", ("idle", 0)])
+
+
+def test_a_dev_on_the_local_model_is_named_and_takes_no_other_model(local_dev, settings):
+    assert cd.main(["start", "x", "--cwd", settings.root, "--engine", "acp:local-model"]) == 0
+    labels, run = _launched(local_dev)
+    assert labels["director.engine"] == "acp:local-model" and "DIRECTOR_DEV=Dev #1" in run
+    assert run[-4:] == ["run", "local-model", "--mode", "yolo"]
+
+
+def test_a_model_for_the_local_agent_is_refused(local_dev, settings, caplog):
+    assert cd.main(["start", "x", "--cwd", settings.root, "--engine", "acp:local-model", "--model", "opencode/free"]) == 2
+    assert "model" in caplog.text and not local_dev.sent("run")
+
+
+def test_the_local_model_takes_one_dev_at_a_time_on_the_computer(local_dev, settings, caplog):
+    other = peer("/other", 1)
+    other["labels"]["director.engine"] = "acp:local-model"
+    local_dev.peers = {"dr-orders": other}
+    args = ["start", "x", "--cwd", settings.root, "--engine", "acp:local-model"]
+    assert cd.main(args) == 75
+    assert "The local model takes one dev at a time, and orders in /other uses it." in caplog.text and not local_dev.sent("run")
+    other["state"] = "exited"
+    local_dev.states = [None, "starting", ("idle", 0)]
+    assert cd.main(args) == 0
+
+
+def test_the_local_model_is_only_used_when_it_is_named(settings, added, capsys):
+    added(LOCAL_ROW, OPENCODE)
+    settings.write(state={"projects": {settings.root: {"dev": {"engine": "acp:local-model", "mode": "yolo"}, "lead": {"engine": "acp:local-model"}}}})
+    chosen = cd.DevSettings(settings.root)
+    assert (chosen.default, chosen.lead_engine) == ("codex", "claude") and not cd.can_lead("acp:local-model")
+    assert cd.can_lead("acp:opencode") == ("acp:*" in cd.lead_table())
+    assert cd.main(["engines", "--json"]) == 0
+    rows = {r["key"]: r for r in json.loads(capsys.readouterr().out)}
+    assert rows["acp:local-model"]["only_named"] and "only_named" not in rows["acp:opencode"]
+    assert rows["acp:local-model"]["supports"] == {"model": False, "effort": False, "account": False}
+
+
+def test_spread_load_never_picks_the_local_model(spread, added, capsys):
+    added(LOCAL_ROW)
+    spread.setup(dev={"engine": "codex", "engines": ["claude", "acp:local-model"]}, codex=99, claude=98)
+    spread.engine()
+    assert _picked(capsys) == "claude"
