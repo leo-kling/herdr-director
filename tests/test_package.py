@@ -194,6 +194,7 @@ def test_the_deb_says_what_it_needs_and_names_nobody(inside):
     size = sum(item.size for item in tar.getmembers()) / 1024
     assert size <= int(fields["Installed-Size"]) <= size + len(tar.getmembers())
     assert "@" not in control.replace("@director.invalid", "") and control.endswith("\n") and "\n\n" not in control
+    assert "run: herdr-director setup\n It installs Herdr if you do not have it" in control
     assert SCRIPT["APT"].count(f"/tmp/{DEB}") == 2 and f"/releases/latest/download/{DEB} " in SCRIPT["APT"]
 
 
