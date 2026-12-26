@@ -107,7 +107,8 @@ export const leadEngine = (key) => LEAD_ENGINES.includes(key);
 // until readLeads has run, only Claude Code and Codex are recognized.
 // "acp:*" stands for every added agent. An ACP agent's pane only says director-acp: leads.json has its id, by terminal.
 let leadRows = {}, acpLeads = {};
-export const leadRow = key => Object.hasOwn(leadRows, key) ? leadRows[key] : acpEngine(key) ? leadRows["acp:*"] : undefined;
+// The model of this computer is an added agent that never leads: with the playbook to read, each start would take it about two minutes.
+export const leadRow = key => Object.hasOwn(leadRows, key) ? leadRows[key] : acpEngine(key) && key !== "acp:local-model" ? leadRows["acp:*"] : undefined;
 export async function readLeads() {
   const read = async path => { try { return JSON.parse(await readTextFile(path)); } catch { return null; } };
   const [rows, registered] = await Promise.all([read(`${modDir()}/lead/engines.json`), read(`${settingsDir()}/leads.json`)]);

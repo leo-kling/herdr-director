@@ -24,6 +24,7 @@ test("each row is recognized in its pane, an added agent by the id its lead regi
   assert.equal(c.engineIn(null), null);
   assert.equal(c.leadRow("acp:opencode").wait, "event");
   assert.equal(c.leadRow("gemini"), undefined);
+  assert.equal(c.leadRow("acp:local-model"), undefined);
   assert.equal(c.leadRow("constructor"), undefined);
   // A row of its own describes one added agent. The pane still says who it is.
   files["/app/mods/director/lead/engines.json"] = JSON.stringify({ "acp:goose": { apps: ["director-acp"], tested: true }, ...JSON.parse(table) });
