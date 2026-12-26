@@ -47,7 +47,8 @@ function toneIcon(t, tone) {
   return status ? statusIcon(t, status) : uiIcon(t, name, 14, t.secondary);
 }
 
-export function renderBrief(t, view, brief, team, message, navigate, date, engineName) {
+// pinMark: the button of an exchange. A message and its answer share one, on the first of them in a section.
+export function renderBrief(t, view, brief, team, message, navigate, date, engineName, pinMark) {
   const { turns = [], handoff, checks } = brief.files || {};
   const { results, waits, decisions } = ticketUpdates(brief.tickets || []);
   const narrow = view.headW < 480;
@@ -60,9 +61,10 @@ export function renderBrief(t, view, brief, team, message, navigate, date, engin
   const update = ({ source, at, text: words, tone }, i) => row(t, view, `lead-brief-${tone}-${i}-${source}`, { height: size.compactRow })
     .child(cell(16, "center").child(toneIcon(t, tone))).child(rowTitle(t, words).font_normal().tooltip(words))
     .child(rowText(t, stamped(source, at)).flex_none().max_w(narrow ? 120 : 220).tooltip(exact(source, at)));
-  const turn = ({ role, text: words, at }) => v_flex().flex_none().gap(2).px(12).pb(8)
+  const turn = ({ role, text: words, at, exchange }, i, section) => v_flex().flex_none().gap(2).px(12).pb(8)
     .child(line(8).child(text(t, role === "assistant" ? "Tech lead" : "You", "control", t.secondary).font_medium())
-      .child(text(t, stamped(role === "assistant" && engineName(brief.transcriptEngine || "claude"), at), "small", t.muted).truncate().tooltip(date(at) || "No date")))
+      .child(text(t, stamped(role === "assistant" && engineName(brief.transcriptEngine || "claude"), at), "small", t.muted).flex_1().min_w(0).truncate().tooltip(date(at) || "No date"))
+      .when(exchange && section.findIndex(one => one.exchange === exchange) === i, el => el.child(pinMark("lead-pin-" + turns.indexOf(section[i]), exchange))))
     .child(paragraph(t, words, role === "assistant" ? t.text : t.secondary));
 
   const empty = !turns.length && !checks && !results.length && !decisions.length && !waits.length && !team.length && !handoff?.text;

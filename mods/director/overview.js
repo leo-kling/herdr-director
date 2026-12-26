@@ -15,6 +15,7 @@ import { readTeam, teamOf, teammate } from "./team.js";
 import { BASIC_MODES, FULL_ENGINES, LEAD_ENGINES, MOD, PROJECT, ROLE, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, concrete, cut, decisionCount, defaultChoice, devLabel, devNumber, devSlug, fullEngine, hasModel, headState, launcherWarning, live, numberedTitle, openCount, paneStatus, programs, projectWorktrees, redraw, stateOf, validKey, validText, once } from "./common.js";
 import { returnCard } from "./dialogs.js";
 import { devAccountBlocked } from "./settings.js";
+import { pinItems, pinMark, pinsButton } from "./pins.js";
 
 // "Dev #3", or the dev's task or name before it has a number.
 const devShort = (t, cards) => {
@@ -602,6 +603,8 @@ function leadHead(view, t, pub, roles, brief, cx) {
   const tip = sessionTip(view, engine, st, place);
   room -= warnings(view, t, engine, st).length * 22;
   let share = contextShare(st?.context);
+  const pins = pinsButton(t, view, engine, room >= 60); // else the menu opens the list
+  if (pins && room >= 60) room -= buttonSize.height + 8;
   if (share != null && room < 76) share = null; // the icon of the state comes first, and its hover has the context
   else if (share != null) room -= 52;
   if (state) {
@@ -624,8 +627,9 @@ function leadHead(view, t, pub, roles, brief, cx) {
   if (share != null) head.child(line(4).flex_none().tooltip(contextTip(engine, st.context)).child(gaugeIcon(t, share, share >= 85 ? t.attention : t.secondary))
     .child(text(t, Math.round(share) + "%", "small", t.muted)));
   return head.child(segmented(t, view, "director-lead-view", { label: "Lead", value: brief ? "brief" : "terminal",
-    options: [{ value: "brief", label: "Brief" }, { value: "terminal", label: "Terminal" }], onChange: value => view.selectLead(value === "brief") }))
+    options: [{ value: "brief", label: "Brief" }, { value: "terminal", label: "Terminal" }], onChange: value => view.selectLead(value === "brief") })).when(pins, el => el.child(pins))
     .child(menu(t, view, "director-lead-more", { quiet: true, label: "Lead", anchor: "right", items: [
+      ...pinItems(view, engine),
       { id: "settings", label: "Lead settings", icon: "settings", run: () => view.openSettings("lead") },
       { id: "restart", label: "Restart lead", icon: "play", hint: "when idle", disabled: !known,
         run: () => setShared("director.restart", { space: view.spaceId, folder: view.folder(), at: Date.now(), reason: "Restart requested" }) },
@@ -653,5 +657,6 @@ export function renderHead(view, t, cx) {
       name: engine && paneEngine(view, engine, status?.engine_name), state: ICONS[state] ?? state, pct: progress?.pct, open: () => pickDev(view, dev.address) };
   });
   return v_flex().size_full().bg(t.panel).text_color(t.text).font_family(t.type.ui).child(header)
-    .child(renderBrief(t, view, brief, team, data.message, navigate, dateTime, engine => paneEngine(view, engine)));
+    .child(renderBrief(t, view, brief, team, data.message, navigate, dateTime, engine => paneEngine(view, engine),
+      (id, exchange) => pinMark(t, view, id, exchange)));
 }

@@ -147,6 +147,7 @@ export function host({ startup } = {}) {
     knownAgents() { return h.agents?.() ?? Promise.reject(Error("offline")); },
     openOverlay(options) { h.overlay = options; },
     View: class {}, checking: () => h.checking ?? false, props: () => h.props,
+    terminalRows: (...args) => h.rows?.(...args) ?? null,
     spaces: () => h.spaces, terminals: () => h.terms, panes: () => h.panes, focused: () => h.focus,
     ...directorHost(element, k => shared[k], undefined, { page: () => h.page, layout: () => h.layout, ui: { InputState: Field, TextareaState: Field } }), settings: () => ({ zoom: h.zoom }), window: () => ({ visible: h.visible ?? true }), Date: class extends Date { static now() { return h.now; } },
     startupModule: async () => { if (!startup) throw Error("No startup.js"); return startup; }, home: () => "/home/test", appHome: () => "/app", createHash,
@@ -174,6 +175,7 @@ export function host({ startup } = {}) {
           ({ key, name: key, support: "full", installed: true, allowed: true, default: key === "codex" }))) };
       }
       if (cmd === "env" && args[3] !== "away") return h.git?.(args, opts) ?? { code: 0, stdout: "/project/.git\n" };
+      if (cmd === "python3" && h.brief && args[5]) return { code: 0, stdout: JSON.stringify(h.brief(JSON.parse(args[5]), JSON.parse(args[4]))) };
       if (cmd === "python3" && args[0] === "-I") return { code: 0, stdout: JSON.stringify([[args[4]], "", []]) };
       if (cmd === "mktemp" && args[0].includes(".agents.")) {
         const path = args[0].replace("XXXXXXXXXX", "1234567890");

@@ -65,6 +65,7 @@ import { applyAccent, refreshIssues, renderSettings, finishSettings, initSetting
 import { devBanner, initInbox, initNewTicket, leadAccountDir, pollDevCards, renderHead, renderInbox, shownDev, teamAccount, teamEngines } from "./overview.js";
 import { barSpace, pageFrame, renderShell, viewHeader } from "./shell.js";
 import { readProposal } from "./proposal.js";
+import { followPins, initPin, renderPin } from "./pins.js";
 import { COVER_MAX, dropCover, endCover, holdKeyboard, launcherCover, loaderPane, startCover } from "./cover.js";
 import { followOffer } from "./offer.js";
 import { followStartup, initStartup } from "./startup.js";
@@ -555,7 +556,7 @@ export default class Director extends View {
       const space = this.space();
       if (!space) { this.unavailable = localOnly; return; }
       this.spaceId = space.id;
-      if (["files", "editor", "inbox", "new-ticket"].includes(this.part)) {
+      if (["files", "editor", "inbox", "new-ticket", "pin"].includes(this.part)) {
         this.unavailable = "Checking project…";
         cx.spawn(cx => this.openPart(P, cx));
         return;
@@ -595,6 +596,7 @@ export default class Director extends View {
         initNewTicket(this, cx);
         return;
       }
+      if (this.part === "pin") return initPin(this, cx);
       if (this.part === "main" || this.part === "settings") {
         cx.spawn(cx => this.refreshAgents(cx));
         cx.timer.every(15 * 60 * 1000, cx => this.refreshIssues(cx, true, true));
@@ -775,6 +777,7 @@ export default class Director extends View {
       }
       if (this.onOverview()) {
         this.syncLeadView(cx);
+        followPins(this, cx);
         this.checkResize(cx);
       }
       if (rev === this.settingsRev) return;
@@ -3592,20 +3595,26 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     if (request && !brief) run("pane.focus", { pane: lead.pane });
   }
 
+  // The conversation of the lead in its terminal now, or null when it is not certain or cannot be read.
+  async openConversation() {
+    const target = this.owned.lead, folder = this.folder();
+    let saved;
+    try { saved = JSON.parse(await readTextFile(this.sessionPath())); } catch {}
+    const agent = engineIn(this.leadOf(this.inTab()));
+    return saved && target === this.owned.lead && saved.folder === folder && saved.terminal === target?.terminal
+      && saved.marker === target.marker && saved.created === target.created && (!agent || agent === saved.engine)
+      && leadEngine(saved.engine) && validText(saved.account?.dir) && validText(saved.session_id)
+      ? { engine: saved.engine, session_id: saved.session_id, account: { dir: saved.account.dir } } : null;
+  }
+
   readBrief(cx, brief) {
     const target = this.owned.lead, folder = this.folder();
     brief.reading = true;
     brief.next = Date.now() + POLL_MS;
     cx.spawn(async () => {
       try {
-        let saved;
-        try { saved = JSON.parse(await readTextFile(this.sessionPath())); } catch {}
+        const session = await this.openConversation();
         if (this.closed || this.live.brief !== brief || target !== this.owned.lead) return;
-        const agent = engineIn(this.leadOf(this.inTab()));
-        const session = saved && saved.folder === folder && saved.terminal === target.terminal
-          && saved.marker === target.marker && saved.created === target.created && (!agent || agent === saved.engine)
-          && leadEngine(saved.engine) && validText(saved.account?.dir) && validText(saved.session_id)
-          ? { engine: saved.engine, session_id: saved.session_id, account: { dir: saved.account.dir } } : null;
         const r = await exec("python3", ["-I", modDir() + "/brief.py", brief.root, folder, JSON.stringify(session)], { timeout: 3500 });
         if (r.code !== 0 || this.live.brief !== brief || target !== this.owned.lead) return;
         brief.files = JSON.parse(r.stdout);
@@ -4094,6 +4103,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     }
     if (this.part === "head") return this.renderHead(t, cx);
     if (this.part === "inbox") return this.renderInbox(t);
+    if (this.part === "pin") return renderPin(this, t);
     if (this.part === "exit") return this.renderExit(t);
     if (this.part === "new-ticket") return this.sub ? this.sub.dialog(t) : div();
     if (this.part === "away") return this.renderAway(t);

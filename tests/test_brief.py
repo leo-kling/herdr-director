@@ -48,8 +48,8 @@ def test_claude_text_only(tmp_path):
           {"type": "assistant", "message": {"content": "api_key=private"}},
           {"type": "user", "sessionId": "other", "message": {"content": "hidden"}})
     assert brief(tmp_path)["turns"] == [
-        {"role": "user", "text": "Check the docs", "at": "2026-01-01T10:00:00Z"},
-        {"role": "assistant", "text": "I checked.", "at": None},
+        {"role": "user", "text": "Check the docs", "at": "2026-01-01T10:00:00Z", "exchange": "2026-01-01T10:00:00Z"},
+        {"role": "assistant", "text": "I checked.", "at": None, "exchange": "2026-01-01T10:00:00Z"},
         {"role": "user", "text": HIDDEN, "at": None},
         {"role": "assistant", "text": HIDDEN, "at": None}]
 

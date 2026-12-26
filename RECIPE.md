@@ -83,7 +83,9 @@ The tab has four regions; every pane is a copy of the `director` mod except the 
    - The line shows the lead's face and name when the team has one, the icon and the word of its state, then engine, model and effort.
      A session that never asks shows two gray arrows to the right, with **Auto-approve** when there is room. A limit near its end or a lost
      argument shows a warning. Each has its reason on hover.
-     Then come a small ring for the context with its percent, **Brief | Terminal** and **⋯** (Lead settings, Restart lead when idle).
+     Then come a small ring for the context with its percent, **Brief | Terminal**, the pins once there is one, and **⋯** (Pin last exchange, Lead settings, Restart lead when idle).
+     Each exchange in Brief has a pin too (Claude Code and Codex only). The pins open a list, newest first, with **Unpin** and **Undo**. A click scrolls the terminal
+     to the message and selects it. If it is not surely the same message, a dialog shows the saved copy and says why.
      Hover over the state for the account, access, folder, tokens, cost, skill and every limit.
      In a narrow pane the agent's name goes first, then **Auto-approve**, the model, the state's name and the context. The arrows, the switch and the menu always stay.
 3. **Dev team** (right half, balanced with the lead in terminal columns). The `Dev team` header
@@ -425,7 +427,7 @@ first on its PATH, and `mods/director/lead/` holds `LEAD.md`, its chapters (`ISS
   `{…, part: "editor", file, root}` the editor window (`editor.js`). `terms.js` holds each engine's words and the plan usage wording.
 - **One file per screen**: `main.js` keeps the start, the project, the panes and layout, the lead's launch, events, and
   reading and saving settings. `shell.js` draws the bar and its menus, `overview.js` the headers and the dev rows,
-  `brief.js` the Brief, `notes.js` the notes of a dev (side panel and dialog),
+  `brief.js` the Brief, `pins.js` the pinned exchanges, `notes.js` the notes of a dev (side panel and dialog),
   `settings.js` Settings and the Changelog, `dialogs.js` the I'm away and Exit dialogs. `common.js` holds what they
   share. For tickets, `tickets.js` reads them and draws the side panel, `ticket-board.js` the Board and List, `ticket-toolbar.js` the top of their page, `ticket-actions.js` what one can do to a ticket, `ticket-page.js` the open ticket, `new-ticket.js` a new one, `ticket-model.js`
   reads the board and saves one property at a time (`changeTickets`: shown at once, conditional, one toast with Undo), and

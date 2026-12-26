@@ -24,7 +24,24 @@ Two views share the same space:
 - **Terminal** is the lead's real session.
 - **Brief** is the short version: what needs you, the latest exchange, results, who is working and what waits. You can write to the lead from there. Press Enter or **Send**.
 
-The **⋯** menu has **Lead settings** and **Restart lead**. The restart waits until the lead is idle.
+The **⋯** menu has **Pin last exchange**, **Lead settings** and **Restart lead**. The restart waits until the lead is idle.
+
+### Pin an exchange
+
+Pin a message you sent, with the lead's answer, to come back to it later. There are two ways:
+
+- Open the **⋯** menu and choose **Pin last exchange**.
+- In **Brief**, click the pin beside your message.
+
+Once you have a pin, a pin button shows in the header. It lists the pins of the project, newest first, with the start of each message and answer. The pin on a row unpins it, and **Undo** brings it back for one minute.
+
+Click a pin to go back to the message in the lead's terminal. If Director cannot be sure to find it, it opens a saved copy of the exchange and says why. For example, the message is from another conversation, or the terminal no longer goes back that far.
+
+- A project can have 50 pins. Director never removes one for you: it asks you to unpin one first.
+- A copy keeps the first 20,000 characters of your message, and of the answer.
+- If a message or an answer may contain a password or a key, Director leaves it out of the copy and tells you.
+- Pins stay when you close Director or restart the lead.
+- Only a lead on Claude Code or Codex has pins, because Director cannot read the conversations of the others.
 
 ## The dev team
 

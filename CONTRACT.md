@@ -2286,6 +2286,28 @@ records, and tool and reasoning blocks. A message or handoff with a likely crede
 Board and Dev team data supply CI, waits, integration evidence and decisions. Closing a ticket does
 not prove a merge. The Brief reports source and sync times. It never writes excerpts to shared storage.
 
+**Pinned exchanges** are private to the user: `<data>/pins/<sha256 of the root>.json` (0600, folder 0700), `{"version": 1, "root", "pins": [{"id", "engine",
+"session", "key", "asked", "at", "pinned", "message", "message_state", "answer", "answer_state", "open", "removed"?}]}`. Only
+`brief.py ROOT CWD SESSION_JSON ACTION_JSON` reads and writes it. It locks `<sha256>.lock` and replaces the file atomically, so two windows can use it.
+
+- `ACTION_JSON` is `{"do", "id"?}`: `pin` (`id` is the `exchange` of a turn of the Brief, the last exchange without it), `unpin`, `restore`, `list`, `show`, `find`. Each answers
+  `{"pins": [{"id", "exchange", "session", "at", "text", "answer"}], …}`, newest first, or `{"error"}` with words for the user.
+- **An exchange** is one message the user typed, or sent while the lead worked, and the last answer of the lead before the next one. A wake-up from
+  Director also ends it, unless the user still waits for an answer. Tools, thinking and summaries of a compacted conversation are left out.
+  `key` names the record of the message and `asked` its time and words. `open` is true while the lead can still add to its answer:
+  the next `list`, `show` or `find` then completes the copy.
+- **Limits:** 50 pins for a project, then `pin` is refused and nothing is removed. 20,000 characters of the message and of the answer, then the state is `cut`.
+  A text with a likely credential is not saved: it is empty, with the state `hidden`, and the user is told.
+- `unpin` writes `removed`. `restore` brings the pin back for 60 seconds, then the next call deletes it.
+- A file that cannot be read is never written over: the next change renames it `<sha256>.<ns>.bad` and starts a new one. The list says so.
+- **Going back.** No row is saved. `find` reads up to the last 64 MiB of the conversation, and answers `find: {"why"}` (`closed`, `other` or `gone`), or the start of the message, of its
+  neighbors and the end of its answer, with the same clues for each message that starts with the same words. `pins.js` then reads the terminal from its end, 128 rows at a time, and rests
+  as soon as it has worked for 8 ms: Herdr stops a script that works too long at once. A message starts at the left edge with the mark of the agent, and never is the field being typed in.
+  It must fit better than every other one. A message under 24 characters, or a conversation read only in part, also needs a clue around it.
+- The row is read again just before `terminal.select` and `terminal.scroll`. No sure match, the alternate screen, another conversation or 20 seconds without an answer open the saved copy
+  with the reason. Never a guess.
+- Claude Code and Codex only. With another lead there is no way to pin, and the earlier pins stay readable.
+
 Only Enter in the composer or its send button queues text. One message at a time stays in memory
 for that project and lead. The same 1.5 s observation of a finished turn, core identity and turn recheck,
 anonymous send and delivery lock used for lead events apply even with Wake on events off.

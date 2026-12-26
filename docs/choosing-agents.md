@@ -48,6 +48,7 @@ Before you use one, Settings says what will be different:
 | --- | --- | --- | --- |
 | After a restart | Same conversation | New conversation | Same conversation, if the agent can reopen it |
 | Messages in **Brief** | Shown | Not shown | Not shown |
+| [Pinned exchanges](overview.md#pin-an-exchange) | Yes | No new pins | No new pins |
 | Usage | Shown | Shown | Not shown |
 
 A new conversation does not lose the work: the lead starts again from its handoff, the note that says where things stand. It is told to say so when something waits for you, such as a merge.
