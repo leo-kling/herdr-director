@@ -11,8 +11,9 @@ Usage: scripts/ui-sandbox start [--no-devs] [--empty] [--wide|--demo] [--up-to-d
                                 [--hide-waiting]
        scripts/ui-sandbox page overview|decisions|board|chat|team|workflows   turn the page in the Director tab
        scripts/ui-sandbox layout                   Reset the layout, in the Director tab
-       scripts/ui-sandbox notice now|open|close|icon-add|icon-no|icon-settings   the notices of the bar and the offer of the
-                                                   icon. now: without waiting for the first minute of the lead
+       scripts/ui-sandbox notice now|open|close|icon-add|icon-no|icon-settings|projects-yes|projects-no|startup-settings
+                                                   the notices of the bar and its two offers: the icon, then Director with each
+                                                   project. now: without waiting for the first minute of the lead
        scripts/ui-sandbox open gallery | open settings [--section NAME] [--accent HEX] [--agent KEY] [--models lead|dev] [--changelog]
        scripts/ui-sandbox open settings --icon on|off   Appearance, then what a click on Director icon in tabs does
        scripts/ui-sandbox open settings --agents list|ID|custom [--search TEXT] [--install SCENARIO] [--add [--then stop|model|use]]   the Add agent page
@@ -508,7 +509,7 @@ reset_layout() {
 
 click_notice() {
   [[ -f $sb/space.id ]] || die "not started"
-  case "${1:-}" in now|open|close|icon-add|icon-no|icon-settings) ;; *) die "notice: now, open, close, icon-add, icon-no or icon-settings" ;; esac
+  case "${1:-}" in now|open|close|icon-add|icon-no|icon-settings|projects-yes|projects-no|startup-settings) ;; *) die "notice: now, open, close, icon-add, icon-no, icon-settings, projects-yes, projects-no or startup-settings" ;; esac
   printf '{"space": %s, "notice": "%s"}\n' "$(json_str "$(cat "$sb/space.id")")" "$1" > "$home/data/director-uitest/next.json"
   run_harness
 }

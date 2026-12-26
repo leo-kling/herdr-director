@@ -85,6 +85,7 @@ Claude Code may ask if you trust the folder. Say yes only if you trust what is i
 The lead then reads its instructions and greets you in one line.
 
 About a minute later, the bar may offer to **put the Director logo on this tab**. It is optional: [Appearance](settings.md#appearance) says what it changes in Herdr.
+After your answer, it may ask once if you want to [open Director with each project](#open-director-with-each-project).
 
 **If you see something else:**
 
@@ -93,6 +94,31 @@ About a minute later, the bar may offer to **put the Director logo on this tab**
 | **Start anyway** in the bar | The folder is not a Git repository. Close the tab, go to your project's folder in the terminal and open Director again. **Start anyway** runs the lead there without Git. |
 | **Start lead** in the bar | The lead is not running. **If you have only Codex, this is expected: go to [step 3](#3-choose-your-agents).** Otherwise click it. If it stops again, read the message in the left terminal: the agent may be missing or signed out. |
 | No **Director** in **New tab** | Search for `Director` in Herdr's command palette. |
+
+### Open Director with each project
+
+Director can open its tab by itself when you open a project in Herdr. This is off until you turn it on:
+
+- Click **Open with each project** when the bar asks **Open Director with each project?** It asks once for this computer.
+- Or open **Settings → Startup** at any time. **Settings → General** has the choice for one project: **Always** or **Never**.
+
+Then:
+
+- **The tab opens once for each space,** when you start Herdr or when a space's terminal enters a Git project on this computer. If you close the tab or
+  choose **Exit Director**, it does not come back before you start Herdr again.
+- **You stay where you are.** The tab comes to the front only in the space you are looking at. In another space, its lead starts when you go to the tab.
+- **In a project where you have never used Director, the lead waits.** Click **Start lead** when you trust what is in the folder.
+- **One tab for each project.** If two spaces show the same project, Director opens in one of them. The projects that are open when you turn this on stay as they are.
+- It does not open in your home folder, outside Git or on another machine.
+
+**Director checks that it still works** each time its tab opens and each time you change Herdr's layout. If Herdr has lost what it needs, Director puts it back and the bar says
+**Director opens with your projects again**. If that fails, or if it was removed twice, the bar says **Director does not open by itself** and why. To use it
+again, turn it off, then on, in **Settings → Startup**.
+
+**What it cannot check:** Herdr keeps this separately for each layout. After you change to a layout where Director has never been open, nothing of Director runs there.
+Open its tab once by hand: it then adds what is missing.
+
+When you turn this off, and when you uninstall Director, what it added to Herdr is removed. Your layouts are never changed. An update of Director keeps your choice.
 
 ## 3. Choose your agents
 

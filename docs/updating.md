@@ -97,7 +97,7 @@ Do this in order: after step 3, the commands of step 2 are gone.
    ./install.sh --uninstall
    ```
 
-It removes the files it installed, the **New tab** entry and the shortcuts. **These stay:**
+It removes the files it installed, the **New tab** entry, the shortcuts and what opens Director with each project. **These stay:**
 
 - Your settings and backups, in `~/.config/herdr-app/data/director/`. Agents you added are there too, in `acp/bin/` and
   `acp/npm/`, with the Node.js and mise that Director installed for them, in `runtimes/`. They can be large.

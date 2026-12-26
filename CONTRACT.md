@@ -1991,6 +1991,30 @@ An error there offers nothing, says nothing and keeps no answer. The offer lives
 logo** saves `yes`, then runs `enable` with whatever layout is active. If that fails or its view closes, `status` says what Herdr has, and undoes a
 switch that was cut short. `layout.js` stays free of this code: each copy holds that file, and a change to it marks every copy stale.
 
+### Director with each project (a window that Herdr keeps)
+
+Off without `data/director/startup.json`: `{"version": 1, "every": bool, "asked": "yes" | "no" | "settings"}`. `every` is the choice for every project. `asked` says how
+it was first answered, in the bar or in Settings, and the bar offers it only while it is absent. `state.json` → `projects[<root>].open` is the choice for one
+project: `true`, `false`, or absent to follow `every`. `startup.js` exports `readStartup(root)` and `saveStartup({ every } | { root, here })`. Both answer
+`{ every, here, opens, state, problem }`, with `state` one of `off` (no project uses it), `works`, `repaired` (put back since Herdr started) and `blocked`, and `problem` a sentence
+or empty. `saveStartup` throws one sentence when nothing was saved.
+
+**What Herdr keeps.** Herdr opens again, at each start, an overlay window with a `key` and `keep: true`. It lists them by layout in `windows.json`. Director's is `director-startup`: 2 × 2 px,
+no frame, no keyboard, `mod: "director"` with `props: {"part": "startup"}`, which draws an empty element. No layout and no setting of Herdr changes. Director writes in `windows.json` only to take
+its own lines out.
+
+**The window** looks at `spaces()` every second. For each local space, once per run of Herdr (a set on `globalThis`): it takes the folder of the focused terminal, else of the first one, else of
+the space, waits until it is the same twice, and finds the main checkout with Git. It opens nothing outside Git, in the home folder, when the choice is off, when the space has a Director tab, or when
+another space has one on the same project. A folder that gave nothing is tried again only when it changes. `tab.new` has `focus: true` only for the space on screen. When
+`leads.json` has no lead of that project, it first writes `lead-sessions/<space>.json` as `{"folder", "reopen": true}`, the mark of Exit Director, so that the lead waits for **Start lead**. If that
+file cannot be written, no tab opens.
+
+**The check** runs when a Director tab opens and when `shared("layout")` changes. A missing line is put back, and the bar says it once. `startup-window.json` counts by layout how often the line was gone
+from where Director had put it: at 2, Director stops for that layout. Turning the option on again clears the counts. A line written by another version of Director is replaced silently.
+
+**Off** closes the window and takes its lines out of every layout. `install.sh --uninstall` does the same (`layout.py uninstall`, which sends `director.startup-off` to an open
+window): Herdr would otherwise report at each start a mod that did not load. `startup.json` stays, like the other settings.
+
 ### Local ownership
 
 Director runs in local spaces only. The launcher and restored copies reject remote spaces before opening

@@ -215,3 +215,65 @@ test("a choice in Settings answers the offer, and looking at Settings does not",
 test("layout.js, which every copy of a layout holds, knows nothing of the offer", () => {
   assert.doesNotMatch(readFileSync(new URL("../mods/director/layout.js", import.meta.url), "utf8"), /offer/i);
 });
+
+// ── Open Director with each project ──
+const CHOICE = "/app/data/director/startup.json", WINDOWS = "/app/windows.json", KEY = "director-startup";
+const projects = (h, view) => [...h.noticesOf(view)].find(n => n.id === "projects-offer");
+
+test("the second question waits for the answer to the first one, then a quiet minute, and never stands beside it", async () => {
+  const { h, view, follow, notice, click } = await bar();
+  for (let i = 0; i < 5; i++) { h.now += MINUTE; await follow(); }
+  assert.ok(notice() && !projects(h, view));
+  await click("icon-no");
+  await follow();
+  assert.equal(projects(h, view), undefined, "one question at a time");
+  h.now += MINUTE;
+  await follow();
+  const offer = projects(h, view);
+  assert.equal(offer.label, "Open Director with each project?");
+  assert.ok(offer.calm && !notice());
+  assert.match(offer.detail, /waits for Start lead/);
+  assert.match(offer.detail, /Settings → Startup/);
+  view.live.away = { until: h.now / 1000 + 3600, stopped_at: null, tickets: [] };
+  assert.equal(projects(h, view), undefined, "away");
+});
+
+test("the second question is asked once for the computer, and a click saves the answer", async () => {
+  for (const [id, every, asked] of [["projects-yes", true, "yes"], ["projects-no", false, "no"]]) {
+    const { h, view, follow } = await bar({ files: { [ANSWER]: "{}" } });
+    h.files[WINDOWS] = JSON.stringify({ kept: { main: {} } });
+    await follow();
+    const other = projects(h, view).actions.find(action => action[0] === id)[2];
+    other(h.cx);
+    other(h.cx); // the other Director tab still showed it
+    await h.drain();
+    assert.deepEqual(JSON.parse(h.files[CHOICE]), { version: 1, every, asked });
+    assert.equal(h.overlay?.key, every ? KEY : undefined);
+    for (let i = 0; i < 3; i++) { h.now += MINUTE; await follow(); }
+    assert.equal(projects(h, view), undefined);
+  }
+  for (const files of [{ [CHOICE]: '{"asked":"no"}' }, { "/app/data/director/state.json": '{"projects":{"/x":{"open":true}}}' }]) {
+    const { h, view, follow } = await bar({ files: { [ANSWER]: "{}", ...files } });
+    await follow();
+    assert.equal(projects(h, view), undefined, "chosen already");
+  }
+});
+
+test("what Director put back is one calm notice, and a failure leads to Settings", async () => {
+  const { h, view, follow } = await bar({ files: { [ANSWER]: "{}", [CHOICE]: '{"every":true,"asked":"yes"}' } });
+  await follow();
+  const find = () => [...h.noticesOf(view)].filter(n => n.id.startsWith("startup-"));
+  // This Herdr does not write windows.json: it did not keep the window.
+  assert.deepEqual(find().map(n => n.id), ["startup-blocked"]);
+  assert.match(find()[0].detail, /Update Herdr/);
+  let opened;
+  view.openSettings = section => { opened = section; };
+  find()[0].actions[0][2](h.cx);
+  assert.deepEqual([opened, find()], ["startup", []]);
+  h.startup.said = { kind: "repaired", detail: "Herdr had lost it." };
+  const [back] = find();
+  assert.deepEqual([back.id, back.detail, back.calm], ["startup-repaired", "Herdr had lost it.", true]);
+  back.dismiss();
+  assert.deepEqual(find(), []);
+  assert.ok(!h.notices?.length, "no toast");
+});

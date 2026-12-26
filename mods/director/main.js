@@ -23,6 +23,7 @@
 //   {space, folder}                      main: the bar (also shows layout progress), the pages, the layout, the status poller
 //   {space, folder, part: "head", slot}  header of the lead ("lead") or of the feed ("feed") (overview.js)
 //   {space, folder, part: "settings"}    settings popup (settings.js)
+//   {part: "startup"}                    draws nothing: opens Director with each project (startup.js)
 //   {space, folder, part: "files"}       the side panel (pane "Inspector", right): changed files and +/− lines of
 //                                        the main checkout or a dev's worktree, tickets, and a Plan usage card
 //                                        (files.js, git parsers in gitstat.js)
@@ -66,6 +67,7 @@ import { barSpace, pageFrame, renderShell, viewHeader } from "./shell.js";
 import { readProposal } from "./proposal.js";
 import { COVER_MAX, dropCover, endCover, holdKeyboard, launcherCover, loaderPane, startCover } from "./cover.js";
 import { followOffer } from "./offer.js";
+import { followStartup, initStartup } from "./startup.js";
 import { CHECK_SHOWN_MS, appKeys, askUpdate, leadRoles, releaseNotes, updateQuestion, updateResult } from "./commands.js";
 const FEED = "Director";                     // feed pane name: "Director" or "Director · <task>"
 const OLD_HEAD = { lead: ["🧑‍💼 Tech Lead Dev", "🧑‍🦱 Tech Lead Dev"], feed: ["🧑‍💻 Dev Team", "Dev Team"] };
@@ -502,6 +504,7 @@ export default class Director extends View {
   init(_props, cx) {
     const P = props() || {};
     this.part = P.part || (!P.space && !P.folder ? "launcher" : "main");
+    if (this.part === "startup") { if (!checking()) initStartup(this, cx); return; }
     if (cx.focus_handle && !checking()) {
       const ids = {
         head: P.slot === "lead" ? ["lead-brief", "lead-terminal", "lead-open", "lead-send", "lead-restore"] : null,
@@ -812,6 +815,7 @@ export default class Director extends View {
       this.pollInboxes(cx);
       this.closeOldBoard();
       this.syncPage(cx);
+      followStartup(this, cx);
       followOffer(this, cx);
     });
     cx.timer.every(1500, (cx) => {
@@ -4037,6 +4041,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
   }
 
   render(cx) {
+    if (this.part === "startup") return div();
     this.drawing = true; // still true if this draw is stopped
     forget(); // Herdr draws again what has read its lists here
     // All copies follow Herdr on each render, including already open overlays.

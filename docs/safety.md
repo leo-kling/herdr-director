@@ -22,6 +22,8 @@ The lead takes a new choice only when it restarts: click the project's name in t
 mean that the lead runs without asking. In a wide column, **Auto-approve** is written beside them. For devs, it applies to those that start next: a dev
 that is already running keeps the old one.
 
+**If Director opens with each project, no agent starts by itself in a project where you have never used Director.** Its lead waits until you click **Start lead**. [More](getting-started.md#open-director-with-each-project).
+
 **With Ask first, the lead approves the devs' commands, not you.** It is told to stay within the task. If you want to approve each command
 yourself, do that work with one agent, outside Director.
 

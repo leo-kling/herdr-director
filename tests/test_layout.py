@@ -368,3 +368,38 @@ def test_a_second_layout_change_waits_with_a_plain_message(host):
         layout.fcntl.flock(lock, layout.fcntl.LOCK_EX)
         with pytest.raises(ValueError, match="^Another layout change is running. Try again in a moment.$"):
             layout.main(host.home, "status")
+
+
+def test_uninstall_takes_out_the_window_that_opens_director(host, monkeypatch):
+    windows, count = host.home / "windows.json", host.home / "data/director/startup-window.json"
+    board = {"board": {"mod": "board"}}
+    kept = {"places": {"board": [1, 2]}, "kept": {"main": {**board, "director-startup": {}}, "mine": {"director-startup": {}}}}
+    after = {"places": {"board": [1, 2]}, "kept": {"main": board, "mine": {}}}
+    monkeypatch.setattr(layout, "Layout", lambda home: host)
+    sent = []
+
+    def command(shown, name, **args):
+        sent.append((shown, name))
+        data = json.loads(windows.read_text())
+        del data["kept"][shown]["director-startup"]
+        windows.write_text(json.dumps(data))
+
+    host.command = command
+    for closed, asked in ((False, [("main", "director.startup-off")]), (True, [])):
+        sent.clear()
+        windows.write_text(json.dumps(kept))
+        count.write_text("{}")
+        monkeypatch.setattr(host, "window_closed", lambda closed=closed: closed)
+        assert layout.main(host.home, "uninstall") == {}
+        assert json.loads(windows.read_text()) == after
+        assert sent == asked and not count.exists()
+
+    # A window that does not answer, then a list that Herdr itself cannot read, do not stop the uninstall.
+    monkeypatch.setattr(host, "window_closed", lambda: False)
+    host.command = lambda *_: (_ for _ in ()).throw(ValueError("refused"))
+    windows.write_text(json.dumps(kept))
+    layout.main(host.home, "uninstall")
+    assert json.loads(windows.read_text()) == after
+    windows.write_text("{")
+    layout.main(host.home, "uninstall")
+    assert windows.read_text() == "{"

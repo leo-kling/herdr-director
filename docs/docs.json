@@ -10,7 +10,7 @@
     "getting-started": {
       "title": "Getting started",
       "summary": "Install Director and finish a first ticket.",
-      "covers": ["install.sh", "mods/director/mod.json", "mods/director/bin/director-open", "mods/director/main.js", "mods/director/settings.js", "mods/director/dialogs.js"]
+      "covers": ["install.sh", "mods/director/mod.json", "mods/director/bin/director-open", "mods/director/main.js", "mods/director/settings.js", "mods/director/dialogs.js", "mods/director/startup.js", "mods/director/offer.js"]
     },
     "how-it-works": {
       "title": "How it works",

@@ -457,10 +457,43 @@ class Layout:
         return self.enable(old, raw, active, original)
 
 
+def forget_startup(layout):
+    """Before the mod leaves: Herdr would open its window again at each start (startup.js), and say that it did not load."""
+    path, key = layout.home / "windows.json", "director-startup"
+
+    def lists():
+        raw = read(path)
+        data = json.loads(raw or b"{}")
+        return raw, data, [group for group in [*data.get("kept", {}).values(), data.get("places", {})] if key in group]
+
+    try:
+        if lists()[2] and not layout.window_closed():
+            shown = layout.status()
+            if key in lists()[1].get("kept", {}).get(shown, {}):
+                layout.command(shown, "director.startup-off")  # the window closes itself
+                for _ in range(20):
+                    if key not in lists()[1]["kept"].get(shown, {}):
+                        break
+                    time.sleep(0.1)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        pass  # Herdr did not answer: the lists below are what counts at its next start
+    try:
+        raw, data, found = lists()
+    except (ValueError, AttributeError, TypeError):
+        found = []  # Herdr takes an unreadable list for an empty one
+    for group in found:
+        del group[key]
+    if found:
+        replace(path, raw, (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode())
+    (layout.home / "data/director/startup-window.json").unlink(missing_ok=True)
+
+
 def main(home, action, expected=None):
     if action == "owners":
         return owners()
     layout = Layout(home)
+    if action == "uninstall":
+        forget_startup(layout)
     if action == "uninstall" and not layout.manifest.exists():
         return {}
     with layout.manifest.with_suffix(".lock").open("a") as lock:

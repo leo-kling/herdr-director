@@ -907,7 +907,7 @@ for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
 try:
     prepare()
     prepared = True
-    if action == "uninstall" and (data / "layout.json").exists():
+    if action == "uninstall":  # what Director added to Herdr itself: the copied layout, the window that opens it with each project
         layout = runpy.run_path(str(here / "mods/director/layout.py"))
         result = layout["main"](herdr, "uninstall")
         if result.get("message"):

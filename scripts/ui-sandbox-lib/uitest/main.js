@@ -13,7 +13,7 @@ import { radius, size, type } from "./director.js";
 import { avatar, badge, button, card, cell, checkbox, closePopover, commandMenu, createInput, createList, data, emptyState, gaugeIcon, iconButton, initControls, input, keycap, keyRouter, labelChip, line, menu, modeIcon, openCommands, openMenu, openPopover, popover, priorityIcon, priorityName, progressBar, propertyRow, releaseControls, row, rowList, rowText, rowTitle, segmented, select, settingGroup, settingRow, showToast, smallButton, statusIcon, statusName, syncControls, text, textarea, titleLines, toastLayer, toggle, uiIcon } from "./components.js";
 import { appKeys } from "./commands.js";
 import { DECISION_PRESETS, INTEGRATIONS, decisionLevel } from "./common.js";
-import { iconNotice } from "./offer.js";
+import { iconNotice, projectsNotice, startupNotice } from "./offer.js";
 import { changeLayout } from "./settings.js";
 import Director from "./director-main.js";
 import { WorkflowsPart, cli, workflowCommand } from "./workflows.js";
@@ -32,7 +32,7 @@ function noticeOf(bar, what) {
     else if (what === "open") openPopover(bar, "director-notice", cx, { back: null });
     else {
       closePopover(bar, cx);
-      iconNotice(bar)?.actions?.find(([id]) => id === what)?.[2](cx);
+      [iconNotice, projectsNotice, startupNotice].flatMap(notice => notice(bar)?.actions ?? []).find(([id]) => id === what)?.[2](cx);
     }
     cx.notify();
   };
