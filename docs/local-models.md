@@ -56,6 +56,7 @@ On the same page, open **I already have a model**:
 | **The file is not the one we expected** | Director deleted it. Press **Download again** |
 | **Your other apps use most of the memory** | Close some apps, or go on and expect it to be very slow |
 | **It did not pass the small task** | Close some apps and press **Try again**, or choose another model |
+| **Ollama gives this model 4,096 tokens** | In Ollama's settings, raise the context length to 32,768 or more, then choose the model again |
 | **The local model stopped** | Read the reason under it, then press **Start again** |
 
 Next: [Workflows](workflows.md), for work that starts by itself.

@@ -268,6 +268,32 @@ def test_ollama_with_a_model_that_is_not_loaded(serve):
     assert "4,096 tokens by default on small computers" in row["problem"] and "lose tool calls" in row["problem"]
 
 
+@pytest.mark.parametrize("shown, version, memory, context", [
+    ({"serving_context_length": 40000}, "0.40.26", 16, 40000), ({"serving_context_length": 8192}, "0.40.26", 64, 8192), ({}, "0.40.26", 16, 4096),
+    ({}, "0.40.26", 32, None), ({}, "0.40.10", 16, None), (404, "0.40.26", 16, None), ({}, "?", 16, None)])
+def test_ollama_says_the_context_before_the_model_is_loaded(serve, monkeypatch, shown, version, memory, context):
+    monkeypatch.setattr(catalog.runtimes, "machine", lambda: "macos-arm64")
+    monkeypatch.setattr(catalog, "mac", lambda: ("Apple M2", memory * local.GB, 0))
+    one = serve({**ollama(None, family="gemma4"), "/api/show": shown, "/api/version": {"version": version}}, "ollama")
+    row, = catalog.found(4)[0]["models"]
+    assert row["context"] == context and ("POST", "/api/show") in one.asked
+    assert {path for method, path in one.asked if method == "POST"} == {"/api/show"}
+    if context and context < 32768:
+        assert f"{context:,} tokens" in row["problem"] and "raise the context length" in row["problem"]
+        with pytest.raises(local.Invalid, match=f"{context:,} tokens"):
+            catalog.look(one.url, "mimo:9b")
+    else:
+        assert catalog.look(one.url, "mimo:9b")["context"] == (context or 32768)
+
+
+def test_ollama_with_a_long_list_is_not_left_out(serve):
+    pages = ollama(None)
+    pages["/api/tags"]["models"] = [{**pages["/api/tags"]["models"][0], "name": f"m{n}"} for n in range(40)]
+    one = serve(pages, "ollama")
+    one.wait = 0.05
+    assert len(catalog.found(1)[0]["models"]) == 40
+
+
 def test_ollama_with_a_model_whose_tool_calls_get_lost(serve):
     assert problem(serve, "ollama", ollama(65536))["problem"] == "Ollama can lose tool calls of this model, so an agent may stop before the end."
 
@@ -308,7 +334,7 @@ def test_look(serve, pages, name, answer):
         found = catalog.look(url, name)
         assert found["url"] == one.url
         assert (found["kind"], found["model"], found["context"]) == answer
-    assert {method for method, _ in one.asked} == {"GET"}
+    assert {path for method, path in one.asked if method != "GET"} <= {"/api/show"}
 
 
 def test_look_refuses_a_short_context(serve):

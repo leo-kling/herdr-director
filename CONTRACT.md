@@ -805,7 +805,7 @@ Exit codes: 0 done, 1 error or `ok: false`, 2 usage or invalid value, 3 unknown 
 ### Local models
 
 A model that runs on the user's computer, for devs on small tasks, without a plan or a key. **Experimental**: it is tested on one computer, a Mac with an M2 and 16 GB.
-It is not proposed as a lead: with the playbook and the agent's own instructions to read, each start would take it about two minutes. Nothing shows it on screen yet.
+It is not proposed as a lead: with the playbook and the agent's own instructions to read, each start would take it about two minutes. The user sets it up in **Settings → Agents → Add agent → Local model**.
 
 `director-local` is the only door, for the screens, the lead and `director-acp`. It puts four modules of `mods/director/local/` together. Each has one owner, and none imports another:
 
@@ -935,10 +935,11 @@ Errors: `Invalid` (exit 2), `Unknown` (3), `Refused` (4), `CannotRun` (5), `NotA
   the screen shows it behind a small link, **Try a small model anyway**.
 - **`old`** is true more than 90 days after `checked`. The page then says how old the list is.
 - **Low memory now.** `available` below `memory` of the model does not change `fit`: other apps can be closed. The screen warns before the start.
-- **`found`** asks `127.0.0.1` on 11434 (`ollama`), 1234 (`lmstudio`) and 9931 (`llama`) at the same time, with GET requests that load nothing, and 1 s each by default. `context` is the one the server really gives, or null when it does not say.
+- **`found`** asks `127.0.0.1` on 11434 (`ollama`), 1234 (`lmstudio`) and 9931 (`llama`) at the same time, with requests that only read and load nothing, and 1 s each by default. They are GET requests, and `POST /api/show` for an Ollama model that is not loaded. `context` is the one the server really gives, or null when it does not say.
+  Ollama says it for a loaded model, or when the user chose one. Else it takes 4,096 on a small computer: Director counts on it only on a Mac with less than 23 GB, with Ollama 0.40.20 or later.
   `problem` is null or one sentence: Ollama gives 4,096 tokens by default on small computers, too few for an agent, and can lose tool calls of some models.
-- **`look`** refuses (`Invalid`) an address that is not `http://` on 127.0.0.1, ::1 or localhost, one that asks for a key, and a context known to be under 32,768. An unknown context counts as 32,768. A redirect is not followed.
-- **`from_file`** reads only the header: `GGUF`, the title and what gives the memory at each context. `path` must be absolute. A link is allowed.
+- **`look`** asks the same way. `kind` is one of the three, or `other` for another server with the OpenAI API. It refuses (`Invalid`) an address that is not `http://` on 127.0.0.1, ::1 or localhost, one that asks for a key, and a context known to be under 32,768. An unknown context counts as 32,768. A redirect is not followed.
+- **`from_file`** reads only the header: `GGUF`, the title and what gives the memory at each context. `path` must be absolute. A link is allowed. A model made for less than 32,768 tokens is refused, and one made for less than 65,536 has only the key `32768` in `memory`.
 - Linux uses the same rules. They were not tested there, nor with a graphics card that has its own memory.
 
 #### Downloading

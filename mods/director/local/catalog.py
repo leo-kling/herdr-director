@@ -31,6 +31,8 @@ OLD = 90  # days
 NEAR = 0.9  # the system often reports a little less memory than what the computer was sold with
 LEAST = local.CONTEXTS[-1]  # tokens, for an agent
 SERVERS = {"ollama": ("Ollama", 11434), "lmstudio": ("LM Studio", 1234), "llama": ("Llama app", 9931)}
+RAISE = "raise the context length in its settings"
+SAYS_CONTEXT = (0, 40, 20)  # the version of Ollama from which it says the context of a model that is not loaded
 ANSWER = 8 << 20  # bytes, the longest answer of a server that is read
 
 
@@ -141,11 +143,11 @@ class Stay(urllib.request.HTTPRedirectHandler):
         return None
 
 
-# The JSON object that a server gives for one GET request, without a proxy.
-def ask(base: str, path: str, timeout: float) -> dict:
+def ask(base: str, path: str, timeout: float, body: dict | None = None) -> dict:
+    """The JSON object that a server gives for one GET request, without a proxy. With a `body`, a POST: for a question that only reads."""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), Stay())
     try:
-        with opener.open(urllib.request.Request(base + path, headers={"User-Agent": "Director"}), timeout=timeout) as answer:
+        with opener.open(urllib.request.Request(base + path, body and json.dumps(body).encode(), {"User-Agent": "Director"}), timeout=timeout) as answer:
             found = json.loads(answer.read(ANSWER))
     except urllib.error.HTTPError as exc:
         exc.close()
@@ -175,19 +177,35 @@ def too_small(title: str, context: int, how: str) -> str | None:
     return None if context >= LEAST else f"{title} gives this model {context:,} tokens and an agent needs {LEAST:,}, so {how}."
 
 
-# Only a loaded model has a known context. A cloud model runs on Ollama's own servers: it is left out.
+def not_loaded(base: str, name: str, timeout: float) -> int | None:
+    """The context that Ollama will give a model that is not loaded, or None. It says it only when the user chose one. Else it takes
+    4,096 with less than 23 GB of graphics memory: sure on a Mac with less memory than that, and from the version that says it."""
+    with suppress(ValueError):
+        said = tokens(ask(base, "/api/show", timeout, {"model": name}).get("serving_context_length"))
+        version = tuple(int(n) for n in re.findall(r"\d+", str(ask(base, "/api/version", timeout).get("version")))[:3])
+        if said or version < SAYS_CONTEXT:
+            return said
+        if runtimes.machine().startswith("macos") and 0 < mac()[1] < 23 * local.GB:
+            return 4096
+    return None
+
+
 def ollama(base: str, timeout: float) -> list[dict]:
+    """A cloud model runs on Ollama's own servers: it is left out."""
+    end = time.monotonic() + timeout / 3  # the last ones of a long list are not asked about
     loaded = {m["name"]: tokens(m.get("context_length")) for m in rows(ask(base, "/api/ps", timeout), "models", "name")}
     found = []
     for m in rows(ask(base, "/api/tags", timeout), "models", "name"):
         if m.get("remote_host") or m.get("remote_model") or m["name"].endswith(("-cloud", ":cloud")):
             continue
         context, details = loaded.get(m["name"]), m.get("details")
+        if context is None and time.monotonic() < end:
+            context = not_loaded(base, m["name"], timeout / 6)
         if context is None:
             problem = ("Ollama gives 4,096 tokens by default on small computers, too few for an agent, and can lose tool calls of some models, "
                        "so check the context length in its settings.")
         else:
-            problem = too_small("Ollama", context, "raise the context length in its settings")
+            problem = too_small("Ollama", context, RAISE)
             if not problem and isinstance(details, dict) and str(details.get("family")).startswith("qwen"):
                 problem = "Ollama can lose tool calls of this model, so an agent may stop before the end."
         found.append({"name": m["name"], "context": context, "problem": problem})
@@ -257,6 +275,9 @@ def look(url: str, name: str) -> dict:
     if model is None:
         names = ", ".join(m["name"] for m in models[:10])
         raise ValueError(f"This server has no model {name} on this computer. " + (f"It has {names}." if names else "It has none."))
+    if kind == "ollama" and model["context"] is None:
+        model["context"] = not_loaded(base, model["name"], timeout)
+        model["problem"] = model["context"] and too_small("Ollama", model["context"], RAISE)
     if model["context"] and model["context"] < LEAST:
         raise local.Invalid(model["problem"])
     return {"kind": kind, "url": f"{base}/v1", "model": model["name"], "context": model["context"] or LEAST}
