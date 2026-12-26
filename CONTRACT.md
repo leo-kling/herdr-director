@@ -479,7 +479,7 @@ the exact command. Director installs nothing before that.
 | `rm ID` | refuses while a live dev uses it. Ends and removes its downloads |
 | `set ID [--follow yes\|no] [--source registry\|local] [--if-revision N]` | |
 | `accept ID [--hold H]` / `retry ID` | release a held update / forget a failed version, try a failed download again, and end the 24 hours |
-| `runtimes [--remove \| --stop]` | what Director installed for its agents, see below. `--remove` deletes what nobody uses. `--stop` ends the install going on, whoever started it: that one exits 1 with "Stopped. Nothing was added." |
+| `runtimes [--remove \| --stop]` | what Director installed for its agents, see below. `--remove` deletes what nobody uses and no process runs. `--stop` ends the install going on, whoever started it: that one exits 1 with "Stopped. Nothing was added." |
 | `check ID` | starts it once in an empty private folder, without any prompt, and stores what it offers. A failure is shown, never a rollback |
 | `resolve ID [--no-download] [--progress]` | `{id, engine, name, version, argv, env, source, previous}` for the next launch, downloading if needed. `previous` is null or `{version, argv, env}`. `--no-download` makes no request and no change. `--progress` writes "Downloading Orca 2.0.0, 12 of 80 MB" to stderr, each line ended by a carriage return |
 | `report ID --version V (--ok [--options JSON] \| --failed TEXT)` | from `director-acp`. `--options=-` reads the JSON from the input |
@@ -498,12 +498,13 @@ agent to prefer. The basic engine keeps its settings and keeps working.
 A plan: `{id, name, version, hash, items: [...], download, disk, free}`, the sizes in bytes. `items` is what is missing, in the order it is installed,
 empty when nothing is. An item is `{name, title, version, source, url, download, disk}`: `name` is `mise`, `node` or `agent`, `title` the name to show,
 `source` the host it comes from. `download` and `disk` are null when nobody publishes them, as for most npm packages. The totals
-count what is known. `hash` covers every item, its address and its checksum.
+count what is known. `hash` covers the version, address and checksum of everything the agent needs from Director, also of the parts already there: after
+an install that stopped half way, the same hash goes on.
 
 `runtimes` answers `{runtimes: [...], installing, disk}`. A row is `{name, title, version, latest, disk, users}`: `latest` is the version this Director
 names, `users` the engines that need it (`acp:qwen-code`), or for `mise` the runtimes it installed. A version kept for agents still running has a row of
-its own. `installing` is null or `{name, title, version, step, steps, done, total}`, with `done` and `total` in bytes. `--progress` writes the same to
-stderr as a line, "1 of 3: Node.js 24.24.0, 21 of 53 MB".
+its own. `installing` is null or `{name, title, version, done, total}`, with `done` and `total` in bytes. `add --install --progress` writes the same to
+stderr as a line, with the place of the item in the plan: "2 of 3: Node.js 24.24.0, 21 of 53 MB".
 
 An `added` row: `{id, engine, name, source, version, latest, follow, state, problem, hold, needs, waits_until, options, added_at}` with `state` one of `ready`, `new` (never
 checked), `sign_in`, `held`, `failed` (did not start or could not be downloaded: runs the last working version if there is one), `missing` (cannot run here), `problem` null
@@ -527,10 +528,10 @@ A module without a command of its own: `director-agents runtimes` shows it. Othe
 | `install(data, names, accepted, show=None)` | installs that plan. `accepted` is its hash: `Changed` when it is another one now. `show` gets each progress |
 | `progress(data)` / `stop(data)` | the install going on, or None / end it |
 | `use(data, name, user)` / `release(data, user)` | who needs a runtime |
-| `listing(data)` / `remove(data)` | the rows of `runtimes` / delete what nobody uses, and return their names |
+| `listing(data)` / `remove(data)` | the rows of `runtimes` / delete what nobody uses and no process runs, and return it (`["Node.js 24.24.0"]`) |
 
-`runtimes.json` holds for each runtime its `title`, `version`, `program` (the path inside its folder), `backend` (the name mise gives it) and, for each platform, `url`,
-`sha256`, `download` and `disk` in bytes. Platforms: macOS and Linux, Apple silicon or ARM and Intel, and Linux with musl. An error is one sentence
+`runtimes.json` holds for each runtime its `title`, `version`, `program` (the path inside its folder, or one for each platform), `backend` (the name mise gives it, absent for mise itself)
+and, for each platform, `url`, `sha256`, `download` and `disk` in bytes. `oldest` is the first version of the user's mise that serves. Platforms: macOS and Linux, Apple silicon or ARM and Intel, and Linux with musl. An error is one sentence
 for the user.
 
 #### `director-acp`

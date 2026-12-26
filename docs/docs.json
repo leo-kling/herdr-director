@@ -130,6 +130,8 @@
     "mods/director/gitstat.js": "Reads what Git prints",
     "mods/director/cached.py": "Starts the commands faster",
     "mods/director/net.py": "HTTPS for the commands: CONTRACT.md",
+    "mods/director/runtimes.py": "Node.js and mise in Director's folder, no screen uses it yet: CONTRACT.md",
+    "mods/director/runtimes.json": "Their versions, addresses and checksums: CONTRACT.md",
     "mods/director/jsconfig.json": "For code editors",
     "hooks/commit-msg-docs": "For contributors: CONTRIBUTING.md",
     "hooks/pre-push": "For contributors: CONTRIBUTING.md",

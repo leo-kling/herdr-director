@@ -1,0 +1,90 @@
+{
+  "mise": {
+    "title": "mise",
+    "version": "2026.12.19",
+    "oldest": "2026.12.0",
+    "program": "mise/bin/mise",
+    "platforms": {
+      "macos-arm64": {
+        "url": "https://github.com/jdx/mise/releases/download/v2026.12.19/mise-v2026.12.19-macos-arm64.tar.gz",
+        "sha256": "ada2d1804276f4c4b7cd0cd289b54929f385ae2a2a55ac413ca79037da155bcd",
+        "download": 65660196,
+        "disk": 183652352
+      },
+      "macos-x64": {
+        "url": "https://github.com/jdx/mise/releases/download/v2026.12.19/mise-v2026.12.19-macos-x64.tar.gz",
+        "sha256": "177958f2fdb405c0172e7d89eea77be0645f3bf88ee7652815fe4d7e98127f39",
+        "download": 87538190,
+        "disk": 226590720
+      },
+      "linux-x64": {
+        "url": "https://github.com/jdx/mise/releases/download/v2026.12.19/mise-v2026.12.19-linux-x64.tar.gz",
+        "sha256": "7fee46c8757c9f54917b913f79658f9861b0f9fe02034c415277c94a6958fcf9",
+        "download": 79950075,
+        "disk": 244506624
+      },
+      "linux-arm64": {
+        "url": "https://github.com/jdx/mise/releases/download/v2026.12.19/mise-v2026.12.19-linux-arm64.tar.gz",
+        "sha256": "7f2ecbb43caa10644b2ecc0f8e8b31a51005632582f93a74d1cbcce374e4c954",
+        "download": 82541505,
+        "disk": 211570688
+      },
+      "linux-x64-musl": {
+        "url": "https://github.com/jdx/mise/releases/download/v2026.12.19/mise-v2026.12.19-linux-x64-musl.tar.gz",
+        "sha256": "3b0aef88c3bee29454bb2dc050403955e575633ef217a77d2bd2e00b0accae0b",
+        "download": 73523762,
+        "disk": 222056448
+      },
+      "linux-arm64-musl": {
+        "url": "https://github.com/jdx/mise/releases/download/v2026.12.19/mise-v2026.12.19-linux-arm64-musl.tar.gz",
+        "sha256": "55005f4d0a161979591b87fa192073dbff1abcffe86976d51ee71fba4480e87f",
+        "download": 83334388,
+        "disk": 212668416
+      }
+    }
+  },
+  "node": {
+    "title": "Node.js",
+    "version": "24.24.0",
+    "backend": "core:node",
+    "program": "bin/node",
+    "platforms": {
+      "macos-arm64": {
+        "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz",
+        "sha256": "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14",
+        "download": 53188409,
+        "disk": 209453056
+      },
+      "macos-x64": {
+        "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-x64.tar.gz",
+        "sha256": "584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272",
+        "download": 54598457,
+        "disk": 212901888
+      },
+      "linux-x64": {
+        "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz",
+        "sha256": "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937",
+        "download": 58536341,
+        "disk": 213561344
+      },
+      "linux-arm64": {
+        "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.gz",
+        "sha256": "b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8",
+        "download": 58151492,
+        "disk": 210063360
+      },
+      "linux-x64-musl": {
+        "url": "https://unofficial-builds.nodejs.org/download/release/v24.24.0/node-v24.24.0-linux-x64-musl.tar.gz",
+        "sha256": "88493a09f6c2e5c1d9606b96a8920c09645cef911c90c3a09ef37c9613d3d3f0",
+        "download": 60519883,
+        "disk": 218349568
+      },
+      "linux-arm64-musl": {
+        "url": "https://unofficial-builds.nodejs.org/download/release/v24.24.0/node-v24.24.0-linux-arm64-musl.tar.gz",
+        "sha256": "95cdad33dd2b3747250d46ff0e043c08be465099690a7d5ce82d077662931049",
+        "download": 60264436,
+        "disk": 215814144
+      }
+    }
+  }
+}
