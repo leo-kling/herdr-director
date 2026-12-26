@@ -2,6 +2,21 @@
 
 Every push to main bumps the patch version; entries come from commit subjects.
 
+## [0.1.84] - 2026-12-26
+
+Pin an exchange with the lead, and go back to it with one click.
+
+### Pins
+
+- **⋯ → Pin last exchange**, or the pin beside a message in **Brief**, keeps your message with the lead's answer. A pin button in the header then lists them, newest first (ae9203c)
+- A click takes the lead's terminal back to your message and selects it. When Director is not sure to find it, it opens the saved copy and says why (ae9203c)
+- Pins are private to you and stay when you restart the lead. A text that may contain a password or a key is left out of the copy. For a lead on Claude Code or Codex (ae9203c)
+
+### Corrected
+
+- The line for mise in the guide installs Director on the day of a release too. mise waits a day by default (53977da)
+- **Brief** and the pins read a message that you pasted (f2214df)
+
 ## [0.1.83] - 2026-12-26
 
 Install Director with the tool you already use, in one line that brings Herdr too. Director also keeps free space on your disk.
