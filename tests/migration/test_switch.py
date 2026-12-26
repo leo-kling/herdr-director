@@ -361,9 +361,9 @@ def test_release_copy_reupgrade_and_historical_brief(lab):
         script = lab.app / "mods/director/brief.py"
         lab.run(sys.executable, "-B", "-c", """
 import runpy, sys
-message = runpy.run_path(sys.argv[1])["message"]
+brief = runpy.run_path(sys.argv[1])
 for value in ("Claudex: event", "Director: event", "You are the Claudex lead for /demo"):
-    assert not message({"type": "user", "message": {"content": value}}, "claude")
+    assert brief["injected"](brief["spoken"]({"type": "user", "message": {"content": value}}, "claude")[1])
 """, script)
         if not attempt:
             lab.run("./install.sh", "--rollback", cwd=lab.source)
