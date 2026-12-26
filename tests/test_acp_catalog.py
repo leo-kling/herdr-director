@@ -1498,6 +1498,14 @@ def test_the_local_model_is_proposed_by_its_page(agents, lead):
     assert "already added" in agents("propose", "local", "--why", "ok", code=2)
 
 
+def test_hermes_can_be_proposed_before_it_is_installed(agents, lead):
+    agents.outside(extra("hermes"))
+    agents("list", "--refresh")
+    assert listed(agents, "hermes")["get"] and not listed(agents, "hermes")["available"]
+    assert agents("propose", "hermes", "--why", "You asked for it.")["name"] == "Hermes"
+    assert lead.file.exists()
+
+
 def test_only_the_lead_proposes(agents, lead):
     lead.terminal(**{"director.role": "dev"})
     assert "Only the lead" in agents("propose", "demo", "--why", "ok", code=4)

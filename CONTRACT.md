@@ -519,8 +519,8 @@ the reason as plain text, with **See it** (`openSettings("agents", null, id)`, t
 `{project, id, name, why, at}`.
 
 - Only the lead can run it, from its own terminal (checked as `director-chat` does), else exit 4. `add` stays the user's.
-- The agent is one that the Add page lists (else 3), not added and not built in (else 2), and it can run here (else 5). The reason is one line of
-  160 characters at most, without control characters.
+- The agent is one that the Add page lists (else 3), not added and not built in (else 2), and it can run here or has a page to install it from
+  (`get`), else 5. The reason is one line of 160 characters at most, without control characters.
 - A project has one proposal: a new one replaces it. It ends when the agent is added, after **No thanks**, or after a day.
 - **No thanks** counts for every project, until the user adds that agent. Until then `propose` exits 4 and says so.
 - The id `local` is the page of the [local model](#local-models), opened in the same way: "Your lead proposes a local model". It is in no list. It exits 5 only

@@ -1402,7 +1402,7 @@ def list_row(store: Store, agent: str) -> dict:
         raise Unknown(f"The Add page does not list {agent}.")
     if row["native"] or row["added"]:
         raise Invalid(row["reason"] if row["native"] else f"{row['name']} is already added.")
-    if not row["available"]:
+    if not row["available"] and not row["get"]:  # with get, its page says how to install it
         raise CannotRun(row["reason"])
     return row
 
