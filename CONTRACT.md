@@ -364,13 +364,18 @@ a Herdr terminal with the same labels, states, exit codes, notes, pauses, slots 
 efforts, modes and sign-in come from the agent. A new agent, a new version, a new launch command or a new model therefore
 reaches users without a Director update. Only a new major version of the protocol itself needs one.
 
-Three parts, each with one owner:
+What agents need to run is the exception: Director names one exact version of Node.js and of mise, with their checksums, in
+`mods/director/runtimes.json`. They change with Director's own versions.
+
+Each part has one owner:
 
 | Part | Owns |
 |---|---|
 | `director-agents` | the registry copy, the agents the user added, their versions, downloads and last working version |
 | `director-acp` | the protocol, the terminal transcript and the state reported to Herdr |
 | `director-dev` | the engine row, permissions, launch and everything after it, unchanged |
+| `mods/director/runtimes.py` | Node.js and mise in Director's own folder: what they cost, install, list, remove |
+| `mods/director/packages.py` | one exact version of an npm package in a private folder, and the command that starts it |
 
 #### Keys and files
 
@@ -384,6 +389,8 @@ Writers flock the folder across read, change and atomic replace. Unknown keys su
 - `agents.json`: `{"version": 1, "revision": N, "agents": [...]}`, in the order added.
 - `bin/<id>/<version>-<hash>/`: unpacked downloads. Keep the current and last working versions, any version named in `live/`, and any handed
   out in the last hour. `bin/<id>/` is locked while something is downloaded into it, with the progress in `.progress`.
+- `npm/<id>/<version>-<hash>/`: one complete install of an npm agent: `package.json`, `package-lock.json`, `node_modules`. The hash covers the names and
+  versions asked for, so an agent and the second program it needs are one install. Kept and removed like `bin/`.
 - `live/<terminal id>.json`: written by `director-acp` while it runs, `{engine, version, model, context: {used, size}, cost, session}`.
 
 #### Registry
@@ -396,15 +403,44 @@ agent when the copy is older than one hour. With nothing added, Director makes n
 Read it tolerantly. Skip a bad entry without losing the others. Ignore unknown fields and distribution types. Refuse the whole body only
 when it is not JSON with an `agents` array, is over 10 MB, or would remove every known agent: then keep the last good copy and say so.
 
-An entry can run here through, in this order, `binary` for this platform (musl hosts need the `-musl` target), `npx` or `uvx` when that
-command exists. Otherwise it is listed with the reason. `claude-acp`, `codex-acp` and `antigravity-acp` are `native`: Director already runs
+An entry can run here through, in this order, `binary` for this platform (musl hosts need the `-musl` target), `npx` where Director has a Node.js
+to install, or `uvx` when that command exists. Otherwise it is listed with the reason. `claude-acp`, `codex-acp` and `antigravity-acp` are `native`: Director already runs
 them in their own terminal with full support, so they are listed without Add.
+
+#### What an agent needs
+
+An `npx` entry names an npm package. Director does not run `npx`: it would run in the dev's project, read that project's `.npmrc` and prefer the copy
+in its `node_modules`. The package is installed once, in Director's folder, then started directly.
+
+- **Node.js** is always Director's own, even when the user has one, so no update of theirs breaks an agent. It is `runtimes/node/<version>-<hash>/`
+  in `<appHome>/data/director/`, in the layout of nodejs.org (`bin/node`, `lib/node_modules/npm`). The agent is started with its full path. The
+  `PATH` of the agent and of the commands it runs stays the user's.
+- **mise** fetches it. The user's own `mise` is used when it is 2026.12.0 or later: earlier ones do not check the checksum given to them. Otherwise
+  Director downloads the official one into `runtimes/mise/`. Either way it runs in a temporary folder, with nothing of the user's or of a project's
+  configuration. Only the proxy and certificate variables pass (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`).
+- **Packages** are installed with that Node.js's own npm, without any install script, with a lock file. The user's own `~/.npmrc` is read (a company's
+  registry, proxy, certificate or token), never a project's. The sha512 of each package asked for is remembered in the agent's `checksums`:
+  the same version with other content is held.
+- **Nothing is installed before the user has seen it.** `plan` says what, from where and how big. `add --install` takes the hash of that plan and
+  installs exactly that, or exits 4 when it changed.
+- **What is done stays.** Each part is prepared in a temporary folder and renamed into place. After a cancel, a kill or a lost connection the finished
+  parts stay, the current one is deleted, and the next try goes on from there. Two installs at once: the second waits for the first, then uses what it
+  installed.
+- **A newer Node.js or mise named by a Director update** is installed the next time the user accepts a plan. Until then agents start with
+  the one already there. The version before it is kept, for the agents still running. Older ones are deleted.
+- **An `npx` agent added before this** keeps starting through the user's `npx` until Director's Node.js is there. Its row says so in `needs`. It then moves
+  to a private install at its next version, check or Retry.
+
+A launch never installs Node.js or mise. It installs a new version of the package, as it downloads a new version of a binary.
 
 #### Versions follow the registry
 
-Each launch uses the version the registry names at that moment. Running devs keep theirs. Settings can turn **Update automatically** off per
-agent, which keeps the last working version.
+Each launch uses the version the registry names, 24 hours after Director first saw it. Running devs keep theirs. Settings can turn **Update
+automatically** off per agent, which keeps the last working version.
 
+- **24 hours.** Many bad releases are withdrawn on their first day. Until then the agent keeps the newest version seen earlier that works. When
+  several versions come in one day, each one has its own 24 hours, so an agent released every day still moves. When the registry goes back to a version
+  seen before, those seen after it are forgotten. There is no wait for the first Add, nor when no version works, and Retry ends it.
 - **Rollback.** A version counts as working after `initialize` and `session/new` succeed (needing sign-in counts too). When a new version exits, answers nonsense or does not
   answer in time, `director-acp` reports it, starts the last working version once and says so in the transcript. The failed version is
   not tried again until the registry names another one or the user presses Retry.
@@ -420,7 +456,7 @@ agent, which keeps the last working version.
   the new content on exit 4. Without `--hold`, `accept` takes what is held now.
 - **Downloads.** HTTPS only. Check `sha256` when published, else remember the first one seen for that version. Unpack in a temporary
   folder, refuse absolute paths, `..`, links leaving the folder, devices and more than 2 GB or 50,000 entries, then rename into place.
-  `npx` and `uvx` run the exact version the registry names: a range, tag, file or address is refused.
+  npm packages and `uvx` take the exact version the registry names: a range, tag, file or address is refused.
 - **A slow download never blocks work.** A process of its own downloads, one per version, for 30 minutes at most. It outlives the dev that started it,
   and ends when the agent is removed or the registry names another version. When a last working version can start, launches give a download 20 s from
   its start, then start that version and say so in the transcript. The next launch uses the new one. When nothing else can start, the launch waits and
@@ -437,11 +473,13 @@ the exact command. Director installs nothing before that.
 | Command | Effect |
 |---|---|
 | `list [--refresh]` | `{registry: {url, fetched_at, stale, error}, agents: [...], added: [...], revision}`. Makes no request without `--refresh` |
-| `add ID [--local]` | registry agent. `--local` uses the program found on this machine instead of the registry's copy |
+| `plan ID` | what adding or updating this agent would install, see below. Installs nothing |
+| `add ID [--local] [--install HASH] [--progress]` | registry agent. `--local` uses the program found on this machine instead of the registry's copy. `--install` first installs the plan with this hash, also for an agent already added. Without it, exit 6 when Node.js or mise is missing: nothing is added |
 | `add --custom NAME -- CMD [ARG...]` | any other ACP command, for example a private agent. It follows its own updates |
 | `rm ID` | refuses while a live dev uses it. Ends and removes its downloads |
 | `set ID [--follow yes\|no] [--source registry\|local] [--if-revision N]` | |
-| `accept ID [--hold H]` / `retry ID` | release a held update / forget a failed version, and try a failed download again |
+| `accept ID [--hold H]` / `retry ID` | release a held update / forget a failed version, try a failed download again, and end the 24 hours |
+| `runtimes [--remove \| --stop]` | what Director installed for its agents, see below. `--remove` deletes what nobody uses. `--stop` ends the install going on, whoever started it: that one exits 1 with "Stopped. Nothing was added." |
 | `check ID` | starts it once in an empty private folder, without any prompt, and stores what it offers. A failure is shown, never a rollback |
 | `resolve ID [--no-download] [--progress]` | `{id, engine, name, version, argv, env, source, previous}` for the next launch, downloading if needed. `previous` is null or `{version, argv, env}`. `--no-download` makes no request and no change. `--progress` writes "Downloading Orca 2.0.0, 12 of 80 MB" to stderr, each line ended by a carriage return |
 | `report ID --version V (--ok [--options JSON] \| --failed TEXT)` | from `director-acp`. `--options=-` reads the JSON from the input |
@@ -457,13 +495,43 @@ agent to prefer. The basic engine keeps its settings and keeps working.
 
 `fetch ID` is the download process that `resolve` starts, not a command for people.
 
-An `added` row: `{id, engine, name, source, version, latest, follow, state, problem, hold, options, added_at}` with `state` one of `ready`, `new` (never
+A plan: `{id, name, version, hash, items: [...], download, disk, free}`, the sizes in bytes. `items` is what is missing, in the order it is installed,
+empty when nothing is. An item is `{name, title, version, source, url, download, disk}`: `name` is `mise`, `node` or `agent`, `title` the name to show,
+`source` the host it comes from. `download` and `disk` are null when nobody publishes them, as for most npm packages. The totals
+count what is known. `hash` covers every item, its address and its checksum.
+
+`runtimes` answers `{runtimes: [...], installing, disk}`. A row is `{name, title, version, latest, disk, users}`: `latest` is the version this Director
+names, `users` the engines that need it (`acp:qwen-code`), or for `mise` the runtimes it installed. A version kept for agents still running has a row of
+its own. `installing` is null or `{name, title, version, step, steps, done, total}`, with `done` and `total` in bytes. `--progress` writes the same to
+stderr as a line, "1 of 3: Node.js 24.24.0, 21 of 53 MB".
+
+An `added` row: `{id, engine, name, source, version, latest, follow, state, problem, hold, needs, waits_until, options, added_at}` with `state` one of `ready`, `new` (never
 checked), `sign_in`, `held`, `failed` (did not start or could not be downloaded: runs the last working version if there is one), `missing` (cannot run here), `problem` null
-or one sentence and `hold` null unless `held`. `version` is the one that runs, so the older one while a new one is still downloading.
+or one sentence and `hold` null unless `held`. `version` is the one that runs, so the older one while a new one is still downloading. `needs` lists the runtimes missing
+(`["node"]`), empty when none is: `plan ID` then says what they cost. `waits_until` is the end of the 24 hours of `latest`, or null.
 `options` is `{models: [{id, name, description}], model, efforts: [{id, name}], effort, modes: [...], sign_in: [{id, name, type}], load: bool, checked_at, version}`,
 empty lists when the agent offers none. `sign_in` is filled only when sign-in is needed now. `version` is empty for local and custom agents.
 
-Exit codes: 0 done, 1 error, 2 usage or refused value, 3 unknown id, 4 changed since `--if-revision` or `--hold`, or in use, 5 cannot run on this machine.
+Exit codes: 0 done, 1 error, 2 usage or refused value, 3 unknown id, 4 changed since `--if-revision` or `--hold`, or in use, 5 cannot run on this machine,
+6 something must be installed first and the user has not accepted it (`plan ID` says what).
+
+#### `runtimes.py`
+
+A module without a command of its own: `director-agents runtimes` shows it. Other parts of Director that need a program at an exact version use it too.
+`data` is `<appHome>/data/director`, `names` the runtimes wanted, as in `runtimes.json`.
+
+| Function | Effect |
+|---|---|
+| `where(data, name="node")` | the real path of the program, or None. The version `runtimes.json` names, else the newest one installed. No request, no lock: ask at each launch, never remember it |
+| `plan(data, names)` | `{hash, items, download, disk, free}` for what is missing. No request |
+| `install(data, names, accepted, show=None)` | installs that plan. `accepted` is its hash: `Changed` when it is another one now. `show` gets each progress |
+| `progress(data)` / `stop(data)` | the install going on, or None / end it |
+| `use(data, name, user)` / `release(data, user)` | who needs a runtime |
+| `listing(data)` / `remove(data)` | the rows of `runtimes` / delete what nobody uses, and return their names |
+
+`runtimes.json` holds for each runtime its `title`, `version`, `program` (the path inside its folder), `backend` (the name mise gives it) and, for each platform, `url`,
+`sha256`, `download` and `disk` in bytes. Platforms: macOS and Linux, Apple silicon or ARM and Intel, and Linux with musl. An error is one sentence
+for the user.
 
 #### `director-acp`
 
