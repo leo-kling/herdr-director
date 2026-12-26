@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """director-acp: run any agent that speaks the Agent Client Protocol in a terminal (see CONTRACT.md, "ACP agents").
 
-director-acp run ID [--model M] [--effort E] [--mode yolo|safe]
+director-acp run ID [--model M] [--effort E] [--mode yolo|safe] [--prompt-file PATH] [--resume SESSION]
     One session in the current folder: a transcript, one input line at the bottom and the state for Herdr (OSC 7501).
+    --prompt-file gives each new conversation that text: as system instructions when the agent takes them, else as its
+    first message. --resume reopens a conversation, or begins a new one when the agent cannot.
 director-acp sign-in ID
     The same terminal, only to sign in. It ends once the agent is ready.
 director-acp probe ID --json
@@ -53,6 +55,7 @@ DRAW_S = 0.04
 MESSAGE_BYTES = 16 * 1024 * 1024  # a longer message from the agent is skipped
 UNREAD_BYTES = 16 * 1024 * 1024  # an agent that leaves this much unread is stuck
 PROMPT_CHARS = 1_000_000
+PROMPT_FILE_BYTES = 1_000_000
 LINE_CHARS = 2000  # a longer line of the transcript is broken
 KEEP_LINES = 5000  # what a resize can draw again
 KEEP_TOOLS = 500
@@ -204,6 +207,9 @@ class Acp:
         self.waiting: dict = {}  # our request id: (kind, deadline)
         self.asked: list = []  # ids of the agent's requests shown to a person
         self.sid = None
+        self.system = ""  # the instructions sent with the session
+        self.opening: tuple = ()  # how to ask for the session again without them
+        self.refused = ""  # why the agent did not take them
         self.caps: dict = {}
         self.methods: list[dict] = []  # sign-in: {id, name, type, args, env}
         self.config: list[dict] = []
@@ -235,18 +241,22 @@ class Acp:
                                    "auth": {"terminal": True}, "elicitation": {"form": {}, "url": {}},
                                    "session": {"compaction": {}, "notices": {}}}}, self.start_s)
 
-    def open(self, session: str | None = None) -> None:
-        """Open a session, or the one given when the agent can bring it back."""
+    def open(self, session: str | None = None, system: str = "") -> None:
+        """Open a session, or the one given when the agent can bring it back, with these instructions when it takes any."""
         place = {"cwd": self.cwd, "mcpServers": []}
-        resume = isinstance((self.caps.get("sessionCapabilities") or {}).get("resume"), dict)
+        able = self.caps.get("sessionCapabilities") or {}
+        resume = isinstance(able.get("resume"), dict)
         if session and (resume or self.caps.get("loadSession") is True):
             self.sid = session
             self.muted = not resume  # session/load tells the whole conversation again
-            self.request("load", "session/resume" if resume else "session/load", {"sessionId": session, **place}, self.start_s)
-        elif session:
-            self.request("reopen", "session/new", place, self.start_s)
+            self.opening = "load", "session/resume" if resume else "session/load", {"sessionId": session, **place}
         else:
-            self.request("session", "session/new", place, self.start_s)
+            self.opening = "reopen" if session else "session", "session/new", place
+        self.system, self.refused = system if isinstance(able.get("systemPrompt"), dict) else "", ""
+        kind, method, params = self.opening
+        if self.system:
+            params = {**params, "systemPrompt": {"mode": "append", "content": [{"type": "text", "text": system}]}}
+        self.request(kind, method, params, self.start_s)
 
     def prompt(self, text: str) -> None:
         self.request("prompt", "session/prompt", {"sessionId": self.sid, "prompt": [{"type": "text", "text": text}]})
@@ -395,6 +405,10 @@ class Acp:
                         "env": {str(k): str(v) for k, v in env.items()} if isinstance(env, dict) else {}})
             return [("started",)]
         if kind in ("session", "reopen", "load"):
+            if message and not auth and self.system and "code" in error:  # maybe because of the instructions: no session is open
+                self.system, self.refused = "", message
+                self.request(*self.opening, self.start_s)
+                return []
             self.muted = False
             if auth:
                 return [("sign_in", message)]
@@ -407,7 +421,9 @@ class Acp:
                     return [("failed", message or "it opened a session without a name")]
                 self.sid = body["sessionId"]
             self.offers(body)
-            return ([("lost", "")] if kind == "reopen" else []) + [("ready",)]
+            refused = f"It did not take the start file as system instructions: {clause(self.refused)}."
+            return ([("lost", "")] if kind == "reopen" else []) + (
+                [("notice", refused, "warning")] if self.refused else []) + [("ready",)]
         if kind == "authenticate":
             return [("signed", message)]
         if kind == "prompt":
@@ -1060,9 +1076,13 @@ class Terminal(Runner):
     """What a person and `hc` see: the transcript, the input line and the state."""
 
     def __init__(self, agent_id: str, live: Path | None = None, model: str = "", effort: str = "", mode: str = "safe",
-                 only_sign_in: bool = False):
+                 only_sign_in: bool = False, resume: str = "", start: tuple[str, str] = ("", "")):
         super().__init__(agent_id, live)
         self.only_sign_in = only_sign_in
+        self.resume = resume or None
+        self.start_path, self.start_text = start
+        self.unsent = False  # the start file has to be this conversation's first message
+        self.first = self.giving = False  # it was, and this turn is that message
         self.wanted = {"model": model, "effort": effort}
         self.yolo = mode == "yolo"
         self.screen = Screen()
@@ -1177,8 +1197,13 @@ class Terminal(Runner):
             self.cancelled_at = 0.0
             self.end_turn("It did not stop when asked: restarting it.", YELLOW)
             self.restart()
-        if self.queue and self.is_ready and not (self.turn or self.fault or self.asks or self.signing):
-            self.begin_turn(*self.queue.pop(0))
+        if self.is_ready and not (self.turn or self.asks or self.signing):
+            if self.unsent:  # also when a person must look: what waits comes after it
+                self.unsent, self.first = False, True
+                self.begin_turn("Director", self.start_text, f"Start file {self.start_path}")
+                self.giving = True
+            elif self.queue and not self.fault:
+                self.begin_turn(*self.queue.pop(0))
         state = self.current(now)
         if state != self.state and state[:4] == "idle":
             self.screen.close()
@@ -1234,9 +1259,9 @@ class Terminal(Runner):
         self.screen.add(text, "  ", style)
         self.dirty = True
 
-    def begin_turn(self, sender: str, text: str) -> None:
+    def begin_turn(self, sender: str, text: str, shown: str = "") -> None:
         self.screen.gap()
-        self.screen.add("\n".join(few(clean(text).split("\n"), 30)), f"{sender or 'You'} › ", "", BOLD + CYAN)
+        self.screen.add("\n".join(few(clean(shown or text).split("\n"), 30)), f"{sender or 'You'} › ", "", BOLD + CYAN)
         self.screen.add("")
         self.turn, self.began, self.heard = True, time.monotonic(), time.monotonic()
         self.activity, self.message_id, self.plan = "", None, []
@@ -1253,14 +1278,14 @@ class Terminal(Runner):
         for ask in self.asks:
             self.acp.answer(ask, None)
         self.set_asks([])
-        self.turn, self.cancelled_at = False, 0.0
+        self.turn, self.giving, self.cancelled_at = False, False, 0.0
         self.busy_until = self.settled = now + SETTLE_S
         self.note(text, style)
 
     def on_end(self, reason: str, message: str) -> None:
         if not self.turn:
             return
-        took = elapsed(time.monotonic() - self.began)
+        took, giving = elapsed(time.monotonic() - self.began), self.giving
         used = self.used()
         if self.cancelled_at or reason == "cancelled":
             self.end_turn("Interrupted.", YELLOW)
@@ -1272,6 +1297,8 @@ class Terminal(Runner):
             self.end_turn({"limit": "It stopped before the end: it reached one of its limits.", "sign_in": "It needs you to sign in again.",
                            "refused": "It refused to continue."}.get(reason, f"It stopped with an error: {hide(message)}"), RED)
             if reason == "sign_in":
+                if giving:  # refused, so the conversation does not have it
+                    self.unsent, self.first = True, False
                 self.on_sign_in(message)
 
     def used(self) -> str:
@@ -1369,9 +1396,17 @@ class Terminal(Runner):
         if not self.fell_back:
             self.began = time.monotonic()
         self.dead = self.is_ready = False
+        self.session, self.unsent, self.first = self.resume, False, False  # no version has worked yet
         super().launch()
 
+    def on_started(self) -> None:
+        self.acp.open(self.session, "" if self.first else self.start_text)
+
     def on_ready(self) -> None:
+        if self.acp.system:
+            self.unsent = False
+        elif self.acp.sid != self.session:
+            self.unsent = bool(self.start_text)
         self.session = self.acp.sid
         self.signing = False
         self.set_asks([a for a in self.asks if a.kind != "auth"])
@@ -1406,6 +1441,10 @@ class Terminal(Runner):
                             "", BOLD)
             self.screen.add(f"{os.getcwd()} · " + ("allows what the agent asks, once each time" if self.yolo else
                                                      "asks you before what the agent wants approved"), "", DIM)
+            if self.session == self.resume:
+                self.note("The earlier conversation goes on. It is not shown again here.")
+        if self.acp.system:
+            self.note(f"Its system instructions include {self.start_path}")
         self.dirty = True
 
     def chosen(self) -> list[str]:
@@ -1429,9 +1468,9 @@ class Terminal(Runner):
 
     def on_lost(self, message: str) -> None:
         """The conversation cannot come back."""
+        self.session, self.unsent, self.first = None, False, False
         if message:
-            self.acp.open()
-        self.session = None
+            self.on_started()
         self.fault = self.restarted  # not when a message asked for the start
         self.note("The agent could not bring the conversation back: it starts again without it"
                   + (f" ({hide(message)})." if message else "."), YELLOW)
@@ -1454,7 +1493,7 @@ class Terminal(Runner):
             self.note("Signing in. Follow what the agent shows, here or in the browser. Esc goes back.")
             self.acp.sign_in(method["id"])
         else:
-            self.acp.open(self.session)
+            self.on_started()
 
     def run_login(self, method: dict) -> None:
         """The agent's own sign-in screen takes this terminal until it ends."""
@@ -1490,7 +1529,7 @@ class Terminal(Runner):
             self.on_sign_in(f"The sign-in failed: {error}")
         else:
             self.note("Signed in.")
-            self.acp.open(self.session)
+            self.on_started()
 
     def on_stderr(self, data: bytes) -> None:
         if self.signing:  # an address to open or a code to type
@@ -1944,6 +1983,26 @@ def live_file() -> Path | None:
     return acp_folder() / "live" / f"{terminal}.json"
 
 
+def start_file(path: str) -> str:
+    """The text of --prompt-file. ValueError says why it cannot be used."""
+    file = Path(path)
+    try:
+        if file.exists() and not file.is_file():
+            raise ValueError("it is not a file")
+        with open(file, "rb") as stream:
+            data = stream.read(PROMPT_FILE_BYTES + 1)
+        if len(data) > PROMPT_FILE_BYTES:
+            raise ValueError("it is over 1 MB")
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise ValueError("it is not UTF-8 text") from None
+    except OSError as exc:
+        raise ValueError(exc.strerror or str(exc)) from None
+    if not text.strip():
+        raise ValueError("it is empty")
+    return text
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="director-acp", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1955,6 +2014,8 @@ def main() -> int:
     run.add_argument("--model", default="", help="one of the agent's models, else its own choice")
     run.add_argument("--effort", default="", help="one of the efforts it offers for that model")
     run.add_argument("--mode", choices=("yolo", "safe"), default="safe")
+    run.add_argument("--prompt-file", metavar="PATH", help="a text of at most 1 MB for each new conversation")
+    run.add_argument("--resume", metavar="SESSION", default="", help="the conversation to reopen (\"session\" in its live file)")
     probe.add_argument("--json", action="store_true", help="the only format")
     args = parser.parse_args()
     if not ID.fullmatch(args.id):
@@ -1965,7 +2026,13 @@ def main() -> int:
         parser.error(f"{args.command} needs a terminal")
     if args.command == "sign-in":
         return Terminal(args.id, only_sign_in=True).run()
-    return Terminal(args.id, live_file(), args.model, args.effort, args.mode).run()
+    start = ("", "")
+    if args.prompt_file is not None:
+        try:
+            start = one_line(os.path.abspath(args.prompt_file)), start_file(args.prompt_file)
+        except ValueError as exc:
+            parser.error(f"cannot use the start file {one_line(args.prompt_file)!r}: {exc}")
+    return Terminal(args.id, live_file(), args.model, args.effort, args.mode, resume=args.resume, start=start).run()
 
 
 if __name__ == "__main__":

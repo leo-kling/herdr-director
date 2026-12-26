@@ -228,14 +228,19 @@ while True:
     if method == "initialize":
         send(id=current, result={
             "protocolVersion": 2 if "v2" in flags else 1, "agentInfo": {"name": "fake", "version": "9.9"},
-            "agentCapabilities": {"loadSession": "load" in flags, **({"sessionCapabilities": {"resume": {}}} if "resume" in flags else {})},
+            "agentCapabilities": {"loadSession": "load" in flags, **({"sessionCapabilities": {
+                **({"resume": {}} if "resume" in flags else {}), **({"systemPrompt": {}} if "system" in flags else {})}}
+                if flags & {"resume", "system"} else {})},
             "authMethods": [{"id": "web", "name": "Browser"}, {"id": "tty", "name": "Terminal", "type": "terminal", "args": ["login"]}]
             if "sign-in" in flags else []})
     elif method in ("session/new", "session/load", "session/resume"):
         if "hang-session" in flags:
             time.sleep(600)
-        if not signed_in:
+        if not signed_in and "late" not in flags:
             send(id=current, error={"code": -32000, "message": "Authentication required"})
+            continue
+        if "refuse-system" in flags and "systemPrompt" in params or "forget" in flags and method != "session/new":
+            send(id=current, error={"code": -32602, "message": "too long" if "systemPrompt" in params else "no such session"})
             continue
         session = params.get("sessionId", session)
         if method == "session/load":
@@ -257,6 +262,8 @@ while True:
         time.sleep(0.3)
         signed_in = True
         send(id=current, result={})
+    elif method == "session/prompt" and not signed_in:
+        send(id=current, error={"code": -32000, "message": "Authentication required"})
     elif method == "session/prompt":
         reason = turn(params["prompt"][0]["text"])
         if reason:

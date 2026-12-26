@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).parent / "helpers"))
+sys.path[:0] = [str(Path(__file__).parent / "helpers"), str(Path(__file__).parent / "acp")]
+import schema  # noqa: E402  pylint: disable=wrong-import-position
 from acp_pty import Acp, alive  # noqa: E402  pylint: disable=wrong-import-position
 
 NEW, OLD = "2.0", "1.0"
@@ -451,6 +452,149 @@ def test_no_version_works(tmp):
         acp.turn("hello")
         acp.see("echo: hello")
         assert acp.vt.states == ["working", "error", "working", "idle"]
+
+
+# ---------------------------------------------------------------- a start file, and a conversation to reopen
+
+
+PLAYBOOK = "# You lead\n\nSplit the work. É 漢字\n"
+
+
+def starts(tmp, flags, *args, text=PLAYBOOK, versions=(), cols=300, **options):
+    (tmp / "lead.md").write_text(text, encoding="utf-8")
+    return Acp(tmp, (NEW, flags), *versions, args=["--prompt-file", str(tmp / "lead.md"), *args], cols=cols, **options)
+
+
+def given(acp, method="session/new"):
+    """The system instructions of each request to open a session, "" for one without."""
+    assert [m for m in acp.received() if schema.client_problems(m)] == []
+    prompts = [p.get("systemPrompt") for p in acp.received(method)]
+    assert all(p is None or p["mode"] == "append" and len(p["content"]) == 1 for p in prompts)
+    return [p["content"][0]["text"] if p else "" for p in prompts]
+
+
+def test_a_start_file_is_the_first_message(tmp):
+    with starts(tmp, "load", "--model", "big") as acp:
+        acp.until(lambda: 2004 in acp.vt.modes)
+        acp.send("hello")  # typed while the agent starts: it comes after
+        acp.see("echo: hello")
+        acp.state("idle")
+        acp.see(f"Director › Start file {tmp}/lead.md")
+        assert acp.prompts() == [PLAYBOOK, "hello"] and given(acp) == [""]
+        assert acp.vt.states[:2] == ["working", "idle"]  # never ready before the file is read
+        (tmp / "lead.md").write_text("changed")
+        acp.turn("crash")
+        acp.turn("hi")
+        assert acp.prompts() == [PLAYBOOK, "hello", "crash", "hi"]  # the conversation came back with it
+
+
+def test_a_start_file_is_system_instructions_when_the_agent_takes_them(tmp):
+    with starts(tmp, "system resume") as acp:
+        ready(acp).see(f"Its system instructions include {tmp}/lead.md")
+        (tmp / "lead.md").write_text("changed")  # one run uses one version of it
+        acp.turn("crash")
+        acp.turn("hi")
+        assert acp.prompts() == ["crash", "hi"]
+        assert given(acp) == [PLAYBOOK] and given(acp, "session/resume") == [PLAYBOOK]
+
+
+@pytest.mark.parametrize("flags,news,prompts", [
+    ("", ["", ""], [PLAYBOOK, "crash", PLAYBOOK, "next"]), ("load forget", ["", ""], [PLAYBOOK, "crash", PLAYBOOK, "next"]),
+    ("system", [PLAYBOOK] * 2, ["crash", "next"]), ("system load forget", [PLAYBOOK] * 2, ["crash", "next"])])
+def test_a_conversation_that_is_lost_gives_the_file_to_the_new_one(tmp, flags, news, prompts):
+    with starts(tmp, flags) as acp:
+        ready(acp).send("crash")
+        acp.see("it starts again without it")
+        acp.until(lambda: acp.vt.states[-1] == "error" and len(acp.prompts()) >= len(prompts) - 1)
+        assert acp.prompts() == prompts[:-1] and given(acp) == news  # the lost message is not sent again
+        acp.turn("next")
+        assert acp.prompts() == prompts and acp.vt.states[-1] == "idle"
+
+
+def test_a_start_file_that_stops_the_agent_is_not_tried_forever(tmp):
+    with starts(tmp, "", text="crash") as acp:
+        acp.see("Fake is not running: it keeps stopping.")
+        acp.state("error")
+        assert acp.prompts() == ["crash", "crash"]
+
+
+def test_an_agent_that_refuses_the_instructions_gets_a_message(tmp):
+    with starts(tmp, "system refuse-system load") as acp:
+        ready(acp).see("It did not take the start file as system instructions: too long.")
+        acp.turn("crash")
+        acp.turn("hi")
+        assert acp.prompts() == [PLAYBOOK, "crash", "hi"]
+        assert given(acp) == [PLAYBOOK, ""] and given(acp, "session/load") == [""]
+        assert [r[3] for r in acp.reports()] == ["--ok"] * 2  # not the fault of this version
+
+
+def test_a_version_that_fails_leaves_the_file_to_the_next_one(tmp):
+    with starts(tmp, "hang-session system", versions=[(OLD, "")], patch={"START_S": 2, "END_S": 0.3}) as acp:
+        ready(acp).see("Using 1.0, the last version that worked.")
+        assert given(acp) == [PLAYBOOK, ""] and acp.prompts() == [PLAYBOOK]
+
+
+@pytest.mark.parametrize("flags,prompts", [("sign-in load", [PLAYBOOK]), ("sign-in late load", [PLAYBOOK, PLAYBOOK]),
+                                           ("sign-in system load", [])])
+def test_a_start_file_waits_for_the_sign_in(tmp, flags, prompts):
+    with starts(tmp, flags) as acp:
+        acp.state("blocked:kind=auth")
+        acp.type("1\r")
+        acp.state("idle")
+        assert acp.prompts() == prompts  # twice only when the agent refused the first one
+        assert given(acp)[-1] == (PLAYBOOK if "system" in flags else "")
+
+
+@pytest.mark.parametrize("flags,method", [("load", "session/load"), ("resume", "session/resume"), ("system load", "session/load"),
+                                          ("system resume", "session/resume")])
+def test_a_conversation_is_reopened(tmp, flags, method):
+    with starts(tmp, flags, "--resume", "old-1") as acp:
+        ready(acp).see("The earlier conversation goes on.")
+        live = tmp / "app/data/director/acp/live/t1.json"
+        acp.until(lambda: json.loads(live.read_text())["session"] == "old-1")
+        acp.turn("hi")
+        assert acp.prompts() == ["hi"] and acp.received("session/new") == []
+        assert [p["sessionId"] for p in acp.received(method)] == ["old-1"]
+        assert given(acp, method) == [PLAYBOOK if "system" in flags else ""]
+        assert "OLD CONVERSATION" not in acp.vt.text()
+
+
+@pytest.mark.parametrize("flags,why", [("", "without it."), ("load forget", "without it (no such session)."),
+                                       ("system", "without it."), ("system load forget", "without it (no such session).")])
+def test_a_conversation_that_cannot_be_reopened(tmp, flags, why):
+    with starts(tmp, flags, "--resume", "old-1") as acp:
+        ready(acp).see(f"The agent could not bring the conversation back: it starts again {why}")
+        live = tmp / "app/data/director/acp/live/t1.json"
+        acp.until(lambda: json.loads(live.read_text())["session"] == "s-1")
+        assert acp.prompts() == ([] if "system" in flags else [PLAYBOOK])
+        assert given(acp) == [PLAYBOOK if "system" in flags else ""]
+        assert acp.vt.states == ["working", "idle"] and "goes on" not in acp.vt.text()
+
+
+def test_a_conversation_is_reopened_without_a_file(tmp):
+    with Acp(tmp, (NEW, "load system"), args=["--resume", "old-1"]) as acp:
+        ready(acp).turn("hi")
+        assert acp.prompts() == ["hi"] and given(acp, "session/load") == [""]
+
+
+@pytest.mark.parametrize("data,why", [(None, "No such file or directory"), ("folder", "it is not a file"), (b" \n", "it is empty"),
+                                      (b"\xff\xfe", "it is not UTF-8 text"), ("é".encode() * 500_001, "it is over 1 MB")])
+def test_a_start_file_that_cannot_be_used(tmp, data, why):
+    path = tmp / "lead.md"
+    if data == "folder":
+        path.mkdir()
+    elif data:
+        path.write_bytes(data)
+    with Acp(tmp, args=["--prompt-file", str(path)], cols=300) as acp:
+        acp.until(lambda: acp.code is not None)
+        acp.see(f"cannot use the start file '{path}': {why}")
+        assert acp.code == 2 and not acp.received() and not acp.vt.states
+
+
+def test_the_largest_start_file(tmp):
+    with starts(tmp, "", text="x" * 1_000_000) as acp:
+        ready(acp)
+        assert [len(p) for p in acp.prompts()] == [1_000_000]
 
 
 # ---------------------------------------------------------------- sign-in
