@@ -40,7 +40,6 @@ IN_ALL = 200  # messages of a conversation without the user or the lead
 OPENS = 10  # conversations a dev can open in an hour: opening wakes too
 ATTEMPTS = 3
 POLL_S = 0.5
-APP = {"herdr", "herdr-app"}
 RESERVED = {"lead", "user", "all"}
 NUMBERED = re.compile(r"dev-[1-9][0-9]*")
 CHAT_ID = re.compile(r"C-[1-9][0-9]*")
@@ -76,27 +75,7 @@ def now_ms() -> int:
 # ---------------------------------------------------------------- who is speaking
 
 def ancestors() -> list[tuple[int, str]]:
-    """[(pid, program), ...] from the parent up. Unlike the environment, a command cannot choose its parents."""
-    if Path("/proc/self/stat").is_file():
-        def parent(pid):
-            text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
-            end = text.rindex(")")
-            return int(text[end + 2:].split()[1]), text[text.index("(") + 1:end]
-    else:
-        res = subprocess.run(["ps", "-axo", "pid=,ppid=,comm="], env={**os.environ, "LC_ALL": "C"}, timeout=5,
-                             capture_output=True, text=True, errors="replace", check=True)
-        rows = [line.split(None, 2) for line in res.stdout.splitlines()]
-        table = {int(r[0]): (int(r[1]), r[2]) for r in rows if len(r) == 3}
-        parent = table.__getitem__
-    found, pid = [], os.getppid()
-    while pid > 1 and len(found) < 200:
-        try:
-            above, program = parent(pid)
-        except (KeyError, OSError, ValueError):
-            break
-        found.append((pid, os.path.basename(program).lower()))
-        pid = above
-    return found
+    return dev_api().ancestors()
 
 
 def same(a: object, b: str) -> bool:
@@ -117,9 +96,7 @@ def speaker(root: str, data: Path, names: dict) -> dict:
         above = ancestors()
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise Refused("Cannot check which terminal this runs in, so nobody can speak here.") from exc
-    app = next((i for i, (_, program) in enumerate(above) if program in APP), None)
-    if any(program == "herdr-core" for _, program in above[:app]):
-        app = None  # every terminal runs under the core, wherever the core was started from
+    app = dev_api().app_above(above)
     terminal = os.environ.get("HC_TERMINAL_ID", "")
     info = None
     if terminal and not terminal.startswith("-"):
@@ -133,6 +110,18 @@ def speaker(root: str, data: Path, names: dict) -> dict:
     # Herdr can itself have been started from a terminal: the nearest of the two is the one speaking.
     if app is not None and (mine is None or app < mine):
         return {"id": USER, "name": None, "member": None, "number": None}
+    api, running = dev_api(), leads(data)
+    if api.through_gateways(running):
+        # A gateway runs the commands of several agents: the terminal it was started in says nothing. Only the lead can be told apart.
+        try:
+            pids = [p for p, _ in above]
+            if api.gateways(pids[:mine]):
+                api.lead_behind(root, running, info, pids, True)
+                return {"id": LEAD, "name": None, "member": None, "number": None}
+        except api.NotTheLead as exc:
+            raise Refused(str(exc)) from exc
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            raise Refused("Herdr did not say who this terminal is. Try again.") from exc
     labels = (info or {}).get("labels")
     if mine is None or not isinstance(labels, dict) or info.get("machine"):
         raise Refused("Run director-chat in the terminal of a Director lead or dev: that terminal says who speaks.")
@@ -142,7 +131,7 @@ def speaker(root: str, data: Path, names: dict) -> dict:
                 or not labels.get("director.task") or not same(labels.get("director.project"), root)):
             raise Refused("This terminal is not a dev of this project.")
         return dev_record(info, names)
-    entry = leads(data).get(terminal)
+    entry = running.get(terminal)
     if (not str(labels.get("director.marker", "")).startswith("director-lead-") or not entry
             or not (same(labels.get("director.project"), root) or same(entry.get("project"), root))):
         raise Refused("This terminal is not the lead or a dev of this project.")

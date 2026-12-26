@@ -705,7 +705,7 @@ Agents of a project can talk to each other without going through the lead's term
 `director-chat [--root DIR] [--data DIR] COMMAND` (`--json` everywhere) is the single door for agents, the page and the lead. Who is speaking never comes from an argument.
 
 - **An agent** is the lead or dev whose terminal the command runs in. That terminal's process must be a parent of the command, so another `HC_TERMINAL_ID` proves nothing. A dev needs its full identity labels for this project. The lead
-  needs its marker label and an open entry in `leads.json`.
+  needs its marker label and an open entry in `leads.json`. When a gateway runs the command, only the lead can speak, found [as for the other commands](#the-terminal-of-the-lead).
 - **The user** is whoever runs it from Herdr itself, as the page does with `exec`. The app must be the nearest parent, with no terminal and no herdr-core in between.
 - Anyone else can `list`, `show` and see `agents`, and gets exit 4 for the rest. This stops an agent from posing as someone by mistake or by instruction. It is not a wall between programs that all run as the same system user.
 
@@ -1451,7 +1451,7 @@ the data directory and replace the file atomically with mode 0600. A typical ent
 - For a wrapper launch with a checkable argument, `wrapper` records the argument kind and
   launcher name (including a simple mise task name), and `launcher_pid` identifies the Bash process
   that registered the launch. A fresh fallback replaces the resume check.
-- From the registered `HC_TERMINAL_ID`, `lead-sync` reports the effective reading and installation.
+- From the registered [terminal of the lead](#the-terminal-of-the-lead), `lead-sync` reports the effective reading and installation.
   JSON includes `terminal`, `known`, `current`, `playbook`, `version`, `current_playbook`, `current_version`,
   effective `acked_at`, absolute `path`, `chapters` (their names) and `changed` (the files to read again: `LEAD.md` alone when the
   record has no `files`, or when chapters only came or went). Exit 0 means current, 1 outdated or unreadable and 2 unknown lead. After reading
@@ -1471,6 +1471,21 @@ the data directory and replace the file atomically with mode 0600. A typical ent
   It shares the event turn guard. A successful send records `notified` (hash) and `notified_at`.
   **Tell it to re-read** requests another reminder when idle. **Restart lead** uses the normal guarded restart.
   A reminder grants no authorization.
+
+### The terminal of the lead
+
+`HC_TERMINAL_ID` is the terminal of the lead for every agent that runs its commands itself. Some added agents, such as Hermes and OpenClaw, run them in a gateway: a process that serves several terminals and was
+started in another one, or in none. `lead_terminal(root)` in `director-dev` finds the lead for `start`, `run`, `lead-sync`, `context`, `state`, the tickets and `director-restart-lead`. `director-chat` uses its second half, `lead_behind()`.
+
+1. No open lead of `leads.json` is an added agent (`acp:`): the variable is right. Nothing else is read.
+2. The command descends from the process of that terminal, and no gateway is between them: the variable is right. A gateway is a process, not a shell, with `gateway` among the first words of its command.
+   Descending is not enough: a gateway started in a terminal is a child of it.
+3. Else the live leads of the project count, by their marker label and their entry. Exactly one, on an added agent: it is that one. Its commands from a shell outside Herdr count as its own too, except in `director-chat`.
+4. Several, or none: exit 2 (4 for `director-chat`), and one sentence says what to do. Director never chooses. With no lead, no gateway and no variable, the command goes on without a lead, as before.
+
+- **A dev is never the lead.** Step 3 refuses a command from the folder of a dev's copy, from the folder of a dev on an added agent, below the process of a dev's terminal, or with the variable of a dev's terminal.
+- A warning or a label never stops a command: it is left out when the lead is not known.
+- Two leads of one project that both use a gateway are refused: close one. A dev behind a gateway cannot speak in `director-chat`.
 
 ## Shared lead context
 
@@ -1750,7 +1765,7 @@ Reject aliases instead of normalizing or truncating them. `director-dev name SLU
 | `director.instance` | unique random value per launch |
 | `director.member` | the teammate's id, absent for a generic dev |
 | `director.role-sent` | `yes` once the teammate's role was sent with a brief |
-| `director.lead` | the lead's hc terminal id (`$HC_TERMINAL_ID`), may be absent |
+| `director.lead` | the terminal id of [the lead that runs the command](#the-terminal-of-the-lead), may be absent |
 | `director.project` | the repository's main checkout (also for a worktree) |
 
 Use the terminal name only for discovery. Verify the dev role, project, full slug and presence of a task title.
@@ -1904,7 +1919,7 @@ selects it. If a space still gets two main copies, the newest owns it and the ot
 
 The launcher passes the space folder as `props.folder` to the main copy. In a Git project,
 successful lead-side ticket writes (`add`, `set`, `done`) and dev launches or reuse (`start`, `run`)
-best-effort label `$HC_TERMINAL_ID` with `director.project=<main checkout>`. Reads, view actions,
+best-effort label [the terminal of the lead](#the-terminal-of-the-lead) with `director.project=<main checkout>`. Reads, view actions,
 automatic review updates and dry runs do not select a project. A failed label never fails the command.
 Both CLIs require a `director.marker` starting with `director-lead-` and always skip terminals with `director.role=dev`.
 Only the verified local lead's latest label selects the project for the bar, headers, devs, Files,
@@ -2799,7 +2814,7 @@ Without this flag leave the calling tab open. An unreachable Herdr returns 1.
 ## `director-restart-lead [TERMINAL]`
 
 Asks the Director mod to restart a lead on its session with the saved settings, like Settings > Tech lead >
-"Restart lead". TERMINAL defaults to `$HC_TERMINAL_ID`, so a lead can restart itself. Writes
+"Restart lead". TERMINAL defaults to [the lead that runs the command](#the-terminal-of-the-lead), so a lead can restart itself. Writes
 `$HERDR_APP_HOME/data/director/restart-<terminal>.json` `{"terminal", "at"}` (epoch ms) via atomic replacement
 of a unique, private JSON file. Each terminal has its own file, so the requests of two leads never replace each
 other. TERMINAL must be a local address (1–64 letters, digits, `_` or `-`), otherwise nothing is written and the

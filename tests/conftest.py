@@ -1,5 +1,6 @@
 """Keep both imported tools and their subprocesses away from the caller's Herdr home."""
 import json
+import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -26,6 +27,19 @@ def _no_inherited_terminal(monkeypatch, tmp_path):
         monkeypatch.delenv("DIRECTOR_" + key, raising=False)
     for name in ("HC_TERMINAL_ID", "HC_SCOPE"):
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def own_terminal(monkeypatch, tmp_path_factory):
+    """A stand-in for hc, first in PATH: the test's own process is the terminal t1, so nothing asks the real Herdr."""
+    tools = tmp_path_factory.mktemp("hc")
+    info = json.dumps({"address": "t1", "state": "live", "pid": os.getpid(), "labels": {}})
+    (tools / "hc").write_text(f"""#!/bin/sh
+case $1 in ls) echo '{{"terminals": []}}';; get) echo '{info}';; esac
+""")
+    (tools / "hc").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}{os.pathsep}{os.environ['PATH']}")
+    return tools
 
 
 @pytest.fixture

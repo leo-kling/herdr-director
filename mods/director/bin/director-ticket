@@ -2184,9 +2184,24 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
-def label_project(root: str) -> None:
-    """Tell the panel about a lead action, without making tickets depend on hc."""
-    terminal = os.environ.get("HC_TERMINAL_ID")
+def added_lead() -> bool:
+    """Is an added agent a lead now? Then director-dev must say whose command this is: HC_TERMINAL_ID can be the terminal of its gateway."""
+    home = Path(os.environ.get("HERDR_APP_HOME", Path.home() / ".config" / "herdr-app"))
+    try:
+        leads = json.loads((home / "data/director/leads.json").read_text(encoding="utf-8"))
+        return any(str(lead.get("engine")).startswith("acp:") for lead in leads.values() if not lead.get("ended_at"))
+    except (OSError, ValueError, AttributeError, RecursionError):
+        return False
+
+
+def dev_tool() -> dict:
+    return runpy.run_path(str(Path(__file__).resolve().with_name("director-dev")))
+
+
+def label_project(root: str, terminal: str | None = None) -> None:
+    """Tell the panel about a lead action, without making tickets depend on hc. director-dev gives the terminal it found."""
+    if terminal is None:
+        terminal = dev_tool()["lead_or_none"](root) if added_lead() else os.environ.get("HC_TERMINAL_ID")
     try:
         if not terminal or not (Path(root) / ".git").exists():
             return
@@ -2206,13 +2221,14 @@ def main(argv: list[str]) -> int:
     debug = os.environ.get("DIRECTOR_DEBUG")
     logging.basicConfig(level=logging.DEBUG if debug else logging.WARNING,
                         format="director-ticket: %(message)s")
-    terminal = os.environ.get("HC_TERMINAL_ID")
-    if terminal:
+    terminal, added = os.environ.get("HC_TERMINAL_ID"), added_lead()
+    if terminal or added:
         try:
             home = Path(os.environ.get("HERDR_APP_HOME", Path.home() / ".config" / "herdr-app"))
-            entry = json.loads((home / "data/director/leads.json").read_text(encoding="utf-8")).get(terminal)
-            if isinstance(entry, dict):
-                runpy.run_path(str(Path(__file__).resolve().with_name("director-dev")))["warn_lead"](entry)
+            if added:
+                dev_tool()["warn_this_lead"]()
+            elif isinstance(entry := json.loads((home / "data/director/leads.json").read_text(encoding="utf-8")).get(terminal), dict):
+                dev_tool()["warn_lead"](entry)
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, ImportError):
             pass  # A warning must never change command output or exit status.
     args = parser().parse_args(argv)

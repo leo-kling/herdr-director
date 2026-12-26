@@ -115,6 +115,8 @@ If you have two accounts for Claude Code or Codex, choose the lead's in **Settin
 
 - **An agent is not in the list.** Install it, start it once by itself, and sign in.
 - **"It did not start"** or **"Cannot run on this machine"** comes with the reason. Fix it, then press **Check again**.
+- **"It needs its gateway running."** Some agents, such as OpenClaw, work through a program of their own that must already run. Start it as its guide says, outside the terminals of your devs, then press **Check again**.
+- **"This project has 2 leads."** With such an agent as the lead, Director cannot tell which of the two sent a command. Close one of them.
 - **The lead still uses the old model.** Choose **Restart lead** in the project menu.
 
 Next: [Local model](local-models.md), to run a model on your own computer.

@@ -55,7 +55,7 @@ def test_wrapper_stamp_tracks_resume_fallback_and_replacement(app):
     assert "wrapper" not in entry()
 
 
-def test_any_described_agent_can_lead(app):
+def test_any_described_agent_can_lead(own_terminal, app):  # pylint: disable=unused-argument
     cli, _, path, data = app
     (data / "acp").mkdir()
     (data / "acp/agents.json").write_text('{"agents":[{"id":"opencode"}]}')

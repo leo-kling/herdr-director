@@ -108,8 +108,9 @@ def test_account_env_and_registered_engine(project):
     assert "engine: claude" in p.cli("state", "--show")
 
 
-def test_a_lead_without_account_folders(project):
+def test_a_lead_without_account_folders(own_terminal, project):
     p = project
+    p.env["PATH"] = f"{own_terminal}{os.pathsep}{p.env.get('PATH', os.defpath)}"
     put(p.home / ".claude/CLAUDE.md", "claude rules")
     for engine in ("agy", "acp:opencode"):
         put(p.data / "state.json", json.dumps({"projects": {str(p.root): {"lead": {"engine": "agy"}}}}))

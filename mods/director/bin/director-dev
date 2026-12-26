@@ -174,7 +174,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -1607,10 +1607,140 @@ def stuck(dev: DevTerminal, st: str, log_path: str) -> int:
 # ---------------------------------------------------------------- commands
 
 
+APP = {"herdr", "herdr-app"}
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
+
+
+def ancestors() -> list[tuple[int, str]]:
+    """[(pid, program), ...] from the parent up. Unlike the environment, a command cannot choose its parents."""
+    if Path("/proc/self/stat").is_file():
+        def parent(pid):
+            text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+            end = text.rindex(")")
+            return int(text[end + 2:].split()[1]), text[text.index("(") + 1:end]
+    else:
+        res = subprocess.run(["ps", "-axo", "pid=,ppid=,comm="], env={**os.environ, "LC_ALL": "C"}, timeout=5,
+                             capture_output=True, text=True, errors="replace", check=True)
+        rows = [line.split(None, 2) for line in res.stdout.splitlines()]
+        table = {int(r[0]): (int(r[1]), r[2]) for r in rows if len(r) == 3}
+        parent = table.__getitem__
+    found, pid = [], os.getppid()
+    while pid > 1 and len(found) < 200:
+        try:
+            above, program = parent(pid)
+        except (KeyError, OSError, ValueError):
+            break
+        found.append((pid, os.path.basename(program).lower()))
+        pid = above
+    return found
+
+
+def gateways(pids: list[int]) -> set[int]:
+    """Those of these processes that are an agent's gateway: `hermes gateway run`, `openclaw gateway`, `openclaw-gateway`.
+    It serves several terminals, so what it runs does not belong to the terminal it was started in."""
+    if not pids:
+        return set()
+    if Path("/proc/self/cmdline").is_file():
+        lines = {}
+        for pid in pids:
+            with suppress(OSError):
+                lines[pid] = Path(f"/proc/{pid}/cmdline").read_text(encoding="utf-8", errors="replace").replace("\0", " ")
+    else:
+        res = subprocess.run(["ps", "-ww", "-o", "pid=,args=", "-p", ",".join(map(str, pids))], env={**os.environ, "LC_ALL": "C"},
+                             timeout=5, capture_output=True, text=True, errors="replace", check=False)  # 1 when one has ended
+        lines = {int(pid): line for pid, _, line in (row.strip().partition(" ") for row in res.stdout.splitlines()) if pid.isdigit()}
+    found = set()
+    for pid, line in lines.items():
+        words = [os.path.basename(w) for w in line.split()[:6]]
+        # The text of a shell command can say anything, such as `cd gateway`.
+        if words and words[0].lstrip("-") not in SHELLS and any(re.search(r"(^|-)gateway$", w) for w in words):
+            found.add(pid)
+    return found
+
+
+def app_above(above: list[tuple[int, str]]) -> int | None:
+    """Where Herdr itself is among the parents, when its page runs the command and no terminal does."""
+    app = next((i for i, (_, program) in enumerate(above) if program in APP), None)
+    # Every terminal runs under the core, wherever the core was started from.
+    return None if any(program == "herdr-core" for _, program in above[:app]) else app
+
+
+def open_leads(data: Path) -> dict[str, dict]:
+    return {k: v for k, v in _read_json(data / "leads.json").items() if isinstance(v, dict) and not v.get("ended_at")}
+
+
+def through_gateways(leads: dict[str, dict]) -> bool:
+    """Only added agents can run commands outside their terminal. Without one as a lead, HC_TERMINAL_ID is right."""
+    return any(is_acp(_text(lead.get("engine"))) for lead in leads.values())
+
+
+def lead_terminal(root: str, data: Path | None = None) -> str:
+    """The terminal of the lead that runs this command. '' when no terminal does, NotTheLead when Director would have to guess.
+
+    HC_TERMINAL_ID is right for an agent that runs its commands itself. One with a gateway gives the terminal of that gateway, or none."""
+    named = os.environ.get("HC_TERMINAL_ID", "")
+    leads = open_leads(data or SETTINGS_DIR)
+    if not through_gateways(leads):
+        return named
+    try:
+        above = ancestors()
+        info = get(named) if named and not named.startswith("-") else None
+        pids = [pid for pid, _ in above]
+        mine = pids.index(info["pid"]) if info and info.get("pid") in pids and not info.get("machine") else None
+        behind = gateways(pids[:mine])
+        if app_above(above[:mine]) is not None or mine is not None and not behind:
+            return named
+        return lead_behind(root, leads, info, pids, bool(behind))
+    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        raise NotTheLead("Director cannot check which lead runs this command. Try again.") from exc
+
+
+def lead_behind(root: str, leads: dict[str, dict], info: dict | None, pids: list[int], behind: bool) -> str:
+    """The only lead of the project, for a command that runs outside its terminal. behind: a gateway runs it."""
+    here = Path.cwd().resolve()
+
+    def inside(folder: object) -> bool:
+        return isinstance(folder, str) and bool(folder) and Path(folder).resolve() in (here, *here.parents)
+    devs = list_devs()
+    labels = (info or {}).get("labels") or {}
+    if (labels.get("director.role") == "dev" or inside(f"{root}/.director/worktrees") or any(
+            d.get("pid") in pids or is_acp(_text(d["labels"].get("director.engine"))) and inside(d.get("cwd")) for d in devs)):
+        raise NotTheLead("This command comes from a dev, from its copy or from a gateway started in its terminal, so it cannot act as the lead. "
+                         "The lead runs it in the project's main folder, and its gateway is started outside the devs' terminals.")
+    found = []
+    for terminal, lead in leads.items():
+        shown = None if terminal.startswith("-") else get(terminal)
+        marks = (shown or {}).get("labels") or {}
+        if (_text(marks.get("director.marker")).startswith("director-lead-") and marks.get("director.role") != "dev"
+                and _norm(root) in (_norm(_text(marks.get("director.project"))), _norm(_text(lead.get("project"))))):
+            found.append(terminal)
+    if len(found) == 1 and is_acp(_text(leads[found[0]].get("engine"))):
+        return found[0]
+    if not behind:
+        named = (info or {}).get("address")
+        if found and found == [named]:
+            return named  # its own command, detached from its terminal, with nohup for example
+        if not found and not info:
+            return ""  # a person, or a script outside Herdr
+    if len(found) > 1:
+        raise NotTheLead(f"This project has {len(found)} leads, and this command does not run in the terminal of one of them, so Director "
+                         "cannot tell which one sent it. Close the others, then try again.")
+    raise NotTheLead("This command does not run in the terminal of a lead, and Director finds no lead of this project that it can come from. "
+                     "Start the lead from Director, then try again.")
+
+
+def lead_or_none(root: str) -> str:
+    """For what must never stop a command, such as a warning."""
+    try:
+        return lead_terminal(root)
+    except (NotTheLead, OSError):
+        return ""
+
+
 def labels_for(spec: DevSpec, task: str, root: str) -> list[str]:
     """The dev's --label arguments (an empty value is never emitted)."""
     pairs = [("director.role", "dev"), ("director.engine", spec.engine), ("director.task", task),
-             ("director.lead", os.environ.get("HC_TERMINAL_ID", "")), ("director.project", root)]
+             ("director.lead", lead_terminal(root)), ("director.project", root)]
     out: list[str] = []
     for key, value in pairs:
         if value:
@@ -1959,6 +2089,10 @@ def assigned_tickets(dev: DevTerminal) -> list[dict]:
             fix = f" To give it to a dev: director-ticket set {item['id']} --assignee dev." if item["assignee"] == "lead" else ""
             raise AssignmentMismatch(f"Cannot dispatch {dev.name}: {item['id']} is assigned to {item['assignee']}.{fix}")
     return items
+
+
+class NotTheLead(ValueError):
+    """Exit 2: nobody can say which lead runs this command, or a dev does."""
 
 
 class DevSlotsFull(RuntimeError):
@@ -3100,6 +3234,20 @@ def warn_lead(entry: dict) -> None:
         print(" ".join(message.splitlines()), file=sys.stderr)
 
 
+def warn_this_lead() -> dict | None:
+    """The entry of the lead that runs this command, warned when it read an older playbook."""
+    entry = None
+    try:
+        leads = _read_json(SETTINGS_DIR / "leads.json")
+        terminal = lead_or_none(project_root(os.getcwd())) if through_gateways(open_leads(SETTINGS_DIR)) else os.environ.get("HC_TERMINAL_ID")
+        entry = leads.get(terminal) if terminal else None
+        if isinstance(entry, dict):
+            warn_lead(entry)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass  # A warning must never change command output or exit status.
+    return entry
+
+
 @contextmanager
 def edit_leads(data: Path) -> Iterator[dict]:
     data.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -3165,7 +3313,7 @@ def sync_lead(data: Path, terminal: str, action: str, project: str = "", engine:
 
 
 def lead_sync(ack: bool, as_json: bool) -> int:
-    result = sync_lead(SETTINGS_DIR, os.environ.get("HC_TERMINAL_ID", ""), "ack" if ack else "check")
+    result = sync_lead(SETTINGS_DIR, lead_terminal(project_root(os.getcwd())), "ack" if ack else "check")
     state = "not a known lead" if not result["known"] else "current" if result["current"] else "outdated"
     if as_json:
         print(json.dumps(result))
@@ -3537,6 +3685,7 @@ def start(name: str, cwd: str, task: str = "", effort: str | None = None, model:
     """Return a verified terminal, or a redacted command preview for --dry-run."""
     cwd = str(Path(cwd).resolve())
     root = project_root(cwd)
+    lead = lead_terminal(root)  # refused before anything starts
     choice = pick_teammate(root, name, teammate)
     agents = choice.runs_on(engine)
     crew = teammate_crew(choice, agents, root, cwd, mode, model, effort, account) if agents else None
@@ -3566,7 +3715,7 @@ def start(name: str, cwd: str, task: str = "", effort: str | None = None, model:
             spec = spread_spec(name, cwd, root, mode, options, devs, crew)
         with local_place(name, root, spec):
             dev, info = launch_dev(name, cwd, task, root, spec, mandate, devs, choice)
-    ticket_api().label_project(root)
+    ticket_api().label_project(root, lead)
     term = dev.display()
     if not dev.fresh:
         log.info("%s already live: reused", term)
@@ -3609,7 +3758,7 @@ def start(name: str, cwd: str, task: str = "", effort: str | None = None, model:
 
 def observe_turn(dev: DevTerminal, info: dict | None) -> None:
     """Keep short turns, even when run removes the terminal before the mod's next poll."""
-    if not dev.instance or not os.environ.get("HC_TERMINAL_ID"):
+    if not dev.instance or not (os.environ.get("HC_TERMINAL_ID") or lead_or_none(dev.root)):
         return
     observation = dict(slug=dev.name, instance=dev.instance, state=state(info), turn=(info or {}).get("turn"))
     try:
@@ -4363,15 +4512,7 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-return-statements,too-many-branches
     """CLI."""
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
-    terminal = os.environ.get("HC_TERMINAL_ID")
-    entry = None
-    if terminal:
-        try:
-            entry = _read_json(SETTINGS_DIR / "leads.json").get(terminal)
-            if isinstance(entry, dict):
-                warn_lead(entry)
-        except (OSError, ValueError, TypeError, KeyError, AttributeError):
-            pass  # A warning must never change command output or exit status.
+    entry = warn_this_lead()
     ap = parser()
     a = ap.parse_args(argv)
     if hasattr(a, "timeout") and not math.isfinite(a.timeout):
@@ -4485,7 +4626,7 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
     except DevSlotsFull as exc:
         log.error("%s", exc)
         return 75
-    except (AccountMismatch, EngineMismatch, AssignmentMismatch, TeammateMismatch) as exc:
+    except (AccountMismatch, EngineMismatch, AssignmentMismatch, TeammateMismatch, NotTheLead) as exc:
         log.error("%s", exc)
         return 2
     except (StartupBlocked, StartupGone, TimeoutError) as exc:

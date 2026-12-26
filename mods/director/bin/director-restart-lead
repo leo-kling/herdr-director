@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+import runpy
 import sys
 import tempfile
 import time
@@ -36,16 +37,33 @@ def keeps_session(data, terminal):
     return not isinstance(row, dict) or row.get("resume") is not False
 
 
+def this_lead(data):
+    """The lead that asks, also when its agent runs commands in a gateway: director-dev knows how to find it."""
+    try:
+        leads = json.loads((data / "leads.json").read_text(encoding="utf-8")).values()
+        added = any(str(lead.get("engine")).startswith("acp:") for lead in leads if not lead.get("ended_at"))
+    except (OSError, ValueError, AttributeError):
+        added = False
+    if not added:
+        return os.environ.get("HC_TERMINAL_ID")
+    dev = runpy.run_path(str(Path(__file__).resolve().with_name("director-dev")))
+    return dev["lead_terminal"](dev["project_root"](os.getcwd()), data)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("terminal", nargs="?", default=os.environ.get("HC_TERMINAL_ID"),
-                        help="lead terminal (default $HC_TERMINAL_ID)")
+    parser.add_argument("terminal", nargs="?", help="lead terminal (default: the lead that runs this)")
     terminal = parser.parse_args().terminal
+    folder = Path(os.environ.get("HERDR_APP_HOME") or Path.home() / ".config/herdr-app") / "data/director"
+    if not terminal:
+        try:
+            terminal = this_lead(folder)
+        except ValueError as exc:
+            parser.error(str(exc))
     if not terminal:
         parser.error("provide a terminal or set HC_TERMINAL_ID")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", terminal):
         parser.error("expected the address of a local terminal, like t7")
-    folder = Path(os.environ.get("HERDR_APP_HOME") or Path.home() / ".config/herdr-app") / "data/director"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     remove_expired(folder)
     tmp = tempfile.NamedTemporaryFile(mode="w", dir=folder, prefix=".restart-", delete=False)
@@ -65,7 +83,6 @@ def main():
 
 def report_crash(error):
     try:
-        import runpy
         runpy.run_path(str(Path(__file__).resolve().with_name("director-issue")))["crash"](__file__, error)
     except BaseException:
         pass
