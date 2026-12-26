@@ -6,7 +6,7 @@ import { exec, hc, appHome, readTextFile, terminals, run, props, openOverlay, cl
 import { button, checkMark, createInput, data, directorMarkPath, iconButton, input, keyRouter, keyText, line, modeIcon, row, segmented, settingRow, smallButton, statusIcon, text, uiIcon, viewport } from "./components.js";
 import { buttonSize, devTerminalName, radius, validDevSlug } from "./director.js";
 import { READ } from "./gitstat.js";
-import { MOD, PROJECT, ROLE, TASK, awayActive, awayLimit, base, clock, devNumber, devSlug, engineIn, integrationName, integrationOf, integrationTip, isFiles, isHead, live, localTerminal, numberedTitle, projectWorktrees, settingsDir, stateOf, tool, toolPath, validDevLimit, once } from "./common.js";
+import { MOD, PROJECT, ROLE, TASK, acpEngine, awayActive, awayLimit, base, clock, devNumber, devSlug, engineIn, integrationName, integrationOf, integrationTip, isFiles, isHead, leadRow, live, localTerminal, numberedTitle, projectWorktrees, settingsDir, stateOf, tool, toolPath, validDevLimit, once } from "./common.js";
 import { dateTime } from "./terms.js";
 
 export const awayTime = seconds => {
@@ -376,14 +376,33 @@ export function renderExit(view, t) {
   ] });
 }
 
+export const needsSignIn = term => stateOf(term) === "blocked" && (term.report ?? term.status)?.kind === "auth";
+/* Ctrl+C twice leaves a lead. While an added agent waits for a sign-in to end, that only brings its question back: one more pair
+ * leaves. Call the result with the terminal while you wait for the shell. */
+export function leaveSignIn(engine, term) {
+  let again = acpEngine(engine) && needsSignIn(term);
+  const at = Date.now();
+  return async now => {
+    if (!again || Date.now() - at < 1000 || !needsSignIn(now)) return;
+    again = false;
+    await hc(["keys", now.address, "ctrl+c", "ctrl+c"]);
+  };
+}
+
 async function rememberExit(view, req, engine) {
   const { target } = req;
+  // Without a conversation to reopen, the mark alone makes the next tab wait for Start lead.
+  const last = engine || view.roles().lead.engine;
+  if (leadRow(last)?.resume === false) return view.exitCurrent(req) ? view.saveLeadSession(target, { engine: last }, true) : undefined;
   let st = engine && await view.leadStatus(target.terminal);
   if (!st?.session_id || st.engine !== engine || !st.account?.dir) {
     // The agent may already be back at the shell. Only transfer its own last pinned record.
     st = JSON.parse(await readTextFile(view.sessionPath()));
     if (st?.terminal !== target.terminal || st.created !== target.created || st.marker !== target.marker
-        || st.folder !== req.folder || (engine && engine !== st.engine)) return;
+        || st.folder !== req.folder || (engine && engine !== st.engine)) {
+      if (!acpEngine(engine)) return;
+      st = { engine }; // it had no conversation yet
+    }
   }
   if (view.exitCurrent(req)) await view.saveLeadSession(target, st, true);
 }
@@ -408,10 +427,12 @@ async function quitLead(view, req, engine, cx) {
   // Same single interrupt as restart. Never send text or retry against a replacement process.
   const result = await hc(["keys", target.terminal, "ctrl+c", "ctrl+c"]);
   if (result.code !== 0) throw new Error();
-  const deadline = Date.now() + 10000;
+  const deadline = Date.now() + 10000, leave = leaveSignIn(engine, term);
   while (Date.now() < deadline) {
     await cx.sleep(100);
-    if (view.verifiedShell(target, await get())) return;
+    const now = await get();
+    if (view.verifiedShell(target, now)) return;
+    await leave(now);
   }
   throw new Error();
 }

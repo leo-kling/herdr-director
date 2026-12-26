@@ -48,6 +48,8 @@ A new conversation does not lose the work: the lead starts again from its handof
 
 These leads also need **Wake on events**, in **Settings → Automation**, because Director wakes them when a dev finishes. If it is off, Settings offers to turn it on.
 
+If the agent needs you to sign in, or stops, the bar says so. [Troubleshooting](troubleshooting.md#the-lead) says what to do for each message.
+
 Start with a small task, and read what it merges. To go back, choose Claude Code or Codex again, then **Restart lead**. Your tickets stay.
 
 ## Permissions

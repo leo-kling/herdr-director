@@ -4,7 +4,7 @@ Director gives you a team of coding agents: you talk to one, the lead, and it ha
 workflows start work by themselves in your own n8n, with a dev or the lead inside them, and each project can keep its own tools and
 commands with mise, which is optional. The guides are at <https://leok.dev/director/docs/>, and <https://leok.dev/director/llms.txt> is for agents.
 
-A Herdr tab where one coding agent leads and others work for it. The lead (Claude Code or Codex) runs in the left
+A Herdr tab where one coding agent leads and others work for it. The lead (Claude Code, Codex, Antigravity or an agent you add) runs in the left
 half and is the only one you talk to: it splits your request, hands each task to a dev (Claude Code, Codex,
 Antigravity or another agent Herdr knows, each in its own Git worktree), answers their questions, reviews,
 merges on your computer and, by default, asks before pushing. The right half lists the project's devs live, with their state and usage, and shows a dev's

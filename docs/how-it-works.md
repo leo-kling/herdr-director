@@ -4,7 +4,7 @@ This guide follows one request from the sentence you type to the merged code. Re
 
 ## The words
 
-- **Lead**: the agent you talk to. It plans, hands out the work, reviews it and merges it. It runs on Claude Code or Codex.
+- **Lead**: the agent you talk to. It plans, hands out the work, reviews it and merges it. It runs on the agent you choose: Claude Code by default. See [Agents](choosing-agents.md#which-agent-can-do-what).
 - **Dev**: an agent that does one piece of work for the lead. There can be several at once.
 - **Ticket**: one piece of work, with an ID such as `T-12`. All of them are on the **Board**.
 - **Worktree**: a second copy of your project's files, made by Git, on its own branch. Each dev has one.

@@ -1,6 +1,6 @@
 // node --test tests/lead_others.test.mjs. Leads other than Claude Code and Codex: start, wake-up, restart. The fixture is in helpers/lead.mjs.
 import assert from "node:assert/strict";
-import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { fixture, otherLeads } from "./helpers/lead.mjs";
 
@@ -216,4 +216,84 @@ test("Exit quits an added agent's lead, and never another agent that took its pl
   term.status = { state: "idle", app: "director-acp" };
   await f.quitLead(v, req, "acp:opencode", cx);
   assert.deepEqual(f.sent, [["keys", "t", "ctrl+c", "ctrl+c"]]);
+});
+
+test("after Exit, a lead without a conversation waits for Start lead once, then starts by itself again", async t => {
+  const f = await acpLead(t), { v, cx } = f, req = { target: v.owned.lead, folder: f.folder };
+  const saved = view => existsSync(view.sessionPath()) ? JSON.parse(readFileSync(view.sessionPath(), "utf8")) : null;
+  v.exitCurrent = () => true;
+  v.leadStatus = async () => ({ engine: "acp:opencode", session_id: null, account: null });
+  await f.rememberExit(v, req, "acp:opencode"); // it still waited for a sign-in
+  assert.deepEqual([saved(v).engine, saved(v).reopen, saved(v).session_id], ["acp:opencode", true, undefined]);
+  f.live({ engine: "acp:opencode", session: "ses_1" });
+  await v.acpSession("t", "acp:opencode");
+  await f.rememberExit(v, req, "acp:opencode");
+  assert.deepEqual([saved(v).reopen, saved(v).session_id], [true, "ses_1"]);
+  f.save({ lead: { engine: "agy" } });
+  assert.ok(await v.loadSettings());
+  for (const engine of ["agy", null]) { // running, or already back at its shell
+    await f.rememberExit(v, req, engine);
+    assert.deepEqual([saved(v).engine, saved(v).reopen, saved(v).session_id], ["agy", true, undefined]);
+  }
+  // The tab opens again: Start lead begins a new conversation and takes the mark away, unless the lead did not start.
+  Object.assign(f.pane, { app: null, program: { shell: true } });
+  v.afterExit = saved(v);
+  f.pane.failSend = true;
+  v.startInShell(v.owned.lead, false, cx);
+  await cx.task;
+  assert.equal(saved(v).reopen, true);
+  assert.ok(v.afterExit);
+  f.pane.failSend = false;
+  v.startInShell(v.owned.lead, false, cx);
+  await cx.task;
+  assert.equal(f.records().at(-1).args.at(-2), "-i");
+  assert.equal(saved(v), null);
+  assert.equal(v.afterExit, null);
+});
+
+test("in the middle of a sign-in, Restart and Exit press Ctrl+C twice more, once", async t => {
+  const auth = { state: "blocked", kind: "auth", app: "director-acp" };
+  const signingIn = async stays => {
+    const f = await acpLead(t);
+    // The first pair only goes back to the question.
+    let pairs = 0;
+    f.probe.afterKeys = term => {
+      if (++pairs > 1 && !stays) return;
+      f.pane.program = { key: "python3" };
+      term.status = auth;
+    };
+    f.term.foreground = { pid: 42, argv: ["/bin/bash", "-i"] };
+    return f;
+  };
+  for (const [stays, sent] of [[false, ["keys", "keys", "send"]], [true, ["keys", "keys"]]]) {
+    const f = await signingIn(stays), { v, cx, term } = f;
+    v.restartLead(cx, "test");
+    term.status = auth;
+    for (let i = 0; i < 4; i++) { await cx.sleep(500); v.checkRestart(cx); }
+    await cx.task;
+    assert.deepEqual(f.sent.map(a => a[0]), sent);
+    if (stays) assert.match(v.notice, /did not return to its shell/);
+  }
+  const f = await signingIn(false), { v, cx, term } = f;
+  v.exitCurrent = () => true;
+  v.verifiedShell = () => f.pane.program.shell === true;
+  term.status = auth;
+  await f.quitLead(v, { target: v.owned.lead, folder: f.folder }, "acp:opencode", cx);
+  assert.deepEqual(f.sent, [["keys", "t", "ctrl+c", "ctrl+c"], ["keys", "t", "ctrl+c", "ctrl+c"]]);
+});
+
+test("the terminal of an added agent's lead has the agent's name, unless the user named it", async t => {
+  const f = await acpLead(t), { v, pane } = f;
+  v.nameLead();
+  assert.equal(pane.name, "OpenCode");
+  pane.program = { shell: true }; // it ended
+  v.nameLead();
+  assert.equal(pane.name, "");
+  pane.program = { key: "python3" };
+  pane.name = "My lead";
+  v.nameLead();
+  assert.equal(pane.name, "My lead");
+  Object.assign(pane, { name: undefined, app: "claude-code", program: { key: "claude" } });
+  v.nameLead();
+  assert.equal(pane.name, undefined);
 });

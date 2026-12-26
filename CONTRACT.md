@@ -1384,6 +1384,21 @@ without the option and a wrapper that cannot see the file both end that way. No 
 Leads started by earlier versions, with the whole text in `--append-system-prompt`, are still recognized, and the wrapper check
 accepts both options.
 
+An engine whose row in [`engines.json`](#who-can-lead) names `event-lead-prompt.md` gets that text, with the core in it, once per conversation:
+
+| Lead | Start | Restart |
+|---|---|---|
+| Antigravity | `agy [--dangerously-skip-permissions] [--model M] [--effort E] -i TEXT` | the same: a new conversation, which reads the handoff |
+| An added agent | `director-acp run ID [--model M] [--effort E] --mode yolo\|safe --prompt-file FILE` | the same with `--resume=SESSION` |
+
+- `FILE` is `data/director/lead-prompts/<space>.event.md`, written like the file above, and only for an added agent. If it cannot be written, the
+  lead is not started, and its terminal says why.
+- `SESSION` comes from `acp/live/<terminal>.json`, read before the lead is stopped: `director-acp` deletes it when it ends. No conversation there
+  means a new one. A file that cannot be read cancels the restart. While the lead runs, the mod copies it to `lead-sessions/<space>.json`, without an account.
+- These launches run once: no second try with a short prompt. Antigravity asks its own question about the folder, and the mod does not answer it.
+- The mod names the pane of an added agent after it, because Herdr would show `director-acp`. A name that the user gave stays.
+- The bar says once when such a lead needs a sign-in (`blocked:kind=auth`), has stopped (`error`) or needs **Wake on events**.
+
 ## Who can lead
 
 `mods/director/lead/engines.json` has one row per engine that can lead. `common.js` (`readLeads`, `leadRow`) and `director-dev` read it.
@@ -1986,6 +2001,7 @@ Only an explicit Exit marks the verified session in `data/director/lead-sessions
 with `reopen: true`. For the same folder the replacement pane waits at a shell for **Start lead**.
 This permits resume across a changed terminal identity, still requiring a matching engine and
 account directory. A normal status sample for the new session replaces the marked record.
+Antigravity, and an added agent that had no conversation yet, are marked without a `session_id`: **Start lead** begins a new one and removes the record.
 Core restart recovery otherwise requires the pinned terminal, creation time and marker.
 
 The **Tech lead** header defaults to **Terminal**. The main copy remembers **Brief** per project root
@@ -2788,6 +2804,8 @@ other. TERMINAL must be a local address (1–64 letters, digits, `_` or `-`), ot
 command exits 2. It also removes the request files left untouched for more than 10 minutes. Older versions wrote
 one shared `restart.json`, which the mod still accepts and the command never touches. The mod showing that lead ignores requests at least 10 minutes old
 and adds `"done"` only after accepting the request for that terminal.
+It prints one line. For a lead whose row in `lead/engines.json` has `resume: false`, the line says that the restart begins a new
+conversation and asks the lead to write the handoff before it ends its turn. For any other lead, it says that the lead restarts on its session.
 While a restart runs, the newest further request remains queued for the same terminal. Requests never
 transfer to a replacement terminal.
 
@@ -2796,7 +2814,9 @@ the same **Start anyway** check outside Git. Returning to
 the shell while waiting cancels the request. Start lead supersedes any queued request.
 For a running lead, CLI and Settings restarts require 1.5 seconds of observed `idle` or `done`
 on the same live lead within 60 seconds of acceptance. A timeout cancels the restart with a notice.
-A new turn, `working`, `blocked`, missing or unknown status resets the wait. The mod reloads saved
+A new turn, `working`, `blocked`, missing or unknown status resets the wait. An added agent in `error` or waiting for a sign-in
+(`blocked:kind=auth`) can restart too: it has no turn to lose. If it is still waiting for that sign-in one second after the interrupt, the mod sends
+one more, because the first only brings its question back. **Exit Director** does the same. The mod reloads saved
 settings and checks readiness again after session lookup before sending the interrupt. After one
 interrupt it polls every 75 ms for up to ten seconds for two consecutive observations of the
 terminal's interactive shell, then checks again just before sending. If verification fails it shows

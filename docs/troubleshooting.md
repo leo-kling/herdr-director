@@ -47,7 +47,18 @@ Then choose **Reset the layout** in the project menu, at the left of the bar.
 The lead is not running. Click **Start lead**. If it stops again, read the last lines in the terminal. The usual causes are an agent that is not installed or not signed in.
 
 **"… is not installed."**
-Install that agent, or open **Settings → Tech lead** and choose the other one. Then click **Start lead**.
+Install that agent, or open **Settings → Tech lead** and choose another one. Then click **Start lead**.
+
+**"… needs you to sign in."**
+The lead's terminal shows the ways to sign in. Type the number of one, press Enter, and follow what it says. To use another agent instead, choose it in
+**Settings → Tech lead**, then **Restart lead** in the project menu.
+
+**"… stopped. The lead's terminal says why."**
+Read the last lines in the terminal, then choose **Restart lead** in the project menu. If it stops again, choose another agent in **Settings → Tech lead**
+and restart the lead once more. Your tickets stay.
+
+**"… needs Wake on events to lead."**
+Director wakes this lead when a dev finishes. Without that, the lead waits and the work stops. Turn on **Wake on events** in **Settings → Automation**.
 
 **The lead works with an old model or other old settings.**
 It takes them when it restarts. Choose **Restart lead** in the project menu.
@@ -59,7 +70,7 @@ Director was updated and the lead still has its old instructions. Click the mess
 Let the lead finish its turn. If it does not, press Esc in its terminal to stop the turn.
 
 **The lead started a new conversation after a restart.**
-Director could not take up the last one, for example because the agent or the account changed. The lead reads [its notes](settings.md#what-the-lead-remembers) and goes on from there.
+Antigravity always does. For another agent, Director could not take up the last one, for example because the agent or the account changed. The lead reads [its notes](settings.md#what-the-lead-remembers) and goes on from there.
 
 **The model, effort or permissions you chose are ignored.**
 Look for a warning in **Settings → Tech lead** or **Dev team**. If you start the agent through a script of your own, that script must pass on what it receives, for example
@@ -110,7 +121,7 @@ This banner comes from Herdr when a page took too long to draw, for example with
 Claude Code reports its usage after its first answer. If the message stays, the lead was started outside Director: choose **Restart lead** in the project menu.
 
 **After a restart of your computer.**
-Open the Director tab again. The lead starts by itself and takes up its last conversation when it can. Outside Git, click **Start anyway**.
+Open the Director tab again. The lead starts by itself and takes up its last conversation when it can. Antigravity begins a new one. Outside Git, click **Start anyway**.
 
 ## GitHub, updates and other tools
 
