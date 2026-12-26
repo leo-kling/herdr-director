@@ -2,6 +2,26 @@
 
 Every push to main bumps the patch version; entries come from commit subjects.
 
+## [0.1.85] - 2026-12-27
+
+What your team writes on GitHub and GitLab says that it was automated. A click on a dev in Herdr's sidebar shows its live screen.
+
+### What your team signs
+
+- Commits, merges, pull requests, issues, comments, reviews and releases of the lead and the devs end with a small line that names Director. Whoever reads them knows that no person wrote them (48edd6d, db1f9ce)
+- Your own terminals, your Git settings and your project's Git hooks do not change, and commits of other people keep their message (48edd6d)
+- After the update, use **Restart lead** once: a lead that was already open does not sign yet (db1f9ce)
+
+### See what a dev does
+
+- Click a dev under Director in Herdr's sidebar: its terminal shows its live screen, and nothing you type there reaches it (77bcdb6)
+
+### A small model as lead
+
+- An agent you added merges only after your click in **Decisions**. A yes in the conversation is not enough (d914269, 79e2ba3)
+- When it wakes, Director gives it the next command, and a wrong test command can be replaced (62ca74f, d4602cf, f9b9b65)
+- A small local model still does not finish the work alone: we tried one in five whole runs, and the guide says what went wrong (3341823)
+
 ## [0.1.84] - 2026-12-26
 
 Pin an exchange with the lead, and go back to it with one click.
