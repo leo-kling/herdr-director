@@ -2212,26 +2212,48 @@ A delayed split can complete after a reload without a second request.
 No layout rebuild or terminal input is needed.
 
 The Dev team pane runs `activity.py` on the local `hc events --json` stream. It replaces its in-memory
-inventory on each snapshot. It never prints OSC 7501 status on its own pane, so Herdr never lists the
-watcher as a second top-level session. It recognizes the lead in its tab by its Bash marker or marker
-label and follows its absolute project label. When no lead exists for the tab (devs outliving their
-lead have no parent row), it keeps no helper terminals. Otherwise it keeps headless child terminals
-of the lead (`hc run --bg --rm --no-notify --parent <lead>`) labelled `director.role=activity`,
-`director.tab=<tab>`, `director.watcher=<id>` and `director.for=<target>`. Real dev terminals stay
-unparented so closing or restarting the lead never follows that tree. Each helper prints one short
-line naming what it stands for, then reports `OSC 7501 state=working:app=director` or `state=idle`
-(never `blocked`, `done` or `error`). The watcher switches it in place by creating or removing a flag
-file in its private temporary folder. A helper exits within two seconds if the watcher process dies.
+inventory on each snapshot. It never prints OSC 7501 status on its own pane, so Herdr never lists the watcher
+as a second top-level session. It recognizes the lead in its tab by its Bash marker or marker label and
+follows its absolute project label. When no lead exists for the tab (devs outliving their lead have no parent
+row), it keeps no helper terminals. Otherwise it keeps headless child terminals of the lead (`hc run --bg --rm
+--no-notify --parent <lead>`) labelled `director.role=activity`, `director.tab=<tab>`, `director.watcher=<id>`
+and `director.for=<target>`. Real dev terminals stay unparented so closing or restarting the lead never
+follows that tree. A click on a helper in Herdr's sidebar opens its terminal. Each helper prints one short
+line naming what it stands for, then reports `OSC 7501 state=working:app=director` or `state=idle` (never
+`blocked`, `done` or `error`). The watcher switches it in place by creating or removing a flag file in its
+private temporary folder. A helper exits within two seconds if the watcher process dies.
 
 - For each live local `director.role=dev` with the exact current `director.project`, whether the lead
   is working or not, one helper named from its number and slug (for example `dev1-<slug>`, unique
   within 1–32 chars of `a-z 0-9 - _`) stays until that dev exits or leaves the project. It reports
   `working` while the dev does, else `idle`, and says the dev's terminal is in Director's Dev team
-  column.
+  column. While somebody looks at it, it shows the dev's screen instead (below).
 - Only when the lead is not `working` and no project dev is `working`, if a background record of the
   lead reports `working` or a direct non-dev, non-helper child of the lead reports `working` or runs a
   plain command without an agent report, one generic helper (`background-<lead>`, made unique) reports
   `working` for that background work.
+
+**A dev's helper shows the dev's screen, read only, while a pane shows the helper.** A terminal that nobody
+looks at has one fixed size (200 columns by 120 rows, unless `hc` is set otherwise). It takes the size of the
+pane that shows it, and gets the first one back when the last viewer leaves. So the helper starts
+`dev_screen.py` when its size changes, and that ends when the first size is back, or the watcher is gone.
+Until then nothing reads the dev: unseen helpers cost what they did without this. A helper kept as a tab holds
+its size, so it goes on in a hidden tab.
+
+- `dev_screen.py HC DEV FOOTER WATCHER_PID FLAG "ROWS COLUMNS"` runs `hc attach --observe --history 1000 DEV`,
+  which never types and never resizes. It does not use `hc read --lines`: that one scrolls an idle full-screen
+  program with mouse input.
+- It keeps only the text and colors of the first picture that `attach` draws. Later bytes only say that the
+  picture is old: it then attaches again, twice a second at most, and not at all for a quiet dev. The dev's OSC
+  7501 status, title, bell, notifications, links and modes never reach the helper, which keeps reporting its own
+  state from the flag file.
+- The history goes to the helper's own scrollback. Lines wider than the pane are folded, except rules and
+  borders, which are cut. For a full-screen program there is no history, and three or more empty lines show as
+  two. A change above the pane repaints everything, at most every 10 seconds, because a repaint takes a reader
+  back to the end.
+- The last line says that this is watch only and where to answer. Keys are read and dropped, Ctrl-C included.
+- With an `hc` without these options, a dev that ended, or a first picture in another form, no error shows: the
+  helper keeps its line, or the last picture. The form it reads is the one of `hc` 0.1.23.
 
 Herdr lists helpers in creation order, so when a new one belongs before existing ones (a reused dev
 number), the watcher recreates those after it to keep dev number order. Helpers are children of the

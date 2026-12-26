@@ -71,6 +71,7 @@ class HelperSpec:
     lead: str
     base_name: str
     message: str
+    label: str = ""  # a dev whose screen the helper shows
     # Changes in place through a flag file: never a reason to recreate or retry a helper.
     working: bool = field(default=True, compare=False)
 
@@ -170,6 +171,7 @@ def desired_helpers(live, tab, root):
             lead=lead_addr,
             base_name=base_name,
             message=f"{label} — open it in Director's Dev team column.",
+            label=label,
             working=dev.working,
         )
     # Herdr already shows a working lead. Plain hc commands have no agent report and run until exit.
@@ -212,10 +214,50 @@ def _run_hc(args):
         return None
 
 
+# What a helper runs. Its line, the watcher's PID and the flag file, then for a dev the start of the command that shows
+# its screen: nothing is shell-interpolated.
+# Wait with the builtin read on the helper's own terminal: sleep would start a process every second. Closed or incoming
+# input ends read at once, so sleep whenever the clock has not moved. The first sleep is short: a click sends the focus
+# just before the new size.
+# A headless terminal has another size only while a pane shows it. So nothing watches the dev until somebody looks.
+HELPER_SCRIPT = r"""
+line=$1 pid=$2 flag=$3; shift 3
+printf "%s\n" "$line"
+old= looked= unseen= early=
+if [ $# -gt 0 ]; then
+  trap "looked=1" WINCH
+  stty -echo -icanon -isig -ixon 2>/dev/null
+  unseen=$(stty size 2>/dev/null) && printf "\033[?1004h"
+fi
+while kill -0 "$pid" 2>/dev/null; do
+  new=idle; [ -e "$flag" ] && new=working
+  [ "$new" = "$old" ] || printf "\033]7501;state=%s:app=director\007" "$new"
+  old=$new
+  if [ -n "$looked" ]; then
+    looked=
+    if [ -n "$unseen" ] && [ "$(stty size 2>/dev/null)" != "$unseen" ]; then
+      "$@" "$pid" "$flag" "$unseen" 2>/dev/null
+      printf "\033[0m\033[?7h\033[?25h\033[H\033[2J\033[3J%s\n" "$line"
+      old=
+    fi
+    continue
+  fi
+  at=$SECONDS
+  read -r -s -n 3 -t 1 _ 2>/dev/null
+  if [ "$SECONDS" != "$at" ]; then early=
+  elif [ -z "$early" ]; then early=1; sleep 0.1
+  else early=; sleep 1
+  fi
+done
+"""
+
+
 def _helper_args(spec, name, tab, watcher_id, pid, flag):
-    # Screen line $1, watcher PID $2, flag file $3: nothing is shell-interpolated.
-    # Wait with the builtin read on the helper's own terminal: sleep would start a process every second.
-    # Closed or incoming input ends read at once, so sleep whenever the clock has not moved.
+    screen = []
+    hc = shutil.which("hc")
+    if spec.label and hc:
+        screen = [sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "dev_screen.py"),
+                  hc, spec.key, f"Watch only. To answer, write to the lead, or open {spec.label} in Director's Dev team."]
     return [
         "run", "--bg", "--rm", "--no-notify", "--json",
         "--parent", spec.lead,
@@ -225,11 +267,8 @@ def _helper_args(spec, name, tab, watcher_id, pid, flag):
         "--label", f"director.watcher={watcher_id}",
         "--label", f"director.for={spec.key}",
         "--", "bash", "-c",
-        'printf "%s\\n" "$1"; old=; while kill -0 "$2" 2>/dev/null; do '
-        'new=idle; [ -e "$3" ] && new=working; '
-        '[ "$new" = "$old" ] || printf "\\033]7501;state=%s:app=director\\007" "$new"; '
-        'old=$new; at=$SECONDS; read -r -t 1 _ 2>/dev/null; [ "$SECONDS" != "$at" ] || sleep 1; done',
-        "director-activity", spec.message, str(pid), flag,
+        HELPER_SCRIPT,
+        "director-activity", spec.message, str(pid), flag, *screen,
     ]
 
 

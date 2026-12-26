@@ -55,6 +55,10 @@ To tell a dev something, prefer [a note](tickets.md#leave-a-note-to-a-dev) to ty
 
 Herdr's own sidebar also has one line for each dev. It says **Working** or **Idle**, never that something is wrong. The Dev team does.
 
+Click that line to watch the dev without leaving your tab: its screen, as it changes, with its last 1,000 lines above. You can only watch.
+What you type there reaches nobody, and closing it stops nothing. To answer, write to the lead, or open the dev in the Dev team.
+If you only see the dev's name, your Herdr cannot show its screen: open the dev in the Dev team.
+
 ## The Inspector
 
 The Inspector, on the right, has three tabs.
