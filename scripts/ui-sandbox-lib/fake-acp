@@ -12,6 +12,8 @@ package = package[:1] + package[1:].split("@")[0]  # keeps the @ of a scope
 if package.endswith("-broken") or any(arg.endswith(("@3.1.0", "==3.1.0")) for arg in sys.argv):
     sys.exit("Error: this version needs a newer runtime.")
 models = [("swift", "Swift", "Fast, for small changes"), ("deep", "Deep", "Slower, for hard problems"), ("local/llama", "Llama (on this machine)", "")]
+if "opencode" in package:  # like the real one: without a choice, a model on its own servers
+    models.insert(0, ("opencode/big-pickle", "OpenCode Zen/Big Pickle", ""))
 if package.endswith("-many"):
     models += [(f"lab-{i % 12}/model-{i}", f"Lab {i % 12} · Model {i}", "") for i in range(300)]
 
@@ -21,7 +23,7 @@ def choice(name, category, current, options):
             "options": [{"value": value, "name": label, "description": about} for value, label, about in options]}
 
 
-options = [choice("Model", "model", "swift", models),
+options = [choice("Model", "model", models[0][0], models),
            choice("Effort", "thought_level", "medium", [(level, level.title(), "") for level in ("low", "medium", "high")])]
 sign_in = [{"id": "browser", "name": "Sign in with your browser"}] if package.endswith("-signin") else []
 

@@ -12,7 +12,7 @@ Usage: scripts/ui-sandbox start [--no-devs] [--empty] [--wide|--demo] [--up-to-d
        scripts/ui-sandbox page overview|decisions|board|chat|team|workflows   turn the page in the Director tab
        scripts/ui-sandbox layout                   Reset the layout, in the Director tab
        scripts/ui-sandbox open gallery | open settings [--section NAME] [--accent HEX] [--agent KEY] [--models lead|dev] [--changelog]
-       scripts/ui-sandbox open settings --agents list|ID|custom [--search TEXT] [--install SCENARIO] [--add [--then stop|use]]   the Add agent page
+       scripts/ui-sandbox open settings --agents list|ID|custom [--search TEXT] [--install SCENARIO] [--add [--then stop|model|use]]   the Add agent page
        scripts/ui-sandbox open settings --connections [list|add|PROVIDER|NAME] [--bottom]   the Connections page
        scripts/ui-sandbox open form T-n|new | open tickets|board [--board|--list] [--done] [--set JSON]
        scripts/ui-sandbox open team [--teammate ID|new|lead [--picture FILE] [--popover ID] [--bottom] | --menu ID | --import]

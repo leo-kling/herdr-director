@@ -83,7 +83,7 @@ Many agents speak the Agent Client Protocol (ACP), a common language between age
    - OpenClaw works through its Gateway, a program that must already run. **Open its page** says how to set it up.
 4. Press **Install and add**, or **Add** when nothing must be installed. **This runs code from that publisher, with your rights, now and at each update.** You can leave the page while it installs. **Cancel** stops it, and nothing is added.
 5. Director starts the agent once, without a task, to see what it offers. If it says **Sign-in needed**, press **Sign in**. It uses your own account or API key.
-6. If it offers several models, choose one. Then press **Use in this project**.
+6. If it offers several models, choose one. Then press **Use in this project**. On the agent's own page, **Allowed** waits for that choice too.
 
 **Some models run on their provider's servers, and the text of your project goes there.** This is true of OpenCode's own models, whose names start with `opencode/`, even without an account: the page says so. For other models, Director does not know where they run. Ask their provider.
 

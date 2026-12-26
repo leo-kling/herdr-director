@@ -528,6 +528,9 @@ test("what an agent needs first is said before Add, and again when it does not s
   h.added = [row("openclaw", { state: "failed", problem: "It needs its gateway running." })];
   await h.part.read();
   assert.ok(texts(h.part.status(h.t, "acp:openclaw", "OpenClaw", {})).includes(OPENCLAW.requires), "also in its settings");
+  h.part.error = { key: "acp:openclaw", text: "it needs its gateway running." };
+  assert.equal(texts(h.part.status(h.t, "acp:openclaw", "OpenClaw", {})).filter(text => /gateway running/.test(text)).length, 1, "said once");
+  h.part.error = null;
   h.added = [row("openclaw")];
   await h.part.read();
   assert.ok(!texts(h.part.status(h.t, "acp:openclaw", "OpenClaw", {})).includes(OPENCLAW.requires), "not once it works");

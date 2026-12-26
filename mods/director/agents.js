@@ -569,11 +569,12 @@ export class AgentsPart {
     }[state] || [];
     // The agent's own settings have the Allowed switch below: the button is for the page that adds it.
     const off = allowed && !allowed.includes(key), unused = !title && off && ["confirm", "local"].includes(this.view);
-    const error = this.error?.key === key && this.strip(t, t.danger, "", this.error.text);
+    const told = this.error?.key === key && this.error.text.replace(/\.$/, "").toLowerCase(); // the box above may already say it
+    const error = told && !(title && words.toLowerCase().includes(told)) && this.strip(t, t.danger, "", this.error.text);
     const box = title ? this.strip(t, color, title, words, actions)
       : unused ? this.useBox(t, key, name, options, act)
       : line().w_full().child(div().size(6).flex_none().rounded_full().bg(t.working))
-        .child(this.note(t, `Ready${options.checked_at ? ` · checked ${ago(options.checked_at)}` : ""}${off ? ". Turn on Allowed to use it in this project." : allowed ? " · used in this project" : ""}`, t.secondary, "control").flex_1()).child(check("Check again", "ghost").mr(-8));
+        .child(this.note(t, `Ready${options.checked_at ? ` · checked ${ago(options.checked_at)}` : ""}${off ? `. ${asksModel(options, this.owner.draft.dev.agents?.[key]?.model) ? "Choose its model, then turn" : "Turn"} on Allowed to use it in this project.` : allowed ? " · used in this project" : ""}`, t.secondary, "control").flex_1()).child(check("Check again", "ghost").mr(-8));
     return v_flex().w_full().gap(8).child(box).children(first).when(error, el => el.child(error));
   }
   // The last step of an added agent: its model when it offers several, then this project.

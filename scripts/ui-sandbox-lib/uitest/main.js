@@ -254,7 +254,13 @@ export default class UiTest extends Director {
         part.add(cx, "acp:" + u.agents, ["add", u.agents], part.needs);
       }
       if (!u.local && u.then === "stop" && part.busy?.now) part.stop(cx);
-      if (u.then === "use" && this.addSet && !part.busy && !this.useSet) { this.useSet = true; part.useHere(cx, "acp:" + u.agents); }
+      const first = part.added("acp:" + u.agents)?.options?.models?.[0]?.id;
+      if (["use", "model"].includes(u.then) && this.addSet && !part.busy && !this.useSet) {
+        this.useSet = true;
+        if (first) part.model = { key: "acp:" + u.agents, id: first };
+        if (u.then === "use") part.useHere(cx, "acp:" + u.agents, first);
+        cx.notify();
+      }
     }
     if (this.part === "main") {
       this.syncPage(cx);

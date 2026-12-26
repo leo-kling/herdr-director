@@ -59,7 +59,10 @@ def save(now):
     STATE.write_text(json.dumps(now))
     real = HOME / "data/director/local/local.json"  # where director-agents looks whether a model is set up
     real.parent.mkdir(parents=True, exist_ok=True)
-    real.write_text(json.dumps({"mode": now.get("mode")}))
+    if now.get("mode"):
+        real.write_text(json.dumps({"mode": now["mode"]}))
+    else:
+        real.unlink(missing_ok=True)
     return now
 
 

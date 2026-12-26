@@ -838,7 +838,7 @@ test("Settings gives an ACP agent its own model, effort and permissions", async 
   assert.ok(!labels.some(label => label.includes("acp:")) && !labels.includes("Account"));
   await h.drain();
   s.render();
-  assert.ok(h.labels.some(label => /Turn on Allowed to use it/.test(label)), "adding it does not allow it yet");
+  assert.ok(h.labels.some(label => /Choose its model, then turn on Allowed to use it/.test(label)), "adding it does not allow it yet");
   assert.ok(h.labels.includes("Choose its model below first."), "no model is used without a choice");
   s.set("s-dev-allowed", true);
   assert.ok(!popup.draft.dev.engines.includes("acp:opencode"));
