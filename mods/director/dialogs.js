@@ -404,7 +404,7 @@ async function quitLead(view, req, engine, cx) {
   };
   const term = await get();
   if (!view.exitCurrent(req) || engineIn(view.leadOf(view.inTab())) !== engine
-      || engineIn({ app: term.status?.app }) !== engine) throw new Error();
+      || engineIn({ app: term.status?.app, terminal: term.address }) !== engine) throw new Error();
   // Same single interrupt as restart. Never send text or retry against a replacement process.
   const result = await hc(["keys", target.terminal, "ctrl+c", "ctrl+c"]);
   if (result.code !== 0) throw new Error();

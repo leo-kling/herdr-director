@@ -204,3 +204,14 @@ test("an event wakes an added agent and Antigravity", async t => {
   assert.equal(await wake("antigravity"), true);
   assert.deepEqual(pane.typed, ["Director: event", "Director: event"]);
 });
+
+test("Exit quits an added agent's lead, and never another agent that took its place", async t => {
+  const f = await acpLead(t), { v, term, cx } = f, req = { target: v.owned.lead, folder: f.folder };
+  v.exitCurrent = () => true;
+  term.status = { state: "idle", app: "antigravity" };
+  await assert.rejects(f.quitLead(v, req, "acp:opencode", cx));
+  assert.deepEqual(f.sent, []);
+  term.status = { state: "idle", app: "director-acp" };
+  await f.quitLead(v, req, "acp:opencode", cx);
+  assert.deepEqual(f.sent, [["keys", "t", "ctrl+c", "ctrl+c"]]);
+});

@@ -8,7 +8,7 @@ import { moduleSource } from "../director-host.js";
 import { boardPages, size } from "../../mods/director/director.js";
 
 export const devTool = fileURLToPath(new URL("../../mods/director/bin/director-dev", import.meta.url));
-const source = moduleSource("main") + "\nreturn { Director, live };";
+const source = moduleSource("main") + "\nreturn { Director, live, quitLead };";
 
 // macOS has no /bin/true; merged-/usr Linux has both.
 const TRUE = ["/usr/bin/true", "/bin/true"].find(existsSync);
@@ -126,7 +126,7 @@ print(json.dumps({"args":sys.argv[1:], "t":{"engine":"codex","session_id":"test-
     },
     shared: (key) => pub[key], setShared: (key, val) => { pub[key] = val; }, Date: { now: () => now },
     panes: () => [pane], terminals: () => [term], localStorage: { setItem() {} }, run() {} };
-  const { Director, live } = Function(...Object.keys(stubs), source)(...Object.values(stubs));
+  const { Director, live, quitLead } = Function(...Object.keys(stubs), source)(...Object.values(stubs));
   const view = (part = "main") => {
     const data = { bar: { tab: "tab" } };
     if (part === "main") live.set("s", data);
@@ -144,7 +144,7 @@ print(json.dumps({"args":sys.argv[1:], "t":{"engine":"codex","session_id":"test-
   };
   const save = (roles) => writeFileSync(state, JSON.stringify({ projects: { [root]: roles } }));
   const records = () => read(log)?.trim().split("\n").map((line) => JSON.parse(line)) || [];
-  return { root, folder, mod, app, data, config, state, account, env, pane, term, pub, sent, commands, view, cx, ok, save, records, restart, probe };
+  return { root, folder, mod, app, data, config, state, account, env, pane, term, pub, sent, commands, view, cx, ok, save, records, restart, probe, quitLead };
 }
 
 // Antigravity and an added agent, "opencode", as stand-ins that record how they were started.
