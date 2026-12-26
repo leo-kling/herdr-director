@@ -24,7 +24,7 @@ TOOLS = ("accounts", "acp", "agents", "chat", "connect", "dev", "github", "issue
 
 def test_standalone_source_commands_and_skills():
     scripts = {p for p in BIN.iterdir() if p.is_file() or p.is_symlink()}
-    assert scripts == {BIN / ("director-" + name) for name in TOOLS}
+    assert scripts == {BIN / "herdr-director", *(BIN / ("director-" + name) for name in TOOLS)}
     for path in scripts:
         assert not path.is_symlink() and os.access(path, os.X_OK)
         assert path.read_bytes().startswith(b"#!/usr/bin/env python3\n")
@@ -34,11 +34,11 @@ def test_standalone_source_commands_and_skills():
         root / "skill/director/SKILL.md", root / "skill/director-issues/SKILL.md"}
 
 
-@pytest.mark.parametrize("tool", TOOLS)
+@pytest.mark.parametrize("tool", [*("director-" + name for name in TOOLS), "herdr-director"])
 def test_help_and_exit_codes(tmp_path, tool):
     # director-github groups all invalid input under exit 1, including parser errors.
-    for flag, code in [("--help", 0), ("--invalid", 1 if tool == "github" else 2)]:
-        results = [run(tmp_path, "director-" + tool, flag, python=py) for py in (True, False)]
+    for flag, code in [("--help", 0), ("--invalid", 1 if tool == "director-github" else 2)]:
+        results = [run(tmp_path, tool, flag, python=py) for py in (True, False)]
         assert [r.returncode for r in results] == [code, code]
         for field in ("stdout", "stderr"):
             a, b = [getattr(r, field) for r in results]
