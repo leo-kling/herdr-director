@@ -606,6 +606,7 @@ for the user.
   - OpenCode asks nothing by default, so it gets the same list as rules (`policies` in `OPENCODE_CONFIG_CONTENT`, beside the user's own), from version 2. It then refuses the
     command itself and goes on.
   - **This is a guard against a mistake, not a wall.** An agent that does not ask and is not OpenCode is not stopped, and neither is a script that runs Git.
+  - A message that starts with `Director: event` gets one more sentence before the agent reads it: run `director-ticket list`, then each command under `Next`.
 - **The same action five times.** After five identical actions in a row, the turn of such a lead is stopped, the state is `error`, and one line says what it repeated and that
   the user can write to it to go on. The other limit of the [local dev](#in-director-dev), few different actions, is not for a lead.
 - **Sign-in.** When the agent asks for it, list its methods and stay `blocked`. Run the chosen one in this terminal. Never store or print a secret.

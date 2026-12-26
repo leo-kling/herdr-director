@@ -26,10 +26,10 @@ def w(tmp_path, monkeypatch, capsys, caplog):
 def asked(w, slug="cart"):
     """The work is shown, and the question is on the Board. The hash."""
     code, said = w.land(slug)
-    assert code == 0 and "Nothing is merged yet" in said and "it asks the user, it does not merge yet" in said, said
+    assert code == 0 and "Nothing is merged yet" in said and "It asks the user on the Board, it does not merge yet" in said, said
     seen = re.search(r"--reviewed ([0-9a-f]{10})", said)[1]
     code, said = w.land(slug, "--reviewed", seen)
-    assert code == 0 and "ask nothing more, end your turn" in said and len([line for line in said.splitlines() if line and "read an older playbook" not in line]) == 1, said
+    assert code == 0 and "Ask nothing more, end your turn" in said and len([line for line in said.splitlines() if line and "read an older playbook" not in line]) == 1, said
     return seen
 
 
@@ -74,7 +74,7 @@ def test_no_command_of_the_lead_gives_the_yes(w):
     data["tickets"][0]["decisions"][0].update(status="answered", answer="Yes, merge it", answered_at="2026-01-01T00:00:00Z", revision=2)
     path.write_text(json.dumps(data))
     assert "Nothing is merged yet" in w.land()[1]
-    assert "ask nothing more" in w.land("cart", "--reviewed", seen)[1] and untouched(w, before)
+    assert "Ask nothing more" in w.land("cart", "--reviewed", seen)[1] and untouched(w, before)
 
 
 def test_a_yes_is_for_one_code_only(w):
@@ -109,7 +109,7 @@ def test_a_no_asks_for_new_work_or_another_question(w):
     assert w.board("answer", NO, "--text=Round it up").returncode == 0
     code, said = w.land()
     assert code == 2 and "Not yet · Round it up" in said and "director-dev give cart --goal-file FILE" in said and untouched(w, before)
-    assert "ask nothing more" in w.land("cart", "--reviewed", seen)[1]
+    assert "Ask nothing more" in w.land("cart", "--reviewed", seen)[1]
     assert [d["status"] for d in w.questions()] == ["answered", "open"] and untouched(w, before)
 
 
@@ -128,7 +128,7 @@ def test_during_an_absence_the_question_waits(w):
     w.give("cart", "--ticket", "T-1", "--mandate", mandate)
     _, said = w.land("cart", "--mandate", mandate)
     seen = re.search(r"--reviewed ([0-9a-f]{10})", said)[1]
-    assert "ask nothing more" in w.land("cart", "--reviewed", seen, "--mandate", mandate)[1]
+    assert "Ask nothing more" in w.land("cart", "--reviewed", seen, "--mandate", mandate)[1]
     assert "waits for the user's yes" in w.land("cart", "--mandate", mandate)[1] and w.questions()[0]["status"] == "open"
 
 
@@ -290,4 +290,4 @@ def test_a_check_that_fails_does_not_open_the_merge(w, monkeypatch):
     _, said = w.land()
     monkeypatch.setattr(dd, "warn_this_lead", lambda: None)
     code, said = w.land("cart", "--reviewed", re.search(r"--reviewed ([0-9a-f]{10})", said)[1])
-    assert code == 0 and "ask nothing more" in said and untouched(w, before)
+    assert code == 0 and "Ask nothing more" in said and untouched(w, before)

@@ -814,6 +814,15 @@ def test_other_commands_and_other_agents_are_left_alone(tmp):
         assert "Refused" not in acp.vt.text()
 
 
+@pytest.mark.parametrize("engine, more", [("acp:fake", " Run director-ticket list now, then each command that it gives under Next, and do what the answer says."), ("acp:other", "")])
+def test_a_wake_up_names_the_next_command(tmp, engine, more):
+    with led(tmp, [{"say": "Yes."}], engine=engine) as acp:
+        ready(acp).turn("Director: event — re-check T-1 dev turn or report. No new authorization.")
+        acp.turn("Hello")
+        first, second = (row["in"]["params"]["prompt"][0]["text"] for row in heard(tmp))
+        assert first == "Director: event — re-check T-1 dev turn or report. No new authorization." + more and second == "Hello"
+
+
 @pytest.mark.parametrize("lead", [{"engine": "acp:fake", "ended_at": 2}, {"engine": "acp:other"}])
 def test_a_dev_merges_in_its_own_copy(tmp, lead):
     with led(tmp, [permission("git merge main")], lead=lead) as acp:

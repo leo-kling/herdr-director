@@ -70,6 +70,7 @@ LOCAL = "local-model"  # the agent that uses the model on this computer. Small m
 GO_IN = re.compile(r"""^cd (?:"[^"]*"|'[^']*'|\S+) *(?:&&|;) *""")  # small models start most commands with it
 TURN_S = 1800
 SAME_TIMES = 5  # the same action, with the same input, in a row: also for a lead on a short playbook
+NEXT = " Run director-ticket list now, then each command that it gives under Next, and do what the answer says."  # the end of a wake-up, for such a lead
 POINTED = 3  # how often in a row Director tells such a lead which command to use, without a word from anybody else
 FEW, FEW_OF = 3, 12  # no more than 3 different ones among the last 12
 
@@ -1969,6 +1970,8 @@ class Terminal(Runner):
         if not wrapped:
             self.history = [*self.history[-99:], text]
         self.past = len(self.history)
+        if self.lead and text.startswith("Director: event"):
+            text += NEXT  # a small model woken without a command looked at the work by hand, and never landed it
         self.queue.append((sender, text))
         self.fault, self.pointed = False, 0
         if self.dead:

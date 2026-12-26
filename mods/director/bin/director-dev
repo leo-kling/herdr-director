@@ -5166,7 +5166,8 @@ def show_review(root: Path, name: str, found: SimpleNamespace, record: dict, che
     if len(lines) > DIFF_LINES or any(len(line) > 400 for line in lines[:DIFF_LINES]):
         print(f"\nThis is not all of it ({len(lines)} lines). Read the rest: git -C {shlex.quote(str(root))} diff {found.start[:12]} {found.tip[:12]}")
     print("\nGreen tests do not prove that it is right. Compare the code with what the user asked, with their own examples."
-          f"\nRight: director-dev land {name} --reviewed {seen}{'   (it asks the user, it does not merge yet)' if asks else ''}\nWrong: {correct_it(name)}")
+          + (f"\nIf it is right, run this now. It asks the user on the Board, it does not merge yet:\n  director-dev land {name} --reviewed {seen}\nIf it is wrong: "
+             if asks else f"\nRight: director-dev land {name} --reviewed {seen}\nWrong: ") + correct_it(name))
 
 
 # A lead on a short playbook merges only after a click of the user on the Board, for that very code.
@@ -5230,7 +5231,8 @@ def user_agrees(root: Path, name: str, found: SimpleNamespace, record: dict, sav
     elif wants:
         record["asked"] = {"id": ask_to_merge(root, name, found, record, checks, seen), "hash": seen}
         save()
-        print(f"The user has the question on the Board ({record['asked']['id']}): ask nothing more, end your turn. Director wakes you when they answer.")
+        print(f"Nothing is merged yet: the user has the question on the Board ({record['asked']['id']}). Ask nothing more, end your turn. "
+              "Director wakes you when they answer.")
     elif state == "no":
         words = " · ".join(filter(None, (question.get("answer"), question.get("answer_text"))))
         raise NotReady(f"The user did not say yes to this code of {name}. They answered: {printable_text(words)}\nNothing was merged. If they asked for a change: "
