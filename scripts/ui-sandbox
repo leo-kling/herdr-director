@@ -42,6 +42,8 @@ start   installs Director with ./install.sh --link --no-bin into a private HERDR
         or added agent.
         --wide / --demo start at that size. A newer Director release is published to the sandbox's update
         source, so the bar shows "Update to v…"; --up-to-date publishes none (the bar shows Check for updates).
+        On a Mac the window opens behind the others and does not take the focus, also with restart, size and view.
+        The Director tab sets itself up once a part of the window shows. The views of `open` do not wait for that.
 view    what the Files column shows: Files, or Tickets as List or Board with these filters. Director reads its
         stored view at start only, so the sandbox window is quit and reopened. After that reopen the bar may
         show "Unverified panes" for a while: for Tickets shots, `open tickets` avoids the restart.
@@ -406,11 +408,26 @@ wait_for() { # seconds, command...
   return 1
 }
 
+find_app() { # the Herdr that open started: the only one with this sandbox's home
+  local pid
+  for pid in $(pgrep -x Herdr); do
+    ps eww -o command= -p "$pid" 2>/dev/null | grep -qF " HERDR_APP_HOME=$home " && { echo "$pid" > "$sb/app.pid"; return 0; }
+  done
+  return 1
+}
+
 launch_app() {
   echo "Opening Herdr on its own core ($session)…"
   local bin; bin="$(app_bin)"
-  (cd "$sb" && exec env "${sxenv[@]}" "$bin" < /dev/null >> "$sb/app.log" 2>&1) &
-  echo $! > "$sb/app.pid"
+  if [[ $bin == *.app/Contents/MacOS/* ]]; then
+    # Started directly, macOS brings the window in front of the person's work. open -g leaves it behind.
+    rm -f "$sb/app.pid"
+    sx open -g -n -a "${bin%/Contents/MacOS/*}" --stdout "$sb/app.log" --stderr "$sb/app.log" || die "Herdr did not open"
+    wait_for 40 find_app || die "the sandbox window did not start (see $sb/app.log)"
+  else
+    (cd "$sb" && exec env "${sxenv[@]}" "$bin" < /dev/null >> "$sb/app.log" 2>&1) &
+    echo $! > "$sb/app.pid"
+  fi
   wait_for 40 sx herdr-app status || die "the sandbox window did not answer (see $sb/app.log)"
   # The window must run on the sandbox core: its `herdr-core connect` child carries HC_SESSION and the sandbox
   # core's socket exists. Otherwise quit it before anything is created.
