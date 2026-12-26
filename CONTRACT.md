@@ -545,7 +545,7 @@ for the user.
 
 #### `director-acp`
 
-`director-acp run ID [--model M] [--effort E] [--mode yolo|safe]` is what the dev's terminal runs. `director-acp probe ID --json` does
+`director-acp run ID [--model M] [--effort E] [--mode yolo|safe] [--prompt-file PATH] [--resume SESSION]` is what the agent's terminal runs. `director-acp probe ID --json` does
 `initialize` and `session/new`, sends no prompt, prints the options and ends (used by `check`): 0 also when sign-in is needed, 1 on failure, or the exit code of `resolve`. Both get the command from
 `director-agents resolve`. After reporting a failed version the runner asks `resolve` again and starts the result only if it differs.
 
@@ -569,8 +569,16 @@ for the user.
   Settings opens it in a tab.
 - **Model and effort** are the agent's session options (`model`, `thought_level`), or its older `models` list. A saved value the agent no longer offers falls back to the
   agent's default with one clear line. It never fails the launch.
+- **Start file.** `--prompt-file` is read once, before the agent starts: UTF-8, not empty, 1 MB at most, else exit 2. Every conversation has it
+  once. When the agent offers `sessionCapabilities.systemPrompt`, it is sent as `systemPrompt` (`append`) with `session/new`, `session/load` and
+  `session/resume`. Otherwise, or when the agent refuses it there, it is the first message of each new conversation, before those that wait, and
+  never follows a load or a resume that worked. A sign-in asked in answer to that message sends it again afterwards.
+- **Resume.** `--resume SESSION` reopens that conversation with `session/resume`, else `session/load`, without showing it again. When the agent
+  cannot, one line says so and a new conversation begins. `SESSION` is `session` in `live/<terminal id>.json`, which is deleted when
+  `director-acp` ends.
 - **Agent stops.** During a turn: say why, restart once, reload the session when the agent can, and report `error`. Waiting messages are held until
-  someone presses Enter. Between turns, a conversation that comes back returns to `idle`. Never send a prompt twice by itself.
+  someone presses Enter. Between turns, a conversation that comes back returns to `idle`. Never send a
+  message twice by itself. Only the start file is given again, to a new conversation.
 - **Screen.** Remove control characters and terminal sequences from everything the agent sends. Bound memory, queues and line length. A slow or silent
   agent never blocks input, interruption or exit.
 - **Exit.** End the agent's whole process group on every exit path, including a closed terminal and a kill.
