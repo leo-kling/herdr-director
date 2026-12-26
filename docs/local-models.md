@@ -49,13 +49,15 @@ It committed and wrote its report on the first four. It used up to 7.2 GB of mem
 **What this does not say.** Five tickets are few, and each one was done once. The project was tiny and each ticket said exactly what to do. Your code is larger, so expect more failures. Before these five, with other settings, it got the small function wrong and asked a question,
 then finished it after the answer. So read the code, not only the report.
 
+We also ended the model by force during two other tries. Both times the dev finished its ticket after a message. It sometimes asks about something that the ticket already says: answer in its tab, or let your lead answer.
+
 The agent cannot run `git push`: that is for your lead. It does not read your own `CLAUDE.md` or your skills. It reads the `AGENTS.md` of the project.
 
 ## Use it day to day
 
 Open **Local model** in **Settings → Agents**:
 
-- **Running** shows the memory it uses. After 5 minutes without work it gives most of it back, and it wakes by itself. **Stop now** gives back everything.
+- **Running** shows the memory it uses. After 5 minutes without work it gives most of it back, and it wakes by itself. It then reads the conversation again: in our try, the next answer took a little more than a minute. **Stop now** gives back everything.
 - **Change model** shows the others. The one you have keeps working until the new one is downloaded.
 - **Remove** deletes the model and the program that ran it, and says how much disk comes back. If a dev is using it, stop the dev first.
 
