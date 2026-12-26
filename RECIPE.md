@@ -35,7 +35,7 @@ The tab has four regions; every pane is a copy of the `director` mod except the 
    **More** (4, 3, then 2 stay out), then one menu holds them all, and last the project is only its mark. The menu names the current page
    when it holds it, and has a dot and a tooltip for a hidden page that waits. Herdr measures no text for a mod: `room()` reserves the widths.
    On the right, `barNotices` gives **one message at a time**, the most urgent first, and **+N** for the others: an error, a lead waiting
-   for its restart, a notice, a playbook not read, an agent that the lead proposes, an update. A click opens all of them in a popover, in full,
+   for its restart, a notice, a playbook not read, an agent that the lead proposes, an update, then the offer of the logo. A click opens all of them in a popover, in full,
    with their actions. An error stays until it is repaired, a notice can be dismissed. A proposal (`proposal.js`) has the lead's reason, **See it**,
    which opens the Add page of that agent in Settings, and **No thanks**.
    **Lead outdated** appears when the lead's playbook is older or unknown. **Lead hasn't read the playbook**
@@ -334,6 +334,9 @@ status bar with `Find  ⌘F`, `Line  ⌘G`, `Wrap`, the language name, and **Sav
   of **Reset the layout**. Use **Refresh** and confirm to pick up later edits to the original.
   **Turn off** switches back. If the original is gone, **Turn off to main** returns to Herdr’s default.
   Director keeps edited copies and stops automatic replacement.
+  The bar offers the logo once per computer (`offer.js`), as its last and calm notice, never without a click: **Add the logo** is
+  the confirmation, **No thanks** ends it. It waits until a lead has run for a minute, and for Overview without a build, a loading
+  screen or an away mandate. It shows only when `layout.py status` says that it can work. A failure says so and opens Settings.
 - **Side panel** toggles the right column (remembered per project). Closing its pane by hand also hides it.
   **Reset the layout** recreates missing panes and resets the sizes. A large change in window width or height resets
   the sizes automatically once the window settles. Dragging pane borders leaves your adjustments in place.

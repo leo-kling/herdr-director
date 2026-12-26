@@ -12,6 +12,7 @@ import { autonomyFields, wrapTip } from "./settings.js";
 import { dateTime } from "./terms.js";
 import { proposalNotice } from "./proposal.js";
 import { coverLayer, covers, measureTab, paneLook } from "./cover.js";
+import { iconNotice } from "./offer.js";
 
 function measureBar(view, { width }, cx) {
   view.measureWindow();
@@ -135,6 +136,8 @@ function barNotices(view, roles, lead) {
   else if (updateResult()) add("checked", updateResult().ok ? "Director is up to date" : "Check failed", { calm: updateResult().ok, failed: !updateResult().ok, detail: updateResult().tip });
   if (updates.busy) add("updating", "Updating Director…", { calm: true });
   if (issue) add("issue", issue, { failed: true });
+  const icon = iconNotice(view), offered = icon?.id === "icon-offer";
+  if (icon && !offered) found.push(icon);
   if (mine && updates.failed) add("update-failed", mine, { failed: true, dismiss: dropUpdate });
   // Asked before the layout was finished: see afterLayout.
   if (view.queued) add("queued", view.paged ? "The lead waits for Overview" : "The lead is next, once the layout is ready", { calm: true,
@@ -159,6 +162,7 @@ function barNotices(view, roles, lead) {
   if (proposal) found.push(proposal);
   if (updates.latest && !updates.busy) add("update", `Update to v${updates.latest}`, { short: "Update", icon: "push", calm: true, detail: releaseNotes() || "Downloads and installs the new version.",
     actions: [["update", "Update", cx => view.installUpdate(cx)]] });
+  if (offered) found.push(icon);
   return found;
 }
 const NOTICES = "director-notice";

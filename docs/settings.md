@@ -54,7 +54,11 @@ The lead is the agent you talk to. The devs are the agents it gives work to.
 
 ### Appearance
 
-The accent color, and the Director icon in the tabs. The icon changes Herdr's own layout, so it asks you to confirm. You can turn it off again there.
+The accent color, and **Director icon in tabs**: the Director logo on its tab, in place of the agent's icon. It is off at first. Herdr has no setting for the icon of a tab, so Director
+switches every space to a copy of your current layout. It asks you to confirm. **Turn off** brings your own layout back.
+
+The bar also offers it, once for this computer: **Put the Director logo on this tab?** Click **Add the logo** or **No thanks**. If you do neither, it stays in the bar. It never comes back
+after your answer, or after a change you make here. If your version of Herdr or your tabs cannot show the logo, nothing is offered.
 
 ### Keyboard
 

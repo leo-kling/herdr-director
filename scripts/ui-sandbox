@@ -11,7 +11,10 @@ Usage: scripts/ui-sandbox start [--no-devs] [--empty] [--wide|--demo] [--up-to-d
                                 [--hide-waiting]
        scripts/ui-sandbox page overview|decisions|board|chat|team|workflows   turn the page in the Director tab
        scripts/ui-sandbox layout                   Reset the layout, in the Director tab
+       scripts/ui-sandbox notice now|open|close|icon-add|icon-no|icon-settings   the notices of the bar and the offer of the
+                                                   icon. now: without waiting for the first minute of the lead
        scripts/ui-sandbox open gallery | open settings [--section NAME] [--accent HEX] [--agent KEY] [--models lead|dev] [--changelog]
+       scripts/ui-sandbox open settings --icon on|off   Appearance, then what a click on Director icon in tabs does
        scripts/ui-sandbox open settings --agents list|ID|custom [--search TEXT] [--install SCENARIO] [--add [--then stop|model|use]]   the Add agent page
        scripts/ui-sandbox open settings --connections [list|add|PROVIDER|NAME] [--bottom]   the Connections page
        scripts/ui-sandbox open form T-n|new | open tickets|board [--board|--list] [--done] [--set JSON]
@@ -490,6 +493,13 @@ reset_layout() {
   run_harness
 }
 
+click_notice() {
+  [[ -f $sb/space.id ]] || die "not started"
+  case "${1:-}" in now|open|close|icon-add|icon-no|icon-settings) ;; *) die "notice: now, open, close, icon-add, icon-no or icon-settings" ;; esac
+  printf '{"space": %s, "notice": "%s"}\n' "$(json_str "$(cat "$sb/space.id")")" "$1" > "$home/data/director-uitest/next.json"
+  run_harness
+}
+
 open_harness() { # settings [--agent KEY] [--changelog] | form T-n|new | tickets|board [--board|--list] [--done] [--set JSON]
   # [--width PX] [--height FRACTION]; --set passes a tickets view patch, e.g. '{"onlyNow": true}'.
   [[ -f $sb/space.id ]] || die "not started"
@@ -522,6 +532,7 @@ while rest:
     elif flag == "--models": spec["models"] = rest.pop(0)
     elif flag == "--changelog": spec["changelog"] = True
     elif flag == "--section": spec["section"] = rest.pop(0)
+    elif flag == "--icon": spec.update(section="appearance", icon={"on": "enable", "off": "disable"}[rest.pop(0)])
     elif flag == "--width": spec["width"] = int(rest.pop(0))
     elif flag == "--height": spec["height"] = float(rest.pop(0))
     elif flag == "--board": spec["board"] = True
@@ -700,6 +711,7 @@ case "$cmd" in
   view) set_view "$@" ;;
   page) open_page "$@" ;;
   layout) reset_layout ;;
+  notice) click_notice "$@" ;;
   open) open_harness "$@" ;;
   restart) quit_app; launch_app ;;
   hc) sx hc "$@" ;;

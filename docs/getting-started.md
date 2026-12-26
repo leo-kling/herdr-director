@@ -84,6 +84,8 @@ A space is Herdr's place for one project: it keeps a folder, its terminals and i
 Claude Code may ask if you trust the folder. Say yes only if you trust what is in the project.
 The lead then reads its instructions and greets you in one line.
 
+About a minute later, the bar may offer to **put the Director logo on this tab**. It is optional: [Appearance](settings.md#appearance) says what it changes in Herdr.
+
 **If you see something else:**
 
 | What you see | What to do |

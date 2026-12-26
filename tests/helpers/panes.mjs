@@ -216,7 +216,7 @@ export function host() {
   h.updatesStore = {};
   h.delivered = new Map(); // what the lead has already been told, kept the same way
   const { Director, FEED_ARGV, ...app } = vm.runInNewContext(source + "\n({ Director, FEED_ARGV, commands, globalKeys, SHORTCUTS, barNotices, barStep, leadRoles, viewHeader, pageFrame, headState, readLeads })",
-    { ...imports, ...tickets, ...workflows, ...git, ...notes, FilesPart, renderBrief, [Symbol.for("director.updates")]: h.updatesStore, [Symbol.for("director.delivered")]: h.delivered, [Symbol.for("director.bars")]: h.bars = new Map() });
+    { ...imports, ...tickets, ...workflows, ...git, ...notes, FilesPart, renderBrief, [Symbol.for("director.updates")]: h.updatesStore, [Symbol.for("director.delivered")]: h.delivered, [Symbol.for("director.iconOffer")]: h.iconOffer = {}, [Symbol.for("director.bars")]: h.bars = new Map() });
   h.feedArgv = FEED_ARGV;
   h.heads = app.headState; // what the headers tell the bar
   h.page = { viewHeader: app.viewHeader, pageFrame: app.pageFrame };

@@ -70,7 +70,7 @@
     "settings": {
       "title": "Settings",
       "summary": "Every setting and its default.",
-      "covers": ["mods/director/settings.js", "mods/director/commands.js", "mods/director/accent.js", "mods/director/layout.*", "mods/director/bin/director-dev", "mods/director/bin/director-issue", "mods/director/bin/director-watch"]
+      "covers": ["mods/director/settings.js", "mods/director/commands.js", "mods/director/accent.js", "mods/director/layout.*", "mods/director/offer.js", "mods/director/bin/director-dev", "mods/director/bin/director-issue", "mods/director/bin/director-watch"]
     },
     "integration": {
       "title": "Integration",

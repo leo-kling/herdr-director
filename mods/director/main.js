@@ -65,6 +65,7 @@ import { devBanner, initInbox, initNewTicket, leadAccountDir, pollDevCards, rend
 import { barSpace, pageFrame, renderShell, viewHeader } from "./shell.js";
 import { readProposal } from "./proposal.js";
 import { COVER_MAX, dropCover, endCover, holdKeyboard, launcherCover, loaderPane, startCover } from "./cover.js";
+import { followOffer } from "./offer.js";
 import { CHECK_SHOWN_MS, appKeys, askUpdate, leadRoles, releaseNotes, updateQuestion, updateResult } from "./commands.js";
 const FEED = "Director";                     // feed pane name: "Director" or "Director · <task>"
 const OLD_HEAD = { lead: ["🧑‍💼 Tech Lead Dev", "🧑‍🦱 Tech Lead Dev"], feed: ["🧑‍💻 Dev Team", "Dev Team"] };
@@ -810,6 +811,7 @@ export default class Director extends View {
       this.pollInboxes(cx);
       this.closeOldBoard();
       this.syncPage(cx);
+      followOffer(this, cx);
     });
     cx.timer.every(1500, (cx) => {
       if (!this.ready || this.building || !this.onScreen()) return;

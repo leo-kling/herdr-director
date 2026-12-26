@@ -1980,6 +1980,14 @@ definitions. Where the cloned renderer has the standard icon lookups, it draws t
 current accent on graphite. Older copies pick this up on confirmed Refresh. A missing owner
 falls back to the original engine picture for terminals and tabs.
 
+The bar offers the option once per computer (`offer.js`). `data/director/icon-offer.json` holds the answer,
+`{"answer": "yes" | "no" | "settings", "at": <ISO time>}`, and nothing is offered once the file exists. `settings` is a change made in
+Settings, or a copy found on this computer: `layout.json`, or a layout, its state or a mod named `director-<12 hex digits>`. Only
+without any of these does Director run `layout.py status`, once per start of Herdr. It offers the logo if the answer is `enabled: false`.
+An error there offers nothing, says nothing and keeps no answer. The offer lives on `globalThis`, so the bars of all spaces share it. **Add the
+logo** saves `yes`, then runs `enable` with whatever layout is active. If that fails or its view closes, `status` says what Herdr has, and undoes a
+switch that was cut short. `layout.js` stays free of this code: each copy holds that file, and a change to it marks every copy stale.
+
 ### Local ownership
 
 Director runs in local spaces only. The launcher and restored copies reject remote spaces before opening

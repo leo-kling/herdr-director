@@ -10,6 +10,7 @@ import { dialogBox } from "./dialogs.js";
 import { accentHex, accentHSV, accentKey, defaultAccent, parseAccent, presets } from "./accent.js";
 import { accentPicker } from "./picker.js";
 import { layoutAction } from "./layout.js";
+import { answerOffer } from "./offer.js";
 import { acpCatalog, asksModel, hostedModel } from "./agents.js";
 import { BASIC_MODES, CHANGELOG_LINKS, DECISION_PRESETS, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, accountDefaults, acpEngine, base, catalogKey, concrete, decisionEnabled, decisionLevel, defaultChoice, fullEngine, integrationOf, integrationTip, issuePrefs, issueTool, launcherWarning, leadEngine, leadRow, live, loadChangelog, modelNote, programs, projectTag, projectTags, tilde, updates, validDevLimit, validText } from "./common.js";
 
@@ -667,6 +668,11 @@ function accentRow(view, t) {
   return settingRow(t, { label: "Accent color", hint: "For every project, at once.", narrow: true, error: view.invalidAccent && `Use #RRGGBB. Kept ${view.accentColor}.`,
     control: line(12).flex_wrap().child(line(2).ml(-6).children(swatches)).child(line(6).child(picker).child(hex)) });
 }
+// A choice made here also answers the offer in the bar.
+export function changeLayout(view, cx, action) {
+  answerOffer("settings");
+  layoutAction(view, cx, action);
+}
 function layoutRow(view, t) {
   const layout = view.chrome || { busy: true }, source = `“${layout.source}”`, effect = "Shows the Director logo on its tab and pane headers instead of the agent icon.";
   const words = layout.missing ? `Your original layout ${source} was deleted. Turn off to switch to Herdr’s main layout.`
@@ -677,12 +683,12 @@ function layoutRow(view, t) {
       : `${effect} ${layout.stale ? "The copy is out of date. " : ""}Refresh to copy changes from ${source}. Turn off to restore the original.`);
   const label = layout.confirm ? "Confirm switch" : layout.enabled ? "Refresh" : "Turn on";
   const go = (_, cx) => {
-    if (layout.confirm) layoutAction(view, cx, layout.enabled ? "refresh" : "enable");
+    if (layout.confirm) changeLayout(view, cx, layout.enabled ? "refresh" : "enable");
     else { layout.confirm = true; layout.message = null; cx.notify(); }
   };
   const off = (_, cx) => {
     if (layout.confirm) { layout.confirm = false; cx.notify(); }
-    else layoutAction(view, cx, layout.missing ? "disable-main" : "disable");
+    else changeLayout(view, cx, layout.missing ? "disable-main" : "disable");
   };
   const actions = line(8).when(layout.enabled || layout.confirm, el => el.child(button(t, view, "s-layout-off", layout.confirm ? "Cancel" : layout.missing ? "Turn off to main" : "Turn off", off, layout.confirm ? "ghost" : "secondary")))
     .when(!layout.busy && !layout.missing && (layout.enabled ? layout.selected : !layout.message), el => el.child(button(t, view, "s-layout", label, go)));

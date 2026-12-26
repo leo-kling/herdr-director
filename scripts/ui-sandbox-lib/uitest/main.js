@@ -10,15 +10,33 @@ import { h_flex, v_flex } from "gpui-base";
 import { accentKey } from "./accent.js";
 import { directorTheme } from "./theme.js";
 import { radius, size, type } from "./director.js";
-import { avatar, badge, button, card, cell, checkbox, commandMenu, createInput, createList, data, emptyState, gaugeIcon, iconButton, initControls, input, keycap, keyRouter, labelChip, line, menu, modeIcon, openCommands, openMenu, openPopover, popover, priorityIcon, priorityName, progressBar, propertyRow, releaseControls, row, rowList, rowText, rowTitle, segmented, select, settingGroup, settingRow, showToast, smallButton, statusIcon, statusName, syncControls, text, textarea, titleLines, toastLayer, toggle, uiIcon } from "./components.js";
+import { avatar, badge, button, card, cell, checkbox, closePopover, commandMenu, createInput, createList, data, emptyState, gaugeIcon, iconButton, initControls, input, keycap, keyRouter, labelChip, line, menu, modeIcon, openCommands, openMenu, openPopover, popover, priorityIcon, priorityName, progressBar, propertyRow, releaseControls, row, rowList, rowText, rowTitle, segmented, select, settingGroup, settingRow, showToast, smallButton, statusIcon, statusName, syncControls, text, textarea, titleLines, toastLayer, toggle, uiIcon } from "./components.js";
 import { appKeys } from "./commands.js";
 import { DECISION_PRESETS, INTEGRATIONS, decisionLevel } from "./common.js";
+import { iconNotice } from "./offer.js";
+import { changeLayout } from "./settings.js";
 import Director from "./director-main.js";
 import { WorkflowsPart, cli, workflowCommand } from "./workflows.js";
 import { agentsCli } from "./agents.js";
 import { LOCAL, localCli } from "./local.js";
 
 const updates = globalThis[Symbol.for("director.updates")] ??= {};
+
+// What a click on the notices of the bar does: "open" shows them, "close" hides them, and any other word is an action of the offer of
+// the icon. "now" ends the first minute of the lead, before which nothing is offered. It runs in the bar's own timer, as a click would:
+// a command started from this overlay would be lost when it closes.
+function noticeOf(bar, what) {
+  bar.followPage = cx => {
+    delete bar.followPage;
+    if (what === "now") bar.leadSince = 1;
+    else if (what === "open") openPopover(bar, "director-notice", cx, { back: null });
+    else {
+      closePopover(bar, cx);
+      iconNotice(bar)?.actions?.find(([id]) => id === what)?.[2](cx);
+    }
+    cx.notify();
+  };
+}
 
 export default class UiTest extends Director {
   init(p, cx) {
@@ -32,6 +50,7 @@ export default class UiTest extends Director {
         const bar = globalThis[Symbol.for("director.bars")]?.get(next.space);
         if (next.layout) { bar.setFilesWanted(true); bar.showFiles(); } // the bar's own timer then does what Reset the layout does
         else if (next.page) bar?.goTo(next.page);
+        else if (next.notice) noticeOf(bar, next.notice);
         else if (next.view === "gallery") {
           openOverlay({ mod: "director-uitest", kind: "dialog", width: next.width || 0.96, height: next.height || 0.94, props: { ...base, part: "gallery" } });
         } else if (["board", "decisions", "team", "chat"].includes(next.view) || next.real) {
@@ -221,6 +240,10 @@ export default class UiTest extends Director {
         this.accentSet = true;
         this.accentInput.set_value(u.accent);
         this.applyAccent(u.accent, cx);
+      }
+      if (u.icon && this.ready && this.chrome && !this.chrome.busy && !this.iconSet) {
+        this.iconSet = true;
+        changeLayout(this, cx, u.icon);
       }
       if (u.models && this.ready && this.engines && !this.modelSet) {
         this.modelSet = true;
