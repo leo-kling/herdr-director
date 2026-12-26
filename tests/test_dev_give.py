@@ -1,6 +1,9 @@
-"""director-dev give: one command makes the ticket, the copy and the brief, and starts the dev. Called again, it makes nothing twice."""
+"""director-dev give: one command makes the ticket, the copy and the brief, and starts the dev. Called again, it makes nothing twice.
+
+And what worktree add, start and run say to a lead that should use it."""
 import json
 import re
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -223,3 +226,151 @@ def test_the_private_record_stays_out_of_the_project(w):
     found = list((w.data / "tasks").rglob("cart.json"))
     assert len(found) == 1 and json.loads(found[0].read_text())["ticket"] == "T-1" and found[0].stat().st_mode & 0o077 == 0
     assert w.git("status", "--porcelain") == "" and time.time() >= json.loads(found[0].read_text())["sent"]["at"]
+
+
+# ---- a lead on the short playbook makes no step by hand
+
+
+def led_by(w, engine):
+    """The lead of this project runs on this engine, with the playbooks that its Director has."""
+    lead = w.data.parents[1] / "mods/director/lead"
+    lead.mkdir(parents=True, exist_ok=True)
+    for name in ("LEAD.md", "SHORT.md"):
+        (lead / name).write_text(name)
+    (w.data / "leads.json").write_text(json.dumps({"t0": {"project": str(w.root), "engine": engine, "started_at": 1}}))
+
+
+def steps(w, name="cart", task="Add the discount"):
+    w.write("brief.md", f"# {task}\n\nGoal: {GOAL}\n", w.data)
+    return {"worktree": ("worktree", "add", name), "start": ("start", name, "--cwd", w.root, "--task", task),
+            "run": ("run", name, "--cwd", w.copy(name), "--file", w.data / "brief.md", "--timeout", "5")}
+
+
+def command_in(said):
+    return shlex.split(re.search(r"^Run: director-dev (give .*)$", said, re.M)[1])
+
+
+@pytest.mark.parametrize("step", ["worktree", "start", "run"])
+def test_a_lead_on_the_short_playbook_is_sent_to_give(w, step):
+    led_by(w, "acp:opencode")
+    code, said = w.dev(*steps(w)[step])
+    assert code == 2 and "First write .director/runs/cart/goal.md" in said
+    assert not w.copy().exists() and len(w.terminals) == 1 and not w.sent
+    title = "TITLE" if step == "worktree" else "Add the discount"
+    assert command_in(said) == ["give", "cart", "--goal-file", ".director/runs/cart/goal.md", "--title", title,
+                                "--scope", "FILE1", "FILE2", "--check", "TEST COMMAND"]
+    # The command works as printed, once the blanks are filled in.
+    w.run_folder().mkdir(parents=True)
+    w.write("goal.md", GOAL, w.run_folder())
+    code, said = w.dev(*steps(w)[step])
+    assert code == 2 and "First write" not in said
+    blanks = {"FILE1": "shop.py", "FILE2": "test_shop.py", "TEST COMMAND": TEST}
+    code, said = w.dev(*(blanks.get(word, word) for word in command_in(said)))
+    assert code == 0 and "T-1 is with Dev #1" in said and len(w.sent) == 1, said
+
+
+@pytest.mark.parametrize("engine", ["claude", "codex", "agy", "", None])
+def test_nothing_changes_for_the_other_leads(w, engine):
+    if engine is not None:
+        led_by(w, engine)
+    todo = steps(w)
+    assert w.dev(*todo["worktree"])[0] == 0 and w.copy().is_dir()
+    w.write("brief.md", "# Add the discount\n", w.run_folder())
+    assert w.dev("start", "cart", "--cwd", w.copy())[0] == 0
+    code, _ = w.dev("run", "other", "--cwd", w.root, "--file", w.data / "brief.md", "--timeout", "0.05")
+    assert code == 2 and len(w.sent) == 1  # sent, and still at work
+
+
+def test_a_lead_that_has_ended_or_has_no_short_playbook_is_refused_nothing(w):
+    led_by(w, "acp:opencode")
+    (w.data.parents[1] / "mods/director/lead/SHORT.md").unlink()  # it reads LEAD.md
+    assert w.dev("worktree", "add", "one")[0] == 0
+    led_by(w, "acp:opencode")
+    leads = json.loads((w.data / "leads.json").read_text())
+    leads["t0"]["ended_at"] = 2
+    (w.data / "leads.json").write_text(json.dumps(leads))
+    assert w.dev("worktree", "add", "two")[0] == 0
+
+
+def test_the_command_has_the_ticket_and_the_options(w):
+    led_by(w, "acp:opencode")
+    w.ticket("add", "Add the discount", "--assignee", "dev")
+    w.ticket("add", "Not for a dev", "--assignee", "user")
+    w.ticket("add", "Later", "--assignee", "dev", "--status", "backlog")
+    # A copy says no title: the tickets that wait for a name are listed.
+    code, said = w.dev("worktree", "add", "cart")
+    assert code == 2 and said.count("T-1 (Add the discount)") == 1 and "T-2" not in said and "T-3" not in said and "--ticket" not in command_in(said)
+    code, said = w.dev(*steps(w)["start"], "--engine", "codex", "--mandate", "M-1", "--as", "mia")
+    assert command_in(said)[-8:] == ["--ticket", "T-1", "--engine", "codex", "--as", "mia", "--mandate", "M-1"] and "already" not in said
+    w.ticket("set", "T-1", "--dev", "basket")
+    code, said = w.dev("worktree", "add", "basket")
+    words = command_in(said)
+    assert words[words.index("--title") + 1] == "Add the discount" and words[-2:] == ["--ticket", "T-1"]
+
+
+def test_a_task_already_given_is_corrected_not_started(w):
+    led_by(w, "acp:opencode")
+    w.turns["cart"] = [w.work(), w.work(code="def discount(cents, percent):\n    return 0\n")]
+    w.give()
+    for step in steps(w).values():
+        code, said = w.dev(*step)
+        assert code == 2 and "already given, as T-1" in said and "director-dev land cart" in said
+        assert "director-dev give cart --goal-file .director/runs/cart/fix.md" in said
+    # What repairs a dev that is there stays open.
+    assert w.dev("wait", "cart", "--timeout", "5")[0] == 0
+    assert w.dev("reply", "cart", "Go on", "--timeout", "5")[0] == 0 and len(w.sent) == 2
+    w.dev("ask", "cart", "--file", w.data / "brief.md", "--timeout", "0.05")
+    assert len(w.sent) == 3
+
+
+def test_a_task_that_waits_for_a_slot_keeps_what_it_knows(w):
+    led_by(w, "acp:opencode")
+    w.settings(dev={"max_concurrent": 1})
+    w.give("one")
+    assert w.give("two")[0] == 75
+    code, said = w.dev(*steps(w, "two")["start"])
+    assert code == 2 and command_in(said) == ["give", "two", "--goal-file", ".director/runs/two/goal.md", "--ticket", "T-2"]
+
+
+def test_an_investigation_keeps_its_own_steps(w):
+    led_by(w, "acp:opencode")
+    w.ticket("add", "Why is it slow?", "--kind", "investigation", "--assignee", "dev")
+    assert w.dev("worktree", "add", "slow")[0] == 0  # before the ticket has the name, as INVESTIGATIONS.md says
+    assert w.dev("start", "slow", "--cwd", w.copy("slow"))[0] == 2
+    w.ticket("set", "T-1", "--dev", "slow", "--status", "doing")
+    code, said = w.dev("start", "slow", "--cwd", w.copy("slow"))
+    assert code == 0 and "--timeout 5" in said
+
+
+def test_a_copy_that_give_cannot_make_stays_possible_with_branches(w):
+    led_by(w, "acp:opencode")
+    assert w.dev("worktree", "add", "cart", "--base", "main")[0] == 2
+    w.settings(branches=True)
+    assert w.dev("worktree", "add", "cart")[0] == 2
+    assert w.dev("worktree", "add", "cart", "--base", "main")[0] == 0
+    assert w.give()[0] == 0 and w.tickets()["T-1"]["dev"] == "cart"
+
+
+# ---- start, for every lead
+
+
+@pytest.mark.parametrize("engine, more", [("claude", ""), ("codex", ""), ("agy", " --timeout 5")])
+def test_start_says_that_no_brief_was_sent(w, engine, more):
+    led_by(w, engine)
+    w.dev("worktree", "add", "cart")
+    code, said = w.dev("start", "cart", "--cwd", w.copy())
+    run = w.run_folder()
+    assert code == 0 and said.startswith("dr-cart\n") and not w.sent
+    assert f"No brief was sent: the dev waits for it. Next: director-dev ask cart --file {run}/brief.md --expect {run}/report.json{more}\n" in said + "\n"
+    assert "No brief" not in w.dev("start", "cart", "--cwd", w.copy(), "--dry-run")[1]
+
+
+def test_no_dev_starts_in_the_main_folder_beside_its_copy(w):
+    (w.root / "docs").mkdir()
+    w.dev("worktree", "add", "cart")
+    for folder in (w.root, w.root / "docs"):
+        code, said = w.dev("start", "cart", "--cwd", folder)
+        assert code == 2 and f"Use the copy: --cwd {w.copy()}" in said and len(w.terminals) == 1
+    assert w.dev(*steps(w)["run"][:3], w.root, *steps(w)["run"][4:])[0] == 2 and len(w.terminals) == 1
+    assert w.dev("start", "other", "--cwd", w.root)[0] == 0  # it has no copy
+    assert w.dev("start", "cart", "--cwd", w.copy())[0] == 0

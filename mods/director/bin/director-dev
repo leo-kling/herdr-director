@@ -52,8 +52,12 @@ worktree  add makes .director/worktrees/<slug> on director/<slug> from the main 
        in the base nor in --into. --force loses changes and commits, but never removes a copy where a dev runs.
        When --into names the copy's own branch, the branch stays.
 inbox  list notes. From a director/<slug> branch --mine marks pending notes read. Use --done N after handling.
+start  sends no brief: it prints the ask command to run next on stderr. start and run exit 2 for a --cwd in the project's main
+       folder when the slug has a copy.
 give   returns at once: Director wakes the lead when the dev has finished. Called twice, nothing is made or sent twice.
        Exit 0 given, 1 failed, 2 refused, 3 the dev asks something, 75 no free slot (the ticket waits in todo).
+       For a lead whose row of lead/engines.json has a playbook, worktree add, start and run exit 2 and print the give command
+       to use, except for an investigation.
 land   runs the checks in the copy, then prints the diff and its hash. --reviewed HASH merges it, runs the checks again and
        closes the task. It never pushes. Exit 0 shown or landed, 2 refused: the last sentence says what to do next.
 Exit codes (ask, wait, reply, run): 0 ok, 1 failed (missing output, bad input), 2 timeout, 3 dev blocked or in
@@ -396,11 +400,15 @@ def lead_table() -> dict:
     return next(filter(None, (_read_json(folder / "lead/engines.json") for folder in folders)), {})
 
 
-def playbook_of(engine: str) -> str:
-    """The file that this lead reads at its start. Without its row, or for a name that is no file name, LEAD.md."""
+def lead_row(engine: str) -> dict:
     rows = lead_table()
     row = rows.get(engine) or (rows.get(ACP + "*") if is_acp(engine) else None)
-    name = row.get("playbook") if isinstance(row, dict) else None
+    return row if isinstance(row, dict) else {}
+
+
+def playbook_of(engine: str) -> str:
+    """The file that this lead reads at its start. Without its row, or for a name that is no file name, LEAD.md."""
+    name = lead_row(engine).get("playbook")
     return name if isinstance(name, str) and re.fullmatch(r"[A-Z]+\.md", name) else PLAYBOOK
 
 
@@ -3700,6 +3708,17 @@ def launch_dev(name: str, cwd: str, task: str, root: str, spec: DevSpec, mandate
     return dev, info
 
 
+def refuse_main_folder(name: str, cwd: str, root: Path) -> None:
+    """A dev there commits straight to the user's branch, beside the copy made for it."""
+    copy = root / ".director/worktrees" / name
+    if not copy.is_dir() or Path(cwd).is_relative_to(copy.resolve()):
+        return
+    code, top, _ = git_run(cwd, "rev-parse", "--show-toplevel")
+    if not code and Path(top.rstrip("\n")).resolve() == root and name in copies(root):
+        raise NotReady(f"{cwd} is in the project's main folder, and {name} has its own copy. Nothing was started. "
+                       f"Use the copy: --cwd {shlex.quote(str(copy))}")
+
+
 def start(name: str, cwd: str, task: str = "", effort: str | None = None, model: str | None = None,
           engine: str = "", mode: str = "", dry_run: bool = False, account: str | None = None,
           mandate: str = "", teammate: str = "") -> DevTerminal | str:
@@ -3720,6 +3739,8 @@ def start(name: str, cwd: str, task: str = "", effort: str | None = None, model:
     if len(agents) == 1:  # nothing to choose, and no need for the devs of every project
         spec = spread_spec(name, cwd, root, mode, options, [], crew)
         options = {}
+    if not dry_run:
+        refuse_main_folder(name, cwd, Path(root))
     if dry_run:
         assigned_tickets(DevTerminal(name, root))
         if options:
@@ -4450,6 +4471,8 @@ def ls_lines(devs: list[dict], here: str, show_all: bool) -> list[str]:
 # ---------------------------------------------------------------- give a task, land it: the routine of a lead, in two commands
 
 
+GIVE_OPTIONS = {"--engine": "engine", "--model": "model", "--effort": "effort", "--mode": "mode", "--account": "account", "--as": "teammate",
+                "--mandate": "mandate"}  # those of start that give takes too
 GIVE_S = 1.0  # give looks once that the dev took the brief, then lets it work
 REPORT_S = 60  # the report comes just before the end of the turn, and no other event follows: land waits that long
 CHECK_S = 1800
@@ -4459,13 +4482,17 @@ LEFTOVERS = re.compile(r"(^|/)(__pycache__|\.(pytest_cache|mypy_cache|ruff_cache
 
 
 class NotReady(ValueError):
-    """Exit 2: give or land changed nothing, or went back. The sentence says what to do next."""
+    """Exit 2: nothing was changed, or it was undone. The sentence says what to do next."""
+
+
+def task_home(root: Path) -> Path:
+    return SETTINGS_DIR / "tasks" / hashlib.sha256(str(root).encode()).hexdigest()
 
 
 @contextmanager
 def task_record(root: Path, name: str) -> Iterator[tuple[dict, Callable[[], None]]]:
     """What Director knows of this task, outside the project where the dev and the lead write. One command at a time."""
-    home = SETTINGS_DIR / "tasks" / hashlib.sha256(str(root).encode()).hexdigest()
+    home = task_home(root)
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     busy = "Another land is at work in this project." if name == ".land" else f"Another command works on {name}."
     with only_one(home / f"{name}.lock", busy), ticket_folder(home) as folder:
@@ -4515,7 +4542,7 @@ def ready_ticket(item: dict) -> None:
     if item.get("status") not in ("todo", "doing", "review"):
         raise NotReady(f"{ident} is in {item.get('status')}. Leave it until the user moves it.")
     if item.get("kind") == "investigation":
-        raise NotReady(f"{ident} is an investigation, and it has its own steps. Read INVESTIGATIONS.md, beside LEAD.md.")
+        raise NotReady(f"{ident} is an investigation, and it has its own steps. Read INVESTIGATIONS.md, in the folder that director-dev lead-sync prints.")
 
 
 def dirty(folder: Path) -> list[str]:
@@ -4716,6 +4743,50 @@ def give(a: argparse.Namespace) -> int:
         print(f"It has already finished. Next: director-dev land {name}" if code == 0 else
               "Give the next task now. When every task is given, end your turn: Director wakes you when a dev has finished.")
         return 0
+
+
+def refuse_steps(a: argparse.Namespace, entry: object) -> None:
+    """A lead on a short playbook makes no step of give by hand: the answer is the give command, with what it typed.
+
+    Its investigations keep their own steps, and so do the copies of BRANCHES.md, which give cannot make."""
+    if not isinstance(entry, dict) or entry.get("ended_at"):
+        return
+    engine = _text(entry.get("engine"))
+    if playbook_of(engine) == PLAYBOOK or Path(installed_playbook(SETTINGS_DIR, entry.get("installed"), engine)["path"]).name == PLAYBOOK:
+        return
+    name, making = ticket_api().validate_slug(a.name), a.cmd == "worktree"
+    root = Path(project_root(a.cwd if not making and os.path.isdir(a.cwd) else os.getcwd()))
+    if making and (a.base or a.branch) and integration(str(root))["branches"]:
+        return
+    rows = ticket_rows(str(root))
+    mine, free = [t for t in rows if t.get("dev") == name], [t for t in rows if not t.get("dev")]
+    # The copy of an investigation is made before its ticket gets the name.
+    if any(t["kind"] == "investigation" for t in (mine + free if making else mine)):
+        return
+    title = getattr(a, "task", "")
+    if a.cmd == "run" and not title:
+        with suppress(OSError, UnicodeDecodeError):
+            title = brief_title(a.file)
+    title, given = " ".join(title.split()), _read_json(task_home(root) / f"{name}.json")
+    free = [t for t in free if t.get("assignee") == "dev" and t["kind"] == "change" and t["status"] == "todo"]
+    item = next(iter(mine or [t for t in free if title and t["title"].casefold() == title.casefold()]), None)
+    known = bool(item) and given.get("ticket") == item["id"]
+    goal, fix = f".director/runs/{name}/goal.md", f".director/runs/{name}/fix.md"
+    if known and given.get("sent"):
+        raise NotReady(f"Nothing was done: {name} was already given, as {item['id']}.\nTo see its work: director-dev land {name}\n"
+                       f"To correct it, write what is wrong in {fix}, then: director-dev give {name} --goal-file {fix}")
+    command = f"director-dev give {name} --goal-file {goal}"
+    if not known:  # else give has kept them
+        command += f' --title {shlex.quote(title or (item["title"] if item else "TITLE"))} --scope FILE1 FILE2 --check "TEST COMMAND"'
+    typed = [("--ticket", item["id"] if item else ""), *((option, getattr(a, key, "")) for option, key in GIVE_OPTIONS.items())]
+    command += "".join(f" {option} {shlex.quote(value)}" for option, value in typed if value)
+    lines = ["Nothing was done. One command makes the ticket, the copy and the brief, and starts the dev."]
+    if not (root / goal).is_file():
+        lines.append(f"First write {goal}: what must be true at the end, with the user's own words and examples.")
+    lines.append(f"Run: {command}")
+    if free and not item:
+        lines.append("If it has a ticket already, add --ticket: " + some([f"{t['id']} ({t['title']})" for t in free]))
+    raise NotReady("\n".join(lines))
 
 
 def copy_ref(root: Path, name: str) -> str:
@@ -4951,6 +5022,26 @@ def close_task(root: Path, name: str, record: dict, save: Callable[[], None]) ->
 PUSH_SAID = {"merge": "Do not push.", "ask": "Ask the user before any push.", "push": "The user's settings let you push it, once."}
 
 
+def brief_title(path: str) -> str:
+    """The first Markdown heading of a brief."""
+    with open(path, encoding="utf-8") as brief:
+        for line in brief:
+            if heading := re.match(r"^ {0,3}#{1,6}\s+(.+?)\s*$", line):
+                return re.sub(r"\s+#+$", "", heading[1]).strip()
+    return ""
+
+
+def next_step(a: argparse.Namespace, entry: object) -> str:
+    """What start does not do, and the command that does it."""
+    run = Path(project_root(a.cwd)) / ".director/runs" / a.name
+    command = ["director-dev", "ask", a.name, "--file", str(run / "brief.md"), "--expect", str(run / "report.json")]
+    if isinstance(entry, dict) and lead_row(_text(entry.get("engine"))).get("wait") == "event":
+        command += ["--timeout", "5"]
+    if a.mandate:
+        command += ["--mandate", a.mandate]
+    return f"No brief was sent: the dev waits for it. Next: {shlex.join(command)}"
+
+
 def task_parser(p: argparse.ArgumentParser, cmd: str) -> None:
     p.add_argument("--check", action="append", default=[], metavar="CMD", help="a command that must pass, in quotes. Repeat it for each one")
     if cmd == "give":
@@ -5068,6 +5159,8 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
             ap.error("start requires --cwd unless --dry-run is given")
         a.cwd = os.getcwd()
     try:
+        if a.cmd in ("start", "run") and not a.dry_run or a.cmd == "worktree" and a.action == "add":
+            refuse_steps(a, entry)
         if a.cmd == "away":
             print(json.dumps(away_command(a), ensure_ascii=False))
             return 0
@@ -5077,12 +5170,7 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
             return land(a)
         if a.cmd in ("start", "run"):
             if a.cmd == "run" and not a.task:
-                with open(a.file, encoding="utf-8") as brief:
-                    for line in brief:
-                        heading = re.match(r"^ {0,3}#{1,6}\s+(.+?)\s*$", line)
-                        if heading:
-                            a.task = re.sub(r"\s+#+$", "", heading[1]).strip()
-                            break
+                a.task = brief_title(a.file)
             if a.cmd == "run" and not a.dry_run:
                 # ask checks these again: refuse them before a dev takes a slot for nothing.
                 if not check_prompt(a.file):
@@ -5093,6 +5181,8 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
                         a.teammate)
             if isinstance(dev, str) or a.cmd == "start":
                 print(dev if isinstance(dev, str) else term_name(a.name))
+                if not isinstance(dev, str):
+                    log.info("%s", next_step(a, entry))
                 return 0
             code = ask(a.name, a.file, a.expect, a.log, a.timeout, a.cwd, dev, mandate=a.mandate)
             if not a.keep and code == 0 and dev.fresh and not dev.investigation:

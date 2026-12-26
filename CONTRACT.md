@@ -1469,8 +1469,9 @@ without the option and a wrapper that cannot see the file both end that way. No 
 Leads started by earlier versions, with the whole text in `--append-system-prompt`, are still recognized, and the wrapper check
 accepts both options.
 
-Another engine gets the text that its row in [`engines.json`](#who-can-lead) names, with the core in it, once per conversation. For Antigravity it is
-`event-lead-prompt.md`, for an added agent `short-lead-prompt.md` followed by the whole of `SHORT.md`:
+Another engine gets the text that its row in [`engines.json`](#who-can-lead) names, once per conversation. For Antigravity it is `event-lead-prompt.md`,
+with the core in it. For an added agent it is `short-lead-prompt.md`, without the core and with the whole of `SHORT.md` at `{{PLAYBOOK}}`. That text ends on
+the start: four commands, a greeting, then the end of the turn.
 
 | Lead | Start | Restart |
 |---|---|---|
@@ -1514,7 +1515,7 @@ The `director` skill holds only `LEAD.md`, and `director-issues` also has `ISSUE
 that `lead-sync` prints.
 
 `SHORT.md` is the playbook of an added agent, under 3,000 bytes, so that a small model can follow it. It is built on
-[`give` and `land`](#give-a-task-land-it-director-dev-give-and-director-dev-land) and names the chapters for everything else. A lead whose row has a
+[`give` and `land`](#give-a-task-land-it-director-dev-give-and-director-dev-land), does not name `LEAD.md`, and names each chapter with the case that opens it. A lead whose row has a
 `playbook` is measured on that file alone: `lead-sync`, its acknowledgement, the warnings and the badge follow it, `path` is its path, `chapters` is
 empty, and a change of `LEAD.md` asks nothing of it. `files` then holds only `SHORT.md`. When the file is missing, that lead gets `LEAD.md`.
 
@@ -1662,6 +1663,15 @@ have, branch and path. JSON fields: `slug`, `path`, `branch`, `base`, `dev` (`no
 
 The two routines of a lead where a small model goes wrong, as commands that refuse the mistake. Any lead can use them, from the main folder.
 A dev cannot: exit 2. `LEAD.md` keeps its own steps.
+
+**A lead on a short playbook has only these.** When the row of the lead that runs the command has a `playbook`, and that file is installed, `worktree add`,
+`start` and `run` do nothing and exit 2. The answer is the `give` command to run, with the slug, the title (`--task`, the heading of the brief or the
+ticket), the ticket and the options that were typed. `--scope` and `--check` stay to fill in, unless `give` already knows them. Tickets without a dev are
+listed when the right one is not known. For a task already given, the answer is `land`, or `give` with a correction.
+
+- Not refused: `ask`, `reply`, `wait` and `stop`, `--dry-run`, and every command outside the terminal of such a lead, workflows included.
+- An investigation keeps its steps: `start` and `run` when an open investigation has this slug, `worktree add` also when one has no slug yet.
+- With `+branches`, `worktree add` with `--base` or `--branch` stays possible: `give` cannot make that copy, and then uses it.
 
 `director-dev give <slug> --goal-file F --title T --scope PATH... --check CMD [--ticket T-N] [--estimate MIN] [--mandate M-N]`, and the engine
 options of `start`. Repeat `--check` for each command.
@@ -1939,6 +1949,10 @@ engine, working directory and launch settings.
 - After a timed-out `hc run`, a terminal that appears within 10 s with this launch's instance label counts as started.
 - A dev that exits at startup is reported with its last screen lines, and with the engine's program when it is not
   found from the lead's environment.
+- `start` sends no brief. It says so on stderr, with the `ask` command to run next (`--timeout 5` for a lead that Director wakes). stdout has only the
+  terminal's name.
+- `start` and `run` exit 2 and start nothing when `--cwd` is in the main checkout and the slug has a copy in `.director/worktrees`: the dev would commit to
+  the user's branch. The answer names the copy. `--dry-run` does not check this.
 - `run` checks its brief, `--expect` and `--log` before launching. A refused file exits 1 and starts nothing.
 - `run` exits 2 on readiness or turn timeout, 3 on a block or engine error and 4 if the dev disappears,
   including at startup. Engine or account refusals also exit 2. Bad input and missing reports exit 1

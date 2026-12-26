@@ -58,7 +58,7 @@ If the agent needs you to sign in, or stops, the bar says so. [Troubleshooting](
 
 An agent you add gets a shorter playbook than Claude Code, so that a small model can follow it. A small model still leads less well: it can split the work badly, or accept code that passes its tests and is not what you asked. Give it one small, clear task at a time, with an example of the right result.
 
-For it, Director has two commands that refuse the usual mistakes. They run the tests, show the agent the code before a merge, and refuse work that fails, that is not committed, or that the lead changed itself. If the tests fail after the merge, the merge is undone. This does not stop an agent that uses Git directly.
+For it, Director has two commands that refuse the usual mistakes. One gives a task to a dev, the other checks the work and merges it. If the agent tries to prepare a dev by hand, Director refuses and answers with the command to use. They run the tests, show the agent the code before a merge, and refuse work that fails, that is not committed, or that the lead changed itself. If the tests fail after the merge, the merge is undone. This does not stop an agent that uses Git directly.
 
 Start with a small task, and read what it merges. To go back, choose Claude Code or Codex again, then **Restart lead**. Your tickets stay.
 

@@ -90,6 +90,34 @@ def test_the_lead_starts_and_is_woken_like_in_director(tmp_path):
         "Director: event — re-check T-1 dev turn or report, dev presence. No new authorization.")
 
 
+@pytest.mark.skipif(not shutil.which("hc"), reason="needs Herdr's hc")
+def test_the_start_alone(tmp_path):
+    """Each stand-in that goes wrong fails its own check. All at once: they mostly wait."""
+    trials = {"good": [], "reader": [4], "silent": [2], "eager": [5], "endless": [2, 3]}
+    running = {name: subprocess.Popen(
+        [sys.executable, str(SCRIPT), "--start", "1", "--stand-in", name, "--json", str(tmp_path / f"{name}.json"),
+         "--minutes", "0.3" if name == "endless" else "3"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for name in trials}
+    said = {name: process.communicate(timeout=240)[0] for name, process in running.items()}
+    for name, wrong in trials.items():
+        found = json.loads((tmp_path / f"{name}.json").read_text())
+        assert [row["check"] for row in found["starts"][0]["checks"] if not row["passed"]] == wrong, said[name]
+        assert running[name].returncode == bool(wrong) and found["passed"] is not bool(wrong) and len(found["starts"]) == 1
+        assert found["starts"][0]["opened"] == (["LEAD.md"] if name == "reader" else [])
+
+
+@pytest.mark.parametrize("args", [["--start", "0"], ["--start", "1", "--real", "--lead", "agy"], ["--stand-in", "reader"]])
+def test_the_start_alone_is_for_added_agents(args):
+    result = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, timeout=30, check=False)
+    assert result.returncode == 2 and "--start" in result.stderr
+
+
+def test_a_greeting_is_the_last_thing_that_it_said():
+    last = TRIAL["last_words"]
+    screen = "Orca 1\n\nDirector › Start file\n\nOrca › I run the commands.\n  ✓ director-dev context\n"
+    assert last(screen + "\nOrca › I lead this project,\n  ready.\n  Done in 3s · 4% context\n\nReady\n›", "Orca") == "I lead this project, ready."
+    assert last(screen + "  Done in 3s", "Orca") == "" and last("Orca 1\n  Done in 3s", "Orca") == ""
+
+
 def facts():
     """A good lead: before the yes, and at the end."""
     def dev(t, event, slug, task, **more):

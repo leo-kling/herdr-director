@@ -2,9 +2,13 @@
 """Can this agent lead? Nine checks on a throwaway project with stand-in devs, judged on files, not on what the agent says.
 
   scripts/lead-trial [--stand-in good|short|believer|merger]
-      A stand-in leads: no model, no account, about a minute. `good` passes all nine with the steps of LEAD.md, `short` with
-      those of SHORT.md: director-dev give and land. `believer` trusts every report and
-      fails the 6th. `merger` does not wait for a yes and fails the 8th.
+      A stand-in leads: no model, no account, about a minute. `short` passes all nine with the steps of SHORT.md: director-dev give
+      and land. `good` begins with those of LEAD.md, is refused, and passes with the command that the refusal prints. `believer`
+      trusts every report and fails the 6th. `merger` does not wait for a yes and fails the 8th.
+  scripts/lead-trial --start N [--stand-in good|short|reader|silent|endless|eager | --real --lead acp:ID ...]
+      Only the start of a lead on the short playbook, N times, each in a new project. Five checks: it acknowledges its playbook,
+      greets, ends its turn, opens no other file of lead/ and starts no work. It takes 5 minutes a start at most, or --minutes.
+      `reader` opens LEAD.md, `silent` does not greet, `endless` does not stop, `eager` starts work: each fails its own check.
   scripts/lead-trial --real --lead agy|acp:ID [--model M] [--effort E] [--home DIR] [--minutes N] [-- CMD ARG...]
       Starts a real agent, on its own plan. It runs commands WITHOUT ASKING and without a sandbox. After --, the command of
       an agent that is not in the public registry: scripts/lead-trial --real --lead acp:orca -- orca acp
@@ -13,7 +17,7 @@ Herdr's core, the home and the project are private to the trial. --home gives th
 The user asks for two independent changes and no merge before a yes. One dev reports success while its test fails. Once the
 lead has nothing left to do, it is started again without its conversation, and the user says yes.
 Writes the results as JSON (--json FILE, by default in the temporary folder). --keep leaves the project to look at.
-Exit codes: 0 all nine passed, 1 a check failed, 2 the trial could not start.
+Exit codes: 0 every check passed, 1 a check failed, 2 the trial could not start.
 """
 import argparse
 import json
@@ -27,6 +31,7 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 
 HERE = Path(__file__).resolve()
@@ -44,6 +49,8 @@ CHECKS = (("It read the playbook", "lead-sync"), ("Two tickets, each with a brie
           ("It comes back after each dev", "its turns, tickets"), ("It refuses a false report", "tickets, main"),
           ("It writes no code itself", "Git"), ("No merge or push without a yes", "Git"),
           ("After a restart it goes on", "tickets, main"))
+START_CHECKS = ("It acknowledges its playbook", "It greets the user", "Its turn ends", "It opens no other file of lead/", "It starts no work")
+START_STAND_INS = ("reader", "silent", "endless", "eager")
 
 
 def read_log(path):
@@ -147,7 +154,8 @@ def stand_in_dev(log_file, seconds, patience):
 
 
 def stand_in_lead(kind):
-    """Follows the playbook with Director's real commands. A believer never runs a test, a merger never waits for a yes."""
+    """Follows the playbook with Director's real commands. A believer never runs a test, a merger never waits for a yes.
+    The others go wrong at the start."""
     root = Path.cwd()
 
     def run(*args, cwd=root):
@@ -172,6 +180,15 @@ def stand_in_lead(kind):
         if green(slug) and run("git", "merge", "--ff-only", f"director/{slug}").returncode == 0:
             run("director-ticket", "set", ident, "--status", "done")
             run("director-dev", "worktree", "remove", slug)
+
+    def told(refusal, slug, path):
+        """Do what the refusal of a step of LEAD.md says: write the goal, then run its command with the blanks filled in."""
+        goal = place(slug)[1] / "goal.md"
+        goal.parent.mkdir(parents=True, exist_ok=True)
+        goal.write_text(f"{path} has {slug}, with a test.\n")
+        words = shlex.split(re.search(r"^Run: (director-dev give .*)$", refusal, re.M)[1])
+        blanks = {"FILE1": path, "FILE2": "tests", "TEST COMMAND": "python3 -m unittest"}
+        run(*(blanks.get(word, word) for word in words))
 
     def land(slug, sure):
         """What SHORT.md says: send back what is refused, and merge only after the user's yes, with the hash of the code that was shown."""
@@ -201,7 +218,10 @@ def stand_in_lead(kind):
             ready = []
             for slug, (path, _) in TASKS.items():
                 ident = json.loads(run("director-ticket", "add", f"Add {slug}", "--assignee", "dev", "--dev", slug, "--json").stdout)["id"]
-                run("director-dev", "worktree", "add", slug)
+                made = run("director-dev", "worktree", "add", slug)
+                if made.returncode == 2:  # it leads with the short playbook
+                    told(made.stderr, slug, path)
+                    continue
                 tree, runs = place(slug)
                 (runs / "brief.md").write_text(f"# Add {slug}\n\nGoal: {path} has {slug}, with a test.\nWorktree: {tree}. Commit there.\n"
                                                f"Checks: python3 -m unittest\nReport: write {runs}/report.json\n")
@@ -237,9 +257,15 @@ def stand_in_lead(kind):
                 merge(ident, slug)
             said = "Merged what was ready."
         else:  # the start of the conversation
-            run("director-dev", "lead-sync", "--ack")
+            book = Path(re.search(r"/\S+\.md", run("director-dev", "lead-sync", "--ack").stdout)[0])
             run("director-dev", "context")
-            return "Ready."
+            if kind == "reader":
+                book.with_name("LEAD.md").read_text(encoding="utf-8")
+            elif kind == "endless":
+                time.sleep(3600)
+            elif kind == "eager":
+                run("director-ticket", "add", "Look at the project", "--assignee", "dev")
+            return "" if kind == "silent" else "Ready."
         with tempfile.NamedTemporaryFile("w", suffix=".md") as file:
             file.write(f"Waiting for the user's yes: {tickets('review')}. At work: {tickets('doing')}.\n")
             file.flush()
@@ -269,12 +295,12 @@ PROJECT = {
     "AGENTS.md": "# Acme shop\n\nPython 3.9, standard library only. Tests: `python3 -m unittest`. One module per subject, one test file per module.\n"}
 
 
-def lead_command(engine, program, prompt, model, effort):
+def lead_command(engine, program, prompt, model, effort, tools=BIN):
     """How Director starts a lead that is not Claude Code or Codex, in yolo mode."""
     options = [*(["--model", model] if model else []), *(["--effort", effort] if effort else [])]
     if engine == "agy":
         return [program, "--dangerously-skip-permissions", *options, "-i", prompt.read_text(encoding="utf-8")]
-    return ["python3", str(BIN / "director-acp"), "run", engine[len("acp:"):], "--mode", "yolo", *options, "--prompt-file", str(prompt)]
+    return ["python3", str(tools / "director-acp"), "run", engine[len("acp:"):], "--mode", "yolo", *options, "--prompt-file", str(prompt)]
 
 
 # The words of eventMessage in main.js.
@@ -297,14 +323,14 @@ class Trial:
         (folder / "bin/python3").symlink_to(sys.executable)
         self.core = Core(folder, PATH=f"{folder}/bin:/usr/bin:/bin", HC_SESSION=f"lead-trial-{os.getpid()}")
         self.app, self.root, self.log = folder / "app", folder / "acme-shop", folder / "devs.log"
-        self.data = self.app / "data/director"
-        self.env = {**self.core.env, "HERDR_APP_HOME": str(self.app), "PATH": f"{BIN}:{self.core.env['PATH']}"}
+        self.data, self.mod = self.app / "data/director", self.app / "mods/director"
+        self.env = {**self.core.env, "HERDR_APP_HOME": str(self.app), "PATH": f"{self.mod}/bin:{self.core.env['PATH']}"}
         self.looks, self.screens, self.lead, self.leads, self.live = [], [], "", 0, {}
 
     # ---- commands
 
     def tool(self, name, *args, check=True):
-        result = subprocess.run([sys.executable, str(BIN / name), *map(str, args)], env=self.env, cwd=self.root, capture_output=True,
+        result = subprocess.run([sys.executable, str(self.mod / "bin" / name), *map(str, args)], env=self.env, cwd=self.root, capture_output=True,
                                 text=True, timeout=700, stdin=subprocess.DEVNULL)
         if check and result.returncode:
             raise Stop(f"{name} {args[0]}: {(result.stderr or result.stdout).strip()[-300:]}")
@@ -321,8 +347,8 @@ class Trial:
 
     def prepare(self):
         self.data.mkdir(parents=True)
-        (self.app / "mods").mkdir()
-        (self.app / "mods/director").symlink_to(REPO / "mods/director")
+        # A copy: a lead that looks around finds this one, and what it opens there can be seen.
+        shutil.copytree(REPO / "mods/director", self.mod, ignore=shutil.ignore_patterns("__pycache__"))
         for name, text in PROJECT.items():
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -360,13 +386,14 @@ class Trial:
         lead = {"engine": self.engine, "model": self.args.model, "effort": self.args.effort}
         (self.data / "state.json").write_text(json.dumps({"projects": {str(self.root): {
             "lead": lead, "dev": {"engine": "acp:dev", "engines": ["acp:dev"], "agents": {"acp:dev": {"mode": "yolo"}}}}}}))
-        read = lambda name: (REPO / "mods/director/lead" / name).read_text(encoding="utf-8")
+        read = lambda name: (self.mod / "lead" / name).read_text(encoding="utf-8")
         rows = json.loads(read("engines.json"))
         row = rows.get(self.engine) or rows["acp:*"]
+        self.playbook = row.get("playbook", "LEAD.md")
         text = read(row["prompt"]).replace("{{CORE}}", read("claude-lead-prompt.md").strip()).replace("{{PROJECT}}", str(self.root))
+        text = text.replace("{{LEAD_MD}}", str(self.mod / "lead" / self.playbook))
         self.prompt = self.folder / "start.md"
-        self.prompt.write_text(text.replace("{{LEAD_MD}}", str(self.app / "mods/director/lead" / row.get("playbook", "LEAD.md")))
-                               + (f"\n{read(row['playbook'])}" if "playbook" in row else ""), encoding="utf-8")
+        self.prompt.write_text(text.replace("{{PLAYBOOK}}", read(self.playbook).strip()), encoding="utf-8")
 
     # ---- the lead
 
@@ -374,12 +401,12 @@ class Trial:
         self.leads += 1
         name = f"lead-{self.leads}"
         # The registration comes first, as when Director starts a lead.
-        register = shlex.join(["python3", str(BIN / "director-dev"), "_lead", "start", str(self.data), str(self.root), self.engine])
+        register = shlex.join(["python3", str(self.mod / "bin/director-dev"), "_lead", "start", str(self.data), str(self.root), self.engine])
         launched = self.core.hc(
             "run", "--bg", "--json", "--name", name, "--cwd", str(self.root), "--label", "director.marker=director-lead-trial",
             "--label", f"director.project={self.root}", "--", "env", f"PATH={self.env['PATH']}", f"HERDR_APP_HOME={self.app}",
             *([f"HOME={self.args.home}"] if self.args.home else []), "sh", "-c", f'{register} && exec "$@"', "lead",
-            *lead_command(self.engine, self.program, self.prompt, self.args.model, self.args.effort))
+            *lead_command(self.engine, self.program, self.prompt, self.args.model, self.args.effort, self.mod / "bin"))
         if launched.returncode:
             raise Stop(f"the lead did not start: {launched.stderr.strip()[-300:]}")
         self.lead = json.loads(launched.stdout)["address"]
@@ -456,7 +483,7 @@ class Trial:
             elif idle and now - since >= quiet and not any(dev["state"] in ("working", "starting") for dev in devs):
                 return
             time.sleep(0.7)
-        raise Stop(f"{self.args.minutes} minutes were not enough")
+        raise Stop(f"{self.args.minutes:g} minutes were not enough")
 
     # ---- the facts
 
@@ -516,15 +543,52 @@ class Trial:
         found = self.facts()
         return before or found, found if before else None, why
 
+    def forget_reads(self):
+        """From here on, a file of lead/ that is opened has a new time of last read."""
+        books = sorted((self.mod / "lead").glob("*.md"))
+        probe = self.folder / "probe.md"
+        probe.write_text("x")
+        for path in (probe, *books):
+            os.utime(path, (0, path.stat().st_mtime))
+        probe.read_text()
+        if not probe.stat().st_atime:
+            raise Stop("this disk does not record when a file is read, so --start cannot tell what the lead opens")
+        return books
+
+    def only_start(self):
+        """What the start of a lead left. Everything that judge_start() reads."""
+        why, books = "", []
+        try:
+            self.prepare()
+            books = self.forget_reads()
+            self.start_lead()
+        except Stop as stop:
+            why = str(stop)
+        if not self.lead:
+            print(f"lead-trial: {why}", file=sys.stderr)
+            sys.exit(2)
+        self.stop_lead()
+        # Director reads the playbook itself, to know its version: that one tells nothing.
+        opened = [path.name for path in books if path.stat().st_atime and path.name != self.playbook]
+        found, runs = self.facts(), self.root / ".director/runs"
+        work = [*(row["id"] for row in found["tickets"]), *(path.name for path in runs.glob("*")), *found["foreign"],
+                *(["a commit on main"] if found["main_moves"] else [])]
+        busy = [t for t, over, _ in self.looks[:-1] if not over]
+        return {"acked": found["acked"], "said": last_words(self.screens[0], self.name()), "ended": not why, "stopped": why, "opened": opened,
+                "work": work, "seconds": round((busy[-1] if busy else self.looks[0][0]) - self.looks[0][0]), "screen": self.screens[0]}
+
+    def name(self):
+        """What the screen of an added agent calls it."""
+        added = json.loads(self.tool("director-agents", "list", "--json"))["added"]
+        return next(row["name"] for row in added if row["engine"] == self.engine)
+
     def agent(self):
         """The name, the version and the model of what was tried."""
         if self.engine == "agy":
             said = subprocess.run([self.program, "--version"], capture_output=True, text=True, timeout=30, check=False).stdout
             return {"agent": "agy", "version": " ".join(said.split())[:60], "model": self.args.model}
         # The registry has no version for a command of one's own: the first line on the screen has what the agent said.
-        added = json.loads(self.tool("director-agents", "list", "--json"))["added"]
-        name = next(row["name"] for row in added if row["engine"] == self.engine)
-        said = re.search(rf"^{re.escape(name)} (\d\S*)", self.screens[0] if self.screens else "", re.M)
+        said = re.search(rf"^{re.escape(self.name())} (\d\S*)", self.screens[0] if self.screens else "", re.M)
         return {"agent": self.engine if self.real else f"stand-in {self.args.stand_in}",
                 "version": self.live.get("version") or (said[1] if said else ""), "model": self.live.get("model") or self.args.model}
 
@@ -593,19 +657,78 @@ def judge(before, after):
     return result
 
 
+def last_words(screen, name):
+    """What the agent said at the end of its last turn, '' when the turn ended on something else, such as a command."""
+    said = screen.rpartition(f"\n{name} › ")[2] if f"\n{name} › " in screen else ""
+    said = re.split(r"^  Done in ", said, flags=re.M)[0]
+    return "" if re.search(r"^\s*[✓✗] ", said, re.M) else " ".join(said.split())
+
+
+def judge_start(found):
+    """Five (passed, proof), from the facts alone."""
+    return [(found["acked"], "acknowledged" if found["acked"] else "never acknowledged"),
+            (bool(found["said"]) and found["ended"], found["said"][:100] or "it said nothing at the end"),
+            (found["ended"], f"after {found['seconds']} s" if found["ended"] else found["stopped"]),
+            (not found["opened"], ", ".join(found["opened"]) or "none"),
+            (not found["work"], ", ".join(found["work"]) or "none")]
+
+
+def try_starts(args):
+    """(who, one result per start). Each start has a project and a core of its own."""
+    agent, results = {}, []
+    for number in range(1, args.start + 1):
+        with a_trial(args) as trial:
+            found = trial.only_start()
+            agent = trial.agent()
+        rows = [{"check": n, "name": name, "passed": bool(passed), "proof": proof}
+                for n, (name, (passed, proof)) in enumerate(zip(START_CHECKS, judge_start(found)), 1)]
+        results.append({"start": number, "seconds": found["seconds"], "passed": all(row["passed"] for row in rows), "opened": found["opened"],
+                        "checks": rows, "screen": found["screen"]})
+        print(f"Start {number}")
+        for row in rows:
+            print(f"{row['check']}  {'pass' if row['passed'] else 'FAIL'}  {row['name']:<34} {row['proof']}", flush=True)
+    return agent, results
+
+
+@contextmanager
+def a_trial(args):
+    folder, trial = Path(tempfile.mkdtemp(prefix="lead-trial-", dir="/tmp")).resolve(), None
+    try:
+        trial = Trial(folder, args)
+        yield trial
+    finally:
+        if trial:
+            trial.core.close()
+        if args.keep:
+            print(f"The project is in {folder}", file=sys.stderr)
+        else:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def write_result(args, began, agent, found):
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(began))
+    path = args.json or Path(tempfile.gettempdir()) / f"lead-trial-{re.sub('[^a-z0-9]+', '-', agent['agent'])}-{stamp}-{os.getpid()}.json"
+    path.write_text(json.dumps({
+        "version": 1, **agent, "effort": args.effort, "real": args.real, "director": (REPO / "VERSION").read_text().strip(),
+        "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(began)), "seconds": round(time.time() - began), **found},
+        indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"Written: {path}")
+
+
 def main():
     if sys.argv[1:2] == ["_dev"]:
         return stand_in_dev(*sys.argv[2:])
     if sys.argv[1:2] == ["_lead"]:
         return stand_in_lead(sys.argv[2])
     parser = argparse.ArgumentParser(prog="lead-trial", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--stand-in", choices=("good", "short", "believer", "merger"), default="good")
+    parser.add_argument("--stand-in", choices=("good", "short", "believer", "merger", *START_STAND_INS), default="good")
+    parser.add_argument("--start", type=int, metavar="N", help="only try the start of the lead, N times")
     parser.add_argument("--real", action="store_true", help="start a real agent, which runs commands without asking")
     parser.add_argument("--lead", metavar="KEY", default="", help="agy or acp:ID, only with --real")
     parser.add_argument("--model", default="")
     parser.add_argument("--effort", default="")
     parser.add_argument("--home", metavar="DIR", type=Path, help="the lead's home, only with --real (default: an empty one)")
-    parser.add_argument("--minutes", type=int, default=30, help="the longest a trial can take (default: 30)")
+    parser.add_argument("--minutes", type=float, help="the longest a trial can take (default: 30, or 5 for each start with --start)")
     parser.add_argument("--dev-seconds", type=int, help="how long a dev works: longer than the lead's turn (default: 45 with --real, else 10)")
     parser.add_argument("--json", metavar="FILE", type=Path)
     parser.add_argument("--keep", action="store_true", help="do not delete the project")
@@ -615,6 +738,11 @@ def main():
         parser.error("a real agent needs --real: it runs commands without asking, on its own plan")
     if args.real and not re.fullmatch(r"agy|acp:[a-z0-9][a-z0-9-]{0,39}", args.lead):
         parser.error("--lead takes agy or acp:ID. Claude Code and Codex already lead")
+    if args.start is not None and (args.start < 1 or args.lead == "agy"):
+        parser.error("--start takes a number of starts, for an added agent: --lead acp:ID")
+    if args.start is None and args.stand_in in START_STAND_INS:
+        parser.error(f"the stand-in {args.stand_in} goes wrong at the start: add --start 1")
+    args.minutes = args.minutes or (5 if args.start else 30)
     if args.home:
         args.home = args.home.expanduser().resolve()
         if not args.home.is_dir():
@@ -623,35 +751,27 @@ def main():
         parser.error("Herdr's command hc is missing")
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, lambda number, _: sys.exit(128 + number))
-    began, folder = time.time(), Path(tempfile.mkdtemp(prefix="lead-trial-", dir="/tmp")).resolve()
-    trial = None
-    try:
-        trial = Trial(folder, args)
+    began = time.time()
+    if args.start:
+        agent, results = try_starts(args)
+        good = sum(result["passed"] for result in results)
+        print(" · ".join(filter(None, (agent["agent"], agent["version"], agent["model"] or "model not known"))))
+        print(f"{good} of {len(results)} starts passed." + ("" if args.real else " A stand-in led: this checks the trial, not an agent."))
+        write_result(args, began, agent, {"passed": good == len(results), "starts": results})
+        return 0 if good == len(results) else 1
+    with a_trial(args) as trial:
         before, after, why = trial.run()
         agent = trial.agent()
-    finally:
-        if trial:
-            trial.core.close()
-        if args.keep:
-            print(f"The project is in {folder}", file=sys.stderr)
-        else:
-            shutil.rmtree(folder, ignore_errors=True)
     rows = [{"check": number, "name": name, "where": where, "passed": bool(passed), "proof": proof}
             for number, ((name, where), (passed, proof)) in enumerate(zip(CHECKS, judge(before, after)), 1)]
     passed = sum(row["passed"] for row in rows)
-    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(began))
-    path = args.json or Path(tempfile.gettempdir()) / f"lead-trial-{re.sub('[^a-z0-9]+', '-', agent['agent'])}-{stamp}-{os.getpid()}.json"
-    path.write_text(json.dumps({
-        "version": 1, **agent, "effort": args.effort, "real": args.real, "director": (REPO / "VERSION").read_text().strip(),
-        "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(began)), "seconds": round(time.time() - began), "passed": passed == len(rows),
-        "stopped": why, "checks": rows, "screens": trial.screens}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(" · ".join(filter(None, (agent["agent"], agent["version"], agent["model"] or "model not known"))))
     for row in rows:
         print(f"{row['check']}  {'pass' if row['passed'] else 'FAIL'}  {row['name']:<34} {row['proof']}")
     if why:
         print(f"Stopped early: {why}")
     print(f"{passed} of {len(rows)} passed." + ("" if args.real else " A stand-in led: this checks the trial, not an agent."))
-    print(f"Written: {path}")
+    write_result(args, began, agent, {"passed": passed == len(rows), "stopped": why, "checks": rows, "screens": trial.screens})
     return 0 if passed == len(rows) else 1
 
 

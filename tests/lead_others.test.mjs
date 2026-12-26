@@ -41,9 +41,11 @@ test("an added agent leads through director-acp, with its instructions in a priv
   await v.launchLead(v.owned.lead, "-session 1", f.cx);
   const start = ["run", "opencode", "--model", "deep", "--mode", "safe", "--prompt-file", file];
   assert.deepEqual(f.records().map(r => r.args), [start, [...start, "--resume=-session 1"]]);
-  const told = readFileSync(file, "utf8"), short = readFileSync(f.mod + "/lead/SHORT.md", "utf8");
-  assert.match(told, /^Start [^]*Director wakes you/);
-  assert.ok(told.startsWith(`Start ${f.folder} ${f.mod}/lead/SHORT.md\n`) && told.endsWith("\n\n" + short)); // whole, and nothing of LEAD.md
+  const told = readFileSync(file, "utf8"), short = readFileSync(f.mod + "/lead/SHORT.md", "utf8").trim();
+  assert.ok(told.startsWith(`You are the Director lead for ${f.folder}.`) && told.includes(`${f.mod}/lead/SHORT.md`));
+  assert.equal(told.split(short).length, 2); // the playbook once, whole
+  assert.doesNotMatch(told, /{{|LEAD\.md/); // nothing left to fill in, and nothing that sends it to the full playbook
+  assert.match(told.slice(told.indexOf(short) + short.length), /Now do only this:[^]*Greet the user[^]*End your turn[^]*$/); // the last thing it reads
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.match(v.leadArgv("x")[2], /_lead resume '.*' '.*' acp:opencode; .*--resume=x'\n/);
   assert.doesNotMatch(v.leadArgv("x")[2], /_lead start|--wrapper/); // director-acp itself begins again when it must

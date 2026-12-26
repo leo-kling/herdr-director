@@ -1635,13 +1635,12 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
         eventFile: added ? await this.saveLeadPrompt(await this.shortPlaybook(dir) ?? event, ".event") : null };
     } catch { this.notice = `Cannot read lead prompts in ${dir}`; }
   }
-  // An added agent starts with the playbook of its row in lead/engines.json, whole. Null without it: it reads LEAD.md.
+  // An added agent starts with the playbook of its row in lead/engines.json, whole, inside its start message. Null without it: it reads LEAD.md.
   async shortPlaybook(dir) {
     const row = leadRow(this.leadAccount.engine), path = `${dir}/${row?.playbook}`;
-    const [core, prompt, book] = row?.playbook
-      ? await Promise.all([`${dir}/claude-lead-prompt.md`, `${dir}/${row.prompt}`, path].map(file => readTextFile(file))) : [];
-    return core && prompt && book ? prompt.replace("{{CORE}}", () => core.trim()).replaceAll("{{PROJECT}}", () => this.folder())
-      .replaceAll("{{LEAD_MD}}", () => path).trim() + "\n\n" + book : null;
+    const [prompt, book] = row?.playbook ? await Promise.all([`${dir}/${row.prompt}`, path].map(file => readTextFile(file))) : [];
+    return prompt && book ? prompt.replaceAll("{{PROJECT}}", () => this.folder()).replaceAll("{{LEAD_MD}}", () => path)
+      .replace("{{PLAYBOOK}}", () => book.trim()) : null;
   }
   // Claude reads its role and the playbook from this file: in its command line, another project's `pkill -f` could match them.
   // One per space, like the saved session, since each space has one lead. Returns null when it cannot be written.

@@ -347,6 +347,19 @@ def test_the_short_playbook_is_short():
         assert words in text, words
     lead = BIN.parent / "lead"
     assert all((lead / name).is_file() for name in re.findall(r"`([A-Z]+\.md)`", text))
+    # Two real trials opened LEAD.md because this page named it, then followed its steps.
+    core, cases = text.split("## Special cases")
+    assert "LEAD.md" not in text and not re.search(r"`[A-Z]+\.md`", core) and "only when its case comes" in cases
+    assert "Never do it by hand with `worktree add`, `start` or `run`" in core and "greet the user in one line and end your turn" in core
+
+
+def test_an_added_agent_starts_with_its_playbook_and_a_stop():
+    text = (BIN.parent / "lead/short-lead-prompt.md").read_text(encoding="utf-8")
+    assert text.count("{{PLAYBOOK}}") == 1 and "{{CORE}}" not in text and "LEAD.md" not in text
+    start = text.split("{{PLAYBOOK}}")[1]
+    for words in ("Now do only this", "lead-sync --ack", "director-dev context", "director-ticket list", "away show", "Greet the user in one line",
+                  "(a merge, a push, a question)", "End your turn", "do not look at the project"):
+        assert words in start, words
 
 
 def test_the_playbook_is_short_and_names_each_chapter():

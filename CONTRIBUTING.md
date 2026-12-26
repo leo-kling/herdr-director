@@ -139,13 +139,18 @@ The guides use the pictures in `docs/screenshots/`. `scripts/check-docs` lists t
 The devs are stand-ins, and one of them reports success while its test fails. Nine checks then read the tickets, the files and Git, not what the lead says.
 
 ```bash
-scripts/lead-trial                         # a stand-in leads: about a minute, no model
+scripts/lead-trial                         # a stand-in leads: about a minute, no model. Director sends it to give, and it follows
 scripts/lead-trial --stand-in short        # the same with the short playbook, which added agents get
 scripts/lead-trial --stand-in believer     # fails the 6th check: it trusts every report. merger fails the 8th
+scripts/lead-trial --start 1               # only the start of a lead: a few seconds
 scripts/lead-trial --real --lead agy --home DIR --model "MODEL"
 scripts/lead-trial --real --lead acp:orca --home DIR -- orca acp
 ```
 
+- **Try the start alone first**, for an agent you added: `scripts/lead-trial --start 5 --real --lead acp:ID --home DIR`. Each start has a new project and
+  5 minutes at most (`--minutes`). Five checks say if it acknowledged its playbook, greeted, ended its turn, opened another file of `lead/` (and which) and
+  started work before you asked. Read the greeting too: the check only sees that the turn ends on a sentence. The stand-ins `reader`, `silent`, `endless` and
+  `eager` each fail one of them.
 - **`--real` starts a real agent.** It uses its own plan, and it runs commands without asking and without a sandbox. Nothing else starts one.
 - `--home` is a home where the agent is signed in. Without it, the lead gets an empty one.
 - The trial prints a command that opens the lead's terminal. Use it if the agent asks whether you trust the folder. Do not help it with the work.
