@@ -72,9 +72,12 @@ look_herdr() { # herdr: its version, or nothing
   herdr=''
   if there herdr-app; then
     herdr=$(herdr-app --version 2>/dev/null | number)
+    # Such as a Linux without a desktop, which lacks its libraries.
+    [ -n "$herdr" ] || stop "Herdr is installed but does not start here: $(herdr-app --version 2>&1 | head -n 1)
+Herdr needs a desktop. Install what this line names, then run the same line again.$unchanged"
     at_least "${herdr:-0.0}" 0 2 || { at_least "${herdr:-0.0}" 0 1 && [ "$(printf '%s' "$herdr" | cut -d. -f3)" -ge 21 ]; } ||
-      stop "Herdr ${herdr:-?} is too old: Director needs 0.1.21 or later. Update Herdr, then run this line again. Nothing was changed."
-    there hc || stop "Herdr is not finished: open it once, then run this line again. Nothing was changed."
+      stop "Herdr ${herdr:-?} is too old: Director needs 0.1.21 or later. Update Herdr, then run this line again.$unchanged"
+    there hc || stop "Herdr is not finished: open it once, then run this line again.$unchanged"
     return
   fi
   for app in "$HOME/Applications/Herdr.app" "${DIRECTOR_TEST_APPLICATIONS:-/Applications}/Herdr.app"; do
@@ -150,7 +153,7 @@ get_herdr() {
   say "Installing Herdr..."
   curl -fsSL "$herdr_installer" -o "$temporary/herdr.sh" || stop "Herdr's installer did not download. Check your connection, then run the same line again."
   sh "$temporary/herdr.sh" || stop "Herdr is not installed: the lines above say why. Then run the same line again."
-  { there herdr-app && there hc; } || stop "Herdr is not finished: open it once, then run the same line again."
+  look_herdr
 }
 
 get_director() {
@@ -176,7 +179,7 @@ get_director() {
 }
 
 main() {
-  yes=no
+  yes=no unchanged=' Nothing was changed.'
   for option in "$@"; do
     case "$option" in
       --yes) yes=yes ;;
@@ -206,6 +209,7 @@ Then run this line again. Nothing was changed."
   fi
   screen
   ask "Go on?" || stop "Nothing was changed."
+  unchanged=''
   temporary=$(mktemp -d)
   trap 'rm -rf "$temporary"' EXIT
   trap 'say ""; stop "Stopped. To go on, run the same line again."' INT TERM HUP

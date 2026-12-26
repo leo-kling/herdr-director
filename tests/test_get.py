@@ -294,6 +294,17 @@ def test_a_herdr_too_old_is_not_touched(computer, version, fine):
     assert tree(c.home) == before
 
 
+def test_a_herdr_that_cannot_start_is_said_with_its_reason(computer):
+    c = computer
+    script(c.tmp / "herdr-app", "echo 'herdr-app: cannot open libxcb.so.1' >&2; exit 127")
+    done = c.get(flags=["--yes"])
+    assert done.returncode == 1 and "does not start here: herdr-app: cannot open libxcb.so.1" in done.said, done.said
+    assert "Nothing was changed" not in done.said and not c.folder.exists()
+    assert "Nothing was changed" in c.get(flags=["--yes"]).said
+    doctor = c.run(str(ROOT / "mods/director/bin/herdr-director"), "doctor")
+    assert doctor.returncode == 1 and "missing  Herdr is installed but does not start here" in doctor.stdout
+
+
 def test_a_mac_herdr_never_opened_is_not_installed_twice(computer):
     c = computer
     script(c.tools / "xcode-select", "exit 0")

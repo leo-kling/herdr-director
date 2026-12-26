@@ -79,6 +79,7 @@ def needs() -> list[tuple[bool, str]]:
                   else "Git is missing. " + ("Run: xcode-select --install" if sys.platform == "darwin" else "Install it with your package manager.")))
     herdr = version_of("herdr-app")
     lines.append((herdr >= HERDR, f"Herdr {dotted(herdr)}" + ("" if herdr >= HERDR else f" is too old. Update it to {dotted(HERDR)} or later.") if herdr
+                  else "Herdr is installed but does not start here. Run herdr-app to see why." if find("herdr-app")
                   else f"Herdr is missing. Run: {HERDR_LINE}"))
     if herdr:
         core = version_of("hc")

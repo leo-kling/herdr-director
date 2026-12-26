@@ -65,6 +65,7 @@ cd herdr-director
 | `Git … is too old` or `Python … is too old` | Update it, then paste the line again. |
 | `Herdr … is too old` | Open Herdr and update it, then paste the line again. |
 | `Herdr is not finished` or `was never opened` | Open Herdr once: it installs its last part. Then paste the line again. |
+| `Herdr is installed but does not start here` | Usually a Linux without a desktop, such as a server. Install the library it names, then paste the line again. |
 | `Herdr needs a Mac with an Apple chip` | Herdr has no version for Macs with an Intel processor. |
 | `Director does not run on Windows` | Director runs on macOS and Linux only. WSL may work: nobody has tested it. |
 | `There is no terminal to ask you in` | Paste the line in a terminal. In a script, end it with `sh -s -- --yes`: it then asks nothing. |
