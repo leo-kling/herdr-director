@@ -41,6 +41,7 @@ function host(agents = [entry("opencode", { name: "OpenCode" })], added = []) {
   const h = { plan: { hash: "p0", items: [], download: 0, disk: 0, free: 80e9 }, installing: null, registry: { fetched_at: new Date().toISOString(), stale: false, error: null }, agents, added, calls: [], tabs: [], closed: [], fail: () => null };
   h.exec = async (command, argv) => {
     const [verb, ...args] = argv.slice(3);
+    if (argv[2].endsWith("director-local")) return { code: 1, stdout: "", stderr: "" }; // tests/local.test.mjs
     h.calls.push([verb, ...args]);
     const failure = h.fail(verb, args);
     if (failure) return { code: 1, stdout: "", stderr: `Traceback\ndirector-agents: ${failure}\n` };

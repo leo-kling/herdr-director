@@ -277,6 +277,12 @@ agent's key.
   page goes from there to a ready agent: publisher, license, exact command and **What will be installed** (each part with its version, source and
   size), then one button in a foot that stays on screen. The foot shows the progress with **Cancel**, or what failed with **Continue** or
   **Try again**. An install goes on when the page or Settings closes. Then come the first start, **Sign in** and **Use in this project**.
+  - **Local model** (`local.js`) is its own row above that list, marked **Experimental**. One page proposes one model for this computer: what it
+    is good at and not for, speed, download, memory, whether we tested it, and **What will be installed**. The other models and **I already have a
+    model** (a server that runs here, or a file) are folded below. **Download and set up** starts it. The foot has the time left, **Pause** and
+    **Cancel**, then the result of a small task. With 8 GB of memory nothing is recommended, and a small link tries a small model anyway.
+  - Its agent's page adds the model with **Change model**, its state and memory with **Stop now**, its speed with **Try again**, and its disk.
+    A model that stopped shows its last log line and **Start again**. **Remove** waits until no dev uses it, and says how much disk comes back.
 - **Connections** (`connections.js`) keeps **Save** and **Cancel** on its form: a half-typed connection is not a setting.
 - **Auto issue** defaults off for each project. A paused status keeps it on and explains the remedy.
 
@@ -403,7 +409,7 @@ first on its PATH, and `mods/director/lead/` holds `LEAD.md`, its chapters (`ISS
   `{…, part: "head", slot: "lead" | "feed"}` the two headers; `{…, part: "settings"}` the dialog;
   `{…, part: "files"}` the side panel (`files.js`, `tickets.js`, Git parsers in `gitstat.js`);
   `{…, part: "board"}` a Director Board tab kept from an earlier version: it hands its page to the bar and closes;
-  `agents.js` draws the Add agent pages inside Settings;
+  `agents.js` draws the Add agent pages inside Settings, and `local.js` the page of the local model;
   `connections.js` draws Settings' Connections page: the list, the forms (built only from `director-connect providers`)
   and the servers found on this computer. It never stores or shows a secret;
   `{…, part: "editor", file, root}` the editor window (`editor.js`). `terms.js` holds each engine's words and the plan usage wording.

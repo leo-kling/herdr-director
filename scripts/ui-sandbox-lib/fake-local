@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""A stand-in for director-local in the UI sandbox: no model, no server, nothing is downloaded.
+
+It answers as CONTRACT.md says ("Local models"). What a computer can run comes from Director's own list and rules, for
+an invented computer. A setup is only a clock: each answer says how far it would be.
+
+    fake-local demo SCENARIO     a new computer, or a model already set up
+
+new        16 GB, nothing set up              small      8 GB: nothing to recommend
+full       the disk is too full               fuller     a smaller model fits on the disk
+busy       other apps use the memory          servers    Ollama and LM Studio run here
+intel      llama.cpp has no build             old        the list is old
+slow       new, with a long download          cut        the download is cut once
+checksum   another file than expected, once   fails      the model does not pass the small task
+ready      set up, running                    asleep     set up, asleep
+stopped    set up, stopped                    used       set up, a dev uses it
+died       set up, it ended during work       crowded    set up and stopped, other apps use the memory
+"""
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+HOME = Path(os.environ["HERDR_APP_HOME"])
+STATE = HOME / "data/director-uitest/local.json"
+sys.path.insert(0, str(HOME / "mods/director"))
+sys.dont_write_bytecode = True
+import local  # noqa: E402  pylint: disable=wrong-import-position
+from local import catalog  # noqa: E402  pylint: disable=wrong-import-position
+
+NEW = "new small full fuller busy servers intel old slow cut checksum fails".split()
+SET_UP = "ready asleep stopped used died crowded".split()
+TOOLS = [{"name": "mise", "title": "mise", "version": "2026.12.19", "source": "github.com", "download": 65_660_196, "disk": 183_652_352,
+          "url": "https://github.com/jdx/mise/releases/download/v2026.12.19/mise-v2026.12.19-macos-arm64.tar.gz"},
+         {"name": "llama.cpp", "title": "llama.cpp", "version": "b13710", "source": "github.com", "download": 18_000_000, "disk": 46_000_000,
+          "url": "https://github.com/ggml-org/llama.cpp/releases/tag/b13710"}]
+TRIAL = {"ok": True, "seconds": 42.4, "read": 148.2, "write": 11.3, "problem": None, "at": "2026-12-26T10:00:00+00:00"}
+SERVERS = [{"kind": "ollama", "title": "Ollama", "url": "http://127.0.0.1:11434/v1", "models": [
+    {"name": "qwen3.5:9b", "context": 4096, "problem": "Ollama gives this model 4,096 tokens. An agent needs 32,768: raise the context length in its settings."}]},
+           {"kind": "lmstudio", "title": "LM Studio", "url": "http://127.0.0.1:1234/v1", "models": [{"name": "gemma-4-12b", "context": 65536, "problem": None}]}]
+
+
+def fail(text, code=1):
+    print(f"director-local: {text}", file=sys.stderr)
+    sys.exit(code)
+
+
+def load():
+    try:
+        return json.loads(STATE.read_text())
+    except OSError:
+        return {"scenario": "new"}
+
+
+def save(now):
+    STATE.write_text(json.dumps(now))
+    return now
+
+
+def computer(scenario):
+    if scenario == "intel":
+        fail("Local models need a Mac with an Apple chip, or Linux. This computer is neither.", 5)
+    gb, busy = local.GB, scenario in ("busy", "crowded")
+    return {"system": "macos-arm64", "chip": "Apple M2", "memory": (8 if scenario == "small" else 16) * gb, "available": int((2.1 if busy else 11) * gb),
+            "disk": {"full": 9_000_000_000, "fuller": 14_500_000_000}.get(scenario, 210_000_000_000)}
+
+
+def chosen(now, args):
+    here = computer(now["scenario"])
+    if "--file" in args:
+        path = args[args.index("--file") + 1]
+        model = {"id": "file", "title": Path(path).stem, "source": "file", "path": path, "files": [{"name": Path(path).name, "size": 5_000_000_000}],
+                 "memory": {"65536": 7_100_000_000, "32768": 6_500_000_000}}
+    else:
+        wanted = next((a for a in args if not a.startswith("--") and a != "plan-1"), None)
+        model = next((m for m in local.listed()["models"] if m["id"] == wanted), None)
+        if model is None:
+            fail(f"There is no model {wanted}. `director-local models` lists them.", 3)
+    return {**model, **catalog.fits(here, model)}
+
+
+def short(model):
+    return model and {"id": model["id"], "title": model["title"], "source": model["source"], "made_by": model.get("made_by"),
+                      "size": local.size(model), "tested": model.get("tested")}
+
+
+def clock(now):
+    """Where the setup is after so many seconds."""
+    setup = now.get("setup")
+    if not setup:
+        return None
+    scenario, model = now["scenario"], setup["model"]
+    spent = setup["spent"] + (time.time() - setup["since"] if setup["state"] == "running" else 0)
+    lasts, size = 600 if scenario == "slow" else 8, local.size(model)
+    steps = [("runtime", 2, 18_000_000), ("model", lasts, size), ("try", 3, 20)]
+    if model["source"] == "file":
+        steps.pop(1)
+    for step, seconds, total in steps:
+        if spent < seconds:
+            out = {"state": setup["state"], "step": step, "done": int(total * spent / seconds), "total": total, "problem": setup.get("problem"),
+                   "rate": total / seconds if step == "model" and setup["state"] == "running" else None, "model": short(model)}
+            if scenario in ("cut", "checksum") and step == "model" and spent > seconds * 0.4 and not now.get("failed"):
+                wrong = scenario == "checksum"
+                gone = f"The download stopped at {out['done'] / 1e9:.1f} of {total / 1e9:.1f} GB. What you have is kept."
+                setup.update(state="failed", spent=2 if wrong else now_spent(setup), problem="The file is not the one we expected. It was deleted." if wrong else gone)
+                now["failed"] = True
+                save(now)
+                return clock(now)
+            return out
+        spent -= seconds
+    works = scenario != "fails"
+    now.update(setup=None, mode="managed", model=model, context=model["context"], state="ready", users=[],
+               trial=TRIAL if works else {**TRIAL, "ok": False, "problem": "It did not call the tools correctly."})
+    save(now)
+    return None
+
+
+def now_spent(setup):
+    return setup["spent"] + time.time() - setup["since"]
+
+
+def status(now):
+    setup, model = clock(now), now.get("model")
+    state = now.get("state", "none")
+    return {"state": state, "mode": now.get("mode"), "model": short(model), "context": now.get("context"), "url": now.get("url"),
+            "memory": {"ready": 7_300_000_000, "asleep": 410_000_000}.get(state, 0) if now.get("mode") == "managed" else 0,
+            "disk": local.size(model) if model and model["source"] == "list" else 0, "users": now.get("users", []), "trial": now.get("trial"), "setup": setup,
+            "problem": now.get("problem"), "experimental": True, "revision": 1}
+
+
+def main(command, *args):
+    now = load()
+    if command == "demo":
+        scenario = args[0]
+        if scenario not in NEW + SET_UP:
+            fail("demo: " + ", ".join(NEW + SET_UP), 2)
+        now = {"scenario": scenario}
+        if scenario in SET_UP:
+            model = local.listed()["models"][0]
+            now.update(mode="managed", model=model, context=65536, trial=TRIAL, users=["Dev #2"] if scenario == "used" else [],
+                       state={"used": "ready", "died": "failed", "crowded": "stopped"}.get(scenario, scenario),
+                       problem="The local model stopped. ggml_metal: out of memory" if scenario == "died" else None)
+        save(now)
+        return None
+    if command == "models":
+        time.sleep(0.4)
+        here = computer(now["scenario"])
+        found = SERVERS if now["scenario"] == "servers" else []
+        return {"computer": here, **catalog.choose(here, local.listed(), "2027-05-02" if now["scenario"] == "old" else "2026-12-26", {}), "found": found}
+    if command == "plan":
+        time.sleep(0.4)
+        model = chosen(now, args)
+        items = [*TOOLS] if not now.get("mode") else []
+        if model["source"] == "list":
+            size = local.size(model)
+            items.append({"name": "model", "title": model["title"], "version": model["revision"][:12], "source": "huggingface.co",
+                          "url": f"https://huggingface.co/{model['repo']}", "download": size, "disk": size})
+        return {"hash": "plan-1", "model": model, "items": items, "download": sum(i["download"] for i in items), "disk": sum(i["disk"] for i in items),
+                "free": computer(now["scenario"])["disk"]}
+    if command == "setup":
+        if now.get("users"):
+            fail(f"In use by {', '.join(now['users'])}. Stop that first.", 4)
+        now["setup"] = {"state": "running", "spent": 0, "since": time.time(), "model": chosen(now, [a for a in args if a != "--accept"])}
+    elif command == "pause" and now.get("setup"):
+        now["setup"].update(state="paused", spent=now_spent(now["setup"]))
+    elif command == "resume" and now.get("setup"):
+        now["setup"].update(state="running", since=time.time(), problem=None)
+    elif command == "cancel":
+        now["setup"] = None
+    elif command == "use":
+        now.update(mode="yours", url=args[0], model=None, context=65536, state="ready", trial=None)
+    elif command == "try":
+        time.sleep(3)
+        now.update(trial=TRIAL, state="ready", problem=None)
+        save(now)
+        return TRIAL
+    elif command == "ensure":
+        time.sleep(2)
+        now.update(state="ready", problem=None)
+        save(now)
+        return {"url": "http://127.0.0.1:9/v1", "model": "local", "context": 65536, "key_file": None}
+    elif command == "stop":
+        if now.get("users") and "--force" not in args:
+            fail(f"In use by {', '.join(now['users'])}. Stop that first.", 4)
+        now.update(state="stopped", users=[])
+    elif command == "rm":
+        if now.get("users"):
+            fail(f"In use by {', '.join(now['users'])}. Stop that first.", 4)
+        freed = local.size(now["model"]) if now.get("model") else 0
+        save({"scenario": "new"})
+        return {"freed": freed, "revision": 2}
+    elif command != "status":
+        fail(f"unknown command: {command}", 2)
+    save(now)
+    return status(now)
+
+
+answer = main(*[arg for arg in sys.argv[1:] if arg != "--json"])
+if answer is not None:
+    print(json.dumps(answer))

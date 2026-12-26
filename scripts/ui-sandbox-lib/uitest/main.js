@@ -16,6 +16,7 @@ import { DECISION_PRESETS, INTEGRATIONS, decisionLevel } from "./common.js";
 import Director from "./director-main.js";
 import { WorkflowsPart, cli, workflowCommand } from "./workflows.js";
 import { agentsCli } from "./agents.js";
+import { LOCAL, localCli } from "./local.js";
 
 const updates = globalThis[Symbol.for("director.updates")] ??= {};
 
@@ -44,7 +45,7 @@ export default class UiTest extends Director {
         } else if (next.view === "away" || next.view === "exit") {
           openOverlay({ mod: "director-uitest", kind: "dialog", frame: "none", width: next.width || (next.view === "away" ? 480 : 440), props: { ...base, part: next.view } });
         } else {
-          const section = next.section || (next.agent || next.agents ? "agents" : next.connections ? "connections" : next.changelog ? "changelog" : next.models === "lead" ? "lead" : undefined);
+          const section = next.section || (next.agent || next.agents || next.local ? "agents" : next.connections ? "connections" : next.changelog ? "changelog" : next.models === "lead" ? "lead" : undefined);
           openOverlay({ mod: "director-uitest", kind: "dialog", frame: "none", width: next.width || 960, height: next.height || (window.viewport_size().height / (settings().zoom || 1) * 0.86 > 680 ? 680 : 0.86), props: { ...base, part: "settings", section, target: next.agent } });
         }
         if (P.overlay) closeOverlay(P.overlay);
@@ -58,7 +59,7 @@ export default class UiTest extends Director {
     if (P.part === "workflows") return this.initWorkflows(P, cx);
     if (P.part === "exit") return this.initExitDemo(P, cx);
     this.uitest = P.uitest || {};
-    if (P.part === "settings") agentsCli.path = this.uitest.agentsCli;
+    if (P.part === "settings") [agentsCli.path, localCli.path] = [this.uitest.agentsCli, this.uitest.localCli];
     super.init(p, cx);
     if (P.part === "board") this.initPages(P, cx);
     cx.timer.every(300, (cx) => this.drive(cx));
@@ -189,6 +190,29 @@ export default class UiTest extends Director {
     cx.notify();
   }
 
+  // The Local model page, then the buttons of --then, one after the other.
+  showLocal(u, part, cx) {
+    const model = part.localModel, ready = () => this.engines && part.list && !model.busy && !part.busy;
+    if (this.localSet || !this.engines) return;
+    this.localSet = true;
+    const press = {
+      "set-up": cx => model.setUp(cx), pause: cx => model.run(cx, "pause", ["pause"]), resume: cx => model.run(cx, "resume", ["resume"]), cancel: cx => model.cancel(cx),
+      others: () => { model.others = true; }, mine: () => { model.mine = true; }, small: cx => model.select(cx, { id: "qwen3.5-4b" }), server: cx => model.select(cx, { url: "http://127.0.0.1:1234/v1", name: "gemma-4-12b", title: "LM Studio" }),
+      try: cx => model.wake(cx, "try", ["try"]), start: cx => model.wake(cx, "start", ["ensure"]), stop: () => { model.forcing = true; }, change: cx => model.open(cx, true), use: cx => part.useHere(cx, LOCAL), remove: () => { part.removing = LOCAL; },
+      settings: cx => { part.view = null; part.owner.showAgent(LOCAL, cx); }, wait: cx => cx.sleep(4000),
+    };
+    cx.spawn(async cx => {
+      const until = async done => { for (let i = 0; i < 300 && !done(); i++) await cx.sleep(100); };
+      if (!u.agent) { part.open(cx); await until(() => part.list?.agents.length); if (u.agents !== "list") model.open(cx); }
+      for (const step of (u.then || "").split(",").filter(Boolean)) {
+        await until(() => ready() && !model.plan?.loading && model.now && (u.agent || model.offer || model.cannot));
+        await cx.sleep(300);
+        await press[step](cx);
+        cx.notify();
+      }
+    });
+  }
+
   drive(cx) {
     const u = this.uitest;
     if (this.part === "away" && this.awayFields && !this.awaySet) this.showAway(u, cx);
@@ -216,6 +240,7 @@ export default class UiTest extends Director {
         cx.notify();
       }
       const part = this.agentsPart;
+      if (u.local) this.showLocal(u, part, cx);
       if (u.agents && this.engines && !this.pageSet) { this.pageSet = true; part.open(cx); }
       if (this.pageSet && !this.pickSet && part.list?.agents.length) {
         this.pickSet = true;
@@ -228,7 +253,7 @@ export default class UiTest extends Director {
         this.addSet = true;
         part.add(cx, "acp:" + u.agents, ["add", u.agents], part.needs);
       }
-      if (u.then === "stop" && part.busy?.now) part.stop(cx);
+      if (!u.local && u.then === "stop" && part.busy?.now) part.stop(cx);
       if (u.then === "use" && this.addSet && !part.busy && !this.useSet) { this.useSet = true; part.useHere(cx, "acp:" + u.agents); }
     }
     if (this.part === "main") {

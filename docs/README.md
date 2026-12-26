@@ -19,20 +19,21 @@ They are easier to read, with a search, at <https://leok.dev/director/docs/>.
 
 7. [Team](team.md): give your devs a name, a role and a way of working.
 8. [Agents](choosing-agents.md): which agents can work for you, their models, permissions and usage limits.
+9. [Local model](local-models.md): run a model on your own computer, for small tasks, without a plan or a key.
 
 **Going further**
 
-9. [Workflows](workflows.md): work that runs every night, or on each new issue.
-10. [Connections](connections.md): let Director use a database, Linear or another tool.
-11. [One toolbox per project](mise.md): give each project its own tools and commands with mise.
-12. [Settings](settings.md): every setting and its default.
+10. [Workflows](workflows.md): work that runs every night, or on each new issue.
+11. [Connections](connections.md): let Director use a database, Linear or another tool.
+12. [One toolbox per project](mise.md): give each project its own tools and commands with mise.
+13. [Settings](settings.md): every setting and its default.
 
 **Stay in control**
 
-13. [Integration](integration.md): when work is merged, pushed or sent as a pull request.
-14. [Safety](safety.md): what agents may do, what Director reads and what leaves your computer.
-15. [Updating](updating.md): update, go back, uninstall.
-16. [Troubleshooting](troubleshooting.md): a message you do not understand, and what to do.
+14. [Integration](integration.md): when work is merged, pushed or sent as a pull request.
+15. [Safety](safety.md): what agents may do, what Director reads and what leaves your computer.
+16. [Updating](updating.md): update, go back, uninstall.
+17. [Troubleshooting](troubleshooting.md): a message you do not understand, and what to do.
 
 **To change Director itself**, start with [CONTRIBUTING.md](../CONTRIBUTING.md). [CONTRACT.md](../CONTRACT.md) describes the
 commands and file formats, [RECIPE.md](../RECIPE.md) the screens, [DESIGN.md](DESIGN.md) the design rules and components, and

@@ -42,6 +42,8 @@ start   installs Director with ./install.sh --link --no-bin into a private HERDR
         or added agent.
         In `open settings`, a stand-in for director-agents (fake-agents) plays the install of an agent: --install SCENARIO
         chooses how it goes (first, second, offline, checksum, disk… see fake-agents), --add presses the button and --then the next one.
+        --local SCENARIO opens the Local model page on a stand-in for director-local (new, small, full, cut… see fake-local).
+        --then then presses its buttons in order: set-up,pause.
         --wide / --demo start at that size. A newer Director release is published to the sandbox's update
         source, so the bar shows "Update to v…"; --up-to-date publishes none (the bar shows Check for updates).
         On a Mac the window opens behind the others and does not take the focus, also with restart, size and view.
@@ -500,6 +502,7 @@ if what == "workflows":
     spec["cli"] = cli
 if what == "settings":
     spec["agentsCli"] = agents
+    spec["localCli"] = agents.replace("fake-agents", "fake-local")
 if what == "form":
     target = rest.pop(0) if rest and not rest[0].startswith("--") else "new"
     spec["form"] = None if target == "new" else target
@@ -512,6 +515,7 @@ while rest:
     elif flag == "--add": spec["add"] = True
     elif flag == "--install": spec["install"] = rest.pop(0)
     elif flag == "--then": spec["then"] = rest.pop(0)
+    elif flag == "--local": spec["local"] = rest.pop(0)
     elif flag == "--popover": spec["popover"] = rest.pop(0)
     elif flag == "--accent": spec["accent"] = rest.pop(0)
     elif flag == "--models": spec["models"] = rest.pop(0)
@@ -545,6 +549,8 @@ open(path, "w").write(json.dumps(spec) + "\n")
 PY
   local scenario; scenario="$(json 'd.get("install", "")' < "$home/data/director-uitest/next.json")"
   if [[ -n $scenario ]]; then sx python3 "$lib/fake-agents" demo "$scenario" || die "unknown scenario: $scenario"; fi
+  scenario="$(json 'd.get("local", "")' < "$home/data/director-uitest/next.json")"
+  if [[ -n $scenario ]]; then sx python3 "$lib/fake-local" demo "$scenario" || die "unknown scenario: $scenario"; fi
   run_harness
 }
 

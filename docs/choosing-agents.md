@@ -90,6 +90,8 @@ Agents from the registry update by themselves. Turn off **Update automatically**
 
 We tested this mostly with stand-in agents. Many agents of the registry have never been tried with Director. Give a new one a small ticket first.
 
+To run a model on your own computer instead, without a plan or a key, read [Local model](local-models.md).
+
 ## Usage limits
 
 Every agent uses your own plan, and several devs use it faster than one. The last line of the [Inspector](overview.md#the-inspector) shows how much is used.
@@ -111,4 +113,4 @@ If you have two accounts for Claude Code or Codex, choose the lead's in **Settin
 - **"It did not start"** or **"Cannot run on this machine"** comes with the reason. Fix it, then press **Check again**.
 - **The lead still uses the old model.** Choose **Restart lead** in the project menu.
 
-Next: [Workflows](workflows.md), for work that starts by itself.
+Next: [Local model](local-models.md), to run a model on your own computer.

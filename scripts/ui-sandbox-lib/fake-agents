@@ -63,8 +63,16 @@ def rows():
     return json.loads(real("list", "--json").stdout)
 
 
+# The agent that uses the local model. The installed director-agents knows it as a command of the user, on fake-acp.
+LOCAL = {"id": "local-model", "name": "Local model", "version": "2.6.0"}
+OPENCODE = {"name": "agent", "title": "OpenCode", "version": "2.6.0", "source": "github.com", "url": "https://github.com/anomalyco/opencode",
+            "download": 52_000_000, "disk": 148_000_000, "also": None}
+
+
 def plan(agent):
     now = state()
+    if agent == LOCAL["id"]:
+        return {**LOCAL, "hash": "before", "items": [OPENCODE], "download": OPENCODE["download"], "disk": OPENCODE["disk"], "free": 80_000_000_000}
     scenario, done = now["scenario"], now["done"]
     row = next(r for r in rows()["agents"] if r["id"] == agent)
     items = [part for part in PARTS if part["name"] not in done and scenario != "second"]
@@ -122,6 +130,8 @@ def listed(answer):
         if row["launch"] == "uvx" and row["id"] != "fast-agent":
             row.update(launch="npx", command=row["command"].replace("uvx ", "node ", 1).replace("==", "@", 1) + "  (from npm)")
     for row in answer["added"]:
+        if row["id"] == LOCAL["id"]:
+            row.update(source="registry", version=LOCAL["version"], latest=LOCAL["version"])
         if scenario == "pi" and row["id"] == "many":
             row.update(state="sign_in", problem="Pi needs its own sign-in.", options={"sign_in": [{"id": "pi", "name": "Sign in to Pi", "type": "agent"}]})
         if scenario == "update" and row["id"] == "opencode":
@@ -152,7 +162,9 @@ else:
         at = args.index("--install")
         install(args[1], args[at + 1])
         del args[at:at + 2]
-    done = real(*args, "--json")
+    if args[:2] == ["add", LOCAL["id"]]:
+        args = ["add", "--custom", LOCAL["name"], "--", sys.executable, str(Path(__file__).with_name("fake-acp")), "demo-local"]
+    done = real("--json", *args)
     sys.stdout.write(done.stdout)
     sys.stderr.write(done.stderr)
     sys.exit(done.returncode)

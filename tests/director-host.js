@@ -86,8 +86,9 @@ export function directorHost(element, shared = () => null, viewport = { height: 
     ...Object.fromEntries(["Popup", "Input", "Textarea", "ScrollHandle"].map(name => [name, { new: element }])),
     pickFiles: async () => null, exec: async () => ({ code: 1 }), readTextFile: async () => null,
     appHome: () => "/app", ...host });
+  const local = load("local", null, { ...tokens, ...components, ...terms, div: element, h_flex: element, v_flex: element, pickFiles: async () => null, exec: async () => ({ code: 1 }), appHome: () => "/app", ...host });
   const agents = load("agents", "({ AgentsPart, acpCatalog, acpDefaults, addRows, agentsCommand, splitCommand })", {
-    ...tokens, ...components, ...terms, div: element, h_flex: element, v_flex: element, v_virtual_list: (id, count, sizes, key, render) =>
+    ...tokens, ...components, ...terms, ...local, div: element, h_flex: element, v_flex: element, v_virtual_list: (id, count, sizes, key, render) =>
       element().id(id).children(render({ start: 0, end: count })), Scrollbar: { vertical: () => element() }, Input: { new: element },
     VirtualListScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) }, InputState: { new: () => ({ on() {}, value: () => "", blur() {}, release() {} }) },
     settings: () => ({ zoom: viewport.zoom }), exec: async () => ({ code: 1 }), appHome: () => "/app", ...host });
@@ -100,7 +101,7 @@ export function directorHost(element, shared = () => null, viewport = { height: 
   // The header and the frame of a page, without the rest of the shell.
   const shell = read("shell").match(/^export function viewHeader[\s\S]*?^export function pageFrame[\s\S]*?^}/m)[0].replace(/^export /gm, "");
   const frame = Function("tokens", "components", "h_flex", "v_flex", "div", `const { size, type } = tokens, { iconButton, keyText, line, text, toastLayer, uiIcon } = components;\n${shell}\nreturn { viewHeader, pageFrame };`)(tokens, components, element, element, element);
-  return { settings: () => ({ zoom: viewport.zoom }), Popup: base.Popup, ...tokens, ...accent, ...terms, ...components, ...team, ...agents, ...connections, ...chat, ...frame, directorTheme, svg: element, theme: () => host.theme?.() ?? {}, layout: () => host.layout?.() ?? null,
+  return { settings: () => ({ zoom: viewport.zoom }), Popup: base.Popup, ...tokens, ...accent, ...terms, ...components, ...team, ...local, ...agents, ...connections, ...chat, ...frame, directorTheme, svg: element, theme: () => host.theme?.() ?? {}, layout: () => host.layout?.() ?? null,
     v_virtual_list: base.v_virtual_list, Scrollbar: base.Scrollbar, VirtualListScrollHandle: base.VirtualListScrollHandle };
 }
 
