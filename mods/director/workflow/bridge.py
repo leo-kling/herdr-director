@@ -319,7 +319,8 @@ class Bridge:
                 return old, True
             if len([c for c in list(self.carried.values()) if c["root"] == root]) >= MAX_OPEN:
                 raise graph.Refused(f"This project already has {MAX_OPEN} unfinished calls.")
-            call = {"id": call_id, "root": root, "kind": kind, "at": time.time(), "state": "open", "step": "new", "result": None, **values}
+            call = {"id": call_id, "root": root, "kind": kind, "connection": self.store.read()["connection"],
+                    "at": time.time(), "state": "open", "step": "new", "result": None, **values}
             self.store.save_call(call)
             if kind == "ticket":
                 self.add_ticket(call)
@@ -486,7 +487,7 @@ class Bridge:
         while True:
             try:
                 connection = self.store.read()["connection"]
-                if not connection:
+                if not connection or call.get("connection", connection) != connection:
                     break
                 api = n8n.N8n(self.store.data, connection)
                 if call["id"] in self.past(api, call["run"]):  # it got this answer already, or it did not wait that long
@@ -553,7 +554,8 @@ class Bridge:
 
     def withdraw(self, run: str, calls: list[dict]) -> None:
         connection = self.store.read()["connection"]
-        if not connection:
+        calls = [c for c in calls if c.get("connection", connection) == connection]
+        if not connection or not calls:
             return
         api = n8n.N8n(self.store.data, connection)
         try:

@@ -1004,6 +1004,37 @@ def test_a_run_canceled_in_n8n_withdraws_what_it_asked(team):
     team.until(lambda: team.tickets()["T-1"]["status"] == "canceled")
 
 
+@pytest.mark.parametrize("operation", ["answer", "withdraw"])
+def test_two_connections_can_have_the_same_run_number(tmp_path, monkeypatch, operation):
+    carrier, sent = bridge.Bridge(store.Store(tmp_path)), []
+    monkeypatch.setattr(carrier, "carry", lambda _: None)
+    monkeypatch.setattr(carrier, "past", lambda *_: set())
+    monkeypatch.setattr(n8n.N8n, "api", lambda *args, **kw: {"status": "canceled"})
+
+    def send(api, *args, **kw):
+        sent.append(api.connection)
+        return {"ok": True, "status": 200}
+
+    monkeypatch.setattr(n8n.N8n, "send", send)
+    with carrier.store.edit() as saved:
+        saved["connection"] = "original"
+    call, _ = carrier.accept(str(tmp_path), "lead", {"title": "Look", "task": "Read", "resume": "/webhook-waiting/31"})
+    with carrier.store.edit() as saved:
+        saved["connection"] = "replacement"
+    call = carrier.store.read_call(call["id"])
+    if operation == "answer":
+        call["result"] = {"summary": "private"}
+        carrier.answer(call)
+        assert not sent
+    else:
+        carrier.withdraw("31", [call])
+        assert not carrier.store.canceled(call["id"])
+        with carrier.store.edit() as saved:
+            saved["connection"] = "original"
+        carrier.withdraw("31", [call])
+        assert carrier.store.canceled(call["id"])
+
+
 def test_an_answer_waits_for_n8n_as_long_as_it_takes(team, monkeypatch):
     """Docker stopped over a long weekend."""
     carrier, clock, sent = bridge.Bridge(store.Store(team.data)), [time.time()], []
