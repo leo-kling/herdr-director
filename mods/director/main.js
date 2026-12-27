@@ -663,7 +663,7 @@ export default class Director extends View {
     }
     if (checking()) return;
     cx.spawn(this.openProject = async (cx) => {
-      const opening = this.opening = { until: Date.now() + LOAD_MS * 2 ** Math.min(this.cuts ?? 0, 3) }, late = () => opening !== this.opening;
+      const opening = this.opening = { until: Date.now() + LOAD_MS * 2 ** Math.min(this.restarts ?? 0, 3) }, late = () => opening !== this.opening;
       await this.loadSettings(cx);
       if (late()) return; // the lead moved on during the check, or this load was given up
       if (this.projectBlocked) { cx.notify(); return; }
@@ -685,7 +685,7 @@ export default class Director extends View {
       if (this.part === "main") await this.loadPrompts();
       if (late()) return;
       this.ready = true;
-      this.cuts = 0;
+      this.restarts = 0;
       if (this.part === "main") this.followProject(cx);
       if (this.part === "main" && this.project) cx.spawn(() => wakeBridge(this.project));
       cx.notify();
@@ -1148,7 +1148,7 @@ export default class Director extends View {
     // Herdr stops a script that runs too long, as on a busy computer. Nothing after that point runs, not even a catch or a finally:
     // the load would never end. A longer wait each time, for one that is only slow.
     if (!this.ready && !this.closed && !this.waiting && Date.now() >= this.opening?.until && (this.loadingSettings || !this.projectBlocked)) {
-      this.cuts = (this.cuts ?? 0) + 1;
+      this.restarts = (this.restarts ?? 0) + 1;
       lookups.clear(); // stopped with it, a lookup would keep the next load waiting
       cx.spawn(this.openProject);
       return;

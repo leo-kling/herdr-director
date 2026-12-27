@@ -2668,6 +2668,15 @@ test("a first load that Herdr stopped starts again, wherever it was", async () =
   }
 });
 
+test("a first load that never ends waits longer each time, also while its page is drawn", async () => {
+  const h = host();
+  let asked = 0;
+  h.read = path => path.endsWith("/activity.py") ? (asked++, new Promise(() => {})) : undefined;
+  const view = h.init(space), after = async ms => { h.now += ms; h.tick(200); await settle(h); view.render(); return asked; };
+  await settle(h);
+  assert.deepEqual([asked, await after(15000), await after(15000), await after(15000), await after(30000), await after(30000)], [1, 2, 2, 3, 3, 4]);
+});
+
 test("a first load that was only slow changes nothing once another one has ended", async () => {
   const h = host(), mark = JSON.stringify({ folder: "/project", reopen: true });
   let answer, asked = 0;
