@@ -2,6 +2,13 @@
 
 Every push to main bumps the patch version; entries come from commit subjects.
 
+## [0.1.88] - 2026-12-27
+
+- Homebrew's update no longer fails when two of them come at the same time (8f6c359)
+- The UI sandbox shows a saved change of Director within a few seconds (5d8d49b)
+- The top of the README and the page for a new issue lead to the Discord server (d377ee5)
+- The README and the guides say where to ask a question: the Discord server (156d339)
+
 ## [0.1.87] - 2026-12-27
 
 Your agents talk like a team in **Chat**: they ask, agree, disagree and vote, and you see who waits for whom. A ticket says which step it is at and how much time is left.
