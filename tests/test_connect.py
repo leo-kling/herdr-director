@@ -569,6 +569,31 @@ def test_the_small_toml_reader_agrees_with_the_real_one():
     assert API.toml_servers(CODEX)["mcp_servers"] == tomllib.loads(CODEX)["mcp_servers"]
 
 
+@pytest.mark.parametrize("setting", ["cwd", "args", "headers"])
+def test_a_changed_server_config_requires_a_fresh_copy(connect, setting):
+    path = connect.project / ".mcp.json"
+
+    def write(which):
+        server = {"cwd": {"command": "./server", "cwd": str(connect.project / which)},
+                  "args": {"command": "tool", "args": ["x" * 310, which]},
+                  "headers": {"url": "https://example.com", "headers": {"X-" + which: KEY}}}[setting]
+        path.write_text(json.dumps({"mcpServers": {"Shop": server}}))
+
+    write("old")
+    old, = connect("found")["servers"]
+    write("new")
+    assert "it changed" in connect("add", "--from-found", old["id"], code=3)
+    assert not (connect.data / "connections.json").exists()
+
+
+def test_a_long_command_is_marked_added_after_copy(connect):
+    server = {"command": "tool", "args": ["x" * 310]}
+    (connect.project / ".mcp.json").write_text(json.dumps({"mcpServers": {"Shop": server}}))
+    row, = connect("found")["servers"]
+    connect("add", "--from-found", row["id"])
+    assert connect("found")["servers"][0]["added"]
+
+
 def test_a_copy_takes_exactly_what_was_shown(elsewhere):
     rows = {row["name"]: row for row in elsewhere("found")["servers"]}
     row = elsewhere("add", "--from-found", rows["Search"]["id"])

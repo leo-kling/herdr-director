@@ -934,7 +934,7 @@ def servers(root: Path) -> list[dict]:
         kept = translate(source, entry, start)
         label = clean(name, 60) or "MCP server"
         # The id changes with what would be copied, so a file edited since it was shown is not copied by surprise.
-        mark = hashlib.sha256(json.dumps([source, name, start, kept["address"], sorted(kept["secrets"]), kept["expects"]]).encode()).hexdigest()[:10]
+        mark = hashlib.sha256(json.dumps([source, name, start, kept["config"], sorted(kept["secrets"]), kept["expects"]]).encode()).hexdigest()[:10]
         rows.append({"id": f"{source}-{mark}", "name": label, "source": source, "where": where,
                      "transport": kept["config"].get("transport", ""), "address": kept["address"],
                      "secrets": sorted(kept["secrets"]), "missing": kept["expects"], "problem": kept["problem"], "_": kept})
@@ -942,7 +942,7 @@ def servers(root: Path) -> list[dict]:
 
 
 def found(store: Store, args: argparse.Namespace) -> dict:
-    have = {address(c) for c in store.read()["connections"] if c["provider"] == "mcp"}
+    have = {clean(address(c)) for c in store.read()["connections"] if c["provider"] == "mcp"}
     return {"servers": [{**{k: v for k, v in row.items() if k != "_"}, "added": row["address"] in have} for row in servers(project(args))]}
 
 

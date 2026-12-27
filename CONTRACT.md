@@ -873,7 +873,8 @@ In text, every line of a message starts with `  | ` under a notice that it has n
   A redirect to another server is refused.
 - `found` lists the MCP servers already set up for Claude Code (user, project) and Codex, without their secrets and without changing those files: `{servers: [{id, name, source, where, transport, address, secrets, missing, problem, added}]}`.
   `source` is `claude-user`, `claude-project`, `project` (`.mcp.json`) or `codex`, `where` its text. `secrets` are names. `problem` is null, or why it cannot be copied. `add --from-found ID` copies one into Director, with its secrets.
-  The id changes when the server's entry does, so what was shown is what is copied (else exit 3). A value written as a variable is never expanded: it is `missing`. A project's `.mcp.json` comes from the checkout: never start one that was
+  The id covers the full configuration, including the folder, all arguments and the header name. It includes names of secrets, never their values.
+  If the configuration changes after listing, copying it exits 3. A value written as a variable is never expanded: it is `missing`. A project's `.mcp.json` comes from the checkout: never start one that was
   not copied by the user.
 
 `director-connect [--data DIR] COMMAND` (`--json` everywhere): `providers`, `list`, `show ID`, `add PROVIDER --name N --config JSON [--secrets-file F]`, `set ID [--name] [--config] [--secrets-file F] [--if-revision N]`,
