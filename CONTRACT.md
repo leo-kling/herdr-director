@@ -3088,7 +3088,8 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
   so a small clock correction keeps it. Only the
   same verified local lead, its turn observed over (same rule as for tickets) for 1.5 s on the same turn and rechecked immediately
   before sending, receives one line starting with `Director: event`. Send fixed re-check hints
-  and validated IDs only. Events convey no user authority. Both queues share the turn guard.
+  and validated IDs only. A kind that the screen does not know (the commands are newer than the screen in memory after an update) is sent as
+  `project event` with its ticket ID, if any, and none of its text. A malformed event holds its batch: a bad ID, or a chat among other kinds. Events convey no user authority. Both queues share the turn guard.
 - `ack --token TOKEN` after a successful send records delivery (last 100 entries), stamps
   `last_woken` and removes only those exact revisions. `release --token TOKEN` on failure or a
   readiness change frees the claim without acknowledging it. Both take the same ROOT and DIR.

@@ -421,7 +421,7 @@ function eventMessage(events) {
   const hints = new Map([
     ["dev-ended", "dev turn or report"], ["dev-asking", "dev question or approval"],
     ["dev-gone", "dev presence"], ["unblocked", "dependencies"], ["ready", "ready ticket"],
-    ["ci-failed", "ci-failed (see ticket for check and link)"],
+    ["ci-failed", "ci-failed (see ticket for check and link)"], ["late", "ticket that takes too long (director-ticket show)"],
   ]);
   if (!Array.isArray(events) || !events.length) return null;
   if (events[0].kind === "chat") { // never mixed with other kinds: director-watch batches them apart
@@ -433,7 +433,7 @@ function eventMessage(events) {
   const checks = new Set();
   for (const event of events) {
     const { id, kind, run, tickets } = event;
-    if (/^(request|issue)-/.test(kind)) {
+    if (/^(request|issue)-(new|update|merged|closed)$/.test(kind)) {
       const words = forgeWords(event);
       if (!words) return null;
       checks.add(words);
@@ -448,8 +448,10 @@ function eventMessage(events) {
       checks.add(`workflow run ${run} (over, with ${tickets.join(" and ")} in review)`);
       continue;
     }
-    if (!hints.has(kind) || typeof id !== "string" || (id && !/^T-[0-9]+$/.test(id))) return null;
-    checks.add((id ? id + " " : "") + hints.get(kind));
+    if (typeof kind !== "string" || ["chat", "away-ended"].includes(kind) || (id && !/^T-[0-9]+$/.test(id))) return null;
+    if (typeof id !== "string" && (hints.has(kind) || id != null)) return null;
+    // After an update, director-watch is newer than this screen: a kind it does not know yet keeps its ticket, and none of its words.
+    checks.add((id ? id + " " : "") + (hints.get(kind) ?? "project event"));
   }
   return "Director: event — re-check " + [...checks].join(", ") + ". No new authorization.";
 }

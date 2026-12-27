@@ -802,7 +802,7 @@ test("What happens on a pull request reaches the lead in fixed words, and nothin
   assert.ok(!/evil|Do this|\n|constructor/.test(text), text);
 });
 
-for (const broken of [{ host: "evil" }, { number: "12; rm" }, { ticket: "T-1\nnow" }, { kind: "request-odd" }])
+for (const broken of [{ host: "evil" }, { number: "12; rm" }, { ticket: "T-1\nnow" }])
   test(`a hint with ${JSON.stringify(broken)} is not sent`, async () => {
     const { h, term, events, tick } = await watchHost();
     events.splice(0, 2, { kind: "request-update", id: "", host: "github", number: 12, why: ["comment"], ...broken });

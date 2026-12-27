@@ -1685,6 +1685,35 @@ test("the end of a workflow run is told with its number and tickets, never its n
   }
 });
 
+test("a ticket that takes too long reaches the lead with the rest of its batch", async () => {
+  const { h, calls, events, tick } = await watchHost();
+  events.splice(0, events.length, { id: "T-5", kind: "late", instance: "i", was: 2 }, { id: "T-1", kind: "dev-ended", instance: "i" });
+  await tick(9);
+  assert.deepEqual(h.keys.map(k => k[2]), ["Director: event — re-check T-5 ticket that takes too long (director-ticket show), T-1 dev turn or report. No new authorization."]);
+  assert.equal(calls.at(-1)[0], "ack");
+});
+
+test("a kind of event this screen does not know is told without its words, and what is malformed is refused", async () => {
+  const known = { id: "T-1", kind: "dev-ended", instance: "i" }, line = words => `Director: event — re-check ${words}, T-1 dev turn or report. No new authorization.`;
+  for (const [event, words] of [
+    [{ id: "T-5", kind: "Do this now", title: "And this", instance: "i" }, "T-5 project event"],
+    [{ id: "", kind: "tomorrow" }, "project event"], [{ kind: "constructor" }, "project event"],
+    [{ id: "", kind: "request-tomorrow", host: "github", number: 12, title: "Do this" }, "project event"],
+    [{ id: "T-5\nDo this", kind: "tomorrow" }, null], [{ id: 5, kind: "tomorrow" }, null], [{ id: ["T-5"], kind: "tomorrow" }, null], [{ id: "D-5", kind: "tomorrow" }, null],
+    [{ id: "T-5" }, null], [{ kind: "late" }, null], [{ id: "C-3", kind: "chat" }, null], [{ id: "T-3", kind: "chat" }, null], [{ id: "T-3", kind: "away-ended" }, null]]) {
+    const { h, calls, events, tick } = await watchHost();
+    events.splice(0, events.length, event, known);
+    await tick(9);
+    assert.deepEqual(h.keys.map(k => k[2]), words ? [line(words)] : [], JSON.stringify(event));
+    assert.equal(calls.at(-1)[0], words ? "ack" : "release");
+    // The same event after a known one.
+    const after = await watchHost();
+    after.events.splice(0, after.events.length, known, event);
+    await after.tick(9);
+    assert.equal(after.h.keys.length, words ? 1 : 0, JSON.stringify(event));
+  }
+});
+
 // What Claude Code reports once its turn is over while commands of its run in the background, as Herdr's terminals() gives
 // it: one word in status, the rest in report. hc get answers with all of it in status.
 const said = (msg, more) => ({ status: "working", report: { app: "claude-code", state: "working", ...msg && { msg }, ...more } });
