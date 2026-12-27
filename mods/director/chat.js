@@ -642,15 +642,16 @@ export class ChatPart {
       onToggle: (key, cx) => { this.folds.set(key, !this.unfolded(key)); cx.notify(); } }));
   }
   // What it is about, then where it stands in words. An icon and a word always come with the color.
+  // Under Talking, the group says enough of a conversation where nobody waits: a second line only comes with something else to say.
   listRow(t, chat) {
     const on = this.selected === chat.id && this.mode !== "new", closed = chat.state !== "open", fresh = on ? 0 : chat.unread;
-    const { icon, ink, words } = standing(chat, ids => this.few(chat, ids));
-    return [v_flex().flex_1().min_w(0).gap(4)
-      .child(line().child(rowTitle(t, oneLine(chat.title), closed && !on ? t.secondary : t.text).when(fresh > 0, el => el.font_semibold()))
-        .child(rowText(t, ago(chat.updated_at) || "").flex_none()))
-      .child(line(6).child(uiIcon(t, icon, 14, t[ink])).child(rowText(t, words, ink === "action" || ink === "attention" ? t[ink] : t.secondary).flex_1().min_w(0))
-        .when(fresh > 0, el => el.child(rowText(t, fresh + " new", t.doing).flex_none().font_medium()))
-        .when(chat.ticket, el => el.child(rowText(t, oneLine(chat.ticket)).flex_none())))];
+    const { icon, ink, words, quiet } = standing(chat, ids => this.few(chat, ids)), title = oneLine(chat.title), time = rowText(t, ago(chat.updated_at) || "").flex_none();
+    const said = quiet && !(this.kept?.id === chat.id && this.kept.place === "you") ? "" : words, below = title.length * 7 > (this.wide ? LIST : this.width || LIST) - 120; // a long title takes the room of the time
+    return [line(0).flex_none().size(16).justify_center().child(uiIcon(t, icon, 14, t[ink])), v_flex().flex_1().min_w(0).gap(4)
+      .child(line().child(rowTitle(t, title, closed && !on ? t.secondary : t.text).when(fresh > 0, el => el.font_semibold())).when(!below, el => el.child(time)))
+      .when(said || fresh || chat.ticket || below, el => el.child(line(6).child(rowText(t, said, ink === "action" || ink === "attention" ? t[ink] : t.secondary).flex_1().min_w(0))
+        .when(fresh > 0, el => el.child(rowText(t, fresh + " new", t.doing).flex_none().font_medium())).when(below, el => el.child(time))
+        .when(chat.ticket, el => el.child(rowText(t, oneLine(chat.ticket)).flex_none()))))];
   }
 
   // The bar of the right part. On a narrow page an arrow goes back to the list.
@@ -701,7 +702,8 @@ export class ChatPart {
       const first = line(4).children(by ? person(by) : []).child(words(by ? by === "user" ? "wait for" : "waits for" : "Waits for", t.secondary).flex_none())
         .children(on === "anyone" ? [words("anyone who knows").font_medium().min_w(0).truncate()] : ids.length === 1 && ids[0] !== "user" ? person(ids[0]) : [words(this.few(chat, ids)).font_medium().min_w(0).truncate()]);
       const now = on === "anyone" ? ["The first answer is enough."] : you ? [poll ? "Choose an option below." : "Answer below."] : on.slice(0, 2).map(p => doingWords(p, this.who(p.id, chat).name));
-      return row(you ? "ask" : "clock", you ? "action" : "attention", first, [short, ...now].filter(Boolean).join(" "),
+      // A question to the user alone: the message and the field under it say the rest.
+      return row(you ? "ask" : "clock", you ? "action" : "attention", first, you && ids.length === 1 && asked?.ask?.kind === "question" ? null : [short, ...now].filter(Boolean).join(" "),
         asked && smallButton(t, this, "chat-to-question", poll ? "See the poll" : "See the question", (_, cx) => this.jump(n, cx), "ghost"));
     }
     const here = chat.people.filter(p => !p.left).map(p => this.who(p.id, chat)).filter(who => who.task).map(who => `${who.name}: ${few(who.task)}`);
@@ -947,7 +949,7 @@ export class ChatPart {
       .when(answered, el => el.child(line(6).id("chat-reply").child(uiIcon(t, "reply", 14, t.muted))
         .child(text(t, `Your answer to ${this.who(answered.metadata.from.id, chat).name}: ${this.gist(answered)}`, "small", t.secondary).flex_1().min_w(0).truncate())
         .when(this.reply, el => el.child(iconButton(t, this, "chat-reply-cancel", uiIcon(t, "close", 14), "Not an answer", (_, cx) => { this.reply = null; cx.notify(); }, { small: true })))))
-      .when(kind !== "message", el => el.child(line().child(text(t, poll ? "Your poll, for" : "Your question, for", "small", t.secondary)).child(this.recipients(t, chat))))
+      .when(kind !== "message", el => el.child(line().child(text(t, "For", "small", t.secondary)).child(this.recipients(t, chat))))
       .child(div().relative().w_full().min_w(0).child(div().absolute().top(0).left(0).child(this.mentions(t)))
         .on_key_down((e, cx) => {
           // The arrows, Tab and Escape belong to the names offered while there are some. Enter comes with the field's own event.

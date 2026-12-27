@@ -648,6 +648,45 @@ test("the band says who waits for whom, on what they work, and how it ended", as
   assert.deepEqual(band, ["Sessions last 30 minutes.", "Settled by Director · just now"]);
 });
 
+// The cells of one row of the list: the column of its icon, then its words from top to bottom.
+const rowOf = (root, id) => { const [mark, lines] = byId(root, "chat-rows-r-" + id).kids.slice(-2); return { mark, lines: lines.kids.filter(Boolean).map(texts) }; };
+
+test("a row has its icon in a column, and one line when nobody waits and there is nothing else to say", async () => {
+  const logs = Object.fromEntries(["C-1", "C-2", "C-3", "C-4"].map(id => [id, talk()["C-1"]])), long = "Which format do we give to the dates of the export for the accountants?";
+  const h = host(logs, { "C-1": { updated_at: T0 + 3 }, "C-2": { ticket: "T-4", updated_at: T0 + 2 }, "C-3": { status: waiting([two]) }, "C-4": { title: long, status: waiting([two]) } });
+  h.part.width = 1200;
+  await h.tick();
+  const root = await h.tick(), row = id => rowOf(root, id), time = row("C-1").lines[0][1];
+  for (const id of Object.keys(logs)) assert.deepEqual([row(id).mark.calls.size, texts(row(id).mark).length], [[16], 0], id);
+  assert.deepEqual(row("C-1").lines, [["About C-1", time]], "the group already says that it moves");
+  assert.deepEqual(row("C-2").lines, [["About C-2", time], ["", "T-4"]], "its ticket stays");
+  assert.deepEqual(row("C-3").lines[0], ["About C-3", time]);
+  assert.match(row("C-3").lines[1].join(), /^Waiting for Dev #2/);
+  assert.deepEqual([row("C-4").lines[0], row("C-4").lines[1].at(-1)], [[long], time], "a long title keeps the room of the time");
+});
+
+test("a conversation kept under Needs you once it is read still says where it stands", async () => {
+  const h = host({ "C-1": talk()["C-1"], "C-2": talk()["C-1"] }, { "C-1": { asks: true, updated_at: T0 + 1 } });
+  h.part.width = 1200;
+  await h.tick();
+  const root = await h.tick();
+  assert.equal(h.sections(h.chats, h.part.kept)[0].key, "you");
+  assert.deepEqual([rowOf(root, "C-1").lines[1], rowOf(root, "C-2").lines.length], [["Nobody waits for an answer"], 1]);
+});
+
+test("a direct question to the user takes one line in the band, a poll or one with others says more", async () => {
+  const band = async (kind, on, press) => {
+    const ask = { kind, to: ["user"], state: "waiting", ...(kind === "poll" ? { options: [{ text: "Grams", votes: [] }, { text: "Kilograms", votes: [] }] } : {}) };
+    const h = host({ "C-1": [said(1, "mia", "Hello"), said(2, "lead", "Which unit?", { ask })] }, { "C-1": { people: [PEOPLE.user, PEOPLE.lead, PEOPLE.two], status: waiting(on, { by: "lead" }) } });
+    const words = texts(byId(await h.tick(), "chat-band"));
+    if (press) assert.equal((await h.click("chat-to-question"), h.part.log.flash), 2);
+    return words;
+  };
+  assert.deepEqual(await band("question", [you], true), ["Lead", "waits for", "you", "See the question"]);
+  assert.ok((await band("question", [you, two])).at(-2).endsWith("Answer below."));
+  assert.ok((await band("poll", [you])).at(-2).endsWith("Choose an option below."));
+});
+
 test("a message shows its first paragraph, and the rest on a click", async () => {
   const long = "word ".repeat(120).trim(), h = host({ "C-1": [said(1, "mia", "The packages are ready.\n\nFirst detail, which is long enough to be folded away from a person who only passes by, with `a/path/to/a/file.js` and more words after it, so that it is over the limit."),
     said(2, "two", `This is the first sentence of an old message that has no start of its own. ${long}`), said(3, "mia", "Short.\n\nAnd this."), said(4, "two", "a\n".repeat(12))] });
@@ -788,6 +827,7 @@ test("the user asks a question or starts a poll from the message field, to some 
   assert.deepEqual(h.ran("ask")[0], ["ask", "C-1", "--to=anyone", "--", "Who knows the port?"]);
   assert.equal(h.part.kind, "message", "the next one is a message again");
   h.part.setKind("question", cx);
+  assert.match(texts(byId(h.draw(), "chat-foot")).join(" "), /^For Anyone who knows /);
   await h.click("chat-to");
   const item = name => walk(h.draw()).find(el => el?.calls?.role?.[0] === "menu_item" && texts(el).includes(name)).calls.on_click[0]({}, cx);
   item("Mia");
@@ -797,6 +837,7 @@ test("the user asks a question or starts a poll from the message field, to some 
   await h.click("chat-send");
   assert.deepEqual(h.ran("ask")[1], ["ask", "C-1", "--to=dev-1,lead", "--", "Is it ready?"]);
   h.part.setKind("poll", cx);
+  assert.match(texts(byId(h.draw(), "chat-foot")).join(" "), /^For Everyone here /);
   h.part.composer.type("Which unit?");
   h.part.options[0].type("Grams");
   let root = await h.click("chat-send");

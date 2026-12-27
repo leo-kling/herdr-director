@@ -103,7 +103,7 @@ Two devs sometimes need to agree on something, such as the shape of an API. They
 
 ![The Chat page: each conversation says who waits for whom, and one is open with its answered question and its poll](screenshots/chat.png)
 
-Each conversation says in words where it stands. What waits for you is at the top, what is settled at the bottom.
+What waits for you is at the top, what is settled at the bottom. Each conversation says in words where it stands. Under **Talking**, one with only its title waits for nobody.
 
 - **Asks you**: someone waits for your answer. Open it and press **Yes**, **No…** or **Write an answer**.
 - **Waiting for Dev #2 · 4 min**: an agent waits for another one. Open it to see if that one works, is being woken, is paused or has stopped.

@@ -202,7 +202,7 @@ export function sections(chats, kept = null) {
     .map(([key, title]) => ({ key, title, items: chats.filter(c => place(c) === key).sort((a, b) => b.updated_at - a.updated_at) }))
     .filter(section => section.items.length);
 }
-/* Where a conversation stands, in words, for its row. names(ids) writes who. ink: a role of the palette. */
+/* Where a conversation stands, in words, for its row. names(ids) writes who. ink: a role of the palette. quiet: nothing is going on. */
 export function standing(chat, names, now = Date.now()) {
   const status = statusOf(chat), { on, since, outcome } = status, time = since ? " · " + waited(since, now) : "";
   if (status.state === "settled") return { icon: "check", ink: "muted", words: outcome ? `Settled: ${outcome}` : `Closed by ${names([chat.closed_by || "lead"])}` };
@@ -218,7 +218,7 @@ export function standing(chat, names, now = Date.now()) {
   }
   const here = chat.people.filter(p => !p.left).map(p => p.id);
   if (now - chat.updated_at < QUIET_MS && here.length > 1) return { icon: "chat", ink: "secondary", words: `${names(here)} are talking` };
-  return { icon: "chat", ink: "muted", words: "Nobody waits for an answer" };
+  return { icon: "chat", ink: "muted", words: "Nobody waits for an answer", quiet: true };
 }
 // What a person who has to answer does now.
 export const doingWords = ({ doing, paused, read }, name) => paused ? `${name} is paused and answers when you resume the ticket.` : ({ working: read ? `${name} has read it and is working.` : `${name} is working and reads this at its next step.`,

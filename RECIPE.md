@@ -178,9 +178,9 @@ slots in use and the wake status. Filters in use add a second line. Each project
   header. Under 900 px it shows one part at a time, with an arrow to go back. Text is at most 720 px wide.
   - Its entry in the bar has a dot while a conversation waits for the user. `director-chat` writes which ones in `wake.json`, which the
     app already reads for its reminders.
-  - The list has **Needs you**, **Waiting for an answer**, **Talking** and **Settled**, which starts folded. It is a `rowList` with rows of 56 px: the title, then an icon
-    and words for where it stands (**Asks you**, **Waiting for Dev #2 · 4 min**, how it ended). `chat-model.js` has these rules, without any drawing.
-  - A band at the top says who waits for whom, since when and what they do now, or how it ended. A question and a poll are filled cards: who is asked, the answer or
+  - The list has **Needs you**, **Waiting for an answer**, **Talking** and **Settled**, which starts folded. It is a `rowList` with rows of 56 px: an icon, the title, then
+    words for where it stands (**Asks you**, **Waiting for Dev #2 · 4 min**, how it ended). Under **Talking**, a row where nobody waits has its title alone. `chat-model.js` has these rules, without any drawing.
+  - A band at the top says who waits for whom, since when and what they do now, or how it ended. For a question to the user alone, it is one line with **See the question**. A question and a poll are filled cards: who is asked, the answer or
     the bars with their names. Yes and No are marks, so they are quiet buttons.
   - A message shows its first paragraph and folds the rest. A strip of 24 px under it holds **Show details**, the marks with word and count, and on hover or keyboard focus
     the ones to put. It is always there, so a mark that arrives moves nothing.
