@@ -2628,6 +2628,65 @@ test("a view closed while it checks the project never leaves the others loading"
   }
 });
 
+test("a first load that Herdr stopped starts again, wherever it was", async () => {
+  // Herdr stops a slow script where it is: nothing after that point runs. The nth wait of the load never ends.
+  const open = async (part, at) => {
+    const h = host(), { exec, waits = [] } = h;
+    Object.assign(h.files, { "/app/mods/director/activity.py": "monitor", "/app/mods/director/lead/LEAD.md": "playbook",
+      "/app/data/director/install.json": JSON.stringify({ schema: 3 }) });
+    h.exec = (cmd, args) => {
+      if (checksProject(args)) return verified; // one command that Herdr always answers, and the next load shares it
+      return stop(args.join(" ")) ? new Promise(() => {}) : exec?.(cmd, args);
+    };
+    h.agents = () => stop("agents") ? new Promise(() => {}) : Promise.resolve([]);
+    const stop = what => waits.push(what) - 1 === at;
+    h.read = path => stop(path) ? new Promise(() => {}) : undefined;
+    h.add("lead");
+    h.storage["director.panes"] = JSON.stringify({ lead: { marker: "lead", tab: "tab" } });
+    const view = h.init({ ...space, part, slot: "lead" });
+    await settle(h);
+    return { h, view, waits, count: waits.length };
+  };
+  const wait = async ({ h }, ms) => { h.now += ms; for (const every of [200, 500]) if (h.timers.some(t => t.ms === every && !t.done)) h.tick(every); await settle(h); };
+  for (const part of ["main", "settings", "away"]) {
+    const whole = await open(part);
+    assert.equal(whole.view.ready, true, part);
+    let stopped = 0;
+    for (let at = 0; at < whole.count; at++) {
+      if (whole.waits.indexOf(whole.waits[at]) < at) continue;
+      const cut = await open(part, at), where = `${part}, ${at}: ${cut.waits[at]}`;
+      if (cut.view.ready) continue; // it did not wait for this one
+      stopped++;
+      await wait(cut, 14000);
+      assert.ok(!cut.view.ready, "only slow: it is not started twice");
+      await wait(cut, 1000);
+      assert.equal(cut.view.ready, true, where);
+      assert.ok(!cut.view.loadingSettings && !cut.view.projectBlocked, where);
+      assert.equal(cut.view.activityRevision, whole.view.activityRevision, "the list of devs is not started again");
+    }
+    assert.ok(stopped > 2, `${part}: ${stopped}`);
+  }
+});
+
+test("a first load that was only slow changes nothing once another one has ended", async () => {
+  const h = host(), mark = JSON.stringify({ folder: "/project", reopen: true });
+  let answer, asked = 0;
+  h.read = path => path.endsWith("/activity.py") && !asked++ ? new Promise(done => { answer = done; }) : path.includes("/lead-sessions/") ? mark : undefined;
+  h.add("lead");
+  h.storage["director.panes"] = JSON.stringify({ lead: { marker: "lead", tab: "tab" } });
+  const view = h.init(space);
+  await settle(h);
+  h.now += 15000;
+  h.tick(200);
+  await settle(h);
+  assert.ok(view.ready && view.afterExit?.reopen);
+  view.afterExit = null; // the lead has started
+  answer("monitor");
+  await settle(h);
+  assert.equal(view.afterExit, null);
+  assert.equal(asked, 2);
+});
+
 test("Settings closed while it looks up the agents never leaves the next one loading", async () => {
   const h = host();
   await h.main();

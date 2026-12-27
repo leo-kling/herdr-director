@@ -144,6 +144,7 @@ const PROJECT_BUSY = /Director installation or maintenance in progress|Director 
 // Any other command can hold one project's lock for longer than runtime.py waits.
 const PROJECT_LOCKED = /Timed out waiting for the project lock/;
 const PROJECT_RETRY_MS = 2000, PROJECT_WAIT_MS = 300000, PROJECT_RECHECK_MS = 10000;
+const LOAD_MS = 15000; // a first load that takes longer starts again, see retryProject
 
 async function refreshInstall() {
   let manifest, info;
@@ -662,9 +663,9 @@ export default class Director extends View {
     }
     if (checking()) return;
     cx.spawn(this.openProject = async (cx) => {
-      const opening = this.opening = {};
+      const opening = this.opening = { until: Date.now() + LOAD_MS * 2 ** Math.min(this.cuts ?? 0, 3) }, late = () => opening !== this.opening;
       await this.loadSettings(cx);
-      if (opening !== this.opening) return; // the lead moved on during the check
+      if (late()) return; // the lead moved on during the check, or this load was given up
       if (this.projectBlocked) { cx.notify(); return; }
       if (this.part === "main" || this.part === "settings") this.refreshIssues(cx, true);
       if (this.part === "away") await loadAway(this);
@@ -674,16 +675,17 @@ export default class Director extends View {
         if (!this.settingsError) await this.loadEngines(cx);
       }
       if (this.part === "main" && !this.opened) {
+        const revision = await activityRevision().catch(() => null), saved = await readTextFile(this.sessionPath()).then(JSON.parse).catch(() => null);
+        if (late()) return;
         this.opened = true;
         this.spaceRoot = this.project;
-        this.activityRevision = await activityRevision().catch(() => null);
-        try {
-          const saved = JSON.parse(await readTextFile(this.sessionPath()));
-          if (saved?.reopen === true && saved.folder === this.folder()) this.afterExit = saved;
-        } catch {}
+        this.activityRevision = revision;
+        if (saved?.reopen === true && saved.folder === this.folder()) this.afterExit = saved;
       }
       if (this.part === "main") await this.loadPrompts();
+      if (late()) return;
       this.ready = true;
+      this.cuts = 0;
       if (this.part === "main") this.followProject(cx);
       if (this.part === "main" && this.project) cx.spawn(() => wakeBridge(this.project));
       cx.notify();
@@ -1143,6 +1145,14 @@ export default class Director extends View {
   }
   // A failed check must not outlive its cause. Nothing else runs on the project until it passes.
   retryProject(cx) {
+    // Herdr stops a script that runs too long, as on a busy computer. Nothing after that point runs, not even a catch or a finally:
+    // the load would never end. A longer wait each time, for one that is only slow.
+    if (!this.ready && !this.closed && !this.waiting && Date.now() >= this.opening?.until && (this.loadingSettings || !this.projectBlocked)) {
+      this.cuts = (this.cuts ?? 0) + 1;
+      lookups.clear(); // stopped with it, a lookup would keep the next load waiting
+      cx.spawn(this.openProject);
+      return;
+    }
     const unread = this.part === "main" && this.settingsError;
     if (!(this.projectBlocked || unread) || this.closed || this.loadingSettings || Date.now() < this.retryProjectAt) return;
     this.retryProjectAt = Date.now() + PROJECT_RECHECK_MS;
