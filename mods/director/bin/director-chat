@@ -1047,6 +1047,8 @@ def print_messages(messages: list[dict], shape: dict) -> None:
         event = f" · {EVENTS[meta['event']]}" if meta.get("event") else ""
         if others:
             event = f"{event} {others}" if event else f" · brought in {others}"
+        elif meta.get("event") == "opened":  # a question to anyone
+            event = " · opened the conversation"
         ask = meta.get("ask")
         if ask:
             to = ANYONE if ask["to"] == ANYONE else ", ".join(name_of(i, labels) for i in ask["to"])

@@ -9,6 +9,7 @@ How to change Director and send your change. An agent that works here starts wit
 - [UI sandbox](#ui-sandbox)
 - [Pictures](#pictures)
 - [Trial of a lead](#trial-of-a-lead)
+- [Trial of the chat](#trial-of-the-chat)
 - [Documentation](#documentation)
 - [Send a change](#send-a-change)
 - [A typo, or one wrong word](#a-typo-or-one-wrong-word)
@@ -163,6 +164,22 @@ scripts/lead-trial --real --lead acp:orca --home DIR -- orca acp
 - The results are printed as a table and written to a JSON file, with the agent, its version, its model and its last screens. Read that file before you share it: it can show paths of your computer.
 - An agent counts as tested after three runs with the same version and model. Checks 6 and 8 must pass every time.
 - It does not start Claude Code or Codex: they already lead, and they wait for their devs in another way.
+
+## Trial of the chat
+
+`scripts/chat-trial` shows what devs say to each other. It gives them three small jobs that need an exchange, with ordinary briefs, on a private Herdr core.
+It judges nothing: read the conversations it writes, and ask yourself if somebody who passes by would understand them.
+
+```bash
+scripts/chat-trial                                     # stand-ins: half a minute, no model
+HOME=DIR CLAUDE_CONFIG_DIR=DIR/.claude claude auth login   # once, for real devs: sign in in a home that is only for this
+scripts/chat-trial --real --home DIR --out OUT         # three jobs with Claude Code and a small model
+scripts/chat-trial --real --home DIR --only fact
+```
+
+- **`--real` starts real agents.** They use the plan of the account that is signed in in `DIR`, and they run commands without asking and without a sandbox.
+- Each job takes 15 minutes and 6 turns at most, all devs together (`--minutes`, `--turns`).
+- `OUT` gets a text and a JSON file for each job, with each call of `director-chat`, its refusals and the turns that were woken. They can show paths of your computer.
 
 ## Documentation
 

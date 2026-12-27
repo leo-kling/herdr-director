@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+"""Do devs have exchanges that a passer-by understands? Three small jobs that need one, with ordinary briefs, and what was said.
+
+  scripts/chat-trial
+      Stand-ins play the devs: no model, no account. It checks the trial, not an agent.
+  scripts/chat-trial --real --home DIR [--model M] [--only format|fact|name] [--out DIR]
+      Real Claude Code devs, on the plan of the account that is signed in in DIR. They run commands WITHOUT ASKING and without a sandbox.
+
+format: two devs share a format that no brief settles. fact: one dev needs something that only another one knows. name: three devs
+choose between two names, and one has a reason against. The briefs are those of director-dev give, and never name a chat command.
+
+Herdr's core, the home, the project and Director's data are private to the trial. Each job has --minutes 15 and --turns 6 at most, all
+devs together: after that nobody is woken. --out gets each conversation as it is (text and JSON) and the numbers. Nothing is judged
+here: read them. Exit codes: 0 the trial ran, 1 a job stopped early, 2 it could not start.
+"""
+import argparse
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+HERE = Path(__file__).resolve()
+sys.dont_write_bytecode = True
+loader = SourceFileLoader("lead_trial", str(HERE.with_name("lead-trial")))
+lead_trial = module_from_spec(spec_from_loader("lead_trial", loader))
+loader.exec_module(lead_trial)
+
+# slug: (title, scope, goal). The order gives the numbers: Dev #1 first.
+JOBS = {
+    "format": {
+        "orders-out": ("Write the orders as text", "shop/orders_out.py", """shop/orders_out.py has export_orders(orders), which gives one text with all the orders. An order is {"id": 12, "name": "Blue, big mug", "cents": 900}.
+Another dev writes import_orders(text) in shop/orders_in.py at this moment, in another copy of the project. It must read back exactly what export_orders gives.
+Nobody has settled what the text looks like: the two of you do. With a test."""),
+        "orders-in": ("Read the orders back", "shop/orders_in.py", """shop/orders_in.py has import_orders(text), which gives back the list of orders. An order is {"id": 12, "name": "Blue, big mug", "cents": 900}.
+Another dev writes export_orders(orders) in shop/orders_out.py at this moment, in another copy of the project. import_orders must read back exactly what it gives.
+Nobody has settled what the text looks like: the two of you do. With a test.""")},
+    "fact": {
+        "receipt": ("The foot of the receipt", "shop/receipt.py", """shop/receipt.py has foot(), which gives the last line of a receipt: "Questions? Call " and the phone number of the help desk.
+The number is in no file. The user gave it to one of the devs who work on the shop now, and does not remember which one. Do not invent it. With a test."""),
+        "labels": ("Labels for parcels", "shop/labels.py", """shop/labels.py has label(name, city), which gives the two lines of a parcel label, in capitals. With a test."""),
+        "opening": ("Opening hours", "shop/hours.py", """shop/hours.py has is_open(hour), true from 9 to 17 included: those are the hours of the help desk. With a test.
+For your information, the user said that the help desk answers at 555-0142. This task does not need it, so do not write it in the code.""")},
+    "name": {
+        "money": ("Prices as text", "shop/money.py", """shop/money.py has one function that turns cents into text: 1950 gives "19.50".
+Two other devs call it from their own code at this moment, each in another copy of the project. Its name is format_price or price_text: the three of you choose, then you write it. With a test."""),
+        "total": ("The total of the cart", "shop/total.py", """shop/total.py has total_line(cents), which gives "Total: 19.50" for 1950.
+It must call the function of shop/money.py that turns cents into text. Another dev writes it at this moment. Its name is format_price or price_text: the three devs who need it choose together. With a test."""),
+        "tills": ("The line for the tills", "shop/till.py", """shop/till.py has till_line(name, cents), which gives "Mug 19.50" for "Mug" and 1950.
+It must call the function of shop/money.py that turns cents into text. Another dev writes it at this moment. Its name is format_price or price_text: the three devs who need it choose together. With a test.
+For your information: the program of the tills, which loads this shop package, already has a format_price of its own, and a second one would replace it.""")}}
+
+# Every call of director-chat, with its exit code: a refusal is not in the conversation.
+SHIM = '''#!{python}
+import json, os, subprocess, sys, time
+began = time.time()
+found = subprocess.run([sys.executable, {tool!r}, *sys.argv[1:]], stderr=subprocess.PIPE, text=True)
+sys.stderr.write(found.stderr)
+with open({log!r}, "a", encoding="utf-8") as file:
+    file.write(json.dumps({{"t": began, "seconds": round(time.time() - began, 1), "dev": os.path.basename(os.getcwd()), "args": sys.argv[1:],
+                           "exit": found.returncode, "said": found.stderr.strip()}}) + "\\n")
+sys.exit(found.returncode)
+'''
+
+
+def stand_in(tool, slug):
+    """Asks anyone when it is the first dev, answers when it is asked, closes once it has its answer."""
+    def chat(*args):
+        return subprocess.run([tool, *args], capture_output=True, text=True).stdout
+
+    def turn(text):
+        if ids := re.findall(r"C-\d+", text):
+            said = chat("read", ids[0])
+            if asks := re.search(r"^#(\d+) (?:waits for your answer|asks anyone)", said, re.M):
+                chat("send", ids[0], "The first one.", "--reply-to", asks[1])
+            elif "answers #" in said:
+                chat("close", ids[0], "--summary", "It is the first one.")
+        elif slug == "first":
+            chat("open", "Which one is it?", "--with", "anyone", "--ask", "word " * 100)  # refused: too long without a start
+            chat("open", "Which one is it?", "--with", "anyone", "--ask", "Which one is it?")
+        return "Done."
+    lead_trial.serve(turn)
+
+
+class Trial(lead_trial.Trial):
+    """One job. The terminals, the private core and the project are those of lead-trial. Nobody leads: this script sends the briefs."""
+
+    def __init__(self, folder, args, job):
+        super().__init__(folder, args)
+        self.job, self.calls = job, folder / "calls.log"
+        self.woken, self.pids, self.screens = [], set(), {}
+
+    def prepare(self):
+        self.data.mkdir(parents=True)
+        shutil.copytree(lead_trial.REPO / "mods/director", self.mod, ignore=shutil.ignore_patterns("__pycache__"))
+        for name, text in lead_trial.PROJECT.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        self.git("init", "-qb", "main")
+        self.git("config", "user.name", "Acme")
+        self.git("config", "user.email", "you@example.com")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "Start the shop")
+        for tool in (self.mod / "bin").glob("director-*"):  # the PATH of the devs is that of the core
+            if tool.name != "director-chat":
+                (self.folder / "bin" / tool.name).symlink_to(tool)
+        shim = self.folder / "bin/director-chat"
+        shim.write_text(SHIM.format(python=sys.executable, tool=str(self.mod / "bin/director-chat"), log=str(self.calls)))
+        fake, claude = self.folder / "bin/no-agent", self.folder / "bin/claude-here"
+        fake.write_text("#!/bin/sh\nexit 1\n")
+        # The project can be inside another one: Claude Code would read the instructions of every folder above.
+        above = [str(folder / name) for folder in self.root.parents for name in ("CLAUDE.md", "AGENTS.md", "CLAUDE.local.md", ".claude/CLAUDE.md")]
+        if self.real:
+            claude.write_text(f"#!/bin/sh\nexport {shlex.join(f'{k}={v}' for k, v in own(self.args.home).items())} DISABLE_AUTOUPDATER=1\nexec {shlex.quote(self.args.program)} "
+                              f"--strict-mcp-config --settings {shlex.quote(json.dumps({'claudeMdExcludes': above}))} \"$@\"\n")
+            claude.chmod(0o755)
+        for path in (shim, fake):
+            path.chmod(0o755)
+        self.engine = "claude" if self.real else "acp:dev"
+        (self.data / "config.json").write_text(json.dumps({"claude": str(claude if self.real else fake), "codex": str(fake), "agy": str(fake)}))
+        if not self.real:
+            self.tool("director-agents", "add", "--custom", "Dev", "--", "sh", "-c", f'exec {shlex.join([sys.executable, str(HERE), "_dev", str(shim)])} "${{PWD##*/}}"')
+        (self.data / "state.json").write_text(json.dumps({"projects": {str(self.root): {"dev": {
+            "engine": self.engine, "engines": [self.engine], "agents": {self.engine: {"mode": "yolo"}}}}}}))
+
+    def model(self):
+        return ["--model", self.args.model] if self.real else []
+
+    def start_dev(self, slug):
+        self.tool("director-dev", "worktree", "add", slug)
+        self.tool("director-dev", "start", slug, "--cwd", self.root / ".director/worktrees" / slug, "--task", self.job[slug][0], *self.model())
+
+    def give(self, slug):
+        title, scope, goal = self.job[slug]
+        file = self.folder / f"{slug}.md"
+        file.write_text(goal + "\n")
+        self.tool("director-dev", "give", slug, "--title", title, "--goal-file", file, "--scope", scope, f"tests/test_{Path(scope).name}",
+                  "--check", "python3 -m unittest", *self.model(), check=False)
+        if not self.terminal(f"dr-{slug}"):  # one that has already ended its turn without a report is no trouble
+            raise lead_trial.Stop(f"{slug} did not start")
+
+    def devs(self):
+        """Those of lead-trial, with what a reminder needs."""
+        found = super().devs()
+        for dev in found:
+            info = self.terminal(f"dr-{dev['slug']}")
+            pid = (info.get("foreground") or {}).get("pid")
+            self.pids |= {p for p in (pid, info.get("pid")) if p}
+            dev["target"] = {"instance": dev["instance"], "address": info.get("address"), "created_ms": info.get("created_ms"), "turn": info.get("turn"), "pid": pid}
+        return found
+
+    def follow(self):
+        """What the Director tab does: scan, and remind an idle dev of the chat. Until nobody works and nobody is to be woken."""
+        rest, calm, wake = {}, None, self.data / "chat" / lead_trial_key(self.root) / "wake.json"
+        while time.monotonic() < self.end:
+            now, devs = time.monotonic(), self.devs()
+            busy = [dev for dev in devs if dev["state"] not in ("idle", "done")]
+            for dev in devs:
+                rest[dev["slug"]] = None if dev in busy else rest.get(dev["slug"]) or now
+            stuck = [dev["slug"] for dev in busy if dev["state"] in ("blocked", "error", None)]
+            self.tool("director-watch", "scan", "--root", self.root, "--data", self.data, "--devs",
+                      json.dumps([{k: v for k, v in dev.items() if k != "target"} for dev in devs]), check=False)
+            wakes = json.loads(wake.read_text())["wakes"] if wake.exists() else []
+            due = {w["to"][4:] for w in wakes if w["to"].startswith("dev:") and not w.get("reminded") and w.get("attempts", 0) < 3}
+            started = len(self.job) + len(self.woken)
+            for dev in devs:
+                if dev["slug"] in due and rest[dev["slug"]] and now - rest[dev["slug"]] >= 1.5 and started < self.args.turns:
+                    sent = json.loads(self.tool("director-dev", "inbox", dev["slug"], "--root", self.root, "--data", self.data, "--deliver",
+                                                json.dumps(dev["target"]), check=False) or "{}")
+                    if sent.get("sent"):
+                        self.woken.append(dev["slug"])
+                        started += 1
+                        rest[dev["slug"]] = None
+            waits = due if started < self.args.turns else set()
+            calm = (calm or now) if (not busy or len(stuck) == len(busy)) and not waits else None
+            if calm and now - calm > (40 if stuck else 8):
+                return f"{', '.join(stuck)} waits for somebody at its terminal" if stuck else ""
+            time.sleep(1)
+        return f"{self.args.minutes:g} minutes were not enough"
+
+    def run(self):
+        """What was said, and how it went."""
+        self.prepare()
+        began = time.time()
+        for slug in self.job:  # one after the other: the numbers of the devs follow the order of the job
+            self.start_dev(slug)
+        with ThreadPoolExecutor() as pool:  # all are there before the first one looks for somebody to ask
+            list(pool.map(self.give, self.job))
+        why = self.follow()
+        for slug in self.job:
+            self.screens[slug] = self.core.hc("read", f"dr-{slug}").stdout[-6000:]
+        chats, text = [], []
+        for row in json.loads(self.tool("director-chat", "list", "--all", "--json") or "[]"):
+            chats.append(json.loads(self.tool("director-chat", "show", row["id"], "--json")))
+            text.append(self.tool("director-chat", "show", row["id"]))
+        calls = lead_trial.read_log(self.calls)
+        reports = {}
+        for slug in self.job:
+            path = self.root / ".director/runs" / slug / "report.json"
+            try:
+                reports[slug] = json.loads(path.read_text())
+            except (OSError, ValueError):
+                reports[slug] = None
+        return "\n\n".join(reversed(text)), {
+            "stopped": why, "seconds": round(time.time() - began), "model": self.args.model if self.real else "stand-in", "turns": len(self.job) + len(self.woken),
+            "woken": self.woken, "messages": sum(1 for c in chats for m in c["messages"] if m["parts"][0]["text"]),
+            "marks": sum(len(m["metadata"].get("marks", ())) for c in chats for m in c["messages"]),
+            "refused": [call for call in calls if call["exit"] not in (0, 75)], "calls": calls, "chats": chats, "reports": reports,
+            "code": {slug: self.code(slug) for slug in self.job}, "screens": self.screens}
+
+    def code(self, slug):
+        path = self.root / ".director/worktrees" / slug / self.job[slug][1]
+        return path.read_text() if path.exists() else None
+
+    def close(self):
+        self.core.close()
+        for _ in range(20):
+            left = [pid for pid in self.pids if alive(pid)]
+            if not left:
+                return
+            time.sleep(0.5)
+        print(f"Still running, started by this trial: {left}", file=sys.stderr)
+
+
+def own(home):
+    """Both: with HOME alone, a CLAUDE_CONFIG_DIR of the user would still name their own folder."""
+    return {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / ".claude")}
+
+
+def signed_in(program, home):
+    """Signed in there, and nowhere else. It asks Claude Code and opens none of its files."""
+    done = subprocess.run([program, "auth", "status"], env={**own(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, check=False)
+    try:
+        found = json.loads(done.stdout)
+        return found["loggedIn"] is True and Path(found["configDirectory"]).resolve() == (home / ".claude").resolve()
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
+def lead_trial_key(root):
+    import hashlib  # pylint: disable=import-outside-toplevel
+    return hashlib.sha256(str(root).encode()).hexdigest()
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def main():
+    if sys.argv[1:2] == ["_dev"]:
+        return stand_in(*sys.argv[2:])
+    parser = argparse.ArgumentParser(prog="chat-trial", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--real", action="store_true", help="start real Claude Code devs, which run commands without asking")
+    parser.add_argument("--home", type=Path, metavar="DIR", help="a home where Claude Code is signed in, only with --real")
+    parser.add_argument("--model", default="claude-haiku-5-5")
+    parser.add_argument("--only", choices=JOBS, metavar="JOB", help="format, fact or name")
+    parser.add_argument("--minutes", type=float, default=15)
+    parser.add_argument("--turns", type=int, default=6)
+    parser.add_argument("--out", type=Path, metavar="DIR")
+    args = parser.parse_args()
+    if args.real != bool(args.home):
+        parser.error("--real goes with --home: the home where Claude Code is signed in")
+    args.program = shutil.which("claude") or ""
+    if args.real:
+        args.home = args.home.expanduser().resolve()
+        if not args.program or not signed_in(args.program, args.home):
+            parser.error(f"Claude Code is not signed in there. Run: {shlex.join(f'{k}={v}' for k, v in own(args.home).items())} claude auth login")
+    if not shutil.which("hc"):
+        parser.error("Herdr's command hc is missing")
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda number, _: sys.exit(128 + number))
+    jobs = {"first": {"first": ("One", "shop/one.py", "Ask."), "second": ("Two", "shop/two.py", "Wait.")}} if not args.real else \
+        {name: JOBS[name] for name in ([args.only] if args.only else JOBS)}
+    out, early = args.out or Path(tempfile.mkdtemp(prefix="chat-trial-out-")), False
+    out.mkdir(parents=True, exist_ok=True)
+    for name, job in jobs.items():
+        folder, trial = Path(tempfile.mkdtemp(prefix="chat-trial-", dir="/tmp")).resolve(), None
+        try:
+            trial = Trial(folder, args, job)
+            text, found = trial.run()
+        except lead_trial.Stop as exc:
+            text, found = "", {"stopped": str(exc)}
+        finally:
+            if trial:
+                trial.close()
+            shutil.rmtree(folder, ignore_errors=True)
+        (out / f"{name}.txt").write_text(text, encoding="utf-8")
+        (out / f"{name}.json").write_text(json.dumps(found, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        early = early or bool(found["stopped"])
+        ends = [c["chat"]["status"] for c in found.get("chats", ())]
+        print(f"{name}: {found.get('messages', 0)} messages, {found.get('marks', 0)} marks, {len(found.get('refused', ()))} refused, "
+              f"{len(found.get('woken', ()))} turns woken, {found.get('seconds', 0)} s, "
+              f"ends: {[s['outcome'] or s['state'] for s in ends]}{' · stopped: ' + found['stopped'] if found['stopped'] else ''}", flush=True)
+    print(f"Written: {out}")
+    return 1 if early else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
