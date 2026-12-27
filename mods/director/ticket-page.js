@@ -6,7 +6,7 @@ import { size } from "./director.js";
 import { avatar, button, closePopover, createInput, crumbs, engineIcon, iconButton, input, labelDot, line, menu, openPopover, own, popover, popoverOpen, pressable, priorityIcon, propertyRow, removeInput, smallButton, statusIcon, text, textarea, typedSince, uiIcon } from "./components.js";
 import { teammate } from "./team.js";
 import { viewHeader } from "./shell.js";
-import { OWNERS, PRIORITY_LABEL, STATUS_LABEL, blockedReason, changeTickets, ciBadge, ciLink, closed, commentError, fieldLabel, investigationReview, message, overEstimate, reasonText, reportActions, savingKeys, shownTicket, ticketCommand, ticketDev, ticketProgress, ticketQueue, writtenSince } from "./ticket-model.js";
+import { OWNERS, PRIORITY_LABEL, STATUS_LABEL, blockedReason, changeTickets, ciBadge, ciLink, closed, commentError, estimateWords, fieldLabel, investigationReview, isLate, leftWords, message, reasonText, reportActions, savingKeys, shownTicket, stepWords, ticketCommand, ticketDev, ticketProgress, ticketQueue, writtenSince } from "./ticket-model.js";
 import { PROPERTY_KEY, PROPERTY_LABEL, SET, MORE, countWords, keysOf, ownerIcon, propertyMenu, reasonPopover, requestChange, ticketActions } from "./ticket-actions.js";
 import { openOutside, outsideIcon, outsideOf, outsideTip, requestFacts } from "./ticket-request.js";
 import { ownerKey } from "./ticket-filters.js";
@@ -213,7 +213,7 @@ export function propertyValue(t, view, name, ticket) {
   }
   if (name === "priority") return { icon: priorityIcon(t, ticket.priority ?? "none"), value: ticket.priority && PRIORITY_LABEL[ticket.priority] };
   if (name === "owner") return { icon: ownerIcon(t, ticket, view), value: ticket.assignee === "dev" && ticket.member ? teammate(view.teamRoot, ticket.member)?.name || ticket.member : OWNERS.find(([key]) => key === ownerKey(ticket))?.[1] };
-  if (name === "estimate") return { icon: "clock", value: duration(ticket.estimate_min) || null };
+  if (name === "estimate") return { icon: "clock", value: estimateWords(ticket) || null };
   if (name === "kind") return { icon: ticket.kind === "investigation" ? "file" : "branch", value: ticket.kind === "investigation" ? "Investigation" : "Code change" };
   if (name === "depends") return { icon: "link", value: ticket.depends_on?.length ? countWords(ticket.depends_on.length) : null };
   const labels = ticket.labels || [];
@@ -254,6 +254,7 @@ function devName(t, dev) {
     .child(dev.working ? div().flex_none().size(8).rounded_full().bg(t.working).when(!t.reducedMotion, el => el.loop("opacity", { from: 0.4, to: 1, period: 1200 }))
       : text(t, dev.terminal ? dev.terminal.state || "" : "stopped", "small", t.muted).flex_none());
 }
+const stepsTip = ticket => Array.isArray(ticket.steps) ? ticket.steps.map((step, i) => `${step?.done_at ? "✓" : i + 1 + "."} ${step?.text}`).join("\n") : "";
 function workRows(t, view, ticket, live) {
   const dev = ticketDev(t, ticket, live, view), rows = [], add = (label, value) => rows.push(fact(t, label, value));
   if (dev.terminal || dev.number) add("Dev", devName(t, dev));
@@ -262,7 +263,10 @@ function workRows(t, view, ticket, live) {
     add("Branch", smallButton(t, view, "ticket-branch", "", copy, "ghost").px(6).ml(-6).max_w("100%").tooltip(`Copy ${branch}`).accessibility_label(`Copy ${branch}`)
       .child(text(t, ticket.dev, "small", t.secondary).font_family(t.type.data).min_w(0).truncate()));
   }
-  if (ticket.spent_min) add("Time spent", text(t, duration(ticket.spent_min), "control", overEstimate(ticket) ? t.attention : t.secondary).tooltip(overEstimate(ticket) ? "In doing, without pauses. Over its estimate." : "In doing, without pauses"));
+  const step = stepWords(ticket), left = leftWords(ticket);
+  if (step) add("Step", text(t, step.replace(/^Step /, ""), "control", t.secondary).min_w(0).truncate().tooltip(stepsTip(ticket) || step));
+  if (left) add("Time left", text(t, left.replace(/ left$/, ""), "control", t.secondary).tooltip("What 8 of 10 tickets of this size took, then the pace of this one"));
+  if (ticket.spent_min) add("Time spent", text(t, duration(ticket.spent_min), "control", isLate(ticket) ? t.attention : t.secondary).tooltip(isLate(ticket) ? "In doing, without pauses. Over its estimate." : "In doing, without pauses"));
   if (ticket.ci || (!closed(ticket.status) && ticket.kind !== "investigation" && ticket.dev)) add("CI", ciTarget(t, view, ticket));
   return rows;
 }
@@ -332,7 +336,7 @@ function strips(t, view, ticket, live) {
     .filter(run => typeof run?.name === "string" && typeof run.link === "string").map(run => ciLink(t, line(4).id("ticket-check-" + run.id).h(24).px(6).rounded(6).tooltip(run.link)
       .child(text(t, run.name, "small", t.secondary)).child(uiIcon(t, "external", 12, t.muted)), run.link))) }));
   for (const note of ticketNotes(t, view, ticket, live)) {
-    if (["decision", "ci", "flag", "report"].includes(note.key)) continue;
+    if (["decision", "ci", "flag", "report", "step"].includes(note.key)) continue;
     const reason = note.key === "reason";
     list.push(pageStrip(t, view, note.text.toLowerCase().replace(/[^a-z]+/g, "-").slice(0, 24), { icon: reason ? statusIcon(t, ticket.status) : note.color === "danger" ? statusIcon(t, "error") : note.color === "attention" ? statusIcon(t, "warning") : uiIcon(t, "clock", 14, t.muted), ...(!reason && note.tip !== note.text && { [note.tip.includes("\n") ? "tip" : "more"]: note.tip }),
       words: reason ? ticket.status === "blocked" && ticket.history && blockedReason(ticket) || reasonText(ticket, view) : note.text }));

@@ -55,6 +55,13 @@ def life(tid: str, start: float, *steps: tuple[float, list[str]]) -> None:
         run(minutes_ago, "set", tid, *args)
 
 
+def steps(tid: str, ended: list[float], *texts: str) -> None:
+    """The steps of a ticket, and how many minutes ago the first ones ended."""
+    run(max(ended) + 1, "steps", tid, *texts)
+    for minutes_ago in ended:
+        run(minutes_ago, "step", "done", "--ticket", tid)
+
+
 BACKEND, FRONTEND, BUG = ("--label", "backend:#5B8DEF"), ("--label", "frontend:#B07CE8"), ("--label", "bug:#E5645E")
 DOCS, PERF = ("--label", "docs:#3FA98C"), ("--label", "performance:#D99A3D")
 
@@ -90,16 +97,17 @@ run(3 * DAY - 14, "done", t)
 
 # Work in progress.
 auth = add(2 * HOUR, "Refactor session handling into an auth service with refresh-token rotation, a revocation "
-           "list and audit log entries for every sign-in", "--assignee", "dev", "--estimate", "45",
+           "list and audit log entries for every sign-in", "--assignee", "dev", "--size", "large",
            "--detail", "Move the cookie/session code out of the routes into src/auth/. Keep the public API.", *BACKEND, *BUG)
 life(auth, 0, (32 * MIN, ["--status", "doing", "--dev", "auth-refactor", "--member", "sam"]), (31 * MIN, ["--priority", "now"]))
-run(4 * MIN, "progress", "60", "--ticket", auth)
+steps(auth, [27, 17, 4], "Routes that touch the session", "Token rotation", "Revocation list", "Audit log", "Tests")
 search = add(3 * HOUR, "Build the product search index", "--assignee", "dev", "--estimate", "20", "--priority", "high", *BACKEND, *PERF, "--label", "search:#6FA8A0")
 life(search, 0, (95 * MIN, ["--status", "doing", "--dev", "search-index", "--member", "noa"]))
-run(6 * MIN, "progress", "85", "--ticket", search)
-docs = add(70 * MIN, "Sweep the docs for outdated API examples", "--assignee", "dev", "--estimate", "15", "--priority", "low", *DOCS)
+steps(search, [70, 40, 6], "Fields to index", "Index build", "Search query", "Test on the full catalog")
+run(6 * MIN, "step", "why", "--ticket", search, "The full catalog takes 20 minutes to index at each try")
+docs = add(70 * MIN, "Sweep the docs for outdated API examples", "--assignee", "dev", "--size", "small", "--priority", "low", *DOCS)
 life(docs, 0, (12 * MIN, ["--status", "doing", "--dev", "docs-sweep"]))
-run(3 * MIN, "progress", "30", "--ticket", docs)
+steps(docs, [6, 3], "List the examples", "Correct the REST pages", "Correct the webhook pages", "Run every example")
 perf = add(5 * HOUR, "Lazy-load product images", "--assignee", "dev", "--estimate", "25", *FRONTEND, *PERF)
 life(perf, 0, (4 * HOUR, ["--status", "doing", "--dev", "perf-images"]), (3 * HOUR, ["--paused", "yes", "--by", "user"]))
 run(3 * HOUR, "comment", perf, "Paused until the CDN contract is signed.", "--by", "user")

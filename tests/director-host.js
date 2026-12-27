@@ -63,6 +63,11 @@ export function viewScope() {
 }
 
 // host: what team.js, chat.js and agents.js take from Herdr and gpui-base beyond the plain elements. Without it, no project has a team.
+// The words for the time of a ticket: the overview takes them from ticket-model.js, which needs a window.
+const timeSource = read("ticket-model"), timeStart = timeSource.indexOf("export const overEstimate");
+export const timeWords = Function("duration", timeSource.slice(timeStart, timeSource.indexOf("export const commentRequired")).replace(/^export /gm, "")
+  + "\nreturn { estimateWords, isLate, lateWords, leftWords, stepWords };")(terms.duration);
+
 export function directorHost(element, shared = () => null, viewport = { height: 800, zoom: 1 }, host = {}) {
   const directorTheme = load("theme", "directorTheme", {
     ...tokens, ...accent, shared, fonts: () => ["Helvetica Neue", "Menlo"], settings: () => ({}), theme: () => host.theme?.() ?? {},
@@ -102,7 +107,7 @@ export function directorHost(element, shared = () => null, viewport = { height: 
   // The header and the frame of a page, without the rest of the shell.
   const shell = read("shell").match(/^export function viewHeader[\s\S]*?^export function pageFrame[\s\S]*?^}/m)[0].replace(/^export /gm, "");
   const frame = Function("tokens", "components", "h_flex", "v_flex", "div", `const { size, type } = tokens, { iconButton, keyText, line, text, toastLayer, uiIcon } = components;\n${shell}\nreturn { viewHeader, pageFrame };`)(tokens, components, element, element, element);
-  return { settings: () => ({ zoom: viewport.zoom }), Popup: base.Popup, ...tokens, ...accent, ...terms, ...components, ...team, ...local, ...agents, ...connections, ...chat, ...frame, directorTheme, svg: element, theme: () => host.theme?.() ?? {}, layout: () => host.layout?.() ?? null,
+  return { settings: () => ({ zoom: viewport.zoom }), Popup: base.Popup, ...tokens, ...accent, ...terms, ...timeWords, ...components, ...team, ...local, ...agents, ...connections, ...chat, ...frame, directorTheme, svg: element, theme: () => host.theme?.() ?? {}, layout: () => host.layout?.() ?? null,
     v_virtual_list: base.v_virtual_list, Scrollbar: base.Scrollbar, VirtualListScrollHandle: base.VirtualListScrollHandle };
 }
 

@@ -10,7 +10,7 @@ import { renderBrief } from "./brief.js";
 import { FilesPart } from "./files.js";
 import { NotesPart, notesDialog } from "./notes.js";
 import { TicketsPart } from "./tickets.js";
-import { readBoard } from "./ticket-model.js";
+import { leftWords, readBoard, stepWords } from "./ticket-model.js";
 import { readTeam, teamOf, teammate } from "./team.js";
 import { BASIC_MODES, FULL_ENGINES, LEAD_ENGINES, MOD, PROJECT, ROLE, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, concrete, cut, decisionCount, defaultChoice, devLabel, devNumber, devSlug, fullEngine, hasModel, headState, launcherWarning, live, numberedTitle, openCount, paneStatus, programs, projectWorktrees, redraw, stateOf, validKey, validText, once } from "./common.js";
 import { returnCard } from "./dialogs.js";
@@ -150,7 +150,7 @@ export function pollDevCards(view, cx) {
       const full = limit && view.devs(once(terminals)).length >= limit;
       cards.tasks = [];
       for (const ticket of open) {
-        const { id, title, dev, dev_number, dev_instance, status, progress, progress_at, member } = ticket;
+        const { id, title, dev, dev_number, dev_instance, status, progress, progress_at, member, pace } = ticket;
         const queued = ticket.notify_queued && ["new", "now", "reopen", "implement"].includes(ticket.notify_lead);
         const slotWait = full && status === "todo" && !ticket.waiting_on?.length
           && !(ticket.notify_lead && ticket.notify_queued === false);
@@ -162,7 +162,7 @@ export function pollDevCards(view, cx) {
           : status === "blocked" ? "stopped" : null;
         if (!pending && !["doing", "blocked", "review"].includes(status)) continue;
         const at = Date.parse(progress_at);
-        cards.tasks.push({ id, title, dev, dev_number, dev_instance, status, progress, at: Number.isFinite(at) ? at : null, waiting, queueTip, pending, member, paused: Boolean(ticket.paused_at) });
+        cards.tasks.push({ id, title, dev, dev_number, dev_instance, status, progress, at: Number.isFinite(at) ? at : null, waiting, queueTip, pending, member, paused: Boolean(ticket.paused_at), pace });
       }
       cards.numbers = Object.create(null);
       // Older terminals have no number label. Reuse the board that already supplies progress.
@@ -337,7 +337,7 @@ export function devBanner(view, t, dev, st, roles, opened, { ticket, progress, r
   const element = devRow(view, t, { key, title, titleTip: ticket ? `${ticket.id} · ${title}` : title, selected: !opened && Boolean(branch && cards?.selectedBranch === branch),
     icon: statusIcon(t, state === "paused" ? "doing" : ICONS[state] ?? state, { pct: progress?.pct, paused: state === "paused" }), face: faceOf(t, member, engine),
     state: said(t, state, state === "external" ? ticket.waiting : state === "paused" ? "Paused" : undefined),
-    words: [taken && "Terminal open", devName(member, number), ticket?.id, slug, model], wordsTip: tip,
+    words: [taken && "Terminal open", devName(member, number), ticket?.id, ...stepWords(ticket || {}).split(" · "), slug, model], wordsTip: [stepWords(ticket || {}), leftWords(ticket || {}), tip].filter(Boolean).join("\n"),
     figures: [progress && text(t, progress.pct + "%", "small", t.secondary).when(progress.at, el => el.tooltip(`Reported ${ago(progress.at)}`)),
       age && wide && cell(44, "right").child(text(t, age, "small", t.muted))].filter(Boolean),
     marks: [...icons, context].filter(Boolean), marksWidth: icons.length * 20 + (context ? 74 : 0),

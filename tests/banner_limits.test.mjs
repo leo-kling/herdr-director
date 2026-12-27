@@ -189,6 +189,13 @@ test("a row shows its progress and its age in fixed places, before and after the
   }
 });
 
+test("a row says the step of its ticket, and its hover the time left", () => {
+  const pace = { step: 3, steps: 5, text: "Tests", left_min: [5, 15], total_min: 20, first_min: 15, late: 0 };
+  const row = devRow(900, { progress: { pct: 32 }, tickets: [{ id: "T-1", title: "Export", dev: "task", status: "doing", progress: 32, pace }] });
+  assert.ok(labels(row).some(words => words.includes("T-1 · Step 3 of 5 · Tests")), labels(row).join("|"));
+  assert.ok(tips(row).some(words => String(words).startsWith("Step 3 of 5 · Tests\n5 to 15 min left")));
+});
+
 test("a very narrow column keeps the title, the progress and the state, and cuts no word in the second line", () => {
   const row = devRow(205, { progress: { pct: 42 }, created_ms: Date.now() - 720000 });
   assert.ok(labels(row).includes("42%") && !labels(row).includes("12 min"));

@@ -105,7 +105,7 @@ The tab has four regions; every pane is a copy of the `director` mod except the 
    session`, `Basic agent: no usage data`, or multiple account devs. Multiple accounts show a warning after the count and hide account usage.
    - **List** — Groups in this order: **Needs attention**, **Working**, **In review**, **Waiting to start**, **Idle**. A click folds one.
      A row has two lines. The first has the ticket title, the reported progress and the age. The second has who, the ticket ID, the
-     worktree and the model, then the share of the context used. A narrow row drops its last words whole, then the age and the context.
+     step, the worktree and the model, then the share of the context used. A narrow row drops its last words whole, then the age and the context.
      The icon tells the state, and turns only during work. **Needs lead**, **Waiting for …**, **Stopped**, **Quota reached** and
      **Disconnected** are also written. A terminal number takes precedence over a saved ticket number.
      Two small arrows mark a session that never asks, a warning a limit near its end, a note the notes not read yet. Each explains itself on hover.
@@ -147,7 +147,7 @@ slots in use and the wake status. Filters in use add a second line. Each project
 - **Board** (default) places the columns side by side: 300 px wide, down to 190 px when that shows them all, else they
   scroll. A column holds only the cards on screen, so Herdr accepts no handler inside a card: the column reports the pointer, and the
   height of a card is computed from what it holds (`cardOf` in ticket-board.js). A card has its ID and owner, the status icon and up to
-  two lines of title, one line in color for what needs attention, then its small facts. What does not fit becomes **+N**.
+  two lines of title, one line in color for what needs attention, or its step and the time left, then its small facts. What does not fit becomes **+N**.
   Collapsed columns take 40 px and hidden ones are listed at the right.
   Drag a card by any part: past 5 px it lifts, follows the pointer and leaves its outline behind. The checked cards go with it. A line shows
   the place the order gives it. Near an edge the column or the Board scrolls one card or one column at a time.

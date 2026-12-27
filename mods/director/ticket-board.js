@@ -8,7 +8,7 @@ import { buttonSize, motionMs, radius, size } from "./director.js";
 import { avatar, card, cell, checkMark, emptyState, engineIcon, focusKey, iconButton, labelChip, labelDot, line, menu, pressable, priorityIcon, rowList, rowText, rowTitle, smallButton, statusIcon, text, titleLines, titleWidth, transition, uiIcon } from "./components.js";
 import { pageFrame } from "./shell.js";
 import { VIEWS, groupTickets, orderTickets, shownTickets } from "./ticket-filters.js";
-import { changed, closed, expectsDev, investigationReview, needsReason, notSent, overEstimate, queuedRequest, reasonText, savingKeys, shownTicket, ticketDev, ticketProgress } from "./ticket-model.js";
+import { changed, closed, expectsDev, estimateWords, investigationReview, isLate, lateWords, leftWords, needsReason, notSent, queuedRequest, reasonText, savingKeys, shownTicket, stepWords, ticketDev, ticketProgress } from "./ticket-model.js";
 import { countWords, membersOf, openActions, ownerIcon, requestChange, ticketMenus } from "./ticket-actions.js";
 import { ticketPage, ticketSheet } from "./ticket-page.js";
 import { draftDialog } from "./new-ticket.js";
@@ -47,13 +47,15 @@ function groupIcon(t, view, group) {
 // What is worth a line, the most urgent first: { key, text, color, tip }. color is a name of the theme.
 export function ticketNotes(t, view, ticket, live) {
   // Without a dev and without a word of the lead on its work, there is nothing to say of a dev.
-  const dev = ticket.dev || ticket.activity ? ticketDev(t, ticket, live, view) : {}, notes = [], add = (words, color, tip, key) => notes.push({ key, text: words, color, tip: tip || words });
+  const dev = ticket.dev || ticket.activity ? ticketDev(t, ticket, live, view) : {}, notes = [], add = (words, color, tip, key, end) => notes.push({ key, text: words, color, tip: tip || words, end });
   const decision = view.pendingDecision(ticket), reason = needsReason(ticket.status) && reasonText(ticket, view);
   if (decision?.status === "open") add("Needs your answer", "action", decision.question, "decision");
   if (ticket.ci?.state === "failed") add("CI failed", "danger", (ticket.ci.failures || []).map(check => check?.name).filter(Boolean).join("\n"), "ci");
   if (dev.mismatch) add(`A dev works on a ${dev.owner === "You" ? "ticket of yours" : dev.owner.toLowerCase() + " ticket"}`, "attention", dev.tip);
   if (dev.held) add("Its dev is still working", "attention", "The dev is still working. The interrupt may have failed.");
   if (reason) add(reason.split(/[\r\n]/, 1)[0], ticket.status === "blocked" ? "attention" : "muted", reason, "reason");
+  const late = lateWords(ticket);
+  if (late) add(late, "attention", [estimateWords(ticket), leftWords(ticket)].filter(Boolean).join(". "), "late");
   const flags = ticket.comments?.filter(c => c?.by === "lead" && typeof c.text === "string" && c.text.startsWith("Flagged:"));
   if (flags?.length) add(flags.at(-1).text.split(/[\r\n]/, 1)[0], "attention", flags.map(c => c.text).join("\n"), "flag");
   const gone = ticket.waiting_on?.find(id => view.byId.get(id)?.status === "canceled");
@@ -68,6 +70,7 @@ export function ticketNotes(t, view, ticket, live) {
     add("Not sent", "muted", "This request came with the project files, not from you in this Herdr: it is not sent to the lead");
   else if (view.limit && view.used >= view.limit && ticket.status === "todo" && ticket.assignee === "dev" && !ticket.paused_at && !ticket.waiting_on?.length && !dev.terminal)
     add("Waiting for a dev slot", "muted", "The lead rechecks ready tickets when a dev exits.");
+  if (stepWords(ticket)) add(stepWords(ticket), "muted", [stepWords(ticket), estimateWords(ticket), leftWords(ticket)].filter(Boolean).join("\n"), "step", leftWords(ticket));
   return notes;
 }
 function ticketNote(t, view, ticket, live) {
@@ -94,7 +97,7 @@ function waitTip(view, ticket) {
 }
 const ciLook = ci => ci?.state === "passed" ? ["check", "working", "CI passed"] : ci?.state === "pending" ? ["clock", "attention", "CI pending"]
   : ci && ci.state !== "failed" ? ["clock", "muted", "CI not followed"] : null;
-const estimateText = ticket => overEstimate(ticket) ? `${duration(ticket.spent_min)} / ${duration(ticket.estimate_min)}` : duration(ticket.estimate_min);
+const estimateTip = ticket => [isLate(ticket) ? ticket.pace ? "The new estimate, and the first one" : "Time in doing, over its estimate" : "Estimate", leftWords(ticket)].filter(Boolean).join("\n");
 
 // The small facts of a ticket with the width each takes: [{ key, width, draw() }]. room: a card has the chips of its request first, where a
 // click finds them. The List has them in a column.
@@ -111,8 +114,8 @@ function factsOf(t, view, ticket, room = 0) {
   if (on("comments") && ticket.comments?.length) mark("comment", "comment", ticket.comments.length, t.muted, countWords(ticket.comments.length, "comment"));
   const ci = ciLook(ticket.ci);
   if (ci) mark("ci", ci[0], "CI", t[ci[1]], ci[2]);
-  if (on("estimate") && ticket.estimate_min) facts.push({ key: "estimate_min", width: wide(estimateText(ticket)), draw: () => text(t, estimateText(ticket), "small", overEstimate(ticket) ? t.attention : t.muted)
-    .flex_none().tooltip(overEstimate(ticket) ? "Time in doing, over its estimate" : "Estimate") });
+  if (on("estimate") && ticket.estimate_min) facts.push({ key: "estimate_min", width: wide(estimateWords(ticket)), draw: () => text(t, estimateWords(ticket), "small", isLate(ticket) ? t.attention : t.muted)
+    .flex_none().tooltip(estimateTip(ticket)) });
   if (on("external") && ticket.external?.key) facts.push({ key: "external", width: wide(ticket.external.key), draw: () => text(t, ticket.external.key, "small", t.muted).flex_none() });
   return facts;
 }
@@ -153,7 +156,8 @@ function cardFace(t, view, face, live, state = {}) {
       .child(dim(v_flex().flex_1().min_w(0).children(lines.map(words => text(t, words, "control", color).font_medium().truncate())), saving, "title")));
   if (!state.lifted) el.tooltip([ticket.title, ticket.detail?.slice(0, 400)].filter(Boolean).join("\n\n")).role("list_box_option").aria_selected(Boolean(state.checked));
   if (state.active) el.aria_active_descendant();
-  if (note) el.child(text(t, note.text, "small", t[note.color]).h(NOTE).flex_none().truncate().tooltip(note.tip));
+  if (note) el.child(line(8).h(NOTE).flex_none().tooltip(note.tip).child(text(t, note.text, "small", t[note.color]).flex_1().min_w(0).truncate())
+    .when(note.end, el => el.child(text(t, note.end, "small", t.muted).flex_none())));
   if (facts.length || more) el.child(line(10).h(META).flex_none().children(facts.map(fact => dim(line(0).flex_none().child(fact.draw()), saving, fact.key)))
     .when(more > 0, el => el.child(text(t, "+" + more, "small", t.muted).flex_none())));
   return el;
@@ -316,21 +320,21 @@ function chipColumn(view, tickets, width) {
 }
 function listCells(t, view, ticket, live, width, column) {
   const { shown } = view.view, saving = savingKeys(view, ticket.id), on = key => shown.includes(key), narrow = width < 560, small = width < 900, note = ticketNote(t, view, ticket, live);
-  const quiet = ticket.paused_at || closed(ticket.status), labels = ticket.labels || [], over = overEstimate(ticket);
+  const quiet = ticket.paused_at || closed(ticket.status), labels = ticket.labels || [], over = isLate(ticket);
   const facts = narrow ? [] : factsOf(t, view, ticket), draw = (...keys) => facts.filter(fact => keys.includes(fact.key)).map(fact => fact.draw());
   return [
     !narrow && on("priority") && dim(cell(16).when(ticket.priority, el => el.child(priorityIcon(t, ticket.priority))), saving, "priority"),
     !narrow && on("id") && cell(48).child(rowText(t, ticket.id)),
     dim(cell(16, "center").child(ticketIcon(t, view, ticket)), saving, "status", "paused"),
     line(8).flex_1().min_w(narrow ? 0 : 160).child(rowTitle(t, ticket.title, quiet ? t.muted : t.text).flex_none().flex_shrink(1).max_w("100%").tooltip([ticket.title, ticket.detail?.slice(0, 400)].filter(Boolean).join("\n\n")))
-      .when(note && !narrow, el => el.child(rowText(t, note.text, ["action", "danger"].includes(note.color) ? t[note.color] : t.muted).min_w(0).flex_1().tooltip(note.tip))),
+      .when(note && !narrow, el => el.child(rowText(t, [note.text, note.end].filter(Boolean).join(" · "), ["action", "danger"].includes(note.color) ? t[note.color] : t.muted).min_w(0).flex_1().tooltip(note.tip))),
     ...draw("kind", "depends_on", "comment", "ci"),
     ...(on("labels") && width >= 760 ? labels.slice(0, 2).map(label => dim(labelChip(t, label), saving, "labels")) : []),
     on("labels") && width >= 760 && labels.length > 2 && rowText(t, "+" + (labels.length - 2)).flex_none().tooltip(labels.slice(2).map(l => l.name).join("\n")),
     ...draw("external"),
     column && line(0).flex_none().w(column.width).child(drawChips(t, chipsOf(ticket, column.width))),
-    width >= 640 && on("estimate") && dim(cell(small ? 64 : 116, "right").when(ticket.estimate_min, el => el.child(rowText(t, small && over ? duration(ticket.spent_min) : estimateText(ticket), over ? t.attention : t.muted)
-      .tooltip(over ? `${estimateText(ticket)}: time in doing, over its estimate` : "Estimate"))), saving, "estimate_min"),
+    width >= 640 && on("estimate") && dim(cell(small ? 64 : 116, "right").when(ticket.estimate_min, el => el.child(rowText(t, small ? duration(over ? ticket.pace?.total_min ?? ticket.spent_min : ticket.estimate_min) : estimateWords(ticket), over ? t.attention : t.muted)
+      .tooltip(small && over ? `${estimateWords(ticket)}\n${estimateTip(ticket)}` : estimateTip(ticket)))), saving, "estimate_min"),
     !small && on("age") && cell(80, "right").child(rowText(t, ago(ticket.updated_at) || "").tooltip("Last change")),
     on("owner") && dim(line(0).flex_none().w(24).justify_center().child(ownerMark(t, view, ticket, live)), saving, "assignee", "member"),
   ];

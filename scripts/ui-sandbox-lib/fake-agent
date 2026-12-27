@@ -114,10 +114,10 @@ lead_demo() { # a lead dispatching tickets to devs, in Claude Code's layout (lin
   printf '  ⎿  Dev #3 · Antigravity · Gemini Helium (High)\n\n'
   printf '● Dev #4 finished %sT-11 Export invoices as CSV%s. I read the\n' "$B" "$R"
   printf '  diff and reran the checks: %snpm test%s, 48 passed.\n\n' "$C" "$R"
-  printf '● %sDev #1%s  auth service      60%%  working\n' "$M" "$R"
-  printf '  %sDev #2%s  search index      85%%  working\n' "$M" "$R"
-  printf '  %sDev #3%s  docs sweep        30%%  asks to run a link check: ok\n' "$M" "$R"
-  printf '  %sDev #4%s  billing export   100%%  %sin review%s\n\n' "$M" "$R" "$Y" "$R"
+  printf '● %sDev #1%s  auth service      48%%  working\n' "$M" "$R"
+  printf '  %sDev #2%s  search index      60%%  working\n' "$M" "$R"
+  printf '  %sDev #3%s  docs sweep        40%%  asks to run a link check: ok\n' "$M" "$R"
+  printf '  %sDev #4%s  billing export    80%%  %sin review%s\n\n' "$M" "$R" "$Y" "$R"
   printf '  T-11 waits for your answer in %sDecisions%s before I merge it.\n\n' "$B" "$R"
 }
 

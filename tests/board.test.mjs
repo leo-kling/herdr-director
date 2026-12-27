@@ -325,6 +325,19 @@ test("time over the estimate shows both, in the color of a warning", async () =>
   }
 });
 
+test("a ticket at work says its step, and its new estimate beside the first one", async () => {
+  const pace = { round: 1, step: 3, steps: 5, text: "Tests", left_min: [5, 15], total_min: 25, first_min: 15, late: 0 };
+  for (const layout of ["board", "list"]) {
+    const draw = fields => board([ticket(1, "doing", { dev: "cart", dev_number: 1, activity: null, estimate_min: 15, spent_min: 12, ...fields })], { layout, boardView: layout });
+    let h = await draw({ pace });
+    assert.ok(h.labels.includes("15 min") && !h.labels.some(words => /first/.test(words)));
+    h = await draw({ pace: { ...pace, late: 1 } });
+    assert.equal(h.styles.find(([words]) => words === "25 min, first 15 min")?.[1], "warning");
+    h = await draw({ pace: { ...pace, late: 3, total_min: 95 }, estimate_why: { by: "dev", text: "The fixtures are missing" } });
+    assert.ok(h.labels.includes("Takes much longer: The fixtures are missing") || layout === "board" && h.labels.some(words => words.startsWith("Takes much longer")));
+  }
+});
+
 test("a column collapses, hides and comes back", async () => {
   const h = await board(some);
   h.part.fold("todo", h.cx);

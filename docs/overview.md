@@ -48,7 +48,7 @@ Click a pin to go back to the message in the lead's terminal. If Director cannot
 
 ## The dev team
 
-Each row is one dev: the title of its ticket, its progress, and who it is (a [teammate](team.md), or **Dev #3**). The groups are **Needs attention**, **Working**, **In review**, **Waiting to start** and **Idle**.
+Each row is one dev: the title of its ticket, its progress and its step, and who it is (a [teammate](team.md), or **Dev #3**). The groups are **Needs attention**, **Working**, **In review**, **Waiting to start** and **Idle**.
 
 - Click a row to see that dev's terminal. **All devs** brings the list back.
 - Point at a row for its notes and its ticket. **More** has its terminal and its files.

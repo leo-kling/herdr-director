@@ -8,7 +8,7 @@ import { exec, appHome, props, readTextFile, terminals } from "herdr";
 import { agentIdentity, devEngine, devTerminalName, radius, shareWork, validDevSlug } from "./director.js";
 import { acpName, isAcp, smallButton } from "./components.js";
 import { openEditor } from "./editor.js";
-import { ago } from "./terms.js";
+import { ago, duration } from "./terms.js";
 
 export const OWNERS = [["lead", "Lead"], ["dev", "Dev"], ["user", "You"]];
 export const STATUSES = ["backlog", "todo", "doing", "blocked", "review", "done", "canceled"];
@@ -24,6 +24,22 @@ const norm = (p) => String(p || "").replace(/\/+$/, "");
 export const termState = (t) => (typeof t?.status === "string" ? t.status : t?.status?.state) || null;
 
 export const overEstimate = ({ estimate_min, spent_min }) => estimate_min > 0 && spent_min > estimate_min;
+// The time of a ticket at work, from director-ticket (pace). Once it is late, the new time stands beside the first one, which never changes.
+const minutes = value => value > 0 ? value : 0;
+export function estimateWords(ticket) {
+  const { pace } = ticket, late = pace?.late > 0, now = late ? minutes(pace.total_min) : minutes(ticket.estimate_min), first = minutes(pace?.first_min ?? ticket.first_estimate?.min);
+  if (!pace && overEstimate(ticket)) return `${duration(ticket.spent_min)} / ${duration(ticket.estimate_min)}`;
+  return !now ? "" : first && first !== now ? `${duration(now)}, first ${duration(first)}` : duration(now);
+}
+export const isLate = ticket => ticket.pace ? ticket.pace.late > 0 : overEstimate(ticket);
+export function leftWords({ pace }) {
+  if (!Array.isArray(pace?.left_min)) return "";
+  const [low, high] = pace.left_min;
+  return !low ? `Under ${duration(high)} left` : low === high ? `About ${duration(low)} left` : high < 60 ? `${low} to ${high} min left` : `${duration(low)} to ${duration(high)} left`;
+}
+export const stepWords = ({ pace }) => !(pace?.steps > 0) ? "" : pace.text ? `Step ${pace.step} of ${pace.steps} · ${pace.text}` : `All ${pace.steps} steps done`;
+// One plain line for the user, once a ticket takes two and a half times its estimate.
+export const lateWords = ({ pace, estimate_why: why }) => !(pace?.late > 2) ? "" : typeof why?.text === "string" && why.text ? `Takes much longer: ${why.text}` : "Takes much longer than planned";
 export const commentRequired = (before, after) => before !== after && needsReason(after);
 // When the file has a moment in whole seconds and the view in milliseconds.
 export const writtenSince = (at, ms) => Date.parse(at) >= ms - 1000;
