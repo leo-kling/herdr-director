@@ -4,6 +4,7 @@ And what worktree add, start and run say to a lead that should use it."""
 import json
 import re
 import shlex
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -451,6 +452,34 @@ def test_a_pause_while_the_dev_starts_stops_the_brief(w, monkeypatch, round_):
     code, said = w.give(goal=goal, first=round_ == 1)
     assert code == 0 and "T-1 is with" in said and len(w.sent) == sent + 1, said
     assert sorted(file.name for file in w.run_folder().glob("*.md")) == ["brief.md", "round-2.md"][:round_]
+
+
+@pytest.mark.parametrize("when", ["before", "retry"])
+@pytest.mark.parametrize("change, said", [(("--paused", "yes"), "The user paused T-1"), (("--status", "canceled"), "T-1 is closed"),
+                                          (("--dev", "other"), "T-1 is closed, or it belongs to another dev"), (("--status", "backlog"), "T-1 is in backlog")])
+def test_what_the_user_changes_before_the_brief_is_sent_stops_it(w, monkeypatch, when, change, said):
+    """Also while hc says that the agent is still starting, when each try looks again."""
+    real, drop, changed = dd.hc_call, dd.drop_question, []
+
+    def changes():
+        if not changed:
+            changed.append(1)
+            w.ticket("set", "T-1", *change, *([] if change[0] != "--status" else ["--comment", "Not now"]), "--by", "user")
+
+    def hc(command, *args, **more):
+        if command == "send" and not changed:
+            changes()
+            return subprocess.CompletedProcess(["hc"], 1, "", "still starting")
+        return real(command, *args, **more)
+    if when == "retry":
+        monkeypatch.setattr(dd, "hc_call", hc)
+    else:
+        monkeypatch.setattr(dd, "drop_question", lambda *args: (changes(), drop(*args)))
+    code, text = w.give()
+    assert code == 2 and said in text and not w.sent, text
+    if change[0] == "--paused":
+        w.ticket("set", "T-1", "--paused", "no", "--by", "user")
+        assert w.give()[0] == 0 and len(w.sent) == 1
 
 
 def test_a_next_round_that_waited_for_a_slot_is_sent(w):
