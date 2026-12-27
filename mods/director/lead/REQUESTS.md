@@ -54,8 +54,8 @@ director-forge open --ticket T-12 --head <branch> --base <base> --title "<title>
   remark waits. An event tells you when the checks of a draft pass. If the project has none there, do not wait for them.
 - Then give the user the link, once, and say that a person merges it. Do not ask again.
 - **Merge only when the user says yes to the merge of this one.** A yes to a push, to the opening or to another request is not one. Run
-  `show` again, then `director-forge merge N --head <SHA> --user-said "<their words>"`. If it refuses their words, use the Board question
-  below. The merge closes the ticket.
+  `show` again, then `director-forge merge N --head <SHA> --user-said "<their words>"`. If it refuses their words, ask on the Board with the
+  command it prints, whatever `pull_requests` says. The merge closes the ticket.
 - Close one only when the user drops the work: `director-forge close N --file F`.
 
 ## Somebody else's
@@ -86,29 +86,32 @@ you find, and write or merge there only if they ask.
 | `Refuse` | It does not belong here, or does harm | `close N --file F`: thank them, and give the reason |
 
 **`pull_requests` off: the user chooses.** You may `comment` what you found, without announcing a decision. While `show` says that it
-cannot be merged now, comment what blocks it and wait: it is too early for a question, unless you advise `Refuse` or only the checks are
-missing, which waiting does not change. Then ask once:
+cannot be merged now, comment what blocks it and wait: it is too early for a question, unless you advise `Refuse`. Then ask once. `show`
+prints the command:
 
 ```bash
 director-ticket decide add T-14 "What to do with pull request 12?" --request github 12 <head SHA> \
-  --recommend "Ask for changes" --why "The total is wrong for an empty cart" --wait
+  --category pull_requests --recommend "Ask for changes" --why "The total is wrong for an empty cart" --wait
 ```
 
-- It writes the five choices itself. Use `gitlab` for GitLab. If `show` names files that need `repo_changes` or `secrets`, add
-  `--category repo_changes` (or `secrets`), and name the files in `--why`.
+- It writes the five choices itself. Use `gitlab` for GitLab. If `show` names files that need `repo_changes` or `secrets`, add those keys
+  to `--category`, with a comma between them, and name the files in `--why`.
 - Only a click on the Board answers it. Then do what they chose, with `--decision D-n` on `merge` or `close`. If they wrote an answer of
   their own, follow it, but merge and close nothing.
 
 **`pull_requests` on: you choose.** Record it first: the same command, with `--decided-by-lead "<choice>"` in place of `--wait`. Then act,
-without `--decision`. For files that need a key that is off, ask as above: its `--category` makes it the user's question.
+without `--decision`. Two cases stay the user's question, with the command that the refusal prints:
+
+- Files that need a key that is off. Its name in `--category` makes it their question.
+- **A project without any checks.** Nothing proves that the request works. The question says `This project has no checks`: keep these words.
 
 **In both cases:**
 
 - **Merge on the site, with `director-forge merge`**, so that it stays its author's. Never copy the commits to the base and close it.
 - **Never merge a head you did not read.** If commits came since, read them. Then drop the question that is still open, and ask or record
   again.
-- **Never go around a protection**: failed, missing or running checks, a conflict, a review that a person still owes, a rule of the
-  branch. If the project has no checks there, Director cannot merge it: say so in `--why`, the user can do it on the site.
+- **Never go around a protection**: failed or running checks, checks of the project that did not run on this request, a conflict, a review
+  that a person still owes, a rule of the branch. The user's click does not change that.
 - `review --approve` needs the same yes as a merge, because it can start one.
 - The ticket: `doing` while you read, `blocked` with a comment while it waits for its author, `done` once merged, `canceled` once refused.
 

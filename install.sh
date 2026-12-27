@@ -123,7 +123,7 @@ if [[ $action = install || $action = check ]]; then
     tool="$here/mods/director/bin/$cmd"
     [[ -f $tool && -r $tool && ! -L $tool ]] || { echo "Missing, linked or unreadable tool: $tool" >&2; exit 1; }
   done
-  for doc in skill/{director,director-issues}/SKILL.md mods/director/lead/{LEAD,AWAY,BRANCHES,CI,DEVS,INVESTIGATIONS,ISSUES,TEAM,WORKFLOWS}.md; do
+  for doc in skill/{director,director-issues}/SKILL.md mods/director/lead/{LEAD,AWAY,BRANCHES,CI,DEVS,INVESTIGATIONS,ISSUES,REQUESTS,TEAM,WORKFLOWS}.md; do
     path="$here/$doc"
     [[ -f $path && -r $path && ! -L $path ]] || { echo "Missing, linked or unreadable file: $path" >&2; exit 1; }
   done

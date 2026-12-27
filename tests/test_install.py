@@ -914,7 +914,8 @@ def test_director_commands_install_rerun_and_remove(clone, flags):
 def test_check_validates_bundled_commands_and_skills(clone):
     for name in ("mods/director/bin/director-dev", "mods/director/bin/director-ticket",
                  "mods/director/bin/director-issue", "mods/director/bin/director-github",
-                 "skill/director-issues/SKILL.md", "mods/director/lead/ISSUES.md", "mods/director/lead/AWAY.md"):
+                 "skill/director-issues/SKILL.md", "mods/director/lead/ISSUES.md", "mods/director/lead/AWAY.md",
+                 "mods/director/lead/REQUESTS.md"):
         path = clone.repo / name
         path.rename(path.with_suffix(".missing"))
         result = clone.install("--check", check=False)

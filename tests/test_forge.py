@@ -3,6 +3,7 @@ import json
 import os
 import re
 import runpy
+import shlex
 import shutil
 import subprocess
 import sys
@@ -116,7 +117,8 @@ if path == "graphql":
         save()
         answer(dict(data={name: dict(errors=[], pullRequest=dict(isDraft=False))}))
     if gitlab:
-        out = dict(fullPath=db["repo"], userPermissions=dict(pushCode=db.get("write", True)), merged=dict(count=0))
+        out = dict(fullPath=db["repo"], userPermissions=dict(pushCode=db.get("write", True)), merged=dict(count=0),
+                   pipelines=dict(nodes=[dict(id="1")] if db.get("ci") else []))
         for kind in ("request", "issue"):
             out[kind + "Picked"] = dict(nodes=[lab(item(kind, n)) for n in v.get(kind + "Ids", []) if item(kind, n)])
             if kind + "List:" in q:
@@ -134,6 +136,7 @@ if path == "graphql":
             out[kind + "List"] = listed(kind, v.get(kind + "After"), github)
     if " issues(first: 25" in q:  # director-github
         out["issues"] = listed("issue", None, github) if v["state"] == "OPEN" else dict(nodes=[], pageInfo=dict(hasNextPage=False))
+    out["checked"] = dict(target=dict(statusCheckRollup=dict(state="SUCCESS") if db.get("ci") == "base" else None))
     out.update(defaultBranchRef=dict(target=dict(oid="f" * 40)), question=None, director=None)
     if re.search(r"\sissue\(number: \$number\)", q):
         found = item("issue", v["number"])
@@ -178,6 +181,8 @@ if method == "POST":  # a new request
 if "state=open" in path:
     found = [i for i in items if i["kind"] == "request" and i["state"] in ("open", "draft") and i.get("branch") and i["branch"] in path]
     answer([dict(number=i["number"], iid=i["number"]) for i in found])
+if last.startswith("workflows"):
+    answer(dict(total_count=2, workflows=[dict(path="dynamic/pages", state="active"), dict(path=".github/workflows/ci.yml", state=db.get("ci") or "disabled_manually")]))
 sys.exit("HTTP 404")
 '''
 
@@ -807,6 +812,158 @@ def test_never_merges_against_the_facts(hub, fields, words):
     hub.settings(integration="auto", decisions={"pull_requests": True, "repo_changes": True})
     hub.put(hub.request(**fields))
     assert words in hub.refused("merge", 12, "--head", SHA)
+
+
+def printed(site, said):
+    """Run the question that a refusal prints, as it is printed: only the words in capitals are filled in."""
+    command = said.strip().splitlines()[-1].partition("Ask the user: ")[2]
+    if not (site.root / ".director/tickets.json").exists():
+        site.add()
+    words = [{"TICKET": "T-1", "CHOICE": ACCEPT, "TEXT": "Small"}.get(w, w) for w in shlex.split(command)]
+    assert words[0] == "director-ticket", said
+    return re.search(r"D-\d+", site.ticket(*words[1:]))[0]
+
+
+def led_by(site, engine):
+    """A lead of this engine runs the commands."""
+    site.env["HC_TERMINAL_ID"] = "lead-1"
+    shown = json.dumps({"address": "lead-1", "pid": os.getpid(), "state": "live", "labels": {}})
+    (site.tmp / "tools/hc").write_text(f"#!/bin/sh\necho '{shown}'\n")
+    (site.tmp / "tools/hc").chmod(0o755)
+    (site.data / "leads.json").write_text(json.dumps({"lead-1": {"engine": engine, "root": str(site.root.resolve())}}))
+
+
+CI, SECRET = ("package.json", ".github/workflows/ci.yml", ".npmrc"), ("certs/a.pem", ".env", ".npmrc", "id.key")
+
+
+@pytest.mark.parametrize("files, keys", [
+    (["cart.py", "package.json"], ["repo_changes"]), (["certs/a.pem"], ["secrets"]), ([".env", ".github/workflows/ci.yml"], ["repo_changes", "secrets"]),
+    ([".npmrc"], ["repo_changes", "secrets"]), (["id.key"], ["secrets"]),
+])
+def test_each_guarded_file_asks_for_its_own_key(site, files, keys):
+    """The merge, its trial and `show` name the same keys, and the question that they print is accepted as it is."""
+    site.put(site.request(files=files))
+    others = {"pull_requests": True, "repo_changes": True, "secrets": True}
+    for key in keys:
+        site.settings(decisions={**others, key: False})
+        for trial in ((), ("--dry-run",)):
+            said = site.refused("merge", 12, "--head", SHA, *trial)
+            assert any(f"{name} ({key})" in said for name in files) and f"--category pull_requests,{','.join(keys)}" in said
+        assert json.loads(site.run("show", 12, "--json").stdout)["needs"] == {key: [f for f in files if f in (SECRET if key == "secrets" else CI)] for key in keys}
+        assert all(f"need {key} in the decisions" in site.run("show", 12).stdout for key in keys)
+        ident = printed(site, said)
+        d = next(d for d in site.shown()["decisions"] if d["id"] == ident)
+        assert d["categories"] == ["pull_requests", *keys] and d["status"] == "open"
+    site.settings(decisions={**dict.fromkeys(others, False), "pull_requests": True, **dict.fromkeys(keys, True)})
+    site.run("merge", 12, "--head", SHA, "--dry-run")
+
+
+def test_more_files_than_can_be_read_need_both_keys(hub):
+    hub.put(hub.request())
+    forge_tool = runpy.run_path(str(BIN / "director-forge"))
+    item = dict(files=[dict(path="a.py")], all_files=False)
+    assert forge_tool["keys_of"](item) == ["repo_changes", "secrets"]
+    assert forge_tool["keys_of"](dict(item, all_files=True)) == []
+
+
+@pytest.mark.parametrize("wrong", [("--user-said", "go"), ("--decision", "D-9")])
+def test_a_lead_that_may_choose_is_not_told_to_ask(hub, wrong):
+    """The question would be refused: it is delegated."""
+    hub.settings(decisions={"pull_requests": True})
+    hub.put(hub.request())
+    said = hub.refused("merge", 12, "--head", SHA, *wrong)
+    assert "Ask the user" not in said and "without" in said
+    assert "Ask the user" not in hub.run("show", 12).stdout
+    hub.settings()
+    printed(hub, hub.run("show", 12).stdout)
+
+
+def test_the_question_about_directors_own_request_is_always_the_users(site):
+    """Whatever pull_requests says, and nobody takes it back."""
+    site.settings(decisions={key: True for key in ("pull_requests", "repo_changes", "secrets")})
+    site.add(status="review", detail=site.url(12))
+    site.put(site.mine())
+    site.run("show", 12)
+    ident = printed(site, site.refused("merge", 12, "--head", SHA))
+    assert "Only" in site.run("decide", "take", ident, "--revision", 1, "--root", site.root, tool="ticket", code=4).stderr
+    site.run("decide", "add", "T-1", "Merge?", "--request", site.host, 12, SHA, "--recommend", ACCEPT, "--why", "x", "--decided-by-lead", ACCEPT,
+             "--root", site.root, tool="ticket", code=4)
+    click(site, ident, ACCEPT)
+    site.run("merge", 12, "--head", SHA, "--decision", ident)
+    assert site.shown()["status"] == "done"
+
+
+@pytest.mark.parametrize("whose", ["mine", "request"])
+def test_a_lead_on_the_short_playbook_merges_after_the_click(hub, whose):
+    hub.settings(decisions={"pull_requests": True})
+    hub.add(status="review", detail=hub.url(12))
+    hub.put(getattr(hub, whose)())
+    led_by(hub, "acp:opencode")
+    hub.run("show", 12)
+    said = hub.refused("merge", 12, "--head", SHA, *(["--user-said", "yes"] if whose == "mine" else []))
+    ident = printed(hub, said)
+    click(hub, ident, ACCEPT)
+    hub.run("merge", 12, "--head", SHA, "--decision", ident)
+
+
+NO_CHECKS = "This project has no checks"
+
+
+def test_a_project_without_checks_is_merged_after_a_click_that_says_so(site):
+    site.settings(decisions={"pull_requests": True})
+    site.put(site.request(checks="none"))
+    assert NO_CHECKS in site.run("show", 12).stdout
+    said = site.refused("merge", 12, "--head", SHA)
+    assert NO_CHECKS in said and NO_CHECKS in site.refused("merge", 12, "--head", SHA, "--dry-run")
+    ident = printed(site, said)
+    assert NO_CHECKS in next(d for d in site.shown()["decisions"] if d["id"] == ident)["question"]
+    silent = re.search(r"D-\d+", site.ticket("decide", "add", "T-1", "What to do?", "--request", site.host, 12, SHA, "--recommend", ACCEPT, "--why", "x",
+                                             "--category", "secrets", "--wait"))[0]
+    click(site, silent, ACCEPT)
+    assert "did not say" in site.refused("merge", 12, "--head", SHA, "--decision", silent)
+    click(site, ident, ACCEPT, no_checks=True)
+    site.change(12, head=NEXT)
+    assert "New commits" in site.refused("merge", 12, "--head", NEXT, "--decision", ident)
+    site.change(12, head=SHA)
+    site.run("merge", 12, "--head", SHA, "--decision", ident)
+
+
+@pytest.mark.parametrize("ci", ["active", "base"])
+@pytest.mark.parametrize("fields, words", [(dict(checks="none"), "did not run"), (dict(checks="failed"), "checks fail"), (dict(checks="pending"), "still run"),
+                                           (dict(checks="none", status="BLOCKED"), "")])
+def test_the_click_goes_around_no_check_of_the_project(hub, ci, fields, words):
+    hub.put(hub.request(**fields), ci=ci if fields != dict(checks="none", status="BLOCKED") else None)
+    hub.add()
+    ident = re.search(r"D-\d+", hub.ticket("decide", "add", "T-1", f"What to do? {NO_CHECKS}.", "--request", "github", 12, SHA, "--recommend", ACCEPT, "--why", "x"))[0]
+    click(hub, ident, ACCEPT, no_checks=True)
+    assert (words or "refuses") in hub.refused("merge", 12, "--head", SHA, "--decision", ident)
+
+
+def test_the_board_keeps_what_the_question_said(hub):
+    """The click is on the words that the user read, not on what the lead writes after."""
+    tool = runpy.run_path(str(BIN / "director-ticket"))
+    assert tool["about_click"]({"request": {"host": "github"}, "question": f"What? {NO_CHECKS}."}) == {"host": "github", "no_checks": True}
+    assert tool["about_click"]({"request": {"host": "github"}, "question": "What?"}) == {"host": "github"}
+
+
+@pytest.mark.parametrize("settings, wakes", [({}, True), ({"pr_follow": False}, False), ({"watch": False}, False)])
+def test_open_says_that_director_wakes_the_lead_only_when_it_does(site, settings, wakes):
+    site.settings(**settings)
+    ident = site.add()
+    site.put()
+    pushed(site)
+    said = [site.run("open", "--ticket", ident, "--head", "topic", "--base", "main", "--title", "Faster cart", "--file", site.body, "--draft").stdout,
+            site.run("show", 100).stdout, site.run("ready", 100).stdout, site.run("ready", 100).stdout, site.run("comment", 100, "--file", site.body).stdout]
+    for text in (said[0], *said[2:]):
+        assert ("Director wakes you when" in text) is wakes, text
+        assert ("Director does not wake you" in text) is not wakes, text
+
+
+@pytest.mark.parametrize("settings, wakes", [({}, False), ({"pr_incoming": True}, True), ({"pr_incoming": True, "watch": False}, False)])
+def test_a_comment_to_somebody_else_says_the_same(hub, settings, wakes):
+    hub.settings(**settings)
+    hub.put(hub.request())
+    assert ("Director wakes you when" in hub.run("comment", 12, "--file", hub.body).stdout) is wakes
 
 
 def test_a_review_that_asks_for_changes_blocks_the_merge(hub):

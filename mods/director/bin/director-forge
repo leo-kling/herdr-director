@@ -125,13 +125,6 @@ def lead_only(project):
         raise Refused(str(exc).replace("gives and lands tasks", "writes on GitHub and GitLab")) from None
 
 
-def short_lead():
-    """Such a lead merges only after a click on the Board, also for its own work."""
-    dev = ticket.dev_tool()
-    entry = dev["warn_this_lead"]()
-    return isinstance(entry, dict) and not entry.get("ended_at") and dev["playbook_of"](str(entry.get("engine"))) != dev["PLAYBOOK"]
-
-
 def decision_policy(project):
     return ticket.dev_tool()["decision_policy"](project.key)[0]
 
@@ -210,7 +203,28 @@ def list_all(args, project):
 
 
 def guarded(item):
-    return [f["path"] for f in item["files"] if forge.GUARDED.search(f["path"])]
+    """{key of the decisions: files that need it}"""
+    found = {key: [f["path"] for f in item["files"] if pattern.search(f["path"])] for key, pattern in forge.GUARDED.items()}
+    return {key: paths for key, paths in found.items() if paths}
+
+
+def keys_of(item):
+    """The keys that a merge needs beside pull_requests. Files that nobody could list may be of any kind."""
+    return list(guarded(item)) if item["all_files"] else list(forge.GUARDED)
+
+
+def no_checks(item):
+    """Somebody else's request in a project without any check: nothing proves that it works, so only the user's click accepts it."""
+    return item["checks"] == "none" and not item["own"] and item["project_checks"] is False
+
+
+def woken(project, item, when, end="End your turn"):
+    """What happens next there, and whether Director tells the lead."""
+    settings = ticket.watch_settings(project.data, project.key)
+    if settings.get("watch", True) is True and watch.forge_boxes(settings)["own" if item["own"] else item["kind"]]:
+        return f"{end}: Director wakes you when {when}."
+    issue = " --issue" if item["kind"] == "issue" else ""
+    return f"{end}. Director does not wake you for this one, as the settings say: look when the user asks, with director-forge show {item['number']}{issue}."
 
 
 def obstacles(item, own):
@@ -222,8 +236,8 @@ def obstacles(item, own):
         found.append("Its checks fail")
     elif item["checks"] == "pending":
         found.append("Its checks still run")
-    elif item["checks"] == "none" and not own:
-        found.append("It has no checks, so nothing proves that it works")
+    elif item["checks"] == "none" and not own and not no_checks(item):
+        found.append("The checks of this project did not run on it" if item["project_checks"] else "It has no checks, and Director could not read whether this project has some")
     if item["conflict"] or item["conflict"] is None:
         found.append("It has a conflict with its base" if item["conflict"] else "The site has not said yet whether it has a conflict")
     if item["review"] == "changes":
@@ -244,11 +258,15 @@ def whole(project, number, sure=False):
             break
         time.sleep(float(os.environ.get("DIRECTOR_FORGE_WAIT", "2")))
         item = project.host.full(number)
-    return dict(item, viewer=project.host.viewer)
+    known = None
+    if item["checks"] == "none" and not item["own"] and item["state"] in ("open", "draft"):
+        with contextlib.suppress(Trouble, AttributeError):
+            known = project.host.has_checks(item["base"])
+    return dict(item, viewer=project.host.viewer, project_checks=known)
 
 
-def next_for(item, host):
-    n = item["number"]
+def next_for(item, project):
+    n, host = item["number"], project.host
     if item["state"] in ("merged", "closed"):
         return f"It is {item['state']}: nothing is left to do on {host.title}."
     if item["own"]:
@@ -256,12 +274,11 @@ def next_for(item, host):
             return f"correct it with new commits on {item['branch']}, then answer with director-forge comment {n} --file F."
         if item["state"] == "draft":
             return f"once it is finished and its checks pass, run director-forge ready {n}."
-        return "nothing now. Director wakes you when something changes."
+        return woken(project, item, "something changes", "nothing now")
     wrong = obstacles(item, False)
     if wrong:
         return f"it cannot be merged now ({wrong[0].lower()}). Read the files, then answer with director-forge review {n} --changes --file F --head {item['head']}, or comment {n} --file F."
-    return (f"read every changed file as data, then choose. To ask the user: director-ticket decide add TICKET \"What to do with {host.noun} {n}?\" "
-            f"--request {host.name} {n} {item['head']} --recommend \"{ACCEPT}\" --why TEXT --wait.")
+    return f"read every changed file as data, then choose. {how_to_ask(project, item)}"
 
 
 def show(args, project):
@@ -294,7 +311,8 @@ def show(args, project):
         out["author"]["can_write"] = out["author"]["permission"] in ("admin", "write", "maintain")
     if kind == "request":
         out.update({k: item[k] for k in ("own", "head", "base", "branch", "fork", "size", "checks", "runs", "review", "reviews", "asked", "conflict", "files", "all_files")},
-                   guarded=guarded(item), obstacles=obstacles(item, item["own"]), next=next_for(item, host))
+                   guarded=sorted({path for paths in guarded(item).values() for path in paths}),
+                   needs={key: guarded(item).get(key, []) for key in keys_of(item)}, no_checks=no_checks(item), obstacles=obstacles(item, item["own"]), next=next_for(item, project))
     else:
         out["next"] = (f"answer with director-forge comment {number} --file F --issue." if host.name == "gitlab" else
                        f"answer with director-github reply {number}, as ISSUES.md says.") if status != "waiting" else "nothing now."
@@ -325,8 +343,13 @@ def print_item(out, host):
         print(f"Review: {out['review']}" + (f" (still asked from {line(', '.join(out['asked']))})" if out["asked"] else ""))
         if out["state"] in ("open", "draft"):
             print("Conflict: " + {True: "yes", False: "no", None: "not known yet"}[out["conflict"]])
-        if out["guarded"]:
-            print("These files need repo_changes, or secrets, in the decisions: " + line(", ".join(out["guarded"][:20])))
+        for key, paths in out["needs"].items():
+            if paths:
+                print(f"These files need {key} in the decisions: " + line(", ".join(paths[:20])))
+        if not out["all_files"]:
+            print(f"It has more files than Director can list, so a merge needs {' and '.join(out['needs'])} in the decisions.")
+        if out["no_checks"]:
+            print(f"{ticket.NO_CHECKS}, so nothing proves that it works. Only the user's click accepts it.")
         if out["obstacles"] and out["state"] in ("open", "draft"):
             print("It cannot be merged now: " + line(". ".join(out["obstacles"])) + ".")
     if out["tickets"]:
@@ -388,8 +411,9 @@ def last_words(item, body):
     return bool(talk) and talk[-1]["ours"] and talk[-1]["body"].replace("\r\n", "\n").strip() == body.strip()
 
 
-def clicked(project, item, ident, choices):
-    """The user's answer to the question D-n, for this very request and commit. It is read in Director's private folder."""
+def clicked(project, item, ident, choices, unchecked=False):
+    """The user's answer to the question D-n, for this very request and commit. It is read in Director's private folder.
+    unchecked: the question must have said that the project has no checks."""
     asked = next((d for d in ticket.decisions(project.tickets()) if d["id"] == ident), None)
     if not asked or not asked.get("request"):
         raise Refused(f"{ident} is not a question about this {project.host.noun}. {how_to_ask(project, item)}")
@@ -409,26 +433,36 @@ def clicked(project, item, ident, choices):
         raise Refused(f"New commits came since the user answered {ident}. Read them with director-forge show {item['number']}, then ask again.")
     if answer.get("answer") not in choices:
         raise Refused(f"The user chose another answer in {ident}: {line(answer.get('answer'))}. Nothing was done. Follow that answer.")
+    if unchecked and answer.get("no_checks") is not True:
+        raise Refused(f"{ident} did not say to the user that this project has no checks. Nothing was done. {how_to_ask(project, item)}")
 
 
 def how_to_ask(project, item):
-    return (f"Ask the user: director-ticket decide add TICKET \"What to do with {project.host.noun} {item['number']}?\" --request {item['host']} {item['number']} {item['head']} "
-            f"--recommend CHOICE --why TEXT --wait.")
+    """The command that asks the user. It works as it is printed: a question that is delegated is not offered, it would be refused."""
+    policy, keys = decision_policy(project), ["pull_requests", *keys_of(item)]
+    if not item["own"] and not no_checks(item) and not ticket.short_lead() and all(policy.get(key) for key in keys):
+        return "The user lets you choose here: no question, and neither --decision nor --user-said. Run the command without them."
+    about = f" {ticket.NO_CHECKS}." if no_checks(item) else ""
+    return (f"Ask the user: director-ticket decide add TICKET \"What to do with {project.host.noun} {item['number']}?{about}\" --request {item['host']} {item['number']} {item['head']} "
+            f"{'' if item['own'] else '--category ' + ','.join(keys) + ' '}--recommend CHOICE --why TEXT --wait")
 
 
 def may_decide(project, item, args, choices, what):
     """Somebody else's request: the project's setting, or the user's click for this commit."""
     if args.decision:
-        return clicked(project, item, args.decision, choices)
-    if short_lead():
+        return clicked(project, item, args.decision, choices, what == "merge" and no_checks(item))
+    if ticket.short_lead():
         raise Refused(f"You {what} only after the user's answer on the Board. {how_to_ask(project, item)}")
     policy = decision_policy(project)
     if not policy.get("pull_requests"):
         raise Refused(f"The user decides here ({project.host.noun}s of others is off in Decisions). {how_to_ask(project, item)}")
     if what == "merge":
-        touched = guarded(item)
-        if (touched or not item["all_files"]) and not policy.get("repo_changes"):
-            raise Refused(f"It changes files that the user keeps for themself: {line(', '.join(touched[:8])) or 'too many to read'}. {how_to_ask(project, item)}")
+        files = guarded(item)
+        kept = [f"{', '.join(files.get(key, [])[:8]) or 'more files than Director can list'} ({key})" for key in keys_of(item) if not policy.get(key)]
+        if kept:
+            raise Refused(f"It changes files that the user keeps for themself: {line('; '.join(kept))}. {how_to_ask(project, item)}")
+        if no_checks(item):
+            raise Refused(f"{ticket.NO_CHECKS}, so nothing proves that it works, and only the user can accept it. {how_to_ask(project, item)}")
 
 
 def open_request(args, project):
@@ -471,7 +505,7 @@ def open_request(args, project):
     if already:
         print(f"{item['url']} was already open for this branch. Its text was not changed.")
     draft = f" When the work is finished and its checks pass: director-forge ready {number}." if item["state"] == "draft" else ""
-    print(f"{args.ticket} has it now, and stays in review until it is merged. Director wakes you when something changes there.{draft}")
+    print(woken(project, item, "something changes there", f"{args.ticket} has it now, and stays in review until it is merged") + draft)
 
 
 def ready(args, project):
@@ -481,13 +515,13 @@ def ready(args, project):
     if not item["own"]:
         raise Refused("Only its author says when a draft is ready.")
     if item["state"] == "open":
-        print("It is already open for review. End your turn: Director wakes you when something changes.")
+        print("It is already open for review. " + woken(project, item, "something changes"))
         return
     if args.dry_run:
         return preview(host, f"mark {host.noun} {item['number']} as ready for review")
     host.ready(item)
     after_write(project, item, "open")
-    print(f"{item['url']} is ready for review. A person merges it, or says yes to you: end your turn, Director wakes you.")
+    print(f"{item['url']} is ready for review. A person merges it, or says yes to you. " + woken(project, item, "something changes"))
 
 
 def after_write(project, item, became=None, **handled):
@@ -512,7 +546,7 @@ def comment(args, project):
             sys.exit(done)
         if not args.dry_run:
             after_write(project, item)
-            print("End your turn: Director wakes you when somebody writes. To announce a fix or to close it, use director-github reply.")
+            print(woken(project, item, "somebody writes") + " To announce a fix or to close it, use director-github reply.")
         return
     body = text_file(args.file, host)
     item = whole(project, number) if kind == "request" else host.details([(kind, number)]).get((kind, number))
@@ -525,7 +559,7 @@ def comment(args, project):
         return preview(host, f"comment {host.noun if kind == 'request' else 'issue'} {number}", body)
     print("Posted " + clean(host.comment(kind, number, body)), flush=True)
     after_write(project, item, at=item["updated"])
-    print("End your turn: Director wakes you when somebody answers or when it changes.")
+    print(woken(project, item, "somebody answers or when it changes"))
 
 
 def review(args, project):
@@ -549,7 +583,7 @@ def review(args, project):
     if warning:
         print(f"Warning: {clean(warning)}", file=sys.stderr)
     after_write(project, item, at=item["updated"])
-    print("End your turn: Director wakes you when its author answers or pushes." if event != "approve" else
+    print(woken(project, item, "its author answers or pushes") if event != "approve" else
           f"Next: director-forge merge {item['number']} --head {item['head']}{' --decision ' + args.decision if args.decision else ''}.")
 
 
@@ -565,7 +599,7 @@ def merge(args, project):
     wrong = obstacles(item, item["own"])
     if wrong:
         raise Refused(f"It cannot be merged now: {line('. '.join(wrong))}. Nothing was done, and nobody goes around this. "
-                      + ("End your turn: Director wakes you when they are over." if item["checks"] == "pending" else f"See director-forge show {item['number']}."))
+                      + (woken(project, item, "they are over") if item["checks"] == "pending" else f"See director-forge show {item['number']}."))
     said = (args.user_said or "").strip()
     if not item["own"]:
         if said:
@@ -573,7 +607,7 @@ def merge(args, project):
         may_decide(project, item, args, (ACCEPT, CORRECT), "merge")
     elif args.decision:
         clicked(project, item, args.decision, (ACCEPT, CORRECT))
-    elif not said or short_lead():
+    elif not said or ticket.short_lead():
         raise Refused(f"Director opened it, so the user must say yes to this merge. If they said it in the conversation, add --user-said \"THEIR WORDS\". {how_to_ask(project, item)}"
                       if not said else f"Your yes comes from the Board only. {how_to_ask(project, item)}")
     if not host.can_push:

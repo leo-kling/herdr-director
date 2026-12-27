@@ -98,8 +98,12 @@ Your answer counts for the version you saw. If the author adds something, the le
 
 **To let the lead choose alone,** turn on **Merge or refuse PR/MR from others**. It then merges and closes without asking you, and shows its choice under **Lead chose**. Others see it at once, and a merge stays in the history.
 
-Whoever chooses, Director refuses to merge a request with a conflict, with checks that fail, still run or do not exist, with a review that somebody still owes, or against a rule of the branch. In a project with no checks,
-merge it on the site yourself. A change to the project's CI, dependencies or keys also needs your yes, unless you turned on [those decisions](decisions.md#choose-what-the-lead-decides-alone).
+Whoever chooses, Director refuses to merge a request with a conflict, with checks that fail, still run or did not start, with a review that somebody still owes, or against a rule of the branch.
+
+Two kinds of requests come to you even then:
+
+- **Your project has no checks at all.** Nothing proves that the request works, so only your answer accepts it. The question says **This project has no checks**.
+- **It changes the project's CI or dependencies, or a file that holds keys.** Each has its own switch in [the decisions](decisions.md#choose-what-the-lead-decides-alone): **Files, CI, migrations and dependencies**, and **Secrets and credentials**.
 
 The lead is told never to run the code of somebody else before it has read all of it. For a person who never had a change merged in your project, it asks you first. This is an instruction, not a lock: see [Safety](safety.md).
 

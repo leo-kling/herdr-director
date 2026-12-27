@@ -281,6 +281,9 @@ def check_decisions(tickets: list[dict]) -> None:
                     raise ValueError("missing revert ticket or timestamp")
 
 
+NO_CHECKS = "This project has no checks"  # in the question about such a request: the user's click is on these words
+
+
 def asked_request(value) -> bool:
     """Is this the request that a question is about: its site, its number and the commit that was read?"""
     return (isinstance(value, dict) and value.get("host") in FORGE_HOSTS and type(value.get("number")) is int and value["number"] > 0
@@ -1360,6 +1363,33 @@ def delegated(root: str, d: dict, args: argparse.Namespace, *, lead_question: bo
     return all(enabled.values())
 
 
+def short_lead() -> bool:
+    """Such a lead merges only after a click on the Board, also for its own work."""
+    dev = dev_tool()
+    entry = dev["warn_this_lead"]()
+    return isinstance(entry, dict) and not entry.get("ended_at") and dev["playbook_of"](str(entry.get("engine"))) != dev["PLAYBOOK"]
+
+
+def for_the_user(root: str, d: dict) -> bool:
+    """Only the user answers this question about a request, whatever the decisions say: Director opened it, its project has no checks, or the
+    lead merges only after a click. director-forge notes in the private events file who opened what, as soon as it reads one."""
+    about = d.get("request")
+    if not about:
+        return False
+    try:
+        noted = json.loads(event_path(data_dir(), root).read_text(encoding="utf-8"))["watch"]["forge"]["items"]
+        own = noted[f"request:{about['number']}"]["own"] is True
+    except (OSError, ValueError, KeyError, TypeError):
+        own = False
+    return own or NO_CHECKS in d["question"] or short_lead()
+
+
+def about_click(d: dict) -> dict:
+    """What the user's answer is about: the copy that land and director-forge read."""
+    about = d.get("merge") or d.get("request")
+    return {**about, "no_checks": True} if d.get("request") and NO_CHECKS in d["question"] else about
+
+
 def about_request(args: argparse.Namespace) -> dict:
     """The request that this question is about. Its choices are fixed, so that director-forge knows what the user chose."""
     host, number, head = args.request
@@ -1402,8 +1432,10 @@ def add_decision(root: str, tickets: list[dict], args: argparse.Namespace) -> di
         d["merge"] = {"dev": args.merge[0], "hash": args.merge[1]}
     lead_question = (args.kind == "user_choice" and args.created_by == "lead" and not args.merge
                      and args.user_limit is None and args.decided_by_lead is None)
+    if request and args.decided_by_lead is not None and for_the_user(root, d):
+        raise Refused("Only the user answers this one. Ask with --wait, without --decided-by-lead.")
     if lead_question or args.category is not None or args.integration:
-        if delegated(root, d, args, lead_question=lead_question) and lead_question:
+        if delegated(root, d, args, lead_question=lead_question) and lead_question and not for_the_user(root, d):
             raise Refused("Already delegated. Use --decided-by-lead LABEL without --wait to record "
                           "the recommendation and proceed. " + WAIT_EXCEPTIONS)
     if args.decided_by_lead is not None:
@@ -1433,6 +1465,8 @@ def take_decision(root: str, d: dict, args: argparse.Namespace) -> None:
     if (d["revision"] != args.revision or current_decision(d)["status"] != "open"
             or d["kind"] != "user_choice" or d.get("created_by", "lead") != "lead" or d.get("user_limit")):
         raise Refused("Only a current open lead question without an explicit user limit can be taken.")
+    if for_the_user(root, d):
+        raise Refused(f"Only the user can answer {d['id']}, on the Board, in Decisions, whatever is delegated.")
     if not delegated(root, d, args):
         raise Refused("Not delegated. Check director-dev decisions and director-dev integration.")
     if args.why is not None and not valid_text(args.why):
@@ -1511,7 +1545,7 @@ def write_decision(meta: Folder, root: str, data: dict, args: argparse.Namespace
         # Write the queue first under both locks. If ticket replacement fails, next rejects the orphan.
         with queue as q:
             events = [e for e in q.events() if (e.get("root"), e.get("id")) != (root, d["id"])]
-            about = d.get("merge") or d.get("request")
+            about = about_click(d)
             if about and args.action == "answer" and d["status"] == "answered":
                 # land and director-forge read this copy: the checkout, where the lead writes, proves nothing.
                 q.data.setdefault("merges", {}).setdefault(root, {})[d["id"]] = {**about, "answer": d["answer"], "at": d["answered_at"]}

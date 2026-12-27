@@ -24,14 +24,16 @@ SILENCE = 3  # answers of Director in a thread without a person in between
 WAKES, DAY = 5, 86400  # how often a person who cannot write in the repository wakes the lead in a day
 BACKOFF = 1800
 SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
-# Changes that need repo_changes or secrets, whoever sends them.
-GUARDED = re.compile(
+# Changes that need a key of the decisions, whoever sends them.
+GUARDED = {"repo_changes": re.compile(
     r"(^|/)(\.github/(workflows|actions)/|\.gitlab-ci|\.gitlab/ci/|\.circleci/|\.buildkite/|\.husky/|\.githooks/|hooks/(pre|post|commit|prepare)-|"
-    r"\.git(attributes|modules)$|\.env|\.npmrc$|\.yarnrc|\.pypirc$|Jenkinsfile|azure-pipelines|\.travis\.yml$|lefthook|\.pre-commit-config|"
+    r"\.git(attributes|modules)$|\.npmrc$|\.yarnrc|\.pypirc$|Jenkinsfile|azure-pipelines|\.travis\.yml$|lefthook|\.pre-commit-config|"
     r"package\.json$|package-lock\.json$|npm-shrinkwrap\.json$|yarn\.lock$|pnpm-lock|pnpm-workspace|bun\.lock|deno\.(json|lock)|"
     r"requirements[^/]*\.txt$|pyproject\.toml$|setup\.(py|cfg)$|uv\.lock$|poetry\.lock$|Pipfile|Cargo\.(toml|lock)$|build\.rs$|go\.(mod|sum)$|"
     r"Gemfile|[^/]*\.gemspec$|composer\.(json|lock)$|pom\.xml$|[^/]*\.gradle|gradle/|Package\.(swift|resolved)$|Podfile|mix\.(exs|lock)$|"
-    r"[^/]*\.csproj$|packages\.lock\.json$|flake\.(nix|lock)$|mise\.toml$|\.tool-versions$|Dockerfile|docker-compose|[^/]*\.(pem|key)$)", re.I)
+    r"[^/]*\.csproj$|packages\.lock\.json$|flake\.(nix|lock)$|mise\.toml$|\.tool-versions$|Dockerfile|docker-compose)", re.I),
+    # The three in the middle are in both: they say where packages come from, and hold the token for it.
+    "secrets": re.compile(r"(^|/)(\.env|\.npmrc$|\.yarnrc|\.pypirc$|[^/]*\.(pem|key)$)", re.I)}
 
 
 class Trouble(ValueError):
@@ -360,6 +362,13 @@ class GitHub(Host):
                     unsure=node["mergeStateStatus"] == "UNKNOWN" and item["state"] in ("open", "draft"),
                     way=data["viewerDefaultMergeMethod"].lower(), node=node["id"], texts={k: text_of(node[k]) for k in ("mergeBody", "mergeTitle", "squashBody", "squashTitle")})
 
+    def has_checks(self, base):
+        """Do checks run in this project at all: on the last commit of the base, or as a workflow?"""
+        ref = self.ask(f"checked: ref(qualifiedName: {json.dumps('refs/heads/' + base)}) {{ target {{ ... on Commit {{ statusCheckRollup {{ state }} }} }} }}").get("checked") or {}
+        flows = self.api("GET", f"repos/{self.repo}/actions/workflows?per_page=100").get("workflows") or []
+        return bool((ref.get("target") or {}).get("statusCheckRollup")) or any(
+            f.get("state") == "active" and text_of(f.get("path")).startswith(".github/") for f in flows)
+
     def rights(self, login):
         """What this person may do here: admin, write, read or none. "" when this account may not ask."""
         try:
@@ -535,6 +544,9 @@ class GitLab(Host):
                     unsure=status in ("UNCHECKED", "CHECKING", "PREPARING", "APPROVALS_SYNCING"),
                     blocked="" if status == "MERGEABLE" else GL_SAYS.get(status, f"GitLab says {status.lower().replace('_', ' ')}"),
                     texts=dict(merge=text_of(node.get("defaultMergeCommitMessage")), squash=text_of(node.get("defaultSquashCommitMessage"))))
+
+    def has_checks(self, base):
+        return bool(nodes(self.ask("pipelines(first: 1) { nodes { id } }").get("pipelines")))
 
     def rights(self, login):
         return ""

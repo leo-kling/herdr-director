@@ -91,7 +91,7 @@ export const LEAD_DECISIONS = [
   { key: "external_data", sensitive: true, label: "Data outside the repo", tip: "Delete data outside the repo or run migrations on shared databases." },
   { key: "git_history", sensitive: true, label: "Git history", tip: "Force push, rebase pushed commits or delete remote branches." },
   { key: "public", sensitive: true, label: "Public actions", tip: "Publish, deploy to production, post or open issues and pull requests on other repos." },
-  { key: "pull_requests", sensitive: true, label: "Merge or refuse PR/MR from others", tip: "Choose alone what happens to a PR/MR that somebody else opened. It never merges one with a conflict, or with checks that fail or are missing." },
+  { key: "pull_requests", sensitive: true, label: "Merge or refuse PR/MR from others", tip: "Choose alone what happens to a PR/MR that somebody else opened. It never merges one with a conflict, or with checks that fail. Without any checks in the project, it asks you." },
 ];
 export const decisionEnabled = (lead, key) => object(lead.decisions) && lead.decisions[key] === true;
 // The preset that the switches make, else Custom, which goes alone once it allows a sensitive decision.
