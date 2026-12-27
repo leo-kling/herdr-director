@@ -400,6 +400,7 @@ class Tool:
             return self.with_text(args, text, found)
         if self.name == "gh" and without == "pass" and args.get("attach"):
             return self.go()  # gh appends to the existing body only when no body is given
+        if args.get("edit-last") and args.get("attach"): raise Refused("Give the text with --body or --body-file, so that Director can add its line")
         if without == "line" or args.get("attach") or without == "review" and args.get("approve"):
             return self.with_text(args, text, "")
         if without == "new" and not args.get("editor", "description"):

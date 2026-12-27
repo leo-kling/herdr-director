@@ -459,6 +459,15 @@ def test_what_gh_and_glab_write_is_signed(terminal, command, argv):
     assert terminal.sent().argv == argv
 
 
+@pytest.mark.parametrize("kind", ["pr", "issue"])
+def test_attach_to_last_comment_needs_its_text(terminal, kind):
+    command = f"gh {kind} comment 5 --edit-last --attach a.png"
+    assert "--body or --body-file" in terminal.run(command, code=2).stderr
+    assert not terminal.calls()
+    terminal.run(command + " --body B")
+    assert f"--body=B{S}" in terminal.sent().argv
+
+
 def test_each_way_to_give_a_body(terminal):
     t = terminal
     text = "It's \"quoted\", $HOME `ls` \\n é 🎉\n\n--not-an-option\n\n- a list\n"

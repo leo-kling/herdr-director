@@ -1994,6 +1994,7 @@ programs in `<data>/sign/` at each start: `bin/gh`, `bin/glab`, `bin/git`, `hook
 ### `gh` and `glab`
 
 With `gh pr edit` and `gh issue edit`, an attachment without a body goes through unchanged so GitHub appends it to the existing text.
+For `gh pr comment` and `gh issue comment`, using `--edit-last` with `--attach` requires `--body` or `--body-file`.
 
 | Command | Mark |
 |---|---|
