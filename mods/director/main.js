@@ -3166,7 +3166,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     this.restarting = req;
     const { target, engine, since } = req, root = this.project;
     const requeue = () => {
-      if (!this.restartPending && attached()) this.restartPending = { target, why: req.why, deadline: req.deadline };
+      if (!this.restartPending && attached()) this.restartPending = { target, why: req.why, deadline: req.deadline, hidden: req.hidden };
     };
     const valid = (cx) => {
       if (this.cancelIfStale(req, cx)) return false;

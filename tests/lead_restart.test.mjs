@@ -172,3 +172,27 @@ test("a queued restart waits 60 seconds, and never calls busy a lead that was ou
   await cx.task;
   assert.deepEqual(f.sent.map(a => a[0]), ["keys", "send"]);
 });
+
+test("a restart that starts over near its end still says that the tab was hidden", async (t) => {
+  const f = fixture(t), v = f.view(), { pane, term, cx } = f;
+  let shown = true, loaded;
+  v.onScreen = () => shown;
+  const wait = async (seconds) => { for (let i = 0; i < seconds * 2; i++) { await cx.sleep(500); v.checkRestart(cx); } };
+  pane.program = { key: "claude" };
+  term.status = "working";
+  assert.ok(v.restartLead(cx, "test"));
+  await wait(56);
+  v.loadSettings = () => new Promise(done => { loaded = done; });
+  term.status = "idle";
+  await wait(2.5);
+  assert.ok(v.restarting && loaded);
+  shown = false;
+  await wait(0.5);
+  shown = true;
+  loaded(true);
+  await cx.task;
+  assert.ok(v.restartPending);
+  await wait(3);
+  assert.match(v.notice, /^Restart cancelled\. The tab was hidden/);
+  assert.deepEqual(f.sent, []);
+});
