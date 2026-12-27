@@ -217,6 +217,9 @@ def test_process_clock_uses_linux_start_ticks_and_boot_id(tmp_path, monkeypatch)
     stat_path.write_text(stat_path.read_text().replace("1234", "1235"))
     assert not local.alive(person)
     person = server.record(pid)
+    stat_path.write_text(stat_path.read_text().replace(") S ", ") Z "))
+    assert not local.alive(person)  # ended, but not collected yet
+    stat_path.write_text(stat_path.read_text().replace(") Z ", ") S "))
     boot.write_text("second")
     assert not local.alive(person)
 

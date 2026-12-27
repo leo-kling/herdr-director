@@ -530,8 +530,9 @@ def test_safe_asks_with_numbers(world, part):
 def test_yolo_takes_the_one_time_choice_and_says_so(world):
     shown = world.acp(world.custom(turns=[[permission("Delete build"), {"say": "after"}]]), "--mode", "yolo")
     shown.wait("idle")
+    before = len(shown.states)
     shown.send("go")
-    shown.wait("idle", since=len(shown.states) + 1)
+    shown.wait("idle", since=before + 1)
     assert choice(world) == "a-allow_once" and "blocked" not in shown.names()
     assert re.search(r"allow\w* once.{0,9}Delete build", shown.text(), re.I)
 

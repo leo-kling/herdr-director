@@ -176,7 +176,10 @@ def started(pid: int, *, legacy: bool = False) -> str | None:
         try:
             # Linux start ticks (field 22) are relative to this boot. The process name can itself contain ')'.
             boot = (PROC / "sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
-            ticks = (PROC / str(pid) / "stat").read_bytes().rsplit(b")", 1)[1].split()[19]
+            fields = (PROC / str(pid) / "stat").read_bytes().rsplit(b")", 1)[1].split()
+            if fields[0] == b"Z":  # it has ended, and its parent has not collected it yet
+                return None
+            ticks = fields[19]
             if boot and ticks.isdigit():
                 return f"proc:{boot}:{int(ticks)}"
         except (OSError, ValueError, IndexError):

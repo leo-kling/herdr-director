@@ -265,7 +265,7 @@ class Bridge:
         self.left = {c["id"]: c for c in store.left_calls()}  # their run is not over yet, as far as we know
         self.telling, self.listing, self.listed = threading.Lock(), threading.Lock(), {}
         self.poll = float(os.environ.get("DIRECTOR_WORKFLOW_POLL") or 5)
-        self.needed, self.looked, self.dropped = True, 0.0, []
+        self.needed, self.looked, self.dropped = True, float("-inf"), []
 
     def project(self, authorization: str) -> str | None:
         scheme, _, token = authorization.partition(" ")
