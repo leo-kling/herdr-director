@@ -2284,16 +2284,17 @@ def event_path(directory: Path, root: str) -> Path:
 def project_entry(table: dict, root: str) -> object:
     """The entry of a project in a {path: {...}} table: under root, else under a path that leads to it (a link, ~, a slash at the end).
 
-    As projectKeys in common.js. Earlier versions could write a second one under root with nothing but "open": the first still has the settings."""
+    As projectKeys in common.js. Earlier versions could write a second one with nothing but "open": the one with settings comes first."""
     def settings(entry):
         return isinstance(entry, dict) and set(entry) - {"open"}
     own = table.get(root, {})
     if root in table and (settings(own) or not isinstance(own, dict)):
         return own
-    for path, entry in table.items():
-        if path and path != root and (root not in table or settings(entry)) and os.path.realpath(os.path.expanduser(path)) == root:
-            return {**entry, **own} if root in table else entry
-    return own
+    found = [entry for path, entry in table.items() if path and path != root and os.path.realpath(os.path.expanduser(path)) == root]
+    saved = next(filter(settings, found), None)
+    if root in table:
+        return {**saved, **own} if saved else own
+    return saved or next(iter(found), {})
 
 
 def watch_settings(directory: Path, root: str) -> dict:

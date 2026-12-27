@@ -731,6 +731,16 @@ def test_an_entry_that_only_says_open_does_not_hide_the_settings_under_a_link(se
         for projects in ({root: own, str(link): saved}, {str(link) + "/": saved, root: own}, {str(other): {"dev": {}}, root: own, str(link): saved}):
             assert seen(projects) == ("safe", "merge", True, own.get("open", True))
     assert seen({str(link): saved}) == ("safe", "merge", True, True)
+    # Two other paths of the same checkout, and nothing under its own.
+    for projects in ({str(link) + "/": {"open": False}, str(link): saved}, {str(link): saved, str(link) + "/": {"open": False}}):
+        assert seen(projects) == ("safe", "merge", True, True)
+    # config.json is written by hand: there the exact path always comes first.
+    for own, command in (({}, ["codex"]), ({"codex": "mise codex"}, ["mise", "codex"])):
+        settings.write(config={"projects": {str(link): {"codex": "/opt/codex"}, root: own}})
+        assert cd.base_command("codex", root) == command
+    settings.write(config={"projects": {str(link): {"codex": "/opt/codex"}}})
+    assert cd.base_command("codex", root) == ["/opt/codex"]
+    settings.write(config={})
     # An entry with settings of its own is the project's, and a link to another folder is not.
     assert seen({root: {"open": False, "tag": "work"}, str(link): saved}) == ("yolo", "ask", False, False)
     assert seen({root: {"open": False}, str(other): saved}) == ("yolo", "ask", False, False)

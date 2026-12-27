@@ -549,7 +549,9 @@ def _command_override(engine: str, root: str, cfg: dict, agent_command: str) -> 
             return command
     if engine not in FULL_ENGINES and agent_command:
         return agent_command
-    proj = _for_root(cfg.get("projects"), root)
+    projects = cfg.get("projects")
+    # Written by hand: its exact path comes first, whatever it holds.
+    proj = _for_root({root: projects[root]} if isinstance(projects, dict) and root in projects else projects, root)
     if _text(proj.get(engine)):
         return proj[engine]
     raw_rules = cfg.get("rules")
