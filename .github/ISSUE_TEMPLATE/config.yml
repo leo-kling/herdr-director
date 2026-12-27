@@ -1,0 +1,9 @@
+# Shown on "New issue", beside a blank issue.
+blank_issues_enabled: true
+contact_links:
+  - name: Ask a question
+    url: https://discord.gg/QcUHYn6fSc
+    about: Something you do not understand, or an idea to talk about first. The Discord server is the place.
+  - name: Troubleshooting
+    url: https://leok.dev/director/docs/troubleshooting/
+    about: The usual faults, and how to correct them.

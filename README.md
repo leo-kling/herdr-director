@@ -5,7 +5,7 @@
 **Director** adds a team to [Herdr](https://herdr.dev), an app where you run coding agents such as Claude Code and Codex. You talk to one agent, the
 **lead**. It splits your request into tickets, gives each one to another agent, a **dev**, then reviews and merges what comes back.
 
-**[Read the guides](https://leok.dev/director/docs/)** · [Watch the video](https://youtu.be/hQsPNk3Fm7k) · [Install](#install)
+**[Read the guides](https://leok.dev/director/docs/)** · [Watch the video](https://youtu.be/hQsPNk3Fm7k) · [Join the Discord](https://discord.gg/QcUHYn6fSc) · [Install](#install)
 
 ![The Director tab on a demo project: the lead's terminal on the left, four devs grouped by state in the middle, and the changed files on the right](docs/screenshots/overview.png)
 
