@@ -1,11 +1,11 @@
 // Overview: the headers of the lead and of the Dev Team, the row of each dev, and the notes dialog.
 // view is the main class's instance. Never import main.js.
 import { div } from "gpui-kit";
-import { Popup, v_flex } from "gpui-base";
+import { v_flex } from "gpui-base";
 import { ago, tok, usageLimits, usageLine, usageTone, usageVerdict, dateTime } from "./terms.js";
 import { panes, terminals, props, readTextFile, settings, setShared, openOverlay, closeOverlay, notify } from "herdr";
 import { acpAgents, avatar, cell, emptyState, engineIcon, gaugeIcon, groupHeader, iconButton, line, menu, menuOpen, row, rowTitle, segmented, smallButton, statusIcon, statusName, text, uiIcon } from "./components.js";
-import { buttonSize, devEngine, radius, size, validDevSlug } from "./director.js";
+import { buttonSize, devEngine, size, validDevSlug } from "./director.js";
 import { renderBrief } from "./brief.js";
 import { FilesPart } from "./files.js";
 import { NotesPart, notesDialog } from "./notes.js";
@@ -251,9 +251,6 @@ function devRow(view, t, { key, icon, face, title, titleTip, state, words, words
     });
   }
   el.when(actions.length, el => el.child(line(2).absolute().top(0).bottom(0).right(12).opacity(on ? 1 : 0).children(actions.map(action => action.draw(key + action.name)))));
-  if (focused && focusTip && !menuOpen(view)) el.child(div().absolute().bottom(0).left(12)
-    .child(Popup.new(key + "-tip", div().size(0)).anchor("top_left").content(text(t, focusTip, "small", t.text)
-      .px(8).py(4).rounded(radius.action).bg(t.raised).border_1().border_color(t.stroke))));
   return below ? v_flex().w_full().flex_none().child(el).child(line(0).w_full().pl(64).pr(16).pb(8).child(below)) : el;
 }
 const inside = click => (e, cx) => { cx.stop_propagation(); click(e, cx); }; // a button in a row that opens something else

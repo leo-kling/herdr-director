@@ -191,7 +191,7 @@ test("a row keeps progress visible and puts the time since launch in its tooltip
   }
 });
 
-test("only high context stays on the row, and keyboard focus reveals both hidden figures", () => {
+test("only high context stays on the row, and focus keeps session details in the accessible name", () => {
   const created_ms = Date.now() - 13 * 60000;
   for (const context of [{ percent: 22 }, { used: 22, window: 100 }, { percent: 85 }]) {
     const options = { session: { ...dev, context }, created_ms }, row = devRow(440, options);
@@ -199,7 +199,8 @@ test("only high context stays on the row, and keyboard focus reveals both hidden
     assert.equal(labels(row).includes(words), context.percent === 85);
     assert.ok(tips(row).some(tip => tip.includes(words) && tip.includes("Started 13 min ago")));
     const focused = devRow(440, { ...options, focused: "director-dev-t2" });
-    assert.ok(labels(focused).some(text => text.includes(words) && text.includes("Started 13 min ago")));
+    assert.ok(focused.some(({ attrs }) => attrs.accessibility_label?.includes(words) && attrs.accessibility_label.includes("Started 13 min ago")));
+    assert.deepEqual(labels(focused), labels(row));
   }
 });
 

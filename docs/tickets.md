@@ -28,7 +28,7 @@ Finished tickets leave this list. To find them, choose **All** and look under **
 
 With **Owner** shown, a card without a picture leaves the choice of dev to the lead. Open the ticket to see its owner.
 
-A card tells you when something is wrong or waiting. **Needs your answer** and **CI failed** are the two to look at first. **Waiting for a dev slot** means that as many devs run as you allow. The lead starts it when another dev finishes. When nothing is wrong, the card of a ticket at work shows its step and the time left. If only the step number fits, point at it or open the ticket for the step name and time left.
+A card tells you when something is wrong or waiting. **Needs your answer** and **CI failed** are the two to look at first. **Waiting for a dev slot** means that as many devs run as you allow. The lead starts it when another dev finishes. When nothing is wrong, the card of a ticket at work shows its step and the time left.
 
 ## Know how long it takes
 
@@ -38,7 +38,7 @@ The work is cut into 3 to 7 steps, each with an end that can be seen. The dev sa
 
 - The time left is a range. It is wide at the start and gets narrower with each step.
 - Time does not count while the ticket is paused, blocked, or waits for you or for another ticket.
-- The first estimate stays. When the work takes longer, you see the new time next to the first one: **20 min, first 10 min**. If only one time fits in the List, point at it or open the ticket to see both.
+- The first estimate stays. When the work takes longer, you see the new time next to the first one: **20 min, first 10 min**.
 - At one and a half times the estimate, or when no step ends for a long time, Director asks the lead to look at the dev. It asks once more at two and a half times, and the card then says **Takes much longer**, with the reason if the dev or the lead gave one. To ask the lead, Director needs **Wake on events**, which is on by default.
 
 To see how often the announced range was right, ask the lead for the statistics of your tickets.

@@ -52,7 +52,7 @@ Each row is one dev: the title of its ticket, its progress and its step, and who
 
 - Click a row to see that dev's terminal. **All devs** brings the list back.
 - Point at a row for its notes and its ticket. **More** has its terminal and its files.
-- Point at the second line or use Tab to focus the row to see when the dev started and how full its context is. From 85%, the percentage stays on the row when there is room.
+- Point at the second line to see when the dev started and how full its context is. From 85%, the percentage stays on the row.
 - **Needs lead** means the dev asked the lead something. You have nothing to do.
 
 To tell a dev something, prefer [a note](tickets.md#leave-a-note-to-a-dev) to typing in its terminal. A note does not interrupt it.
@@ -86,7 +86,7 @@ On the right:
 
 | On screen | What it does |
 | --- | --- |
-| A short message or a notice count | Click it for details and what to do. When only an icon and a number fit, the number counts all notices. **+1** after a message means one more |
+| A short message or a number of notices | Something to know, such as an update. Click it for the details and what to do |
 | Two marks, such as **Ask** and **Cautious** | Autonomy: whether the lead may push, then how much it decides alone. Click them to change either one |
 | Moon | [I'm away](away.md): let chosen tickets go on without you |
 | **+** | A new ticket |
