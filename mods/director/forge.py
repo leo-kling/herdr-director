@@ -378,9 +378,9 @@ class GitHub(Host):
         except (Trouble, AttributeError):
             return ""
 
-    def of_branch(self, head):
+    def of_branch(self, head, base):
         owner = self.repo.split("/")[0]
-        rows = self.api("GET", f"repos/{self.repo}/pulls?state=open&head={quote(head if ':' in head else f'{owner}:{head}', safe=':')}")
+        rows = self.api("GET", f"repos/{self.repo}/pulls?state=open&head={quote(head if ':' in head else f'{owner}:{head}', safe=':')}&base={quote(base, safe='')}")
         return rows[0]["number"] if rows else None
 
     def head_name(self, remote, branch):
@@ -575,8 +575,8 @@ class GitLab(Host):
     def project(self, path=None):
         return f"projects/{quote(path or self.repo, safe='')}"
 
-    def of_branch(self, head):
-        rows = self.api("GET", f"{self.project()}/merge_requests?state=opened&source_branch={quote(head.rpartition(':')[2], safe='')}")
+    def of_branch(self, head, base):
+        rows = self.api("GET", f"{self.project()}/merge_requests?state=opened&source_branch={quote(head.rpartition(':')[2], safe='')}&target_branch={quote(base, safe='')}")
         return rows[0]["iid"] if rows else None
 
     def head_name(self, remote, branch):

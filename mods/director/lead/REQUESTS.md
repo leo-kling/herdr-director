@@ -90,10 +90,11 @@ cannot be merged now, comment what blocks it and wait: it is too early for a que
 prints the command:
 
 ```bash
-director-ticket decide add T-14 "What to do with pull request 12?" --request github 12 <head SHA> \
+director-ticket decide add T-14 "What to do with pull request 12 into main?" --request github 12 <head SHA> \
   --category pull_requests --recommend "Ask for changes" --why "The total is wrong for an empty cart" --wait
 ```
 
+- Keep `into <branch>?` in the question: the answer then counts for that branch only.
 - It writes the five choices itself. Use `gitlab` for GitLab. If `show` names files that need `repo_changes` or `secrets`, add those keys
   to `--category`, with a comma between them, and name the files in `--why`.
 - Only a click on the Board answers it. Then do what they chose, with `--decision D-n` on `merge` or `close`. If they wrote an answer of

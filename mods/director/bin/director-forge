@@ -8,6 +8,7 @@ import json
 import os
 import re
 import runpy
+import shlex
 import subprocess
 import sys
 import time
@@ -52,6 +53,13 @@ class Project:
                 if found:
                     return what, int(found[1])
         raise ValueError(f"Give a number, or an address of {self.host.repo} on {self.host.title}. A link to another project is not used.")
+
+    def request(self, text):
+        """The number of a request. GitHub counts them with the issues, so either address works. GitLab does not: that would be another one."""
+        kind, number = self.number(text)
+        if kind == "issue" and self.host.name == "gitlab":
+            raise ValueError(f"This is the address of an issue. Give the number or the address of a {self.host.noun}.")
+        return number
 
     @contextlib.contextmanager
     def state(self):
@@ -432,6 +440,8 @@ def clicked(project, item, ident, choices, unchecked=False):
         raise Refused(f"The user did not answer {ident} on the Board. Nothing was done. {how_to_ask(project, item)}")
     if answer.get("head") != item["head"]:
         raise Refused(f"New commits came since the user answered {ident}. Read them with director-forge show {item['number']}, then ask again.")
+    if answer.get("base", item["base"]) != item["base"]:
+        raise Refused(f"It goes into {line(item['base'])} now, and the user answered {ident} for {line(answer['base'])}. Nothing was done. {how_to_ask(project, item)}")
     if answer.get("answer") not in choices:
         raise Refused(f"The user chose another answer in {ident}: {line(answer.get('answer'))}. Nothing was done. Follow that answer.")
     if unchecked and answer.get("no_checks") is not True:
@@ -443,21 +453,22 @@ def how_to_ask(project, item):
     policy, keys = decision_policy(project), ["pull_requests", *keys_of(item)]
     if not item["own"] and not no_checks(item) and not ticket.short_lead() and all(policy.get(key) for key in keys):
         return "The user lets you choose here: no question, and neither --decision nor --user-said. Run the command without them."
-    about = f" {ticket.NO_CHECKS}." if no_checks(item) else ""
-    return (f"Ask the user: director-ticket decide add TICKET \"What to do with {project.host.noun} {item['number']}?{about}\" --request {item['host']} {item['number']} {item['head']} "
+    # The name of a branch comes from the site: quoted, a shell only reads it.
+    question = shlex.quote(f"What to do with {project.host.noun} {item['number']} into {item['base']}?" + (f" {ticket.NO_CHECKS}." if no_checks(item) else ""))
+    return (f"Ask the user: director-ticket decide add TICKET {question} --request {item['host']} {item['number']} {item['head']} "
             f"{'' if item['own'] else '--category ' + ','.join(keys) + ' '}--recommend CHOICE --why TEXT --wait")
 
 
 def may_decide(project, item, args, choices, what):
     """Somebody else's request: the project's setting, or the user's click for this commit."""
     if args.decision:
-        return clicked(project, item, args.decision, choices, what == "merge" and no_checks(item))
+        return clicked(project, item, args.decision, choices, what != "refuse" and no_checks(item))
     if ticket.short_lead():
         raise Refused(f"You {what} only after the user's answer on the Board. {how_to_ask(project, item)}")
     policy = decision_policy(project)
     if not policy.get("pull_requests"):
         raise Refused(f"The user decides here ({project.host.noun}s of others is off in Decisions). {how_to_ask(project, item)}")
-    if what == "merge":
+    if what != "refuse":
         files = guarded(item)
         kept = [f"{', '.join(files.get(key, [])[:8]) or 'more files than Director can list'} ({key})" for key in keys_of(item) if not policy.get(key)]
         if kept:
@@ -489,7 +500,7 @@ def open_request(args, project):
         raise Refused(f"{args.head} is not pushed. Push it first, as the Integration level allows: git push -u {remote or 'REMOTE'} {args.head}")
     if tip and tip != pushed:
         raise Refused(f"{args.head} has commits that are not pushed. Push them first, as the Integration level allows.")
-    number, already = host.of_branch(head), True
+    number, already = host.of_branch(head, args.base), True
     link = ticket.forge_of(row, "request")
     if link and link["state"] in ("draft", "open") and link["number"] != number:
         raise Refused(f"{args.ticket} already has {host.noun} {link['number']}. One request, one ticket.")
@@ -511,7 +522,7 @@ def open_request(args, project):
 
 def ready(args, project):
     host = project.host
-    item = whole(project, project.number(args.number)[1])
+    item = whole(project, project.request(args.number))
     still_open(item, host.noun)
     if not item["own"]:
         raise Refused("Only its author says when a draft is ready.")
@@ -565,7 +576,7 @@ def comment(args, project):
 
 def review(args, project):
     host = project.host
-    item = whole(project, project.number(args.number)[1])
+    item = whole(project, project.request(args.number))
     event = "changes" if args.changes else "approve" if args.approve else "comment"
     body = text_file(args.file, host)
     still_open(item, host.noun)
@@ -590,7 +601,7 @@ def review(args, project):
 
 def merge(args, project):
     host = project.host
-    item = whole(project, project.number(args.number)[1], sure=True)
+    item = whole(project, project.request(args.number), sure=True)
     if item["state"] == "merged":
         after_write(project, item, "merged")
         print("It is already merged. Nothing was done.")
@@ -636,7 +647,7 @@ def tell_ticket(project, item, text):
 
 def close(args, project):
     host = project.host
-    item = whole(project, project.number(args.number)[1])
+    item = whole(project, project.request(args.number))
     body = text_file(args.file, host)
     still_open(item, host.noun)
     if not item["own"]:

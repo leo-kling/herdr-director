@@ -1697,7 +1697,10 @@ def for_the_user(root: str, d: dict) -> bool:
 def about_click(d: dict) -> dict:
     """What the user's answer is about: the copy that land and director-forge read."""
     about = d.get("merge") or d.get("request")
-    return {**about, "no_checks": True} if d.get("request") and NO_CHECKS in d["question"] else about
+    if d.get("request"):
+        base = re.search(r" into (\S+)\?", d["question"])  # the user read where it goes, and the site can change that
+        about = {**about, **({"base": base[1]} if base else {}), **({"no_checks": True} if NO_CHECKS in d["question"] else {})}
+    return about
 
 
 def about_request(args: argparse.Namespace) -> dict:

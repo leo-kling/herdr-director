@@ -2040,13 +2040,14 @@ director-forge skip    <number|url> [--issue] [--dry-run]
   hooks, both for `.npmrc`, `.yarnrc` and `.pypirc`, and both when the site does not list every file. A rename counts under both names. If the site gives only the new one, the list is incomplete.
   `no_checks` is true for the request of somebody else in a project without any check. What other people wrote is cleaned as in `director-github`, announced as data, and each of its lines starts with `  | `.
 - Each text that is sent ends with Director's mark, and each merge commit has its trailer. A rebase makes no merge commit: a comment says who merged. `--dry-run` checks everything and sends nothing.
-- `open` needs a pushed branch and never pushes. It writes `request` on the ticket, and a second run finds the open request of that branch. `ready` is for Director's own requests.
+- `open` needs a pushed branch and never pushes. It writes `request` on the ticket, and a second run finds the open request of that branch into that base. `ready` is for Director's own requests.
+- On GitLab, `ready`, `review`, `merge` and `close` refuse the address of an issue: a merge request can have the same number. On GitHub it is the same item.
 - `merge` names the SHA to the site, which refuses it when the head moved. It is refused for a draft, a head other than `--head`, checks that fail or still run, checks of the project that did not run on it (except on
   Director's own request), a conflict, a review that asks for changes or is still awaited, or a rule of the branch. No option goes around them.
 - A project has checks when the last commit of the base has some, or when a workflow of the repository is active (GitHub), or when it ever had a pipeline (GitLab). If that cannot be read, the merge is refused.
-  When it has none, the request of somebody else is merged only with `--decision D-n`, whatever the decisions say, and the text of that question must hold `This project has no checks`.
+  When it has none, the request of somebody else is merged or approved only with `--decision D-n`, whatever the decisions say, and the text of that question must hold `This project has no checks`.
 - `merge`, `close` and `review --approve` on the request of somebody else need `decisions.pull_requests`, or a decision made with `decide add --request` and answered by a click for this host, number and
-  head: one of the two `Accept` for `merge` and `--approve`, `Refuse` for `close`. Without the click, `merge` also needs each key of `needs`. `show`, `merge` and `--dry-run` name the same keys.
+  head: one of the two `Accept` for `merge` and `--approve`, `Refuse` for `close`. If the question named a branch, the click counts for that branch only. Without the click, `merge` and `review --approve` also need each key of `needs`. `show`, `merge` and `--dry-run` name the same keys.
 - A refusal that the user can lift prints the `decide add` command, with its categories. It is accepted as it is printed. When the lead may choose alone, no question is offered.
 - `merge` of Director's own request needs the user's yes for it: `--decision D-n`, or `--user-said "their words"`, kept as a comment on the ticket. A lead with a playbook other than `LEAD.md` has only
   the click. Its merge sets the ticket to done.
@@ -2795,10 +2796,10 @@ a decision. Its revision starts at 1 and increases on every change.
   links, save the previous revision, status, wait, reason and deferral in `history`,
   increase the revision and adopt the recommendation as below. Preserve the reason
   unless replaced. Only this wait clears. OK and Revert remain available.
-- `decide add T-2 "What to do with pull request 12?" --request HOST NUMBER SHA --recommend LABEL --why TEXT` asks about somebody else's pull or merge request, at the commit that
+- `decide add T-2 "What to do with pull request 12 into main?" --request HOST NUMBER SHA --recommend LABEL --why TEXT` asks about somebody else's pull or merge request, at the commit that
   was read. It stores `"request": {"host": "github", "number": 12, "head": "<sha>"}` and adds the category `pull_requests`. The labels are fixed: `Accept as it is`,
   `Accept, then correct`, `Ask for changes`, `Comment and wait`, `Refuse`. Without `--option` it offers all five. Only a click on the Board answers it (exit 4 otherwise). The answer
-  that counts is the copy under `merges[<root>][<D-n>]` in `ticket-queue.json`: `{"host", "number", "head", "answer", "at"}`, with `no_checks: true` when the question said `This project has no checks`.
+  that counts is the copy under `merges[<root>][<D-n>]` in `ticket-queue.json`: `{"host", "number", "head", "answer", "at"}`, with `base` when the question said ` into BRANCH?`, and `no_checks: true` when it said `This project has no checks`.
   Such a question is always the user's, whatever is delegated, in three cases: Director opened the request (noted in the private event file once `director-forge` read it), the question says `This project has no checks`, or
   the lead has a playbook other than `LEAD.md`. `take` and `--decided-by-lead` are then refused.
 - `decide add … --decided-by-lead LABEL` records a resolved `user_choice` before acting.

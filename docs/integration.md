@@ -94,7 +94,7 @@ To answer and correct yourself, turn off **Answer and correct on its own PR/MR**
 | **Comment and wait** | It writes a comment. Nothing else happens |
 | **Refuse** | It closes the request and says why |
 
-Your answer counts for the version you saw. If the author adds something, the lead asks again.
+Your answer counts for the version you saw and the branch that the question names. If the author adds something, or if the request now goes into another branch, the lead asks again.
 
 **To let the lead choose alone,** turn on **Merge or refuse PR/MR from others**. It then merges and closes without asking you, and shows its choice under **Lead chose**. Others see it at once, and a merge stays in the history.
 
@@ -104,6 +104,8 @@ Two kinds of requests come to you even then:
 
 - **Your project has no checks at all.** Nothing proves that the request works, so only your answer accepts it. The question says **This project has no checks**.
 - **It changes the project's CI or dependencies, or a file that holds keys.** Each has its own switch in [the decisions](decisions.md#choose-what-the-lead-decides-alone): **Files, CI, migrations and dependencies**, and **Secrets and credentials**.
+
+The lead asks you before it approves such a request too, because an approval can start the merge.
 
 Renaming a file counts too. If Director cannot see the old name, it needs both switches to merge without asking you.
 

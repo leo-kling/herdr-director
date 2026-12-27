@@ -77,7 +77,7 @@ def github(i):
     files = [dict(path=f, additions=3, deletions=1, changeType="RENAMED" if f in i.get("renames", {}) else "MODIFIED") for f in i["files"]]
     return dict(out, isDraft=i["state"] == "draft", headRefOid=i["head"], mergeable={True: "CONFLICTING", False: "MERGEABLE", None: "UNKNOWN"}[i["conflict"]],
                 mergeStateStatus=i.get("status", "CLEAN"), isInMergeQueue=False, reviewDecision=None, statusCheckRollup=rollup, id="node",
-                latestOpinionatedReviews=dict(nodes=reviews), reviews=dict(nodes=reviews), additions=3, deletions=1, changedFiles=len(files), baseRefName="main",
+                latestOpinionatedReviews=dict(nodes=reviews), reviews=dict(nodes=reviews), additions=3, deletions=1, changedFiles=len(files), baseRefName=i.get("base", "main"),
                 headRefName="topic", isCrossRepository=i["author"] != ME, reviewRequests=dict(nodes=[dict(requestedReviewer=dict(__typename="User", login=l)) for l in i.get("asked", [])]),
                 reviewThreads=dict(nodes=[]), files=dict(nodes=files, pageInfo=dict(hasNextPage=False, endCursor=None)),
                 commits=dict(nodes=[dict(commit=dict(statusCheckRollup=rollup))]), mergeBody="Merge body", mergeTitle="Merge title", squashBody="", squashTitle="Squash title")
@@ -89,7 +89,7 @@ def lab(i):
         return out
     files = [dict(path=f, additions=3, deletions=1) for f in i["files"]]
     status = i.get("status", "DRAFT_STATUS" if i["state"] == "draft" else "CONFLICT" if i["conflict"] else "MERGEABLE")
-    return dict(out, draft=i["state"] == "draft", diffHeadSha=i["head"], conflicts=bool(i["conflict"]), detailedMergeStatus=status, sourceBranch="topic", targetBranch="main",
+    return dict(out, draft=i["state"] == "draft", diffHeadSha=i["head"], conflicts=bool(i["conflict"]), detailedMergeStatus=status, sourceBranch="topic", targetBranch=i.get("base", "main"),
                 headPipeline={"none": None}.get(i["checks"], dict(status={"passed": "SUCCESS", "failed": "FAILED", "pending": "RUNNING"}.get(i["checks"]), jobs=dict(nodes=[]))),
                 approvedBy=dict(nodes=[]), reviewers=dict(nodes=[dict(who(l), mergeRequestInteraction=dict(reviewState="UNREVIEWED")) for l in i.get("asked", [])]),
                 sourceProject=dict(fullPath=db["repo"] if i["author"] == ME else "fork/shop"), diffStatsSummary=dict(additions=3, deletions=1, fileCount=len(files)),
@@ -149,6 +149,9 @@ i = item("issue" if place[1] == "issues" and item("issue", place[2]) else "reque
 last = path.rpartition("/")[2]
 if last.startswith("diffs?"):
     answer([dict(old_path=i.get("renames", {}).get(f, f), new_path=f) for f in i["files"]])
+if last.startswith("files?"):
+    renames = i.get("renames", {})
+    answer([dict(filename=f, status="renamed", previous_filename=renames[f]) if f in renames else dict(filename=f, status="modified") for f in i["files"]])
 if last == "permission":
     answer(dict(permission=i and "read" or db.get("rights", "read")))
 if last == "labels":
@@ -182,6 +185,8 @@ if method == "POST":  # a new request
     answer(dict(number=number, iid=number))
 if "state=open" in path:
     found = [i for i in items if i["kind"] == "request" and i["state"] in ("open", "draft") and i.get("branch") and i["branch"] in path]
+    into = re.search(r"&(?:base|target_branch)=([^&]+)", path)
+    found = [i for i in found if not into or into[1] == i.get("base", "main")]
     answer([dict(number=i["number"], iid=i["number"]) for i in found])
 if last.startswith("workflows"):
     answer(dict(total_count=2, workflows=[dict(path="dynamic/pages", state="active"), dict(path=".github/workflows/ci.yml", state=db.get("ci") or "disabled_manually")]))
@@ -794,6 +799,26 @@ def test_an_answer_written_in_the_checkout_proves_nothing(site):
     assert "Only the user can answer" in site.run("decide", "answer", ident, "--option", ACCEPT, "--revision", 1, "--root", site.root, tool="ticket", code=4).stderr
 
 
+def test_a_click_counts_for_the_branch_that_the_question_names(site):
+    """The site can change where a request goes without a new commit."""
+    site.put(site.request(base="next$(id)"))
+    said = site.refused("merge", 12, "--head", SHA)
+    assert re.search(r"decide add TICKET 'What to do with \w+ request 12 into next\$\(id\)\?' --request", said)  # a shell runs nothing in quotes
+    site.put(site.request(base="staging"))
+    ident = printed(site, site.refused("merge", 12, "--head", SHA))
+    d = next(d for d in site.shown()["decisions"] if d["id"] == ident)
+    assert " into staging?" in d["question"]
+    kept = runpy.run_path(str(BIN / "director-ticket"))["about_click"](d)
+    click(site, ident, ACCEPT, **kept)
+    site.run("merge", 12, "--head", SHA, "--decision", ident, "--dry-run")
+    site.change(12, base="production")
+    for args in (("merge", 12), ("review", 12, "--approve", "--file", site.body)):
+        said = site.refused(*args, "--head", SHA, "--decision", ident)
+        assert "goes into production now" in said and "for staging" in said and " into production?" in said
+    click(site, ident, ACCEPT)  # a question that names no branch, as earlier releases asked
+    site.run("merge", 12, "--head", SHA, "--decision", ident, "--dry-run")
+
+
 def test_a_click_counts_for_its_request_and_its_commit(site):
     site.put(site.request(), site.request(13))
     ident = ask(site)
@@ -858,6 +883,23 @@ def test_each_guarded_file_asks_for_its_own_key(site, files, keys):
         assert d["categories"] == ["pull_requests", *keys] and d["status"] == "open"
     site.settings(decisions={**dict.fromkeys(others, False), "pull_requests": True, **dict.fromkeys(keys, True)})
     site.run("merge", 12, "--head", SHA, "--dry-run")
+
+
+@pytest.mark.parametrize("fields, words", [(dict(files=["package.json"]), "repo_changes"), (dict(checks="none"), "This project has no checks")])
+def test_an_approval_needs_the_same_yes_as_a_merge(site, fields, words):
+    """With it, a request can merge by itself."""
+    site.settings(decisions={"pull_requests": True})
+    site.put(site.request(**fields))
+    approve = ("review", 12, "--approve", "--file", site.body, "--head", SHA)
+    said = site.refused(*approve)
+    assert words in said
+    ident = printed(site, said)
+    if "checks" in fields:
+        click(site, ident, ACCEPT)
+        assert "did not say to the user" in site.refused(*approve, "--decision", ident)
+    click(site, ident, ACCEPT, no_checks=True)
+    site.run(*approve, "--decision", ident)
+    assert site.writes()
 
 
 def test_mise_manifests_need_repo_changes(site):
@@ -1115,6 +1157,34 @@ def test_open_links_the_ticket_and_opens_once(site):
     site.git("update-ref", "refs/remotes/origin/second", "HEAD")
     assert "already has" in site.refused("open", "--ticket", ident, "--head", "second", "--base", "main", "--title", "x", "--file", site.body)
     assert other and site.poll() == []
+
+
+def test_open_finds_only_a_request_into_the_same_branch(site):
+    ident = site.add()
+    site.put(site.mine(12, branch="topic", base="staging"))
+    pushed(site)
+    args = ("open", "--ticket", ident, "--head", "topic", "--title", "Faster cart", "--file", site.body, "--base")
+    assert "Opened" in site.run(*args, "main").stdout
+    assert site.shown(ident)["request"]["number"] == 101
+    other = site.add("Another")
+    assert "already open" in site.run("open", "--ticket", other, *args[3:], "staging").stdout
+    assert site.shown(other)["request"]["number"] == 12
+
+
+def test_the_address_of_an_issue_is_not_the_request_of_the_same_number(site):
+    """GitHub counts both together and accepts either address. GitLab counts them apart."""
+    site.settings(decisions={"pull_requests": True})
+    site.put(site.request(), site.issue(12))
+    address = site.url(12, "issue")
+    for args in (("close", address, "--file", site.body), ("merge", address, "--head", SHA), ("ready", address),
+                 ("review", address, "--comment", "--file", site.body, "--head", SHA)):
+        if site.host == "gitlab":
+            assert "address of an issue" in site.run(*args, code=1).stderr
+    assert not site.writes()
+    if site.host == "github":
+        site.put(site.request())
+        site.run("close", address, "--file", site.body)
+        assert site.now()[0]["state"] == "closed"
 
 
 def test_commits_that_are_not_pushed_stop_open(hub):
