@@ -701,6 +701,24 @@ def test_apply_says_what_blocks_it(clone):
     assert "Could not fetch" in message and str(c.repo) not in message and str(c.origin) not in message
 
 
+def test_only_apply_has_more_time_to_fetch(clone, monkeypatch):
+    import runpy
+    tool = runpy.run_path(str(CLI))
+    real = subprocess.run
+
+    def slow(args, **kw):
+        if "fetch" in args and kw["timeout"] < 16:
+            raise subprocess.TimeoutExpired(args, kw["timeout"])
+        assert kw["timeout"] < 180
+        return real(args, **kw)
+
+    monkeypatch.setitem(tool["git"].__globals__, "subprocess", SimpleNamespace(
+        run=slow, DEVNULL=subprocess.DEVNULL, TimeoutExpired=subprocess.TimeoutExpired))
+    with pytest.raises(tool["TimedOut"]):
+        tool["git"](str(clone.repo), "fetch", "--quiet", "origin", "main", "--tags")
+    assert tool["target_commit"](str(clone.repo)) == git(clone.repo, "rev-parse", "@{upstream}")
+
+
 def test_a_git_timeout_never_shows_the_command(clone, monkeypatch):
     import runpy
     tool = runpy.run_path(str(CLI))

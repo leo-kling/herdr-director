@@ -1457,7 +1457,8 @@ need one reinstall to record the path. Commands print one JSON object on success
   in `data/director/update.json`. A result for the same source and version is reused for 86400 seconds
   by default, a failed lookup for 600 at most. Use `--max-age 0` to refresh.
   Missing source, invalid clone or failed lookup still exit 0 with `available: false`, `latest: null` and an error string.
-  Git runs without prompts with a 15 s timeout, using the SSH command configured for the clone (`GIT_SSH_COMMAND`, `core.sshCommand` or `GIT_SSH`).
+  Git runs without prompts. Only the fetch in `apply` gets 120 s. Each other call gets 15 s.
+  Git uses the SSH command configured for the clone (`GIT_SSH_COMMAND`, `core.sshCommand` or `GIT_SSH`).
   In link mode the clone shows its new version even if `install.sh` then fails. `apply` records that install
   as `install_pending: true` with `install_base` (the `commit` and `installed_at` of the manifest) before running it.
   While both still match, a successful `check` returns `available: true`, with `latest` equal to `current` when

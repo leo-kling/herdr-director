@@ -98,7 +98,7 @@ class TimedOut(ValueError):
     """Git was stopped at its time limit: it refused nothing, and may have done part of the work."""
 
 
-def git(source: str, *args: str) -> str:
+def git(source: str, *args: str, timeout: int = 15) -> str:
     # No credential dialogs in Settings, and no second install via post-merge.
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="false", GCM_INTERACTIVE="never", GIT_OPTIONAL_LOCKS="0",
                DIRECTOR_NO_AUTO_UPDATE="1", SSH_ASKPASS="false", SSH_ASKPASS_REQUIRE="force")
@@ -106,7 +106,7 @@ def git(source: str, *args: str) -> str:
         env["GIT_SSH_COMMAND"] = ssh_command(source)
     try:
         result = subprocess.run(["git", "-C", source, *args], env=env, stdin=subprocess.DEVNULL,
-                                capture_output=True, encoding="utf-8", errors="replace", timeout=15)
+                                capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
         raise TimedOut(f"git {args[0]} timed out") from None  # its own message holds the clone's path
     if result.returncode:
@@ -466,7 +466,7 @@ def target_commit(source: str) -> str:
     except ValueError:
         raise ValueError(diverged(source)) from None
     try:
-        git(source, "fetch", "--", remote)
+        git(source, "fetch", "--", remote, timeout=120)  # Settings waits 180 s for the whole update
     except ValueError:
         raise ValueError("Could not fetch updates. Check the remote and connection.") from None
     try:
