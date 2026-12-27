@@ -433,7 +433,7 @@ def held(chat: dict) -> dict | None:
     since = chat["since"]
     if since["total"] >= IN_ALL:
         return {"reason": "conversation", "limit": IN_ALL, "ids": []}
-    ids = [id_ for id_, count in since.items() if id_ != "total" and count >= IN_A_ROW]
+    ids = [id_ for id_, count in since.items() if id_ != "total" and count >= IN_A_ROW and not chat["people"][id_].get("left")]
     return {"reason": "agents", "limit": IN_A_ROW, "ids": ids} if ids else None
 
 
@@ -791,7 +791,7 @@ class Turn:
         return message
 
     def seen(self) -> None:
-        self.join(self.me["id"])
+        """Advance an existing reader, including one who has left."""
         self.chat["people"][self.me["id"]].update(read=self.chat["messages"], asked=[])
         self.quiet(self.me["id"])
 

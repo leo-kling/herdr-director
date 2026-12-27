@@ -293,6 +293,26 @@ def test_a_stopped_dev_is_never_woken_and_its_number_can_move(world):
     assert world.ok("t2", "send", "C-1", "@dev-3")["woken"] == ["dev:docs"]
 
 
+def test_leaving_at_the_limit_clears_the_pause_but_keeps_the_count(world, monkeypatch):
+    monkeypatch.setattr(chat, "IN_A_ROW", 3)
+    world.ok("t1", "open", "One", "--with", "auth,mia")
+    for _ in range(3):
+        world.ok("t2", "send", "C-1", "more")
+    assert world.ok("t2", "leave", "C-1")["chat"]["held"] is None
+    assert not chat.waiting(world.store().load())
+    assert world.ok("t3", "invite", "C-1", "auth")["chat"]["held"]["ids"] == ["dev:auth"]
+
+
+def test_read_after_leaving_does_not_join_again(world):
+    world.ok("t1", "open", "One", "--with", "auth,mia")
+    world.ok("t1", "leave", "C-1")
+    world.ok("t2", "send", "C-1", "more")
+    assert "more" in texts(world.ok("t1", "read", "C-1"))
+    assert not texts(world.ok("t1", "read", "C-1"))
+    assert "lead" not in world.ok("t2", "send", "C-1", "@all hello")["woken"]
+    assert "lead" in world.ok("t2", "invite", "C-1", "lead")["woken"]
+
+
 def test_limits_stop_two_agents_and_wait_for_the_user_or_the_lead(world, monkeypatch):
     monkeypatch.setattr(chat, "IN_ALL", 12)
     monkeypatch.setattr(chat, "IN_A_ROW", 4)
