@@ -517,26 +517,184 @@ def status_changes(ticket: dict):
             yield entry.get("from"), entry.get("to"), entry.get("at")
 
 
-def spent_min(ticket: dict, stamp: str) -> int:
-    """Split doing intervals at pause boundaries. Round only the final sum."""
+def epoch(at: object) -> int | None:
+    try:
+        return int(datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp())
+    except (AttributeError, ValueError, TypeError):
+        return None
+
+
+def worked(ticket: dict, stamp: str, waits=(), since: str | None = None) -> int:
+    """Seconds in doing after `since`, without the pauses and the waits."""
     start = ticket.get("created_at")
     doing = next((before for before, _, _ in status_changes(ticket)), ticket.get("status")) == "doing"
     paused = False
-    seconds = 0
+    spans = []
     for entry in (ticket.get("history") or []):
         if not isinstance(entry, dict) or entry.get("field") not in ("status", "paused", "resumed"):
             continue
         at = entry.get("at")
         if doing and not paused:
-            seconds += elapsed(start, at)
+            spans.append((start, at))
         if entry["field"] == "status":
             doing = entry.get("to") == "doing"
         else:
             paused = entry["field"] == "paused"
         start = at
     if doing and not paused:
-        seconds += elapsed(start, ticket.get("paused_at") or stamp)
-    return seconds // 60
+        spans.append((start, ticket.get("paused_at") or stamp))
+    spans = [(epoch(a), epoch(b)) for a, b in spans]
+    first = epoch(since) or 0
+    spans = [(max(a, first), b) for a, b in spans if a is not None and b is not None]
+    for wait in waits:
+        a, b = map(epoch, wait)
+        if a is not None and b is not None and a < b:
+            spans = [part for x, y in spans for part in ((x, min(y, a)), (max(x, b), y))] if spans else []
+    return sum(max(0, b - a) for a, b in spans)
+
+
+def spent_min(ticket: dict, stamp: str, waits=()) -> int:
+    """Whole minutes in doing. Only the final sum is rounded."""
+    return worked(ticket, stamp, waits) // 60
+
+
+# ---------------------------------------------------------------- size, steps and time left (see CONTRACT.md)
+
+SIZES = {"small": 10, "medium": 25, "large": 45}  # minutes, until the project has its own
+SIZE_LIMITS = (("small", 12), ("medium", 40))  # the size of a ticket that only has minutes
+SIZE_LAST, SIZE_LEAST = 30, 5  # finished tickets that count, and how many make a history
+RANGE = (0.1, 0.9)  # the range that is announced holds 8 of 10
+TOO_LARGE = 90
+STEPS_MIN, STEPS_MAX, STEP_LENGTH = 3, 7, 80
+DEV_SHARE, REVIEWED_SHARE = 80, 90
+STUCK_MIN = 10  # a short step that lasts this long is not news yet
+LATE = ((3, 2.5), (2, 1.5), (1, 1))
+
+
+def forecast(planned: float, low: float, high: float, spent: float, steps: int = 0, ended: int = 0, since: float | None = None) -> dict:
+    """The time left of a round, in minutes: {"left", "low", "high", "late"}. Without steps, the round is a single one.
+
+    planned, low, high: what was announced. spent: worked so far. since: worked since the last step ended.
+    A step starts at the pace of the estimate. Each one that ends gives more weight to the pace of the ticket itself."""
+    count, since = max(1, steps), spent if since is None else since
+    share, todo = ended / count, count - ended
+    step = planned / count * (1 - share) + ((spent - since) / ended * share if ended else 0)
+    # A step that lasts is never announced as almost over: half of one is still to come.
+    left = max(step - since, step / 2) + step * (todo - 1) if todo else 0
+    late = next((level for level, times in LATE if spent >= times * planned), 0)
+    if steps and todo and since >= max(STUCK_MIN, 2 * planned / count):
+        late = max(late, 2)
+    return {"left": left, "low": left * (low / planned * (1 - share) + share), "high": left * (high / planned * (1 - share) + share), "late": late}
+
+
+def round_minutes(value: float) -> int:
+    """A round number: nobody can plan with 13 minutes."""
+    unit = 5 if value < 60 else 15
+    return int(value / unit + 0.5) * unit
+
+
+def left_words(left: list[int]) -> str:
+    low, high = left
+    return f"under {high} min left" if not low else f"about {high} min left" if low == high else f"{low} to {high} min left"
+
+
+def quantile(values: list[int], share: float) -> float:
+    """Between the two nearest values. statistics is slow to import, and each read may need this."""
+    place = share * (len(values) - 1)
+    at = int(place)
+    return values[at] + (values[min(at + 1, len(values) - 1)] - values[at]) * (place - at)
+
+
+def plan(size: str, past: list[int], minutes: int | None = None) -> dict:
+    """What to announce for a size: {"min", "low", "high"}. `minutes` replaces the median and scales the range."""
+    past = sorted(past)
+    if len(past) >= SIZE_LEAST:
+        middle, low, high = (quantile(past, share) for share in (0.5, *RANGE))
+    else:
+        middle = SIZES[size]
+        low, high = middle / 3, middle * 2
+    times = minutes / middle if minutes else 1
+    chosen = max(1, round(middle * times))
+    return {"min": chosen, "low": min(chosen, max(1, round(low * times))), "high": max(chosen, round(high * times))}
+
+
+def positive(value: object) -> bool:
+    return type(value) is int and value > 0
+
+
+def first_estimate(ticket: dict) -> dict | None:
+    """The one that was announced, or its minutes alone on a ticket from before the ranges."""
+    first = ticket.get("first_estimate")
+    if isinstance(first, dict) and all(positive(first.get(key)) for key in ("min", "low", "high")):
+        return first
+    for entry in ticket.get("history") or []:
+        if isinstance(entry, dict) and entry.get("field") == "estimate_min":
+            found = next((value for value in (entry.get("from"), entry.get("to")) if positive(value)), None)
+            if found:
+                return {"min": found}
+    return {"min": ticket["estimate_min"]} if positive(ticket.get("estimate_min")) else None
+
+
+def size_for(minutes: int) -> str:
+    return next((size for size, limit in SIZE_LIMITS if minutes <= limit), "large")
+
+
+def size_of(ticket: dict) -> str | None:
+    if ticket.get("size") in SIZES:
+        return ticket["size"]
+    first = first_estimate(ticket)
+    return size_for(first["min"]) if first else None
+
+
+def steps_of(ticket: dict) -> list[dict]:
+    """The usable steps: a hand edit must not break a screen."""
+    steps = ticket.get("steps")
+    if (not isinstance(steps, list) or not 0 < len(steps) <= STEPS_MAX
+            or not all(isinstance(step, dict) and isinstance(step.get("text"), str) and 0 < len(step["text"]) <= STEP_LENGTH for step in steps)):
+        return []
+    return steps
+
+
+def new_steps(ticket: dict, texts: list[str]) -> list[dict]:
+    texts = [" ".join(text.split()) for text in texts]
+    if texts == ["none"]:
+        return []
+    if not STEPS_MIN <= len(texts) <= STEPS_MAX:
+        raise ValueError(f"give {STEPS_MIN} to {STEPS_MAX} steps, each in quotes")
+    if any(not 0 < len(text) <= STEP_LENGTH or not text.isprintable() for text in texts):
+        raise ValueError(f"a step has 1 to {STEP_LENGTH} characters")
+    if len(set(texts)) < len(texts):
+        raise ValueError("two steps have the same words")
+    ended = {step["text"]: step for step in steps_of(ticket) if step.get("done_at")}
+    return [ended.get(text) or {"text": text, "done_at": None, "spent_min": None} for text in texts]
+
+
+def percent(ticket: dict) -> int | None:
+    """The steps are 80 % of a ticket. The review and the integration are the rest, and only done is 100."""
+    status, steps, activity = ticket.get("status"), steps_of(ticket), ticket.get("activity")
+    reported = ticket.get("progress") if type(ticket.get("progress")) is int else None
+    if not steps and reported is None:
+        return None
+    if status == "review":
+        return REVIEWED_SHARE if isinstance(activity, dict) and activity.get("phase") == "integrating" else DEV_SHARE
+    if status not in ("doing", "blocked"):
+        return None
+    return DEV_SHARE * sum(bool(step.get("done_at")) for step in steps) // len(steps) if steps else min(DEV_SHARE, reported)
+
+
+def note_progress(ticket: dict, value: int, stamp: str, by: str) -> None:
+    ticket.update(progress=value, progress_at=stamp, progress_by=by, progress_dev=ticket.get("dev"),
+                  progress_round=ticket.get("dev_round", 1))
+
+
+def leaves_review(before: object, after: object) -> bool:
+    return before in ("review", *CLOSED) and after in ("todo", "doing")
+
+
+def round_of(ticket: dict) -> tuple[int, str | None]:
+    """Its number, and when it began (None: with the ticket)."""
+    starts = [at for before, after, at in status_changes(ticket) if leaves_review(before, after)]
+    return len(starts) + 1, starts[-1] if starts else None
 
 
 class TicketIndex:
@@ -547,7 +705,12 @@ class TicketIndex:
         self.by_id = {t["id"]: t for t in tickets}
         self.waits = {}
         self.blocks = {}
+        self.asked = {}
+        self.sizes = None
         for d in decisions(tickets):
+            if d["wait"]:
+                for link in d["linked_tickets"]:
+                    self.asked.setdefault(link, []).append(d)
             if d["wait"] and d["status"] in ("open", "deferred"):
                 for link in d["linked_tickets"]:
                     self.waits.setdefault(link, []).append(d["id"])
@@ -561,10 +724,106 @@ class TicketIndex:
         waiting.extend(self.waits.get(ticket["id"], []))
         return waiting
 
+    def wait_spans(self, ticket: dict) -> list[tuple]:
+        """When it waited for the user or for another ticket, as (from, to)."""
+        spans = [(d.get("created_at"), self.stamp if d["status"] in ("open", "deferred") else d.get("answered_at") or d.get("dropped_at"))
+                 for d in self.asked.get(ticket["id"], [])]
+        for dep in ticket.get("depends_on") or []:
+            since = next((e.get("at") for e in reversed(ticket.get("history") or []) if isinstance(e, dict) and e.get("field") == "depends_on"
+                          and dep in (e.get("to") or []) and dep not in (e.get("from") or [])), ticket.get("created_at"))
+            other = self.by_id.get(dep, {})
+            changes = list(status_changes(other))
+            done = next((before for before, _, _ in changes), other.get("status")) == "done"
+            for _, after, at in changes:
+                if not done and after == "done":
+                    spans.append((since, at))
+                elif done and after != "done":
+                    since = max(str(since), str(at))
+                done = after == "done"
+            if not done:
+                spans.append((since, self.stamp))
+        return spans
+
+    def spent(self, ticket: dict) -> int:
+        return spent_min(ticket, self.stamp, self.wait_spans(ticket))
+
+    def past(self, size: str) -> list[int]:
+        """The minutes of the last finished tickets of this size, oldest first."""
+        if self.sizes is None:
+            self.sizes = {name: [] for name in SIZES}
+            for _, item in finished(self.by_id.values()):
+                known = size_of(item)
+                if known and (spent := self.spent(item)):
+                    self.sizes[known].append(spent)
+        return self.sizes[size][-SIZE_LAST:]
+
+    def pace(self, ticket: dict) -> dict | None:
+        """The step, the time left and the threshold of a ticket at work. None when nothing was planned."""
+        steps, first = steps_of(ticket), first_estimate(ticket)
+        if ticket.get("status") not in ("doing", "blocked") or not (steps or positive(ticket.get("estimate_min"))):
+            return None
+        number, since = round_of(ticket)
+        ended = [step for step in steps if step.get("done_at")]
+        current = next((i for i, step in enumerate(steps) if not step.get("done_at")), len(steps))
+        out = {"round": number, "step": current + 1 if steps else 0, "steps": len(steps), "text": steps[current]["text"] if current < len(steps) else "",
+               "left_min": None, "total_min": None, "first_min": first["min"] if first else None, "late": 0}
+        if not positive(ticket.get("estimate_min")):
+            return out
+        waits = self.wait_spans(ticket)
+        whole = worked(ticket, self.stamp, waits) / 60
+        spent = worked(ticket, self.stamp, waits, since) / 60
+        planned = ticket["estimate_min"]
+        if since:
+            given = any(isinstance(e, dict) and e.get("field") == "estimate_min" and e.get("to") and str(e.get("at")) >= since for e in ticket.get("history") or [])
+            planned = max(1, planned - (whole - spent)) if given else None
+        if planned is None:  # corrections after a review
+            known = plan("small", self.past("small"))
+            planned = known["min"]
+        elif "low" in first:
+            known = first
+        else:
+            known = plan(size_of(ticket), self.past(size_of(ticket)), first["min"])
+        times = planned / known["min"]
+        last = max((step["done_at"] for step in ended), default=None)
+        seen = forecast(planned, known["low"] * times, known["high"] * times, spent, len(steps), len(ended),
+                        worked(ticket, self.stamp, waits, max(last, since or "")) / 60 if last else None)
+        if seen["left"]:
+            high = max(5, round_minutes(seen["high"]))
+            out["left_min"] = [min(high, round_minutes(seen["low"])), high]
+        out.update(total_min=max(1, round(whole + seen["left"])), late=seen["late"])
+        return out
+
     def computed(self, ticket: dict) -> dict:
-        return {"activity": ticket.get("activity"), "spent_min": spent_min(ticket, self.stamp),
+        pace = self.pace(ticket)
+        return {"activity": ticket.get("activity"), "spent_min": self.spent(ticket),
                 "waiting_on": self.waiting_on(ticket),
-                "blocks": self.blocks.get(ticket["id"], [])}
+                "blocks": self.blocks.get(ticket["id"], []), **({"pace": pace} if pace else {})}
+
+
+def finished(tickets) -> list[tuple[str, dict]]:
+    """The done tickets with the moment they ended, oldest first."""
+    rows = [(max((str(at) for _, after, at in status_changes(t) if after == "done"), default=str(t.get("created_at"))), t)
+            for t in tickets if t.get("status") == "done"]
+    return sorted(rows, key=lambda row: row[0])
+
+
+def announce(tickets: list[dict], args: argparse.Namespace, ticket: dict | None = None) -> None:
+    """Turn --size and --estimate into minutes, and into the range to keep if this is the first estimate."""
+    size, minutes = args.size, args.estimate_min if positive(args.estimate_min) else None
+    if args.estimate_min == "none" and size:
+        raise ValueError("--size gives an estimate: leave out --estimate none")
+    args.first_estimate = None
+    if not size and not minutes:
+        return
+    index = TicketIndex(tickets, now())
+    old = first_estimate(ticket) if ticket else None
+    named = size or (ticket and size_of(ticket)) or size_for(minutes)
+    chosen = plan(named, index.past(named), minutes)
+    args.estimate_min = chosen["min"]
+    if not (ticket and ticket.get("first_estimate")):
+        args.first_estimate = chosen if not old else plan(size_of(ticket), index.past(size_of(ticket)), old["min"])
+    if minutes and minutes > TOO_LARGE:
+        log.warning("%s minutes is larger than large. Split it into tickets that each end with something you can check.", minutes)
 
 
 def append_comment(ticket: dict, args: argparse.Namespace, stamp: str) -> None:
@@ -611,6 +870,10 @@ def add_ticket(data: dict, args: argparse.Namespace) -> tuple[dict, dict | None]
         ticket["labels"] = labels
     if args.estimate_min is not None and args.estimate_min != "none":
         ticket["estimate_min"] = args.estimate_min
+    if args.size:
+        ticket["size"] = args.size
+    if args.first_estimate:
+        ticket["first_estimate"] = args.first_estimate
     if args.depends_on is not None:
         deps = dependencies(data["tickets"], ticket["id"], args.depends_on)
         if deps:
@@ -733,6 +996,23 @@ def update_ticket(ticket: dict, args: argparse.Namespace,
         ticket["dev_round"] = (ticket.get("dev_round") or 1) + 1
         for field in ("progress", "progress_at", "progress_by", "progress_dev", "progress_round"):
             ticket.pop(field, None)
+    steps, reopened = steps_of(ticket), leaves_review(previous_status, status_to)
+    if reopened:
+        ticket.pop("estimate_why", None)
+    if any(step.get("done_at") for step in steps):
+        if reopened:  # that work was handed in: the next round has its own steps, or none
+            del ticket["steps"]
+        elif any(key in changes for key in ("dev", "assignee", "kind")):
+            ticket["steps"] = [dict(step, done_at=None, spent_min=None) for step in steps]
+        elif reset_progress:
+            note_progress(ticket, percent(ticket) or 0, max(step["done_at"] for step in steps if step.get("done_at")), "dev")
+    if "estimate_min" in changes and ticket["estimate_min"] and args.comment:
+        ticket["estimate_why"] = {"at": stamp, "by": by, "text": args.comment}
+    for field in ("size", "first_estimate"):
+        value = getattr(args, field, None)
+        if value and ticket.get(field) != value:
+            ticket[field] = value
+            changes.append(field)
     if ticket.get("kind") == "investigation" and ("kind" in changes or status_to == "doing"):
         ticket.pop("investigation_report", None)  # Expect the new run's deliverable.
     if status_to in CLOSED and isinstance(ticket.get("ci"), dict):
@@ -878,8 +1158,18 @@ def summary(ticket: dict, index: TicketIndex, names: dict[str, str]) -> str:
         details.insert(0, f'est {ticket["estimate_min"]}m')
     if ticket.get("kind") == "investigation":
         details.insert(0, "investigation")
-    if ticket.get("progress") is not None:
-        details.append(f'progress {ticket["progress"]}%')
+    if percent(ticket) is not None:
+        details.append(f"progress {percent(ticket)}%")
+    pace = ticket.get("pace")
+    if pace:
+        if pace["steps"]:
+            details.append(f'step {pace["step"]} of {pace["steps"]}: {pace["text"]}' if pace["text"] else f'all {pace["steps"]} steps done')
+        if pace["left_min"]:
+            details.append(left_words(pace["left_min"]))
+        if pace["late"]:
+            details.append(f'now {pace["total_min"]}m in all, first {pace["first_min"]}m')
+        if pace["late"] > 1:
+            details.append("⚠ late, look at its dev")
     if ticket.get("priority") in PRIORITIES[1:]:
         details.append(f'priority {ticket["priority"]}')
     if labels_of(ticket):
@@ -904,6 +1194,11 @@ def show(ticket: dict, index: TicketIndex, names: dict[str, str]) -> None:
     for field in ("created_by", "priority", "paused_at", "notified_at", "investigation_report"):
         if ticket.get(field) is not None:
             print(f"{field}: {ticket[field]}")
+    for number, step in enumerate(steps_of(ticket), 1):
+        print(f'step {number}: {step["text"]}' + (f' · done {step["done_at"]}' if step.get("done_at") else ""))
+    why = ticket.get("estimate_why")
+    if isinstance(why, dict):
+        print(f'time: {why.get("text")} ({why.get("by")})')
     link = external_of(ticket)
     if link:
         print(f'external: {link["provider"]} {link["key"]} {link["url"]}')
@@ -1483,7 +1778,7 @@ def resolve_decision(d: dict, args: argparse.Namespace) -> None:
         raise Refused(f"{d['id']} changed or was resolved. Review the latest decision before retrying.")
     d.update(revision=d["revision"] + 1, defer_until=None)
     if args.action == "drop":
-        d["status"] = "dropped"
+        d.update(status="dropped", dropped_at=now())
     elif args.defer_until is not None:
         if args.option is not None or args.text is not None:
             raise ValueError("defer without an answer")
@@ -1506,7 +1801,7 @@ def revert_ticket(data: dict, d: dict) -> tuple[dict, dict]:
               f"Chosen by lead: {d['answer']} — {d['why']}\nOptions:\n{options}")
     request = argparse.Namespace(cmd="add", by="user", title=f"Revert {d['id']}: {d['question']}",
                                  detail=detail, assignee="dev", status="todo", kind="change",
-                                 dev=None, comment=None, estimate_min=None, depends_on=None)
+                                 dev=None, comment=None, estimate_min=None, size=None, first_estimate=None, depends_on=None)
     ticket, event = add_ticket(data, request)
     ticket.update(reverts_decision=d["id"], linked_tickets=d["linked_tickets"])
     d.update(status="reverted", reverted_at=ticket["created_at"], revert_ticket=ticket["id"])
@@ -1644,15 +1939,73 @@ def progress(meta: Folder, data: dict, args: argparse.Namespace) -> int:
         tickets = [t for t in data["tickets"] if t.get("status") == "doing" and t.get("dev") == args.dev]
         if not tickets:
             raise ValueError(f"no doing tickets for dev {args.dev}")
+    stepped = [t["id"] for t in tickets if steps_of(t)]
+    if stepped:
+        raise Refused(f"{', '.join(stepped)} has steps, and its percent comes from them. When one is done: director-ticket step done")
     stamp = now()
     for ticket in tickets:
-        ticket.update(progress=max(0, min(100, args.pct)), progress_at=stamp,
-                      progress_by="dev" if args.dev else "lead", progress_dev=ticket.get("dev"),
-                      progress_round=ticket.get("dev_round", 1))
+        note_progress(ticket, max(0, min(100, args.pct)), stamp, "dev" if args.dev else "lead")
     meta.write("tickets.json", dump(data))
     if args.json:
         index = TicketIndex(data["tickets"], stamp)
         print(json.dumps([dict(t, **index.computed(t)) for t in tickets], ensure_ascii=False))
+    return 0
+
+
+def step_command(meta: Folder, data: dict, args: argparse.Namespace) -> int:
+    """steps ID …, step done [N] and step why TEXT: what a dev has ended, and what takes its time."""
+    if args.id is None:
+        tickets = [t for t in data["tickets"] if t.get("status") == "doing" and t.get("dev") == args.dev and (args.action == "why" or steps_of(t))]
+        if len(tickets) != 1:
+            ids = ", ".join(t["id"] for t in tickets)
+            raise ValueError(f"name one with --ticket: {ids}" if ids else f"no doing ticket {'with steps ' if args.action == 'done' else ''}for dev {args.dev}")
+    else:
+        tickets = [t for t in data["tickets"] if t["id"] == args.id]
+        if not tickets:
+            log.error("unknown ticket: %s", args.id)
+            return 3
+    ticket, stamp = tickets[0], now()
+    if args.dev and ticket.get("dev") != args.dev:
+        raise Refused(f"{ticket['id']} is not bound to dev {args.dev}")
+    if ticket.get("status") in CLOSED:
+        raise Refused(f"{ticket['id']} is {ticket['status']}")
+    index, before, by = TicketIndex(data["tickets"], stamp), dump(data), "dev" if args.dev else "lead"
+    if args.action == "write":
+        steps = new_steps(ticket, args.text)
+        if steps:
+            ticket["steps"] = steps
+        else:
+            ticket.pop("steps", None)
+    elif args.action == "why":
+        text = " ".join(" ".join(args.text).split())
+        if not 1 <= len(text) <= 400:
+            raise ValueError("say in 1 to 400 characters what takes the time")
+        ticket["estimate_why"] = {"at": stamp, "by": by, "text": text}
+    else:
+        steps = steps_of(ticket)
+        if not steps:
+            raise Refused(f"{ticket['id']} has no steps")
+        number = args.number or next((i for i, step in enumerate(steps, 1) if not step.get("done_at")), len(steps))
+        if number > len(steps):
+            raise ValueError(f"{ticket['id']} has {len(steps)} steps")
+        if not steps[number - 1].get("done_at"):
+            steps[number - 1].update(done_at=stamp, spent_min=index.spent(ticket))
+            note_progress(ticket, percent(ticket) or 0, stamp, by)
+    if dump(data) != before:
+        meta.write("tickets.json", dump(data))
+    if args.json:
+        print(json.dumps(dict(ticket, **index.computed(ticket)), ensure_ascii=False))
+        return 0
+    pace = index.pace(ticket)
+    if args.action == "write":
+        print(f"{ticket['id']}: {len(steps)} steps" if steps else f"{ticket['id']}: no steps")
+    elif args.action == "why":
+        print(f"{ticket['id']}: noted")
+    elif pace:
+        left = f" {left_words(pace['left_min']).capitalize()}." if pace["left_min"] else ""
+        print(f"{ticket['id']}: next is step {pace['step']} of {pace['steps']}, {pace['text']}.{left}" if pace["text"] else f"{ticket['id']}: all {pace['steps']} steps are done.")
+        if pace["late"] and not ticket.get("estimate_why"):
+            print(f'This ticket is over its estimate ({pace["total_min"]} min now, first {pace["first_min"]}). Say what takes the time: director-ticket step why "…"')
     return 0
 
 
@@ -1740,12 +2093,15 @@ def write_command(meta: Folder, root: str, args: argparse.Namespace) -> int:
     check_ids(data, where)
     if args.cmd == "progress":
         return progress(meta, data, args)
+    if args.cmd in ("step", "steps"):
+        return step_command(meta, data, args)
     queue = Queue(args.queue) if getattr(args, "queue", None) else None
     if args.cmd == "decide":
         return write_decision(meta, root, data, args, queue)
     if args.cmd == "ack" and args.kind in DECISION_EVENTS:
         return ack_decision(queue, root, data, args)
     if args.cmd == "add":
+        announce(data["tickets"], args)
         ticket, event = add_ticket(data, args)
         if ticket["status"] == "review":
             remember_report(meta, root, ticket)
@@ -1807,6 +2163,7 @@ def write_command(meta: Folder, root: str, args: argparse.Namespace) -> int:
             args.depends_on = dependencies(data["tickets"], args.id, args.depends_on)
         if args.label is not None:
             args.label = choose_labels(data["tickets"], ticket, args.label)
+        announce(data["tickets"], args, ticket)
         if args.external is not None:
             args.external = link_external(data["tickets"], args.id, args.external) or "none"
     # Check the private request against the pre-edit ticket under both locks. In particular,
@@ -1970,6 +2327,11 @@ def board(meta: Folder | None, root: str, args: argparse.Namespace) -> int:
                 or item.get("progress_by") not in ("dev", "lead")
                 or item.get("progress_round") != item.get("dev_round", 1)):
             item.pop("progress", None)
+        share = percent(ticket)
+        if share is not None and "progress" in item:
+            item["progress"] = share
+        elif share is not None and steps_of(ticket) and item.get("assignee") == "dev" and item.get("dev"):
+            note_progress(item, share, max((step["done_at"] for step in steps_of(ticket) if step.get("done_at")), default=None), "dev")
         item.setdefault("kind", "change")
         if "labels" in item:
             item["labels"] = labels_of(ticket)
@@ -2040,25 +2402,41 @@ def flow_summary(rows: list[dict]) -> dict:
             "rework_count": reworked, "rework_rate": reworked / count if count else None}
 
 
+def size_summary(tickets: list[dict], index: TicketIndex) -> dict:
+    """For each size: what it takes, and how often the time fell in the range announced before."""
+    rows = {size: [] for size in SIZES}
+    for _, ticket in finished(tickets):
+        size, spent = size_of(ticket), index.spent(ticket)
+        if size and spent:
+            rows[size].append((spent, first_estimate(ticket)))
+    out = {}
+    for size, known in rows.items():
+        known = known[-SIZE_LAST:]
+        said = [(spent, first) for spent, first in known if "low" in first] if known else []
+        out[size] = {"count": len(known), **plan(size, [spent for spent, _ in known]), "announced": len(said),
+                     "in_range": sum(first["low"] <= spent <= first["high"] for spent, first in said)}
+    return out
+
+
 def stats(tickets: list[dict], as_json: bool) -> None:
     from statistics import median
 
     rows = []
-    stamp = now()
+    index = TicketIndex(tickets, now())
     for ticket in tickets:
         if ticket.get("status") != "done":
             continue
         estimate = ticket.get("estimate_min")
-        spent = spent_min(ticket, stamp)
+        spent = index.spent(ticket)
         ratio = spent / estimate if type(estimate) is int and estimate > 0 and spent else None
         rows.append({"id": ticket["id"], "title": ticket["title"], "estimate_min": estimate,
                      "spent_min": spent, "ratio": ratio, **ticket_flow(ticket)})
     ratios = [row["ratio"] for row in rows if row["ratio"] is not None]
     typical = median(ratios) if ratios else None
     multiplier = typical if ratios else 1
-    flow = flow_summary(rows)
+    flow, sizes = flow_summary(rows), size_summary(tickets, index)
     if as_json:
-        print(json.dumps({"tickets": rows, "summary": {"count": len(ratios), "median_ratio": typical,
+        print(json.dumps({"tickets": rows, "sizes": sizes, "summary": {"count": len(ratios), "median_ratio": typical,
                                                        "multiplier": multiplier, "flow": flow}}, ensure_ascii=False))
         return
 
@@ -2073,6 +2451,11 @@ def stats(tickets: list[dict], as_json: bool) -> None:
               f' · review wait {row["review_min"]}m · rework {row["rework"]}')
     ratio = f"{typical:.2f}" if ratios else "n/a"
     print(f"Count {len(ratios)} · median ratio {ratio} · suggested multiplier {multiplier:.2f}")
+    for size, row in sizes.items():
+        if row["count"]:
+            said = f'{row["in_range"]} of {row["announced"]} in the range announced' if row["announced"] else "no range announced yet"
+            known = f'median {row["min"]}m, 8 of 10 between {row["low"]}m and {row["high"]}m' if row["count"] >= SIZE_LEAST else f'{row["min"]}m until {SIZE_LEAST} are done'
+            print(f'{size.capitalize()} · last {row["count"]} · {known} · {said}')
     if not rows:
         print("Flow · no done tickets")
         return
@@ -2169,7 +2552,7 @@ def branch_slug(cwd: Path) -> str:
                          capture_output=True, text=True, check=False)
     match = re.fullmatch(r"refs/heads/director/([a-z0-9_-]+)", res.stdout.strip())
     if not match:
-        raise ValueError("progress needs a director/<slug> branch or --ticket ID")
+        raise ValueError("this needs a director/<slug> branch or --ticket ID")
     return validate_slug(match[1])
 
 
@@ -2252,6 +2635,18 @@ def parser() -> argparse.ArgumentParser:
                 p.add_argument("--option", metavar="LABEL")
                 p.add_argument("--text")
                 p.add_argument("--defer-until", metavar="YYYY-MM-DD")
+    for cmd in ("steps", "step"):
+        p = sub.add_parser(cmd, help="write the 3 to 7 steps of a ticket" if cmd == "steps" else "end a step, or say what takes the time")
+        p.add_argument("--root", type=Path, default=argparse.SUPPRESS, metavar="DIR")
+        p.add_argument("--json", action="store_true")
+        if cmd == "steps":
+            p.add_argument("id", metavar="ID")
+            p.add_argument("text", nargs="+", metavar="STEP", help="each in quotes, in the order of the work, with an end that can be seen. none removes them")
+            p.set_defaults(action="write")
+            continue
+        p.add_argument("action", choices=("done", "why"))
+        p.add_argument("text", nargs="*", metavar="N|TEXT", help="done: the number of the step (default: the first open one). why: what takes the time")
+        p.add_argument("--ticket", dest="id", metavar="ID", help="otherwise the doing ticket on director/<slug>")
     for cmd in ("add", "list", "show", "set", "done", "comment", "progress", "stats",
                 "learned", "board", "next", "enqueue", "ack", "report", "implement", "ci"):
         p = sub.add_parser(cmd)
@@ -2272,7 +2667,8 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--status", choices=STATUSES, help="blocked and canceled require --comment")
             p.add_argument("--dev", type=slug, metavar="SLUG" if cmd == "add" else "SLUG|none")
             p.add_argument("--member", metavar="ID|none", help="the teammate for this ticket (director-team list)")
-            p.add_argument("--estimate", dest="estimate_min", type=estimate, metavar="MINUTES|none")
+            p.add_argument("--size", choices=tuple(SIZES), help="the estimate comes from the last finished tickets of this size")
+            p.add_argument("--estimate", dest="estimate_min", type=estimate, metavar="MINUTES|none", help="for a ticket that is known to be different")
             p.add_argument("--depends-on", metavar="ID[,ID...]|none", help="replace or clear ticket dependencies")
             p.add_argument("--priority", choices=(*PRIORITIES, "none"),
                            help="now goes first (with set --by user it also moves a backlog or blocked ticket to todo), "
@@ -2397,7 +2793,13 @@ def main(argv: list[str]) -> int:
             if not 1 <= len(args.comment) <= 4000:
                 raise ValueError("comment must contain 1 to 4000 characters after trimming")
         root_path = project_root(args.root)
-        if args.cmd == "progress":
+        if args.cmd == "step":
+            args.number = None
+            if args.action == "done" and args.text:
+                if len(args.text) > 1 or not re.fullmatch(r"[1-9]", args.text[0]):
+                    raise ValueError("step done takes the number of one step")
+                args.number = int(args.text[0])
+        if args.cmd in ("progress", "step", "steps"):
             try:
                 args.dev = branch_slug(args.root)
             except ValueError:
@@ -2414,9 +2816,9 @@ def main(argv: list[str]) -> int:
             return 0
         if args.cmd == "decide" and args.action == "list":
             return read_command(meta, root, args)
-        if args.cmd in ("add", "set", "done", "comment", "progress", "enqueue", "ack", "decide", "implement", "ci"):
+        if args.cmd in ("add", "set", "done", "comment", "progress", "step", "steps", "enqueue", "ack", "decide", "implement", "ci"):
             if meta is None:  # nothing to change: every ticket is unknown
-                if args.cmd == "progress" and args.id is None:
+                if args.cmd in ("progress", "step") and args.id is None:
                     raise ValueError(f"no doing tickets for dev {args.dev}")
                 log.error("unknown ticket: %s", args.id)
                 return 3

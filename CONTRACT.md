@@ -2571,7 +2571,8 @@ current folder). Outside Git, that folder is the root.
   history, `updated_at` and notifications intact. Clear it on dev handoff and when entering
   `done`, `canceled` or `blocked`. Text list and show append e.g. `lead:reviewing` after the
   owner, with `(stale)` at 30 minutes or older. JSON retains the timestamp.
-- `add` and `set` accept `--estimate N` (AI dev minutes, integer ≥ 1) or `--estimate none` to clear it.
+- `add` and `set` accept `--size small|medium|large`, `--estimate N` (AI dev minutes, integer ≥ 1) or `--estimate none` to clear the present estimate.
+  See [Size, steps and time of a ticket](#size-steps-and-time-of-a-ticket), also for `steps` and `step`.
   `--comment TEXT` appends a comment, even by itself on `set`. Creating or moving a ticket into `blocked`
   (waiting for the user or an external dependency) or `canceled` (dropped) requires a comment, else exit 1.
   `comment ID TEXT... [--by user|lead|dev]` joins words with spaces and defaults to the lead.
@@ -2583,7 +2584,7 @@ current folder). Outside Git, that folder is the root.
   whose status is anything except `done`, including `canceled`. `blocks` lists open tickets that directly
   depend on this one, in file order. Text `list` and `show` mark waiting tickets with `waits on T-12, T-13`
   and flag cancellations with `⚠ T-12 canceled`. `show` also prints `blocks T-20` when applicable.
-- `progress PCT [--ticket ID] [--json]` clamps an integer to 0–100. With no ID, update every `doing` ticket
+- `progress PCT [--ticket ID] [--json]` is for a ticket without steps. It clamps an integer to 0–100, and what is shown stays at 80 at most before the review. With no ID, update every `doing` ticket
   whose `dev` matches the current worktree's `director/<slug>` branch (exit 1 without a match). Record
   `progress`, `progress_at`, `progress_by` (`dev` on that branch, `lead` for an explicit ID elsewhere),
   `progress_dev` (current slug or null) and `progress_round` (current `dev_round`, default 1).
@@ -2591,17 +2592,19 @@ current folder). Outside Git, that folder is the root.
   JSON returns the updated tickets as an array. The UI only shows reports for the assigned dev's
   current slug and round in doing or blocked. Hide older reports without attribution.
   Clear the report and advance its round on a change of dev, assignee or kind, on return to todo
-  or doing, on fresh launch or on successful delivery of a new turn in doing. Pausing preserves progress.
+  or doing, on fresh launch or on successful delivery of a new turn in doing. Pausing preserves progress. With steps, the percent of those that stay is written again.
 - Every ticket in JSON includes computed `spent_min`, never stored. Sum elapsed time in `doing` over
   status history, excluding pauses from `paused` to `resumed` or read time for an open pause (`paused_at`).
-  Count idle time and waits while unpaused in doing. Start at creation if created in doing. Round down
+  Count idle time while unpaused in doing, and leave out the time while the ticket waits for a decision or a dependency. Start at creation if created in doing. Round down
   to whole minutes after summing. Text `list` and `show` include time and progress when available
-  (`est 20m · time in doing 14m · progress 40%`). `show` also prints all comments.
+  (`est 20m · time in doing 14m · progress 40% · step 3 of 5: Tests · 5 to 15 min left`). `show` also prints all comments.
 - `stats [--json]` lists every `done` ticket. Each JSON row has `id`, `title`, `estimate_min`, `spent_min`,
   `ratio` and four computed flow fields. Only tickets with an estimate and at least one minute in `doing`
   contribute to `summary.count`, `median_ratio` and `multiplier`. Other rows have a null ratio. The multiplier
   is the median ratio of unpaused time in doing to estimate, or 1 without samples
-  (`median ratio n/a · suggested multiplier 1.00`). Recompute historical ratios with pauses excluded.
+  (`median ratio n/a · suggested multiplier 1.00`). Recompute historical ratios with pauses and waits excluded.
+  - `sizes` has for each size, over its last 30 finished tickets: `count`, the `min`, `low` and `high` that `--size` announces now, `announced` (how many had a range from the start)
+    and `in_range` (how many ended in it). The aim is 7 of 10.
   - `lead_min` runs from creation to the last move to `done` (zero if created and left done). `queue_min`
     sums time in `todo` before the first `doing` (zero if started in `doing`, null if never started).
     `review_min` sums all time in `review`. `rework` counts returns from `review` to `doing` or `todo`.
@@ -2708,18 +2711,18 @@ fields are optional: a ticket without them stays valid and is not rewritten for 
   its activity is `integrating`. Only `done` is 100. `progress PCT` is refused (exit 4) for a ticket with steps.
 - **Rounds.** A ticket that leaves `review`, `done` or `canceled` for `todo` or `doing` starts another round: a list with an ended step is removed, and the time of the round starts at zero.
   Another dev, owner or kind opens every step again. Later rounds are planned as a small ticket, unless an estimate is given during the round.
-- **Time that counts.** `spent_min` leaves out pauses and the time while the ticket waits: for a decision with `wait`, or for a dependency that is not done.
+- **Time that counts.** `spent_min` leaves out pauses and the time while the ticket waits: for a decision with `wait` (`dropped_at` says when one was dropped), or for a dependency that is not done.
 
-`list`, `show` and `board` add a computed `pace` to a ticket in `doing` or `blocked` with steps or an estimate, and null to the others. It is never stored:
+`list`, `show` and `board` add a computed `pace` to a ticket in `doing` or `blocked` with steps or an estimate. The others have none. It is never stored:
 
 ```json
-{"round": 1, "step": 2, "steps": 5, "text": "Tests", "left_min": [10, 20], "total_min": 30, "late": 1}
+{"round": 1, "step": 2, "steps": 5, "text": "Tests", "left_min": [10, 20], "total_min": 30, "first_min": 20, "late": 1}
 ```
 
 - `step` is the first open step, `steps` + 1 when all have ended. `steps` is 0 without a list.
 - `left_min` is the range of the time left, in round numbers, or null without an estimate. The pace of a step starts as the estimate divided by the steps, and the ticket's own pace
   replaces it by one share for each step that ends. The range narrows in the same way.
-- `total_min` is the time in `doing` so far plus the time left. From `late` 1 the screens show it with the first estimate.
+- `total_min` is the time in `doing` so far plus the time left. From `late` 1 the screens show it with `first_min`, the first estimate. Both are null without an estimate.
 - `late` is 0, or the highest threshold that is passed: 1 the estimate, 2 one and a half times the estimate or no step for as long as two were planned to take (10 minutes at least),
   3 two and a half times.
 

@@ -877,9 +877,9 @@ def test_spent_sums_doing_before_rounding_and_is_never_saved(tmp_path):
     assert json.loads(ticket(tmp_path, "show", "T-1", "--json"))["spent_min"] == 14
     assert json.loads(ticket(tmp_path, "list", "--json"))[0]["spent_min"] == 14
     board = json.loads(ticket(tmp_path, "board"))["tickets"][0]
-    assert board["spent_min"] == 14 and board["progress"] == 40 and "history" not in board
+    assert board["spent_min"] == 14 and board["progress"] == 80 and "history" not in board
     for cmd in (("list",), ("show", "T-1")):
-        assert "est 20m · time in doing 14m · progress 40%" in ticket(tmp_path, *cmd)
+        assert "est 20m · time in doing 14m · progress 80%" in ticket(tmp_path, *cmd)
     ticket(tmp_path, "set", "T-1", "--estimate", "none")
     saved = json.loads(path.read_text())["tickets"][0]
     assert "spent_min" not in saved and saved["estimate_min"] is None
@@ -889,7 +889,10 @@ def test_spent_sums_doing_before_rounding_and_is_never_saved(tmp_path):
 
 def test_stats_empty_is_read_only(tmp_path):
     assert json.loads(ticket(tmp_path, "stats", "--json")) == {
-        "tickets": [], "summary": {"count": 0, "median_ratio": None, "multiplier": 1,
+        "tickets": [],
+        "sizes": {size: {"count": 0, "min": minutes, "low": low, "high": high, "announced": 0, "in_range": 0}
+                  for size, minutes, low, high in (("small", 10, 3, 20), ("medium", 25, 8, 50), ("large", 45, 15, 90))},
+        "summary": {"count": 0, "median_ratio": None, "multiplier": 1,
                                    "flow": {"count": 0, "median_lead_min": None, "p90_lead_min": None,
                                             "median_queue_min": None, "median_review_min": None,
                                             "review_share": None, "rework_count": 0, "rework_rate": None}}}
@@ -1092,7 +1095,7 @@ def test_progress_belongs_to_one_dev_and_round(tmp_path, handoff):
     ticket(tmp_path, "set", "T-1", "--paused", "yes")
     ticket(tmp_path, "set", "T-1", "--paused", "no", "--dev", "fix")
     row = json.loads(ticket(tmp_path, "board"))["tickets"][0]
-    assert row["progress"] == 100 and row["progress_dev"] == "fix" and row["progress_by"] == "lead"
+    assert row["progress"] == 80 and row["progress_dev"] == "fix" and row["progress_by"] == "lead"
     ticket(tmp_path, "set", "T-1", "--status", "review")
     ticket(tmp_path, "set", "T-1", *handoff)
     stored = json.loads((tmp_path / FILE).read_text())["tickets"][0]

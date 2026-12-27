@@ -28,6 +28,18 @@ Finished tickets leave this list. To find them, choose **All** and look under **
 
 A card tells you when something is wrong or waiting. **Needs your answer** and **CI failed** are the two to look at first. **Waiting for a dev slot** means that as many devs run as you allow. The lead starts it when another dev finishes.
 
+## Know how long it takes
+
+The lead gives each ticket a size: small, medium or large. Director looks at the last 30 finished tickets of that size in your project, and announces what 8 of 10 took. In a new project, it starts from 10, 25 and 45 minutes.
+
+The work is cut into 3 to 7 steps, each with an end that can be seen. The dev says when one is done, and the percent comes from that. The dev's steps are 80% of a ticket. The review and the integration are the rest, so a ticket is at 100% only when it is **Done**.
+
+- The time left is a range. It is wide at the start and gets narrower with each step.
+- Time does not count while the ticket is paused, blocked, or waits for you or for another ticket.
+- The first estimate stays. When the work takes longer, you see the new time next to the first one.
+
+To see how often the announced range was right, ask the lead for the statistics of your tickets.
+
 ## Write down an idea
 
 1. Press **C**, or **+** in the bar.
