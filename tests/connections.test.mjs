@@ -114,7 +114,7 @@ test("each state is said in words", () => {
 test("without a connection the page offers every provider, and says changes are for every project", async () => {
   const h = host();
   const root = await h.open();
-  assert.ok(texts(root).some(text => /in every project/.test(text)));
+  assert.ok(texts(root).includes("Every project"));
   for (const { provider, icon } of providers) {
     assert.ok(byId(root, "connections-add-" + provider), provider);
     assert.ok(existsSync(new URL(`../mods/director/brand/${icon}.svg`, import.meta.url)));
@@ -146,6 +146,13 @@ test("a check runs beside the page, one per connection, and can be repeated", as
   assert.ok(h.said().some(text => /^Refused the password · checked/.test(text)));
 });
 
+test("only a connection that can be checked has Check, and the others say why", async () => {
+  const h = host([row("one"), row("key", { provider: "linear", missing: ["api_key"] }), row("off", { enabled: false })]), root = await h.open();
+  assert.deepEqual(["one", "key", "off"].map(id => Boolean(byId(root, `connection-${id}-check`))), [true, false, false]);
+  assert.ok(texts(root).includes("Needs API key") && texts(root).includes("Off · nothing can use it"));
+  assert.ok(byId(root, "connection-key-on") && byId(root, "connection-off-on"), "the switches stay");
+});
+
 test("a check that cannot run says so on its row until the next one", async () => {
   const h = host([row("one")]);
   await h.open();
@@ -171,7 +178,7 @@ test("the switch moves at once and comes back when the change is refused", async
   flip(false);
   await settle();
   assert.equal(h.list[0].enabled, false);
-  assert.ok(!byId(h.draw(), "connection-one-check").calls.on_click, "nothing to check while it is off");
+  assert.ok(!byId(h.draw(), "connection-one-check"), "nothing to check while it is off");
 });
 
 test("a new connection sends its fields, passes the secret in a private file only and is checked", async () => {
@@ -271,7 +278,7 @@ test("a command and its variables: fields follow the type, words are split and v
   const h = host([row("tools", { provider: "mcp", config: { transport: "stdio", command: ["npx", "-y", "my server"] }, secrets: ["env.OLD", "env.KEPT"], missing: ["env.TOKEN"], address: "npx" })]);
   await h.open();
   assert.ok(h.said().includes("Needs TOKEN"));
-  assert.ok(!byId(h.draw(), "connection-tools-check").calls.on_click);
+  assert.ok(!byId(h.draw(), "connection-tools-check"));
   await h.press("connection-tools");
   const root = h.draw(), { form } = h.part;
   assert.ok(byId(root, "connections-field-command") && !byId(root, "connections-field-url"));

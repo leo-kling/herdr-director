@@ -47,8 +47,8 @@ test("the section list is one tab stop with arrows, and a menu in the header und
 });
 
 // ── This project and Global ──
-const EVERYWHERE = "Applies to Director in every project.", HERE = "Applies to this project: project.";
-test("the list has two groups, and each page says once, at its top, what it applies to", async () => {
+const EVERYWHERE = "Every project", HERE = "This project · project";
+test("the list has two groups, and each page with something to change says once, at its top, what it applies to", async () => {
   const s = await settingsHost({ h: host({ startup: standIn().tools }) }), at = label => s.h.labels.indexOf(label);
   const pages = { [HERE]: ["general", "lead", "autonomy", "requests", "automation", "dev", "agents"], [EVERYWHERE]: ["startup", "disk", "appearance", "connections", "keyboard", "changelog"] };
   s.render();
@@ -57,8 +57,8 @@ test("the list has two groups, and each page says once, at its top, what it appl
   for (const [line, sections] of Object.entries(pages)) for (const section of sections) {
     s.go(section);
     await s.h.drain();
-    const labels = s.render(), said = labels.filter(label => [HERE, EVERYWHERE].includes(label));
-    assert.deepEqual(said, [line], section);
+    const labels = s.render(), times = words => labels.filter(label => label === words).length, silent = ["keyboard", "changelog"].includes(section);
+    assert.deepEqual([times(HERE), times(EVERYWHERE)], [line === HERE ? 1 : 0, line === EVERYWHERE && !silent ? 2 : 1], `${section}: beside the name of the group in the list`);
   }
 });
 
@@ -701,7 +701,7 @@ test("a project with older settings opens on the defaults, and saving something 
     const s = await settingsHost({ project, section: "requests" }), before = s.h.files[state], on = id => s.h.controls[id].checked;
     assert.equal(s.render().filter(label => label === PUBLIC).length, 1);
     assert.deepEqual([on("s-pr-follow"), on("s-pr-incoming"), on("s-issues-incoming"), on("autonomy-pull_requests"), on("autonomy-issues")], [true, false, false, false, false]);
-    assert.equal(s.chosen("autonomy-pr-open"), "As a draft, from the start");
+    assert.equal(s.chosen("autonomy-pr-open"), project?.lead?.branches ? "As a draft, from the start" : undefined, "no choice that cannot be made");
     assert.equal(s.h.files[state], before, "read only");
     s.go("automation");
     s.set("s-lead-ci", true);
@@ -738,6 +738,10 @@ test("what depends on something that is off says which one to turn on", async ()
   const s = await settingsHost({ project: { lead: { watch: false } }, section: "requests" }), said = words => s.render().filter(label => label === words).length;
   assert.equal(said("Turn on Wake on events first, in Automation."), 3);
   assert.equal(said("Turn on Branches first, in Autonomy."), 1);
+  assert.equal(said("When to open a PR/MR"), 1, "the row stays: it is the way to the two switches");
+  s.go("autonomy");
+  assert.equal(said("When to open it"), 0, "the two switches are right there");
+  s.go("requests");
   for (const id of ["s-pr-follow", "s-pr-incoming", "s-issues-incoming"]) {
     assert.deepEqual([s.h.controls[id].disabled, s.h.controls[id].checked], [true, false], id);
     s.h.controls[id].on_change(true, s.h.cx);
@@ -820,6 +824,15 @@ for (const broken of [{ host: "evil" }, { number: "12; rm" }, { ticket: "T-1\nno
 
 // ── Disk ──
 const limitFile = "/app/data/director/disk.json";
+test("Tech lead does not say that it is the only agent you talk to: Chat reaches the devs too", async () => {
+  assert.ok(!(await settingsHost({ section: "lead" })).render().some(label => /only agent/.test(label)));
+});
+
+test("Keep free names its unit", async () => {
+  const labels = (await settingsHost({ section: "disk" })).render();
+  assert.ok(labels.includes("Keep free (GB)") && labels.some(label => label.startsWith("When less is free, ")));
+});
+
 test("Keep free is 20 GB at first, saves a whole number for every project, and 0 turns it off", async () => {
   const s = await settingsHost({ section: "disk" }), input = s.field("s-disk-free"), project = s.h.files[state];
   assert.equal(input.value(), "20");

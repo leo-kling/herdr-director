@@ -240,7 +240,7 @@ Four optional keys of `projects[<root>].lead`, per project only, like `branches`
 
 | Key | Values | Without the key, or with any other value |
 |---|---|---|
-| `pr_open` (**When to open it**) | `"draft"`: as a draft, from the start. `"ready"`: once finished | `draft`. No effect without `branches` and `merge_requests` |
+| `pr_open` (**When to open a PR/MR**) | `"draft"`: as a draft, from the start. `"ready"`: once finished | `draft`. No effect without `branches` and `merge_requests` |
 | `pr_follow` (**Answer and correct on its own PR/MR**) | `false` turns it off | On, for the requests that Director opened |
 | `pr_incoming` (**Handle PR/MR from others**) | Only `true` turns it on | Off |
 | `issues_incoming` (**Handle new issues**) | Only `true` turns it on | Off |
@@ -1783,7 +1783,7 @@ once for each copy. Links are not followed and other disks are not entered. With
 that holds the copies has less free space than the limit, takes the copy whose branch or index moved longest ago first, and stops once there is enough. With slugs, it
 empties these copies whatever the free space. `start`, `run` and `give` do the same without a slug before a new dev starts, and leave out the copy of that dev.
 
-**The limit** is for the whole computer: `data/director/disk.json`, `{"version": 1, "keep_free_gb": 20}`, written by **Settings → Disk → Keep free**. Without the file it is
+**The limit** is for the whole computer: `data/director/disk.json`, `{"version": 1, "keep_free_gb": 20}`, written by **Settings → Disk → Keep free (GB)**. Without the file it is
 20. 0 turns the cleaning off, except for the copies you name. 1 GB is 1,000,000,000 bytes. If this file or `state.json` cannot be read, nothing is deleted.
 
 **A cache** is a folder of `.director/worktrees/<slug>/` that meets all of these. In doubt it stays, and the answer says why:

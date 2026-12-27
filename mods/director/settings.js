@@ -2,7 +2,7 @@
 // view is the main class's instance. Never import main.js.
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
-import { EVERY_PROJECT, engineReview, modelPicker, dateTime } from "./terms.js";
+import { engineReview, modelPicker, dateTime } from "./terms.js";
 import { closeOverlay, exec, props, readTextFile, setShared, settings, shared, writeTextFile } from "herdr";
 import { acpAgents, button, createInput, data, engineIcon, focusKey, groupHeader, iconButton, input, keycap, keyRouter, line, modeInk, popover, row, rowText, rowTitle, segmented, select, settingGroup, settingRow, smallButton, text, toggle, typing, uiIcon, viewport } from "./components.js";
 import { buttonSize, radius } from "./director.js";
@@ -35,9 +35,9 @@ export const sections = () => SECTIONS.map(([title, items]) => [title, items.fil
 const sectionKeys = () => sections().flatMap(([, items]) => items.map(([key]) => key));
 // Under the name of a group, and at the top of each page: what a change there applies to.
 const groupScope = (view, title) => title === "Global" ? "Every project" : base(view.folder());
-// mixed: a page with a part of each says which on its groups, and only names the project here.
-const scopeLine = (view, t, mixed) => isGlobal(view.section) ? text(t, EVERY_PROJECT, "control", t.muted).id("s-scope").whitespace_normal()
-  : text(t, mixed ? `Project: ${base(view.folder())}` : `Applies to this project: ${base(view.folder())}.`, "control", t.muted).id("s-scope").whitespace_normal().tooltip(view.folder());
+// mixed: a page with a part of each says which on its groups, and only names the project here. A page to read applies to nothing.
+const scopeLine = (view, t, mixed) => ["keyboard", "changelog"].includes(view.section) ? null : isGlobal(view.section) ? text(t, groupScope(view, "Global"), "control", t.muted).id("s-scope")
+  : text(t, `${mixed ? "Project:" : "This project ·"} ${base(view.folder())}`, "control", t.muted).id("s-scope").whitespace_normal().tooltip(view.folder());
 
 // Release notes carry a day without a time. Read its parts: Date would take it as UTC and could show the day before.
 const releaseDate = words => {
@@ -62,10 +62,11 @@ const integrationHint = lead => integrationTip(integrationOf(lead), lead);
 const branchToggle = (t, lead, { key, id, label, needs }, change) => toggle(t, "autonomy-" + id, label, lead[key] === true && (!needs || lead[needs] === true),
   (on, cx) => change(cx, { [key]: on || undefined }), Boolean(needs) && !lead[needs], true);
 const branchHint = (lead, { tip, needs }) => needs && !lead[needs] ? "Turn on Branches first." : tip;
-// When the PR/MR opens. where: on a page that does not have the two switches above it, where they are.
+// When the PR/MR opens: a choice once both switches are on. Without them, the page that does not have them says where they are.
+const opensRequests = lead => Boolean(lead.branches && lead.merge_requests);
 const openChoice = (t, view, lead, change) => segmented(t, view, "autonomy-pr-open", { label: "When to open it", value: openOf(lead), options: PR_OPEN.map(({ value, label }) => ({ value, label })),
-  disabled: !lead.branches || !lead.merge_requests, onChange: (pr_open, cx) => change(cx, { pr_open }) });
-const openHint = (lead, where = "") => !lead.branches ? `Turn on Branches first${where}.` : !lead.merge_requests ? `Turn on Open PR/MR first${where}.`
+  onChange: (pr_open, cx) => change(cx, { pr_open }) });
+const openHint = lead => !opensRequests(lead) ? `Turn on ${lead.branches ? "Open PR/MR" : "Branches"} first, in Autonomy.`
   : PR_OPEN.find(({ value }) => value === openOf(lead)).hint + (lead.integration === "ask" ? " Your yes to the first push covers the later ones to that branch." : "");
 // Custom only shows when it is what the switches make.
 const presetChoice = (t, view, lead, change) => segmented(t, view, "autonomy-preset", { label: "The lead decides", value: decisionLevel(lead).label,
@@ -96,8 +97,8 @@ export function autonomyFields(t, view, { lead, change }) {
       .child(note(integrationHint(lead), lead.integration === "push"))
       .child(v_flex().w_full().children(BRANCH_OPTIONS.map(option =>
         choice(option.id, option.label, branchHint(lead, option), branchToggle(t, lead, option, change))))
-        .child(v_flex().id("autonomy-pr-open-row").w_full().gap(4).pt(4).tooltip(wrapTip(openHint(lead)))
-          .child(text(t, "When to open it", "control", lead.branches && lead.merge_requests ? t.text : t.muted)).child(line(0).child(openChoice(t, view, lead, change))))))
+        .when(opensRequests(lead), el => el.child(v_flex().id("autonomy-pr-open-row").w_full().gap(4).pt(4).tooltip(wrapTip(openHint(lead)))
+          .child(text(t, "When to open it", "control", t.text)).child(line(0).child(openChoice(t, view, lead, change)))))))
     .child(div().w_full().h(1).flex_none().bg(t.divider))
     .child(v_flex().w_full().gap(8).child(title("The lead decides")).child(line(0).child(presetChoice(t, view, lead, change)))
       .child(note(decisionLevel(lead).hint, decisionLevel(lead).alone))
@@ -515,7 +516,7 @@ function saveKeepFree(view, cx) {
   } });
 }
 const diskPage = (view, t) => ({ parts: [group(t, null, [
-  field(view, t, "s-disk-free", "Keep free", "In GB. When less is free, Director deletes what tools can build again in the copies where no dev works, before it starts a dev. It never deletes code. 0 turns this off.",
+  field(view, t, "s-disk-free", "Keep free (GB)", "When less is free, Director deletes what tools can build again in the copies where no dev works, before it starts a dev. It never deletes code. 0 turns this off.",
     div().w(96).child(input(t, view, "s-disk-free", { label: "Keep free, in GB", error: Boolean(view.settingState?.get("s-disk-free")?.error) })),
     view.keepFreeUnread && caution(t, "The saved number cannot be read, so nothing is deleted. Type it again.")),
 ])] });
@@ -629,13 +630,14 @@ function techLead(view, t, cx) {
     view.leadPick = key;
     cx.notify();
   };
-  const engine = field(view, t, "s-lead-engine", "Agent", "The only agent you talk to.", leadChoice(view, t, lead, pick));
+  const engine = field(view, t, "s-lead-engine", "Agent", "", leadChoice(view, t, lead, pick));
   return { about: "It splits the work, briefs the devs and reviews what they do.", parts: [group(t, null, [engine, leadNotes(view, t, lead, cx => use(view.leadPick, cx)), ...rows]), ...warningsOf(view, true).map(words => caution(t, words))],
     foot: restartStrip(view, t, leadDrift(view, lead, { catalog, defaults })) };
 }
 
 const decisionRow = (view, t, d, says) => field(view, t, "autonomy-" + d.key, d.label, d.tip, decisionToggle(t, view.draft.lead, d, (cx, edit) => saveLeadField(view, cx, "autonomy-" + d.key, edit)), says);
-const openRow = (view, t, where) => field(view, t, "autonomy-pr-open", "When to open it", openHint(view.draft.lead, where), openChoice(t, view, view.draft.lead, (cx, edit) => saveLeadField(view, cx, "autonomy-pr-open", edit)));
+const openRow = (view, t, label) => field(view, t, "autonomy-pr-open", label, openHint(view.draft.lead), opensRequests(view.draft.lead)
+  && openChoice(t, view, view.draft.lead, (cx, edit) => saveLeadField(view, cx, "autonomy-pr-open", edit)));
 function autonomy(view, t) {
   const { lead } = view.draft, save = id => (cx, edit) => saveLeadField(view, cx, id, edit);
   const decision = d => decisionRow(view, t, d);
@@ -644,7 +646,7 @@ function autonomy(view, t) {
     group(t, "Integration", [
       field(view, t, "autonomy-integration", "When work is reviewed", push ? "" : integrationHint(lead), integrationChoice(t, view, lead, save("autonomy-integration")), push && caution(t, integrationHint(lead))),
       ...BRANCH_OPTIONS.map(option => field(view, t, "autonomy-" + option.id, option.label, branchHint(lead, option), branchToggle(t, lead, option, save("autonomy-" + option.id)))),
-      openRow(view, t),
+      opensRequests(lead) && openRow(view, t, "When to open it"),
     ]),
     group(t, "The lead decides", [
       field(view, t, "autonomy-preset", "Start from", alone ? "" : hint, presetChoice(t, view, lead, save("autonomy-preset")), alone && caution(t, hint)),
@@ -663,7 +665,7 @@ function requests(view, t) {
   return { about: "The lead writes in public, from your GitHub or GitLab account. Each message says that it was automated. Each wake-up uses your plan.", parts: [
     ...trouble ? [caution(t, trouble)] : [],
     group(t, "Opened by Director", [
-      openRow(view, t, ", in Autonomy"),
+      openRow(view, t, "When to open a PR/MR"),
       box("s-pr-follow", "Answer and correct on its own PR/MR", "Until it is merged or closed, the lead follows its checks, answers comments and corrects on the same branch.", lead.pr_follow !== false, on => ({ pr_follow: on ? undefined : false })),
     ]),
     group(t, "From others", [
@@ -934,7 +936,7 @@ export function renderSettings(view, t, cx) {
     const top = v_flex().w_full().gap(12)
       .when(page.back, el => el.child(line(0).child(smallButton(t, view, "s-back", page.back[0], (_, cx) => page.back[1](cx), "ghost", uiIcon(t, "back", buttonSize.smallIcon), { tip: "Back (Esc)" }).ml(-8))))
       .child(line(12).w_full().items_start().when(page.icon, el => el.child(line(0).h(28).flex_none().child(page.icon)))
-        .child(v_flex().flex_1().min_w(0).gap(4).child(text(t, page.title || sectionName[view.section], "title", t.text).font_semibold().whitespace_normal()).child(scopeLine(view, t, page.mixed))
+        .child(v_flex().flex_1().min_w(0).gap(4).child(text(t, page.title || sectionName[view.section], "title", t.text).font_semibold().whitespace_normal()).children([scopeLine(view, t, page.mixed)].filter(Boolean))
           .when(page.about, el => el.child(typeof page.about === "string" ? div().id("s-about").when(page.tip, el => el.tooltip(page.tip)).child(text(t, page.about, "control", t.secondary).whitespace_normal()) : page.about)))
         .when(page.action, el => el.child(div().flex_none().child(page.action))));
     content.when(view.reloadError, el => el.child(line(0).id("s-reload").flex_none().px(pad).py(8).border_b_1().border_color(t.divider).role("alert")

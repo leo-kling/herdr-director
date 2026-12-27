@@ -6,7 +6,7 @@
 import { div } from "gpui-kit";
 import { v_flex, ScrollHandle } from "gpui-base";
 import { appHome, exec, writeTextFile } from "herdr";
-import { EVERY_PROJECT, ago } from "./terms.js";
+import { ago } from "./terms.js";
 import { buttonSize, radius } from "./director.js";
 import { splitCommand } from "./agents.js";
 import { button, createInput, data, emptyState, focusKey, iconButton, initControls, input, line, releaseControls, removeInput, segmented, select, settingGroup, settingRow, smallButton, syncControls, text, toggle, uiIcon, statusIcon } from "./components.js";
@@ -378,7 +378,7 @@ export class ConnectionsPart {
   }
   title(t, words, hint, action) {
     return line(12).w_full().items_start()
-      .child(v_flex().flex_1().min_w(0).gap(4).child(text(t, words, "title", t.text).font_semibold().truncate()).child(this.note(t, EVERY_PROJECT, t.muted, "control"))
+      .child(v_flex().flex_1().min_w(0).gap(4).child(text(t, words, "title", t.text).font_semibold().truncate()).child(this.note(t, "Every project", t.muted, "control"))
         .when(hint, el => el.child(this.note(t, hint, t.secondary, "control")))).when(action, el => el.child(action));
   }
   back(t, label) {
@@ -416,8 +416,7 @@ export class ConnectionsPart {
       .child(focusKey(t, this, key, open, `Edit ${entry.name}`));
     return this.row(t, last).py(4).child(about)
       .child(line(narrow ? 8 : 12).flex_none()
-        .child(smallButton(t, this, `${key}-check`, "Check", ready && !checking ? (_e, cx) => this.check(cx, id) : null, "secondary", null,
-          { tip: !entry.enabled ? "Turn it on to check it" : ready ? "Try its address and its credentials now" : "Fill in what is missing first" }))
+        .when(ready, el => el.child(smallButton(t, this, `${key}-check`, "Check", checking ? null : (_e, cx) => this.check(cx, id), "secondary", null, { tip: "Try its address and its credentials now" })))
         .child(toggle(t, `${key}-on`, `${entry.name}, on`, entry.enabled, (on, cx) => this.flip(cx, entry, on), this.switching.has(id), true)));
   }
   catalog(t, title) {

@@ -1233,12 +1233,11 @@ test("Autonomy shows both groups, strict booleans and legacy defaults", async ()
   }
 });
 
-test("the popover has When to open it under Branches and Open PR/MR, and says which one to turn on first", async () => {
+test("the popover has When to open it under Branches and Open PR/MR, once both are on", async () => {
   const saved = async lead => { const bar = await decisionsBar(lead); return { ...bar, lead: () => JSON.parse(bar.h.files[state]).projects["/project"].lead }; };
-  for (const [lead, hint] of [[{}, "Turn on Branches first."], [{ branches: true }, "Turn on Open PR/MR first."]]) {
+  for (const lead of [{}, { branches: true }, { merge_requests: true }]) {
     const { h } = await saved(lead);
-    assert.ok(h.labels.includes("When to open it") && h.tips["autonomy-pr-open-row"].includes(hint), hint);
-    assert.equal(h.controls["autonomy-pr-open-0"].on_click, undefined);
+    assert.ok(!h.labels.includes("When to open it") && !h.controls["autonomy-pr-open-0"], JSON.stringify(lead));
   }
   const { h, render, lead } = await saved({ branches: true, merge_requests: true }), labels = render();
   assert.ok(labels.indexOf("When to open it") > labels.indexOf("Open PR/MR"), "under the two switches");

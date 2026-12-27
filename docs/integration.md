@@ -53,7 +53,7 @@ Without it, the lead gives you the link to create the request, and nobody follow
 
 ### Choose when the request opens
 
-Under **Open PR/MR**, choose **When to open it**:
+Once **Branches** and **Open PR/MR** are on, **When to open it** shows under them:
 
 | Choice | What happens | Choose it when |
 | --- | --- | --- |

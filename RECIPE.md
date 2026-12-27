@@ -257,7 +257,7 @@ Both remember their settings for each project.
 **Settings** is a dialog of 960×680 (at most 90% by 86% of the window) with a 200 px list of two groups. **This project**, with its name: **General**,
 **Tech lead**, **Autonomy**, **Automation**, **Dev team**, **Agents**. **Global**, with **Every project**: **Startup**, **Appearance**, **Connections**, **Keyboard**,
 **Changelog**. Under 720 px wide the list becomes a menu in the header, with the same groups, as in the command menu. Every page is one 640 px column, so its left edge never
-moves, and starts with its title, what it applies to (this project and its name, or Director in every project) and one line at most. `view.openSettings(section, target)` opens any of them. `target` is an
+moves, and starts with its title, what it applies to (**This project** and its name, or **Every project**; nothing on **Keyboard** and **Changelog**) and one line at most. `view.openSettings(section, target)` opens any of them. `target` is an
 agent's key.
 
 - **A row** (`settingRow`) has its label and hint on the left and its control on the right. Under 560 px the control goes below.
@@ -274,7 +274,7 @@ agent's key.
   restores what it had while the dialog is open. When the running lead really differs from its settings, a strip at the bottom
   says with what it runs and offers **Restart lead**. An unknown value is never a difference.
 - **Autonomy** has the same controls as the bar's popover (`autonomyFields`): the integration level, **Branches** and
-  **Open PR/MR** (off while Branches is off), then a preset and one switch per decision, the sensitive ones apart in the
+  **Open PR/MR** (off while Branches is off), **When to open it** once both are on, then a preset and one switch per decision, the sensitive ones apart in the
   attention color. See [settings compatibility](CONTRACT.md#lead-decisions-per-project) for old values.
 - **Dev team** says that running devs keep their settings. **I have read and understood** comes before
   **Allow multiple account devs**.

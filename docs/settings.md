@@ -25,7 +25,7 @@ Each change is saved at once. There is no button to press. If a change cannot be
 | Read what changed, or report a problem | **Changelog** | [Below](#changelog) |
 | Open Director by itself when you open a project | **Startup** | [Below](#startup) |
 
-The list has two groups. The top of each page says which one it belongs to:
+The list has two groups. The top of a page with something to change says which one it belongs to:
 
 - **This project**: **General**, **Tech lead**, **Autonomy**, **Pull requests and issues**, **Automation**, **Dev team** and **Agents**. A change there applies to one project, the one whose name you see.
 - **Global**: **Startup**, **Disk**, **Appearance**, **Connections**, **Keyboard** and **Changelog**. A change there applies to Director in every project.
@@ -43,7 +43,7 @@ The lead is the agent you talk to. The devs are the agents it gives work to.
 | Permissions, for both | **Auto-approve** |
 | **Integration** | **Ask**: the lead asks before it pushes |
 | **The lead decides** | **Cautious**: it asks you |
-| **When to open it**, for a pull request | **As a draft, from the start**. It needs **Branches** and **Open PR/MR**, which are off |
+| **When to open a PR/MR** | **As a draft, from the start**. It needs **Branches** and **Open PR/MR**, which are off |
 | **Answer and correct on its own PR/MR** | On |
 | **Handle PR/MR from others**, **Handle new issues** | Off |
 | **Wake on events** | On |
@@ -52,7 +52,7 @@ The lead is the agent you talk to. The devs are the agents it gives work to.
 | **Spread load across providers** | On |
 | **Auto issue** | Off |
 | **Open Director with each project** | Off |
-| **Keep free** | 20 GB |
+| **Keep free (GB)** | 20 |
 
 ## The sections with no guide of their own
 
@@ -68,7 +68,7 @@ What the lead does on GitHub or GitLab. [Work with pull requests](integration.md
 
 | Setting | What it does |
 | --- | --- |
-| **When to open it** | **As a draft, from the start**: the request opens with the first part of the work, the rest goes there too, and the lead marks it as ready at the end. **Once finished**: it opens when the work is reviewed and the checks pass. It is in **Autonomy** too, under **Open PR/MR** |
+| **When to open a PR/MR** | **As a draft, from the start**: the request opens with the first part of the work, the rest goes there too, and the lead marks it as ready at the end. **Once finished**: it opens when the work is reviewed and the checks pass. It is in **Autonomy** too, under **Open PR/MR**. The choice shows once **Branches** and **Open PR/MR** are on |
 | **Answer and correct on its own PR/MR** | For a request that Director opened. The lead follows its checks, answers the comments and corrects on the same branch, until it is merged or closed |
 | **Handle PR/MR from others** | The lead reads each new one and answers. Then it asks you what to do with it, in [Decisions](decisions.md) |
 | **Merge or refuse PR/MR from others** | It chooses without asking you. This one is sensitive |
@@ -96,7 +96,7 @@ When it is on, the page says if it works, or that something it needs was missing
 
 Each dev works in its own copy of the project. The files that tools build there can take a lot of room: tens of GB for some projects.
 
-**Keep free** is the free space you want on your disk, in GB. It is 20 at first. Just before a dev starts, if less is free, Director deletes what the tools can build again in the copies where nobody works. It begins with the oldest work and stops when there is enough room.
+**Keep free (GB)** is the free space you want on your disk. It is 20 at first. Just before a dev starts, if less is free, Director deletes what the tools can build again in the copies where nobody works. It begins with the oldest work and stops when there is enough room.
 
 - **It never deletes code**, nor a file that Git knows or would show you. It also leaves alone your own folder of the project, a copy with a dev, a paused ticket, and what changed in the last 15 minutes.
 - **The next build in that copy takes longer**, because it starts again from the beginning. A comment on the ticket says what was emptied.
