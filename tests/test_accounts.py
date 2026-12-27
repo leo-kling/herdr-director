@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import runpy
+import shutil
 import subprocess
 import sys
 import time
@@ -234,6 +235,14 @@ def test_a_lead_that_cannot_reopen_its_conversation_is_told_to_write_the_handoff
             for term in (*engines, "t5")}
     assert "with a new conversation" in said["t1"] and "handoff" in said["t1"]
     assert all("restarts on its session" in said[term] for term in ("t2", "t3", "t4", "t5"))
+    # The install also puts a copy of the tool in a folder that has no lead/ beside it.
+    copy, lead = home / "bin/director-restart-lead", root.parents[1] / "mods/director/lead"
+    copy.parent.mkdir()
+    lead.mkdir(parents=True)
+    for file, source in ((copy, _PATH.with_name(copy.name)), (lead / "engines.json", _PATH.parents[1] / "lead/engines.json")):
+        shutil.copy(source, file)
+    for term in ("t1", "t2"):
+        assert subprocess.run([copy, term], check=True, capture_output=True, text=True).stdout == said[term]
 
 
 @pytest.mark.parametrize("term", ["../t1", "vps/t3", "t1/", "t 1", "t1\n", ".", "t" * 65, 't"1'])

@@ -549,7 +549,7 @@ def worked(ticket: dict, stamp: str, waits=(), since: str | None = None) -> int:
     for wait in waits:
         a, b = map(epoch, wait)
         if a is not None and b is not None and a < b:
-            spans = [part for x, y in spans for part in ((x, min(y, a)), (max(x, b), y))] if spans else []
+            spans = [part for x, y in spans for part in ((x, min(y, a)), (max(x, b), y)) if part[0] < part[1]]
     return sum(max(0, b - a) for a, b in spans)
 
 
@@ -728,21 +728,30 @@ class TicketIndex:
         """When it waited for the user or for another ticket, as (from, to)."""
         spans = [(d.get("created_at"), self.stamp if d["status"] in ("open", "deferred") else d.get("answered_at") or d.get("dropped_at"))
                  for d in self.asked.get(ticket["id"], [])]
-        for dep in ticket.get("depends_on") or []:
-            since = next((e.get("at") for e in reversed(ticket.get("history") or []) if isinstance(e, dict) and e.get("field") == "depends_on"
-                          and dep in (e.get("to") or []) and dep not in (e.get("from") or [])), ticket.get("created_at"))
+        for dep, since, until in self.linked(ticket):
             other = self.by_id.get(dep, {})
             changes = list(status_changes(other))
             done = next((before for before, _, _ in changes), other.get("status")) == "done"
             for _, after, at in changes:
                 if not done and after == "done":
-                    spans.append((since, at))
+                    spans.append((since, min(str(at), str(until))))
                 elif done and after != "done":
                     since = max(str(since), str(at))
                 done = after == "done"
             if not done:
-                spans.append((since, self.stamp))
+                spans.append((since, until))
         return spans
+
+    def linked(self, ticket: dict) -> list[tuple]:
+        """Each ticket it depended on, as (ID, from, to). A link that was removed counts for the time it was there."""
+        edits = [e for e in ticket.get("history") or [] if isinstance(e, dict) and e.get("field") == "depends_on"]
+        now_, start = ticket.get("depends_on") or [], ticket.get("created_at")
+        there, gone = dict.fromkeys((edits[0].get("from") or []) if edits else now_, start), []
+        for edit in edits:
+            after = edit.get("to") or []
+            gone += [(dep, there.pop(dep), edit.get("at")) for dep in list(there) if dep not in after]
+            there = {dep: there.get(dep, edit.get("at")) for dep in after}
+        return gone + [(dep, there.get(dep, start), self.stamp) for dep in now_]
 
     def spent(self, ticket: dict) -> int:
         return spent_min(ticket, self.stamp, self.wait_spans(ticket))

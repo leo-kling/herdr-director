@@ -5107,8 +5107,6 @@ def give(a: argparse.Namespace) -> int:
         if not item:
             item = json.loads(change_ticket(root, "add", known["title"], "--assignee", "dev", "--dev", name, *announced, "--json"))
         record["ticket"] = item["id"]
-        if a.step:
-            change_ticket(root, "steps", item["id"], *a.step)
         if not again:
             number = len(goals) + 1 if sent else 1
             record["file"] = f"round-{number}.md" if number > 1 else "brief.md"
@@ -5128,6 +5126,8 @@ def give(a: argparse.Namespace) -> int:
                 change_ticket(root, "comment", item["id"], "Waiting for a dev slot. I'll retry when a dev exits.")
             raise DevSlotsFull(f"{exc} {item['id']} waits in todo. When another task has landed, run the same command again.") from exc
         change_ticket(root, "set", item["id"], "--status", "doing", "--if-ready", "--if-assignee", "dev", "--if-dev", name)
+        if a.step:  # after the move, which drops the steps of the round before
+            change_ticket(root, "steps", item["id"], *a.step)
         turn = ((dev.poll() if info is None else info) or {}).get("turn") or 0
         if not again:
             drop_question(root, record)  # it was about the code before this round

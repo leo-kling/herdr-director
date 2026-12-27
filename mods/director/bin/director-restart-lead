@@ -33,7 +33,10 @@ def keeps_session(data, terminal):
             return {}
         return found if isinstance(found, dict) else {}
     lead = read(data / "leads.json").get(terminal)
-    row = read(Path(__file__).resolve().parents[1] / "lead/engines.json").get(lead.get("engine") if isinstance(lead, dict) else None)
+    # A copy of this tool in another folder has no lead/ beside it.
+    folders = (Path(__file__).resolve().parents[1], data.parents[1] / "mods/director")
+    rows = next(filter(None, (read(folder / "lead/engines.json") for folder in folders)), {})
+    row = rows.get(lead.get("engine") if isinstance(lead, dict) else None)
     return not isinstance(row, dict) or row.get("resume") is not False
 
 

@@ -252,12 +252,23 @@ def test_a_damaged_source_stops_only_itself(project, damaged):
     assert result.returncode == 1 and "cannot read" in result.stderr and "Traceback" not in result.stderr
 
 
-def test_a_damaged_event_file_starts_again(project):
-    """A power cut can leave it empty. The project must not stay silent for good."""
+def test_the_next_question_of_a_dev_wakes_the_lead_too(project):
+    _, _, save, run, _, _ = project
+    save(item())
+    batch = run(dev(state="blocked"), claim=True)
+    assert [e["kind"] for e in batch["events"]] == ["dev-asking"]
+    run(cmd="ack", token=batch["token"])
+    assert run(dev(state="blocked"))["pending"] == 0  # the same one
+    assert run(dev(state="blocked", turn=2))["pending"] == 1  # answered and asked again, all between two scans
+
+
+@pytest.mark.parametrize("damage", [b"", b'{"version": 1, "ev', '{"version": 1, "root": "é'.encode()[:-1]])
+def test_a_damaged_event_file_starts_again(project, damage):
+    """A power cut can leave it empty or cut anywhere. The project must not stay silent for good."""
     _, data, save, run, _, path = project
     save(item(status="review"))
     run(dev())
-    path().write_text("")
+    path().write_bytes(damage)
     assert run(dev(state="done", turn=2))["pending"] == 1
     assert path().with_suffix(".bad").exists() and run(dev(state="done", turn=2))["pending"] == 1
     (data / "state.json").write_text("{")

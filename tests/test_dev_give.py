@@ -465,3 +465,15 @@ def test_a_next_round_that_waited_for_a_slot_is_sent(w):
     sent = len(w.sent)
     code, said = w.give(goal="More", first=False)
     assert code == 0 and "T-1 is with" in said and len(w.sent) == sent + 1, said
+
+
+def test_the_steps_of_the_next_round_are_its_own(w):
+    def first(slug):
+        w.ticket("step", "done", "--ticket", "T-1")
+        return w.work()(slug)
+    w.turns["cart"] = [first, w.work(code=GOOD + "\n")]
+    w.give("cart", "--step", "Build", "--step", "Tests", "--step", "Commit")
+    assert w.land()[0] == 0
+    steps = ("Build", "More tests", "Commit")
+    assert w.give("cart", *(arg for step in steps for arg in ("--step", step)), goal="More", first=False)[0] == 0
+    assert [(step["text"], step["done_at"]) for step in w.tickets()["T-1"]["steps"]] == [(step, None) for step in steps]

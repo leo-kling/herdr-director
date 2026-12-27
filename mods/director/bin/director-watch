@@ -137,7 +137,7 @@ def observe_devs(data, now, meta, tickets, devs, full, directory):
             opened = turn or 0
         waits = still and not written and opened == (turn or 0) and dev.get("started") and not briefed(directory, data["root"], dev)
         kind = None
-        if state == "blocked" and old.get("state") != state:
+        if state == "blocked" and (old.get("state") != state or changed):
             kind = "dev-asking"
         elif not waits and not ended and (written or state in ("done", "error") or
                                             (state == "idle" and (old.get("state") in ("working", "blocked") or
@@ -210,7 +210,7 @@ def observe_tickets(data, now, meta, tickets, awaited=()):
 
     def useful(event):
         id_, kind, instance = event["id"], event["kind"], event["instance"]
-        if kind not in KINDS or kind == "chat":  # observe_chat keeps those up to date
+        if kind not in KINDS or kind in ("chat", "late"):  # observe_chat and observe_late keep those up to date
             return True
         if kind == "run-ended":
             event["tickets"] = in_review(index.by_id, event["tickets"])
@@ -435,10 +435,10 @@ def project_events(args, root):
     if path.parent.is_symlink():
         raise ValueError("invalid events directory")
     with ticket.Queue(path) as queue:
-        text = queue.dir.read(path.name)
         try:
+            text = queue.dir.read(path.name)
             data = json.loads(text) if text is not None else None
-        except ValueError:  # after a power cut: all of it can be observed again, and silence would last for good
+        except (json.JSONDecodeError, UnicodeDecodeError):  # after a power cut: all of it can be observed again, and silence would last for good
             os.replace(path, path.with_suffix(".bad"))
             data = text = None
         if data is None:

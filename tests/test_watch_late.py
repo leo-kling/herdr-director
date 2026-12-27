@@ -76,6 +76,19 @@ def test_a_hint_that_was_not_delivered_is_withdrawn_and_said_later(lead):
     assert lead(job(33, paused_at=stamp(0))) == [] and lead(job(34)) == []  # once said, a pause does not repeat it
 
 
+def test_a_scan_during_a_pause_leaves_the_hint_for_later(tmp_path):
+    import subprocess
+    root, data = tmp_path / "shop", tmp_path / "data"
+    (root / ".director").mkdir(parents=True)
+    data.mkdir()
+    dev = {"slug": "cart", "instance": "i", "state": "working", "turn": 1}
+
+    def pending(**fields):
+        (root / ".director/tickets.json").write_text(json.dumps({"version": 1, "next": 2, "tickets": [job(32, **fields)]}))
+        return json.loads(subprocess.check_output([BIN / "director-watch", "scan", "--root", root, "--data", data, "--devs", json.dumps([dev])]))["pending"]
+    assert [pending(), pending(paused_at=stamp(0)), pending()] == [1, 0, 1]
+
+
 def test_the_scan_obeys_wake_on_events(tmp_path):
     import subprocess
     root, data = tmp_path / "shop", tmp_path / "data"

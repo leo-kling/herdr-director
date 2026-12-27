@@ -103,6 +103,33 @@ def test_pace_counts_only_the_time_of_the_dev():
     assert pace(item("T-1", (0, "doing"), (9, "blocked"), **plain, steps=steps(4, 8)), 500) == seen
 
 
+def link(minute, *now, before=()):
+    return {"at": at(minute), "by": "lead", "field": "depends_on", "from": list(before), "to": list(now)}
+
+
+def test_a_wait_still_counts_as_one_after_its_link_is_gone():
+    def spent(minute, *history, now=(), others=()):
+        ticket = item("T-1", (0, "doing"), depends_on=list(now))
+        ticket["history"] += history
+        return API["TicketIndex"]([ticket, *others], at(minute)).spent(ticket)
+    waits, free = link(2, "T-2"), link(20, before=["T-2"])
+    canceled = item("T-2", (10, "canceled"))
+    assert spent(20, waits, now=["T-2"], others=[canceled]) == spent(20, waits, free, others=[canceled]) == 2
+    assert spent(30, waits, free, others=[canceled]) == spent(30, waits, free) == 12
+    # T-2 was done at 10, then the link was removed: only 2 to 10 was a wait.
+    assert spent(30, waits, free, others=[item("T-2", (10, "done"))]) == 22
+    # Two links over the same time are one wait, and a link that comes back is another.
+    both = [link(2, "T-2", "T-3"), link(20, "T-3", before=["T-2", "T-3"]), link(25, before=["T-3"])]
+    assert spent(30, *both, others=[item("T-2"), item("T-3")]) == 7
+    assert spent(30, waits, free, link(25, "T-2"), now=["T-2"], others=[item("T-2")]) == 7
+
+
+def test_many_waits_are_counted_at_once():
+    others = [item(f"T-{n}", (n, "done")) for n in range(2, 62)]
+    ticket = item("T-1", (0, "doing"), depends_on=[other["id"] for other in others])
+    assert API["TicketIndex"]([ticket, *others], at(70)).spent(ticket) == 9  # after the last one was done, at 61
+
+
 def test_a_later_round_is_planned_as_a_small_ticket():
     first = {"min": 40, "low": 20, "high": 80}
     again = item("T-1", (0, "doing"), (60, "review"), (90, "doing"), estimate_min=40, first_estimate=first)

@@ -2726,7 +2726,8 @@ fields are optional: a ticket without them stays valid and is not rewritten for 
   its activity is `integrating`. Only `done` is 100. `progress PCT` is refused (exit 4) for a ticket with steps.
 - **Rounds.** A ticket that leaves `review`, `done` or `canceled` for `todo` or `doing` starts another round: a list with an ended step is removed, and the time of the round starts at zero.
   Another dev, owner or kind opens every step again. Later rounds are planned as a small ticket, unless an estimate is given during the round.
-- **Time that counts.** `spent_min` leaves out pauses and the time while the ticket waits: for a decision with `wait` (`dropped_at` says when one was dropped), or for a dependency that is not done.
+- **Time that counts.** `spent_min` leaves out pauses and the time while the ticket waits: for a decision with `wait` (`dropped_at` says when one was dropped), or for a dependency that is not done. A dependency
+  that was removed since counts until then.
 
 `list`, `show` and `board` add a computed `pace` to a ticket in `doing` or `blocked` with steps or an estimate. The others have none. It is never stored:
 
@@ -3083,7 +3084,7 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
   The scan prints its answer and exits 1 naming the file, so Director warns. With a `token`, `ci_due` or `forge_due` it exits 0 first, and the next scan warns.
 - A dev that is open and has had no brief yet does not wake the lead by becoming idle. Its first send, a report, an error or a later turn does.
 - `dev-ended` covers a completed turn or fresh standard run report (file identity and time only),
-  `dev-asking` a blocked dev, `dev-gone` a lost instance or a doing ticket without its dev for
+  `dev-asking` a blocked dev, once for each turn, `dev-gone` a lost instance or a doing ticket without its dev for
   two minutes. `unblocked` means a nonempty computed `waiting_on` became empty, including when
   a decision was the last wait. The answer stays in the user's queue. `ready` fires once after
   two minutes without an edit on an unpaused, dependency-free `todo`, or at the next scan when a workflow run waits
