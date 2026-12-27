@@ -26,9 +26,9 @@ On the left, above the tickets, choose **Open**, **Active**, **Backlog** or **Al
 
 Finished tickets leave this list. To find them, choose **All** and look under **Done**.
 
-With **Owner** shown, a card without a picture leaves the choice of dev to the lead. Open the ticket to see its owner. If a column is too narrow for the step name, the card keeps the step number. Open the ticket for the name.
+With **Owner** shown, a card without a picture leaves the choice of dev to the lead. Open the ticket to see its owner.
 
-A card tells you when something is wrong or waiting. **Needs your answer** and **CI failed** are the two to look at first. **Waiting for a dev slot** means that as many devs run as you allow. The lead starts it when another dev finishes. When nothing is wrong, the card of a ticket at work shows its step and the time left.
+A card tells you when something is wrong or waiting. **Needs your answer** and **CI failed** are the two to look at first. **Waiting for a dev slot** means that as many devs run as you allow. The lead starts it when another dev finishes. When nothing is wrong, the card of a ticket at work shows its step and the time left. If only the step number fits, point at it or open the ticket for the step name and time left.
 
 ## Know how long it takes
 

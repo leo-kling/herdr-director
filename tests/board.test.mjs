@@ -389,6 +389,16 @@ test("a narrow card drops the step name as a whole and keeps the remaining time"
   assert.ok(descendants(h.elements.get("ticket-properties")).some(node => node.text === "4 of 5 · Audit log" && node.wrap));
 });
 
+test("a long range cannot push the step number off a slim card", async () => {
+  const pace = { step: 4, steps: 5, text: "Audit log", left_min: [75, 165] };
+  const h = await board([ticket(1, "doing", { pace })], null, { width: 1055 });
+  const range = "1 h 15 min to 2 h 45 min left";
+  assert.ok(h.has("Step 4 of 5") && !h.has(range));
+  assert.ok(h.tips.some(words => words.includes(range)));
+  await h.show("T-1");
+  assert.ok(h.has("1 h 15 min to 2 h 45 min"));
+});
+
 test("a ticket at work says its step, and its new estimate beside the first one", async () => {
   const pace = { round: 1, step: 3, steps: 5, text: "Tests", left_min: [5, 15], total_min: 25, first_min: 15, late: 0 };
   for (const layout of ["board", "list"]) {

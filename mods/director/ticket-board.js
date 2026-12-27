@@ -160,9 +160,11 @@ function cardFace(t, view, face, live, state = {}) {
   if (!state.lifted) el.tooltip([ticket.title, view.view.shown.includes("owner") && plainDev(ticket) && "Owner: Dev", ticket.detail?.slice(0, 400)].filter(Boolean).join("\n\n")).role("list_box_option").aria_selected(Boolean(state.checked));
   if (state.active) el.aria_active_descendant();
   if (note) {
-    const short = note.key === "step" && titleWidth(note.text) * 12 + (note.end ? 8 + titleWidth(note.end) * 12 : 0) > factsRoom(width);
-    el.child(line(8).h(NOTE).flex_none().tooltip(note.tip).child(text(t, short ? note.text.split(" · ", 1)[0] : note.text, "small", t[note.color]).flex_1().min_w(0).truncate())
-      .when(note.end, el => el.child(text(t, note.end, "small", t.muted).flex_none())));
+    const room = factsRoom(width) - (note.end ? 8 + titleWidth(note.end) * 12 : 0);
+    const short = note.key === "step" && titleWidth(note.text) * 12 > room;
+    const words = short ? note.text.split(" · ", 1)[0] : note.text;
+    el.child(line(8).h(NOTE).flex_none().tooltip(note.tip).child(text(t, words, "small", t[note.color]).flex_1().min_w(0).truncate())
+      .when(note.end && (!short || titleWidth(words) * 12 <= room), el => el.child(text(t, note.end, "small", t.muted).flex_none())));
   }
   if (facts.length || more) el.child(line(10).h(META).flex_none().children(facts.map(fact => dim(line(0).flex_none().child(fact.draw()), saving, fact.key)))
     .when(more > 0, el => el.child(text(t, "+" + more, "small", t.muted).flex_none())));
