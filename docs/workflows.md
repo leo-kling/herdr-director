@@ -4,7 +4,7 @@ The tests failed at 02:00. When you sit down, a dev has found the cause, and the
 
 Workflows run in [n8n](https://n8n.io), a separate tool for automation. You need one of these:
 
-- **Docker, on this computer.** Director installs its own n8n for you. It downloads about 310 MB. When an update needs a new image, the old container stays until the download succeeds.
+- **Docker, on this computer.** Director installs its own n8n for you. It downloads about 310 MB.
 - **An n8n you already have.** Give its address and an API key in **Settings → Connections**. To start runs from Director, also create an MCP access token in n8n. On another machine, it cannot ask your team or run commands.
 
 Before you switch to another n8n, let any runs waiting for an answer finish. Director skips the reply if you switch first.

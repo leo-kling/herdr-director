@@ -114,8 +114,6 @@ A private agent works too: **Use a custom command**. The command is shown on its
 
 The agents that Director installs update by themselves, a day after Director first sees a new version: many bad releases are withdrawn on their first day. **Update now**, on the agent's page, ends the wait. Turn off **Update automatically** to stay on a version. If the publisher or the download changes, the update waits for your review.
 
-If an update replaces an npm package with a standalone program, Director keeps Node.js for the old version until the new one starts successfully.
-
 We tested this mostly with stand-in agents. Many agents of the registry have never been tried with Director. Give a new one a small ticket first.
 
 To run a model on your own computer instead, without a plan or a key, read [Local model](local-models.md).

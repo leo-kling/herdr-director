@@ -10,7 +10,7 @@ How to get a new version, go back to the one before, or remove Director.
 Director looks for a new version when it starts, then about once an hour.
 
 1. When **Update to v…** appears in the bar, click it. You see what changed.
-2. Click **Update**. On a slow connection, Director waits up to two minutes for Git to download the changes.
+2. Click **Update**.
 3. When the bar says **Updated to v…**, click it, then **Restart lead**. The lead restarts once it is idle, and keeps its conversation when it can.
 
 Your agents keep running during the update. If you typed a text and did not save it, Director lists it and asks before it is lost.
