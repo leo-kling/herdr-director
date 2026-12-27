@@ -2,6 +2,33 @@
 
 Every push to main bumps the patch version; entries come from commit subjects.
 
+## [0.1.86] - 2026-12-27
+
+The lead can follow your pull requests and issues on GitHub and GitLab. Copy a message, and Director pins its exchange.
+
+### Pull requests and issues
+
+- With **Open PR/MR**, choose when a request opens: as a draft from the start, or once the work is finished (cabdef3, 5e569df)
+- The lead follows the requests it opened: it answers the comments, corrects on the same branch and says when the checks fail. It never merges one without your yes (5e569df, cc40f43)
+- Two switches, off at first, let it handle the pull requests of other people and new issues. It then writes in public from your account. It asks you what to do with each request, in **Decisions** (cabdef3, 5e569df)
+- A ticket shows its pull request or its issue, with its state. A click opens it (078c13b)
+- In a project without any checks, only your answer accepts somebody else's request, and the question says so (21db993)
+- If `gh` or `glab` is missing or signed out, **Settings** and the bar say so, with the command to run (02eb5c0)
+- We have not tried this from start to end on a real project yet. Read the first answers yourself (cc40f43)
+
+### Pins
+
+- Copy a message of the lead's terminal, or a part of it, then choose **⋯ → Pin copied message**. If several exchanges have this text, you choose one (656874c)
+- Director reads your clipboard only at that click, and never saves its text (656874c)
+
+### Corrected
+
+- `git`, `gh` or `glab` started through a link, in a terminal of Director, could run without end since 0.1.85 (b2e98c6)
+
+### Herdr's gallery
+
+- Director's card has a picture that says what it does, in place of a screenshot too small to read (bef63db)
+
 ## [0.1.85] - 2026-12-27
 
 What your team writes on GitHub and GitLab says that it was automated. A click on a dev in Herdr's sidebar shows its live screen.
