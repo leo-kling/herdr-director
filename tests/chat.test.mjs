@@ -652,17 +652,22 @@ test("the band says who waits for whom, on what they work, and how it ended", as
 const rowOf = (root, id) => { const [mark, lines] = byId(root, "chat-rows-r-" + id).kids.slice(-2); return { mark, lines: lines.kids.filter(Boolean).map(texts) }; };
 
 test("a row has its icon in a column, and one line when nobody waits and there is nothing else to say", async () => {
-  const logs = Object.fromEntries(["C-1", "C-2", "C-3", "C-4"].map(id => [id, talk()["C-1"]])), long = "Which format do we give to the dates of the export for the accountants?";
-  const h = host(logs, { "C-1": { updated_at: T0 + 3 }, "C-2": { ticket: "T-4", updated_at: T0 + 2 }, "C-3": { status: waiting([two]) }, "C-4": { title: long, status: waiting([two]) } });
+  const logs = Object.fromEntries(["C-1", "C-2", "C-3", "C-4", "C-5", "C-6"].map(id => [id, talk()["C-1"]])), long = "Which format do we give to the dates of the export for the accountants?";
+  const h = host(logs, { "C-1": { updated_at: T0 + 3 }, "C-2": { ticket: "T-4", updated_at: T0 + 2 }, "C-3": { status: waiting([two]) }, "C-4": { title: long, ticket: "T-5" },
+    "C-5": { unread: 2, held: { reason: "agents", limit: 20, ids: ["dev:auth"] } }, "C-6": { unread: 1, ticket: "T-6" } });
+  h.part.selected = "C-1";
+  h.part.mode = "new"; // nothing is read
   h.part.width = 1200;
   await h.tick();
   const root = await h.tick(), row = id => rowOf(root, id), time = row("C-1").lines[0][1];
+  assert.equal(time, "Dec 8");
   for (const id of Object.keys(logs)) assert.deepEqual([row(id).mark.calls.size, texts(row(id).mark).length], [[16], 0], id);
   assert.deepEqual(row("C-1").lines, [["About C-1", time]], "the group already says that it moves");
-  assert.deepEqual(row("C-2").lines, [["About C-2", time], ["", "T-4"]], "its ticket stays");
-  assert.deepEqual(row("C-3").lines[0], ["About C-3", time]);
-  assert.match(row("C-3").lines[1].join(), /^Waiting for Dev #2/);
-  assert.deepEqual([row("C-4").lines[0], row("C-4").lines[1].at(-1)], [[long], time], "a long title keeps the room of the time");
+  assert.deepEqual(row("C-2").lines, [["About C-2", `T-4 · ${time}`]], "its ticket stays, on the same line");
+  assert.deepEqual(row("C-3").lines, [["About C-3"], ["Waiting for Dev #2 · since Dec 8"]], "how long it waits is its time, said once");
+  assert.deepEqual(row("C-4").lines, [[long], [`T-5 · ${time}`]], "a long title keeps the room");
+  assert.deepEqual(row("C-5").lines, [["About C-5", time], ["Paused: they wrote a lot without you", "2 new"]]);
+  assert.deepEqual(row("C-6").lines, [["About C-6"], [`T-6 · ${time}`, "1 new"]]);
 });
 
 test("a conversation kept under Needs you once it is read still says where it stands", async () => {

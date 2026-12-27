@@ -642,16 +642,17 @@ export class ChatPart {
       onToggle: (key, cx) => { this.folds.set(key, !this.unfolded(key)); cx.notify(); } }));
   }
   // What it is about, then where it stands in words. An icon and a word always come with the color.
-  // Under Talking, the group says enough of a conversation where nobody waits: a second line only comes with something else to say.
+  // Under Talking, the group says enough of a conversation where nobody waits: its ticket and its time stand beside a title that leaves them room.
   listRow(t, chat) {
     const on = this.selected === chat.id && this.mode !== "new", closed = chat.state !== "open", fresh = on ? 0 : chat.unread;
-    const { icon, ink, words, quiet } = standing(chat, ids => this.few(chat, ids)), title = oneLine(chat.title), time = rowText(t, ago(chat.updated_at) || "").flex_none();
-    const said = quiet && !(this.kept?.id === chat.id && this.kept.place === "you") ? "" : words, below = title.length * 7 > (this.wide ? LIST : this.width || LIST) - 120; // a long title takes the room of the time
+    const { icon, ink, words, dated, quiet } = standing(chat, ids => this.few(chat, ids)), title = oneLine(chat.title), ticket = chat.ticket && oneLine(chat.ticket);
+    const said = quiet && !(this.kept?.id === chat.id && this.kept.place === "you") ? "" : words, time = dated ? "" : ago(chat.updated_at) || "", end = said ? time : [ticket, time].filter(Boolean).join(" · ");
+    const beside = (said || !fresh) && title.length * 6 + end.length * 5.5 < (this.wide ? LIST : this.width || LIST) - 72, below = said || (beside ? "" : end), last = words => rowText(t, words).flex_none();
     return [line(0).flex_none().size(16).justify_center().child(uiIcon(t, icon, 14, t[ink])), v_flex().flex_1().min_w(0).gap(4)
-      .child(line().child(rowTitle(t, title, closed && !on ? t.secondary : t.text).when(fresh > 0, el => el.font_semibold())).when(!below, el => el.child(time)))
-      .when(said || fresh || chat.ticket || below, el => el.child(line(6).child(rowText(t, said, ink === "action" || ink === "attention" ? t[ink] : t.secondary).flex_1().min_w(0))
-        .when(fresh > 0, el => el.child(rowText(t, fresh + " new", t.doing).flex_none().font_medium())).when(below, el => el.child(time))
-        .when(chat.ticket, el => el.child(rowText(t, oneLine(chat.ticket)).flex_none()))))];
+      .child(line().child(rowTitle(t, title, closed && !on ? t.secondary : t.text).when(fresh > 0, el => el.font_semibold())).when(beside && end, el => el.child(last(end))))
+      .when(below || fresh, el => el.child(line(6).child(rowText(t, below, ink === "action" || ink === "attention" ? t[ink] : t.secondary).flex_1().min_w(0))
+        .when(fresh > 0, el => el.child(rowText(t, fresh + " new", t.doing).flex_none().font_medium()))
+        .children(said ? [!beside && time, ticket].filter(Boolean).map(last) : [])))];
   }
 
   // The bar of the right part. On a narrow page an arrow goes back to the list.

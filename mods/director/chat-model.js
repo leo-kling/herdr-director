@@ -202,19 +202,19 @@ export function sections(chats, kept = null) {
     .map(([key, title]) => ({ key, title, items: chats.filter(c => place(c) === key).sort((a, b) => b.updated_at - a.updated_at) }))
     .filter(section => section.items.length);
 }
-/* Where a conversation stands, in words, for its row. names(ids) writes who. ink: a role of the palette. quiet: nothing is going on. */
+/* Where a conversation stands, in words, for its row. names(ids) writes who. ink: a role of the palette. dated: the words have the time. quiet: nothing is going on. */
 export function standing(chat, names, now = Date.now()) {
   const status = statusOf(chat), { on, since, outcome } = status, time = since ? " · " + waited(since, now) : "";
   if (status.state === "settled") return { icon: "check", ink: "muted", words: outcome ? `Settled: ${outcome}` : `Closed by ${names([chat.closed_by || "lead"])}` };
   if (status.state === "held") return { icon: "pause", ink: "attention", words: "Paused: they wrote a lot without you" };
   if (waitsForUser(status)) {
     const others = on.filter(p => p.id !== "user").map(p => p.id);
-    return { icon: "ask", ink: "action", words: `Asks you${others.length ? " and " + names(others) : ""}${time}` };
+    return { icon: "ask", ink: "action", words: `Asks you${others.length ? " and " + names(others) : ""}${time}`, dated: Boolean(time) };
   }
-  if (on === "anyone") return { icon: "clock", ink: "attention", words: `Waiting for anyone who knows${time}` };
+  if (on === "anyone") return { icon: "clock", ink: "attention", words: `Waiting for anyone who knows${time}`, dated: Boolean(time) };
   if (on.length) {
     const gone = on.every(p => p.doing === "stopped");
-    return { icon: "clock", ink: "attention", words: gone ? `No answer: ${names(on.map(p => p.id))} stopped` : `Waiting for ${names(on.map(p => p.id))}${time}` };
+    return { icon: "clock", ink: "attention", words: gone ? `No answer: ${names(on.map(p => p.id))} stopped` : `Waiting for ${names(on.map(p => p.id))}${time}`, dated: !gone && Boolean(time) };
   }
   const here = chat.people.filter(p => !p.left).map(p => p.id);
   if (now - chat.updated_at < QUIET_MS && here.length > 1) return { icon: "chat", ink: "secondary", words: `${names(here)} are talking` };
