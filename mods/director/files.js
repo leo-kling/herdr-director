@@ -923,7 +923,7 @@ export class FilesPart {
       return this.renderTree(body, list, note, t);
     }
     const byWt = this.worktreeTags(), tags = byWt.get(w.path) || [], agent = this.inspectorAgent(w, tags);
-    const warnings = tags.map(tag => `${tag.name} is working in this worktree`);
+    const warnings = tags.map(tag => `${tag.name} uses this worktree`);
     body.child(this.worktreeLine(t, w, byWt,
       segmented(t, this, "director-files-filter", { label: "Show", value: this.filter, onChange: (filter, cx) => this.setFilter(filter, cx),
         options: [{ value: "changed", label: "Changed", tip: "Changed files only" }, { value: "all", label: "All", tip: "Every file, with the counts of the changed ones" }] }),

@@ -862,9 +862,9 @@ test("Files + creates in the selected checkout, reveals the file in All and open
 test("Files + warns only for devs on this worktree and cancels on Escape, blur or checkout switch", async t => {
   const { part, root, main, begin, keys, cx, labels, tooltips, opened, flush } = newFileFixture(t);
   part.devs = () => [root + "/src", main].map((cwd, i) => ({
-    state: "live", cwd, address: "t" + i, labels: { "director.number": String(i + 1) },
+    state: "live", status: "done", cwd, address: "t" + i, labels: { "director.number": String(i + 1) },
   }));
-  const input = begin(), warning = "Dev #1 is working in this worktree";
+  const input = begin(), warning = "Dev #1 uses this worktree"; // true for a dev at rest too
   assert.ok(tooltips.includes("New file in topic\n" + warning));
   assert.ok(labels.includes(warning));
   input.type("cancel.txt");
