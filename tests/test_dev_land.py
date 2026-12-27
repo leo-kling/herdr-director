@@ -360,6 +360,62 @@ def test_a_file_that_git_ignores_in_the_main_folder_is_never_replaced(w, main_mo
     assert w.reviewed()[0] == 0 and (w.root / theirs).read_text() == "sample"
 
 
+@pytest.mark.parametrize("main_moved", [False, True])
+@pytest.mark.parametrize("mine, theirs", [("Case.local", "case.local"), ("Conf/a.local", "conf/A.local")])
+def test_a_file_that_the_disk_finds_under_another_spelling_is_never_replaced(w, main_moved, mine, theirs):
+    if not (w.root / "readme.MD").exists():
+        pytest.skip("this disk tells capitals apart")
+    w.write(".gitignore", "*.local\n")
+    w.git("commit", "-qam", "Ignore")
+
+    def turn(slug):
+        (w.copy() / theirs).parent.mkdir(exist_ok=True)
+        w.write(theirs, "sample", w.copy())
+        w.git("add", "-f", theirs, cwd=w.copy())
+        return w.work()(slug)
+    w.turns["cart"] = [turn]
+    w.give()
+    (w.root / mine).parent.mkdir(exist_ok=True)
+    w.write(mine, "only here")
+    if main_moved:
+        w.write("other", "x")
+        w.git("add", "other")
+        w.git("commit", "-qm", "Other")
+    assert f"The main folder has {mine}, which is not in Git there" in refused(w, "the merge would replace it")
+    assert (w.root / mine).read_text() == "only here"
+
+
+@pytest.mark.parametrize("main_moved", [False, True])
+def test_undoing_a_merge_never_replaces_a_file_made_since(w, monkeypatch, main_moved):
+    """The branch removes a file that Git ignores from now on. The tests in main make a new one."""
+    w.write("app.local", "original")
+    w.git("add", "-A")
+    w.git("commit", "-qm", "Settings")
+
+    def turn(slug):
+        w.git("rm", "-q", "app.local", cwd=w.copy())
+        w.write(".gitignore", "*.local\n", w.copy())
+        return w.work()(slug)
+    w.turns["cart"] = [turn]
+    w.give()
+    if main_moved:
+        w.write("other", "x")
+        w.git("add", "other")
+        w.git("commit", "-qm", "Other")
+    _, said = w.land()
+
+    def tests(folder, checks):  # pylint: disable=unused-argument
+        w.write("app.local", "only here")
+        return "`tests` failed"
+    monkeypatch.setattr(dd, "failed_check", tests)
+    code, text = w.land("cart", "--reviewed", re.search(r"--reviewed (\w+)", said)[1])
+    assert code == 2 and "The merge stays" in text and "app.local" in text and "tell the user" in text, text
+    assert (w.root / "app.local").read_text() == "only here"
+    (w.root / "app.local").rename(w.data / "mine")
+    monkeypatch.setattr(dd, "failed_check", lambda *args: "`tests` failed")
+    assert "The merge was undone" in w.land()[1] and (w.root / "app.local").read_text() == "original"
+
+
 def test_a_file_that_main_stopped_following_does_not_stop_a_merge(w):
     """The branch still has it from before, and changes nothing in it: Git leaves the one of the main folder alone."""
     w.write("config.local", "sample")

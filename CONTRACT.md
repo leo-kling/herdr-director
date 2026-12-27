@@ -1841,13 +1841,15 @@ engine options of `start`. Repeat `--check` for each command.
 
 1. It refuses when a ticket of the slug is not a dev's, is paused, waits or is closed, when the dev works, asks or has an open note, when the copy
    has changes that are not committed, or commits or a stash in a submodule that no remote has, when a commit is not the dev's, and when the main
-   folder has changes, is not on the branch that the copy started from, or has a file outside Git, ignored or not, where the work adds one. When all
+   folder has changes, is not on the branch that the copy started from, or has a file outside Git, ignored or not, where the work adds one, also in other
+   capitals on a disk that does not tell them apart. When all
    that changed there is the commit of a submodule, as after a merge that moved it, it names the `git submodule update` for the user to run.
 2. It runs the checks given to `give`, and those of `--check`, in the copy (30 minutes at most each). A failure is a refusal, whatever the report says.
 3. Without the right `--reviewed`, it prints the task, what the dev says, the files outside the scope, the diff (250 lines, then the command that
    shows the rest) and a hash of what would be merged. Nothing is merged. Exit 0, or 2 when a wrong hash was given. The hash changes with the code.
 4. With it, it merges the commit that was shown into the current branch, without a merge commit when it can, and runs the checks there. If they fail, the merge is undone
-   (`git reset --keep`), but only when it is still the last thing on the branch. Otherwise it stays, and the lead is told to tell the user. A conflict
+   (`git reset --keep`), but only when it is still the last thing on the branch and brings back no file where one outside Git is now. Otherwise it stays, and the lead is told
+   why and to tell the user. A conflict
    undoes the merge and follows **Merge conflicts** in Decisions.
 5. It closes the dev, the copy and the ticket. Called again after an interruption, it goes on from the last step done. A ticket that the user opened
    again after that is refused, and stays open: `give` with the same slug makes a new copy for it. A copy that changed after the merge stays, as with a new stash in a

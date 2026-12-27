@@ -4948,18 +4948,20 @@ def moved_submodules(root: Path) -> list[str]:
     return [path for change, path in zip(raw[::2], raw[1::2]) if change.startswith(":160000 160000 ")]
 
 
-def in_the_way(root: Path, tip: str) -> list[str]:
-    """What the main folder has outside Git where this work adds a file. Git does not ask before it replaces a file that it ignores."""
+def in_the_way(root: Path, tip: str, undo: bool = False) -> list[str]:
+    """What the main folder has outside Git where this work, or going back to tip, adds a file. Git replaces a file that it ignores without asking."""
     def names(*args):
         return git_out(root, "diff", "--name-only", "--no-renames", "-z", *args, "--").split("\0")[:-1]
-    changed = set(names("HEAD..." + tip))
-    added = [path for path in names("--diff-filter=A", "HEAD", tip) if path in changed]
+    added = names("--diff-filter=A", "HEAD", tip)
+    if not undo:  # a file that only main stopped following stays as it is
+        changed = set(names("HEAD..." + tip))
+        added = [path for path in added if path in changed]
     # A file or a link can also stand where the work needs a folder.
     folders = {str(up) for path in added for up in Path(path).parents if (root / up).is_symlink() or (root / up).is_file()}
     there = [path for path in (*folders, *added) if os.path.lexists(root / path)]
     found = []
-    for at in range(0, len(there), 500):  # a command line has a limit
-        found += git_out(root, "ls-files", "--others", "-z", "--", *(f":(literal){path}" for path in there[at:at + 500])).split("\0")[:-1]
+    for at in range(0, len(there), 500):  # a command line has a limit. icase: the disk can find the file under another spelling
+        found += git_out(root, "ls-files", "--others", "-z", "--", *(f":(icase,literal){path}" for path in there[at:at + 500])).split("\0")[:-1]
     return found
 
 
@@ -5596,18 +5598,18 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
             save()
             merge_task(root, name, record, save, found.ref)
         if failure := failed_check(root, checks):
-            undone = undo_merge(root, merge)
-            if undone:
+            stays = undo_merge(root, merge)
+            if not stays:
                 for old in ("merge", "tested"):
                     record.pop(old, None)
                 save()
             into = short_ref(merge["into"])
-            if undone:
+            if not stays:
                 raise TestsFail(failure, f"This fails once {name} is merged. The merge was undone. The dev must first bring {into} into its branch, then correct it. "
                                          f"{correct_it(name)}",
                                 f"Your work passes its tests alone, and fails once it is merged into {into}. First bring {into} into your branch: "
                                 f"git merge {into}. Then correct the code, run the checks and commit.")
-            raise NotReady(f"{failure}\nThis fails once {name} is merged. The merge stays, because something came after it or is in its way. Merge nothing else, "
+            raise NotReady(f"{failure}\nThis fails once {name} is merged. The merge stays, because {stays}. Merge nothing else, "
                            f"and tell the user. Once it is corrected, run director-dev land {name} again.")
         record["landed"] = True
         save()
@@ -5634,13 +5636,15 @@ def merge_task(root: Path, name: str, record: dict, save: Callable[[], None], re
         "Ask the user what to do: they did not let you decide on conflicts."))
 
 
-def undo_merge(root: Path, merge: dict) -> bool:
-    """Only the merge of land, and only while it is the last thing on the branch. Changes of the user are never lost."""
+def undo_merge(root: Path, merge: dict) -> str:
+    """Only the merge of land, and only while it is the last thing on the branch. Changes of the user are never lost. Returns why it stays."""
     head = commit_of(root, "HEAD")
     parents = git_out(root, "rev-list", "--parents", "-n1", head).split()[1:]
     if full_ref(root, "HEAD") != merge["into"] or head != merge["tip"] and parents != [merge["before"], merge["tip"]]:
-        return False
-    return not git_run(root, "reset", "--keep", merge["before"])[0]
+        return "something came after it"
+    if there := in_the_way(root, merge["before"], undo=True):
+        return f"undoing it would replace {some(there)}, which is not in Git"
+    return "files that changed since are in its way" if git_run(root, "reset", "--keep", merge["before"])[0] else ""
 
 
 def feature_branch(root: Path, name: str, ident: str, tip: str) -> str:
