@@ -582,3 +582,40 @@ test("the notes of a dev open twice: a field left alone never erases what the ot
   await emptied.close(h.cx);
   assert.equal(await kept(), "");
 });
+
+test("a ticket that changed is no longer chosen, and the rest of I'm away stays", async () => {
+  const h = host();
+  await h.main();
+  const sent = [];
+  let ready = ["T-1", "T-2", "T-3"].map(id => ({ id, title: "Work " + id, assignee: "dev", snapshot: "old" })), broken = false;
+  h.exec = (_, args) => {
+    if (args[3] !== "away") return;
+    if (args[4] === "start") {
+      const value = name => args[args.indexOf(name) + 1].split(",");
+      sent.push(value("--tickets"));
+      if (value("--tickets").some((id, i) => ready.find(t => t.id === id)?.snapshot !== value("--snapshots")[i]))
+        return { code: 1, stdout: "", stderr: "REFUSED: A ticket changed. Reopen the dialog to check its scope.\n" };
+    }
+    return broken ? { code: 1, stderr: "The queue is not readable." } : { code: 0, stdout: JSON.stringify({ ready, mandates: [] }) };
+  };
+  const dialog = h.init({ ...space, part: "away", folder: "/project" });
+  await h.drain();
+  dialog.render();
+  dialog.awayFields.note.set_value("Keep the API");
+  h.clicks["away-T-3"]({}, h.cx);
+  const start = async () => { h.clicks["away-start"]({}, h.cx); await h.drain(); h.labels.length = 0; dialog.render(); };
+  ready = [ready[0], { ...ready[1], snapshot: "new" }, ready[2], { id: "T-4", title: "New work", assignee: "dev", snapshot: "old" }];
+  broken = true;
+  await start();
+  assert.match(dialog.awayError, /A ticket changed/);
+  assert.deepEqual([...dialog.selectedTickets], ["T-1", "T-2"], "without the new list nothing moves");
+  broken = false;
+  await start();
+  assert.ok(!h.closed);
+  assert.deepEqual([...dialog.selectedTickets], ["T-1"]);
+  assert.equal(dialog.awayFields.note.value(), "Keep the API");
+  assert.ok(h.labels.includes("A ticket changed and is no longer selected. Check the list, then start again."));
+  await start();
+  assert.deepEqual(sent.at(-1), ["T-1"]);
+  assert.ok(h.closed);
+});

@@ -117,6 +117,17 @@ export async function loadAway(view) {
   finally { view.loadingAway = false; }
 }
 
+// Start was refused: the user has not seen what changed since the dialog opened, so it is no longer chosen. The rest of the form stays.
+async function dropChanged(view) {
+  const { ready } = await awayCall(view, "show"), seen = new Map(view.awayReady.map(t => [t.id, t.snapshot]));
+  const same = ready.filter(t => view.selectedTickets.has(t.id) && seen.get(t.id) === t.snapshot);
+  const refused = same.length < view.selectedTickets.size ? "A ticket changed and is no longer selected. Check the list, then start again." : view.awayError;
+  view.awayReady = ready;
+  view.selectedTickets = new Set(same.map(t => t.id));
+  syncAwayLimit(view); // a new value in the field takes the error away
+  view.awayError = refused;
+}
+
 // The main copy knows the lead. Without it nothing says that the lead is gone.
 export function leadRunning(view) {
   const main = view.cockpit, lead = main?.leadOf(main.inTab());
@@ -150,8 +161,10 @@ function changeAway(view, action, m, cx) {
       if (view.closed) return;
       if (action === "stop") await loadAway(view);
       else closeOverlay(props().overlay);
-    } catch (e) { view.awayError = String(e.message || e); }
-    finally { view.awaySaving = false; cx.notify(); }
+    } catch (e) {
+      view.awayError = String(e.message || e);
+      if (action === "start") await dropChanged(view).catch(() => {}); // the refusal stays on screen
+    } finally { view.awaySaving = false; cx.notify(); }
   });
 }
 

@@ -59,6 +59,7 @@ These rules are instructions that the lead follows. They do not change what an a
 ## If something goes wrong
 
 - **Start is off.** The window says why: the lead is not running, no ticket is ready, or none is selected.
+- **A ticket changed while the window was open.** It is no longer selected. Read it again, select it if it is still right, then press **Start**.
 - **The window warns about Wake on events.** Without it, the lead may not notice that a dev has finished, and the work can stop. Turn it on in **Settings → Automation**.
 - **Little was done.** Look at **Decisions** and at your [plan usage](overview.md#the-inspector). A question or a usage limit is the usual reason.
 
