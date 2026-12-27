@@ -238,10 +238,15 @@ def observe_tickets(data, now, meta, tickets, awaited=()):
     data["events"] = [e for e in data["events"] if useful(e)]
 
 
+def claimed(data, now):
+    """A sender still has these events. A date well beyond the longest reservation was written before the clock moved back."""
+    return now < data.get("claim", {}).get("until", 0) <= now + CLAIM + CLOCK_SLACK
+
+
 def observe_late(data, now, tickets):
     """The lead hears twice at most of a round that takes too long: once when it is late, once when it is far too late."""
     index = ticket.TicketIndex(tickets, ticket.now())
-    known, held = data["watch"].get("late", {}), {e["revision"] for e in data.get("claim", {}).get("events", [])}
+    known, held = data["watch"].get("late", {}), {e["revision"] for e in data["claim"]["events"]} if claimed(data, now) else set()
     said = {}
     for item in tickets:
         id_ = item["id"]
@@ -401,8 +406,7 @@ def tend_chats(data, now, devs, directory, root):
 
 
 def reserve(data, now, kinds):
-    # A date well beyond the longest reservation was written before the clock moved back.
-    if now < data.get("claim", {}).get("until", 0) <= now + CLAIM + CLOCK_SLACK:
+    if claimed(data, now):
         return {}
     events = [e for e in data["events"] if e["kind"] == "away-ended" or (e["kind"] == "chat" and e.get("user")) or
               e["kind"] in kinds]

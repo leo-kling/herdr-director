@@ -377,10 +377,10 @@ def test_any_change_brings_a_full_scan(quiet, change):
 def test_two_minutes_are_not_stretched_by_the_last_answer(quiet, fields, kind):
     (root, data, save, run, _, path), rest = quiet
     (root / ".director/runs/one/report.json").unlink()
-    near = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 118))
+    near = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 112))
     save(item(**dict(fields, updated_at=near)))
     last = rest()
-    assert last["until"] <= time.time() + 2
+    assert last["until"] <= time.time() + 8
     time.sleep(max(0, last["until"] - time.time()) + 0.1)
     assert run()["pending"] == 1 and json.loads(path().read_text())["events"][0]["kind"] == kind
 

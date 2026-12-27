@@ -76,6 +76,17 @@ def test_a_hint_that_was_not_delivered_is_withdrawn_and_said_later(lead):
     assert lead(job(33, paused_at=stamp(0))) == [] and lead(job(34)) == []  # once said, a pause does not repeat it
 
 
+def test_a_hint_whose_sender_stopped_waits_for_the_end_of_a_pause(lead):
+    """Its reservation has ended: a pause withdraws it, as one that nobody took."""
+    WATCH["observe_late"](lead.data, 1000, [job(31)])
+    assert WATCH["reserve"](lead.data, 1000, WATCH["KINDS"])["events"]
+    later = 1001 + WATCH["CLAIM"]
+    WATCH["observe_late"](lead.data, later, [job(32, paused_at=stamp(0))])
+    assert WATCH["reserve"](lead.data, later, WATCH["KINDS"]) == {}
+    WATCH["observe_late"](lead.data, later, [job(33)])
+    assert [e["kind"] for e in WATCH["reserve"](lead.data, later, WATCH["KINDS"])["events"]] == ["late"]
+
+
 def test_a_scan_during_a_pause_leaves_the_hint_for_later(tmp_path):
     import subprocess
     root, data = tmp_path / "shop", tmp_path / "data"
