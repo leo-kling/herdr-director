@@ -85,7 +85,7 @@ On the right:
 
 | On screen | What it does |
 | --- | --- |
-| A short message | Something to know, such as an update. Click it for the details and what to do |
+| A short message or a notice count | Click it for details and what to do. When only an icon and a number fit, the number counts all notices. **+1** after a message means one more |
 | Two marks, such as **Ask** and **Cautious** | Autonomy: whether the lead may push, then how much it decides alone. Click them to change either one |
 | Moon | [I'm away](away.md): let chosen tickets go on without you |
 | **+** | A new ticket |

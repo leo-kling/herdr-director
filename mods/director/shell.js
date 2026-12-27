@@ -169,7 +169,7 @@ function barNotices(view, roles, lead) {
   return found;
 }
 const NOTICES = "director-notice";
-// The notice, its short name or as many whole words as fit, else its icon alone. The tooltip and the menu under it say it in full.
+// The notice, its short name or as many whole words as fit. The tooltip and the menu under it say it in full.
 function noticeWords({ label, short }, space) {
   const most = Math.min(320, space);
   for (const said of [label, short]) if (said && room(said) <= most) return said;
@@ -189,12 +189,15 @@ function noticesPopover(view, t, found, spare) {
   }
   const said = first.label + (more ? `, and ${more} more` : ""), words = noticeWords(first, spare + (more ? -6 : 16));
   const icon = noticeIcon(t, first) || (words ? null : uiIcon(t, "push", 16, t.secondary));
+  // Only a named notice is followed by "+N". Otherwise count all of them in the reserved 50 px and spare room.
+  const total = `${found.length} notice${more ? "s" : ""}`;
+  const count = room(total) <= spare + 20 ? total : String(found.length);
   return popover(t, view, NOTICES, { width: 360, anchor: "right", label: "Notices", quiet: true, shrink: true, trigger: (toggle, open) => {
-    const el = line(6).id(NOTICES).flex_none().min_w(28).h(size.barItem).px(6).rounded(radius.action).role("status").tooltip(said)
+    const el = line(6).id(NOTICES).flex_none().min_w(28).h(size.barItem).px(words ? 6 : 4).rounded(radius.action).role("status").tooltip(said)
       .when(open, el => el.bg(t.selected));
     if (!open) hover(t, el, view, NOTICES);
     return pressable(t, view, el, NOTICES, toggle, said).when(icon, el => el.child(icon))
-      .when(words, el => el.child(text(t, words, "control", t.secondary).flex_none())).when(more > 0, el => el.child(text(t, "+" + more, "small", t.muted).flex_none()));
+      .child(text(t, words || count, "control", t.secondary).flex_none()).when(words && more > 0, el => el.child(text(t, "+" + more, "small", t.muted).flex_none()));
   }, content: close => v_flex().w_full().gap(12).children(found.map((notice, i) => line(8).items_start().w_full().when(i > 0, el => el.pt(12).border_t_1().border_color(t.divider))
     .when(noticeIcon(t, notice), el => el.child(line(0).flex_none().h(18).child(noticeIcon(t, notice))))
     .child(v_flex().flex_1().min_w(0).gap(4)

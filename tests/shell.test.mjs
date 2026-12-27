@@ -904,6 +904,28 @@ test("the bar says one thing at a time, the most urgent first, and opens the oth
   assert.equal(view.directorPopover.open, null);
 });
 
+test("the bar counts all notices when there is no room to name the first", async () => {
+  const h = host(), { view } = await h.main();
+  const issue = view.notice = "Restart the lead when you finish";
+  view.outdated = { target: view.owned.lead, current: true };
+  const narrow = Array.from({ length: 1500 }, (_, i) => i + 400).find(width => {
+    const step = h.barStep(width, { name: "project" });
+    return step.right && step.spare === 0;
+  });
+  assert.ok(narrow);
+  view.barWidth = narrow + 47;
+  assert.ok(drawBar(h, view, null).includes("2 notices"));
+  assert.equal(h.tips["director-notice"], issue + ", and 1 more");
+  view.barWidth = narrow;
+  const labels = drawBar(h, view, null);
+  assert.ok(labels.includes("2") && !labels.includes("+1"));
+  assert.ok(drawBar(h, view).includes("Tell it to re-read"));
+  view.outdated = null;
+  view.notice = "Unverified layout";
+  view.barWidth = narrow + 44;
+  assert.ok(drawBar(h, view, null).includes("1 notice"));
+});
+
 test("the agent that the lead proposes is a notice, and only a click opens its page", async () => {
   const h = host(), file = "/app/data/director/acp/proposals.json", asked = [];
   h.files["/app/mods/director/lead/LEAD.md"] = "playbook";
