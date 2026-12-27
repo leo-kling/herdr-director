@@ -2,6 +2,54 @@
 
 Every push to main bumps the patch version; entries come from commit subjects.
 
+## [0.1.89] - 2026-12-27
+
+Claude Code and Codex read all of Director together, then each checked the corrections of the other. Your text, your files and your answers are safer, and the screens say each thing once.
+
+### Your text and your files
+
+- What you type stays while something is sent, when a save fails, and when you close a conversation: notes, messages, answers, workflows, teammates (f7d2af4, 825f038, ffbdb1e, 16cc3fb, 0ffc446, 225227f, d4a18a1)
+- Merging a dev's work, or undoing that merge, never replaces a file of yours that Git ignores (5a0b016, 2d6b59b)
+- Commits and stashes that only a submodule has are not lost when a dev's copy is closed (5a0b016, 273ec94)
+- **Undo** and drag on the Board no longer lose the finished steps of a ticket, nor a change made elsewhere (17a7bec, 01ade3b)
+- **I'm away** keeps your note and your choices when a ticket changed before you press **Start** (3b0c0bd, 302d865)
+- Update asks before it drops a message typed in **Brief** (cbe2004, 290c0e4)
+
+### Your permissions
+
+- **Ask first** also holds when your own command for Codex or Claude Code lets it act alone, for the lead and the devs (ef3c40f, 36d88f5)
+- A choice in **Open Director with this project** no longer brings back the default agents and permissions of a project opened through a link (2264894, 6c1f7f1, 249ac22, fe26640)
+- Outside Git, a slow first check no longer skips **Start anyway** (3f50ce7)
+- Your yes to a pull request counts for the repository and the branch that the question names. The lead never approves one on which the project's checks did not run (8bfb64a, bcd89e3)
+- An added agent needs a deliberate choice from you for a lasting permission (ad2fc6b)
+- A new key is never sent to the old server, and more answers of services hide your keys (7f86b69, 33e124d, 1694d9f)
+
+### Simpler screens
+
+- **Chat**: icons line up, a quiet conversation takes one line, and the time is written once (8666a0f, 3260d7d)
+- **Board**: cards show less, the step number stays readable, and columns do not move while they load (979d9db, 0b8f599)
+- **Overview**: the time since the start and the context are in the tooltip. From 85%, the context stays on the row (616e22b)
+- **Decisions** gives the number of open questions once (3f91e53)
+- **Settings** says less, and hides a choice that you cannot make yet (5a2c06b)
+- **Add agent** shows first the agents you can add (21ae87e)
+- **Workflows** sits in the middle of a wide window (992c848)
+- A ticket shows both estimates and its full branch name, in line with the rest (7cfbf8a, 5595fcd)
+- After **Add note**, the cursor is back in the field for the next one (521b15a)
+- A narrow bar gives the number of all notices (bd1b796)
+
+### Corrected
+
+- Pages stayed on **Loading…** when a very busy computer cut the opening of Director short (4057e01, 5580768)
+- **Restart lead** did not finish when you opened another tab (cbe2004)
+- The plan usage could go back to an old figure after an early reset, or between two Codex sessions (a6e72c9, 7a8fd78)
+- A ticket that you pause or cancel while its dev starts was still sent to it (94194c9)
+- The time and the steps of a ticket stay right through waits, pauses and new rounds (68695bf)
+- With **Branches**, a ticket opened again after its branch was merged could not start (b1feded)
+- A local model could stop under a dev, after an update or when the clock changed (5d5d61c, 2ae7729, aa061dd, 03ca499)
+- After a switch to another n8n, an answer could go to the wrong run (45678f6, fb6ca84)
+- On GitHub, a pull request that only renames a file asked for your yes each time (ba61e64)
+- A dev's ticket was not always updated on a very busy computer (24a0598)
+
 ## [0.1.88] - 2026-12-27
 
 - Homebrew's update no longer fails when two of them come at the same time (8f6c359)
