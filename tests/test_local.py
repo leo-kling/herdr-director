@@ -197,6 +197,38 @@ def test_the_key_is_made_once_and_private(tmp_path):
     assert stat.S_IMODE((tmp_path / "local/key").stat().st_mode) == 0o600 and stat.S_IMODE((tmp_path / "local").stat().st_mode) == 0o700
 
 
+def test_process_clock_uses_linux_start_ticks_and_boot_id(tmp_path, monkeypatch):
+    monkeypatch.setattr(local, "PROC", tmp_path, raising=False)
+    pid = os.getpid()
+    stat_path = tmp_path / str(pid) / "stat"
+    boot = tmp_path / "sys/kernel/random/boot_id"
+    for path in (stat_path, boot):
+        path.parent.mkdir(parents=True)
+    boot.write_text("first")
+    stat_path.write_text(f"{pid} (a name) with spaces) S " + "0 " * 18 + "1234 999")
+    clock = ["Sun Dec 27 10:00:00 2026"]
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, clock[0]))
+    person = server.record(pid)
+    clock[0] = "Sun Dec 27 09:59:59 2026"
+    assert local.alive(person)
+    stat_path.write_text(stat_path.read_text().replace("1234", "1235"))
+    assert not local.alive(person)
+    person = server.record(pid)
+    boot.write_text("second")
+    assert not local.alive(person)
+
+
+def test_changing_time_zone_keeps_a_process_and_old_notes_still_work(tmp_path, monkeypatch):
+    monkeypatch.setattr(local, "PROC", tmp_path, raising=False)
+    monkeypatch.setenv("TZ", "UTC+2")
+    pid = os.getpid()
+    old = subprocess.check_output(["ps", "-o", "lstart=", "-p", str(pid)], env={**os.environ, "LC_ALL": "C"}, text=True)
+    assert local.alive({"pid": pid, "started": " ".join(old.split())})
+    person = server.record(pid)
+    monkeypatch.setenv("TZ", "UTC-4")
+    assert local.alive(person)
+
+
 def test_only_the_process_recorded_is_alive():
     me = {"pid": os.getpid(), "started": local.started(os.getpid())}
     assert me["started"] and local.alive(me)

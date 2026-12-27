@@ -19,6 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
+PROC = Path("/proc")
 GB = 1024 ** 3  # memory, as computers are sold. Disks and downloads count in 10 ** 9
 KEEP_MEMORY = 6 * GB  # for the system and the other apps
 TRY_MEMORY = 3 * GB  # the least to keep when the user tries a model against our advice
@@ -166,20 +167,35 @@ def model_folder(data: Path, model: dict) -> Path:
     return home(data) / "models" / f"{model['id']}-{model['revision'][:12]}"
 
 
-def started(pid: int) -> str | None:
+def started(pid: int, *, legacy: bool = False) -> str | None:
     """When this process started, or None. With its number it names one process: numbers are used again."""
     if type(pid) is not int or pid <= 1:
         return None
+    env = {**os.environ, "LC_ALL": "C"}
+    if not legacy:
+        try:
+            # Linux start ticks (field 22) are relative to this boot. The process name can itself contain ')'.
+            boot = (PROC / "sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+            ticks = (PROC / str(pid) / "stat").read_bytes().rsplit(b")", 1)[1].split()[19]
+            if boot and ticks.isdigit():
+                return f"proc:{boot}:{int(ticks)}"
+        except (OSError, ValueError, IndexError):
+            pass
+        env["TZ"] = "UTC0"
     try:
-        said = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], env={**os.environ, "LC_ALL": "C"}, capture_output=True, text=True, timeout=5, check=False)
+        said = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], env=env, capture_output=True, text=True, timeout=5, check=False)
     except (OSError, subprocess.SubprocessError):
         return None
-    return " ".join(said.stdout.split()) or None
+    stamp = " ".join(said.stdout.split())
+    return (stamp if legacy else f"utc:{stamp}") if stamp else None
 
 
 def alive(process: dict | None) -> bool:
     """{pid, started} as Director recorded it. Only such a process may be stopped."""
-    return bool(process and process.get("started")) and started(process.get("pid")) == process["started"]
+    stamp = process and process.get("started")
+    if not isinstance(stamp, str) or not stamp:
+        return False
+    return started(process.get("pid"), legacy=not stamp.startswith(("proc:", "utc:"))) == stamp
 
 
 # ---------------------------------------------------------------- the list

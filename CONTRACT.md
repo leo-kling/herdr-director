@@ -918,6 +918,7 @@ llama.cpp itself is an entry of `runtimes.json`, `llama.cpp`, installed by `runt
 - **What belongs to the user is only read.** Director never starts, stops, updates or changes their Ollama, LM Studio or Llama app, never looks into their folders of models, and never copies, changes or deletes a file given with `--file`.
 - **Nothing is sent about the computer.** The choice is made here, from a list that comes with Director. The only requests outside are those for the files the user accepted, with `Director` as the user agent, without a cookie or an account.
 - **Only its own processes.** Director stops a process only when its pid **and** its start time are those it recorded. Never by name or by port.
+  New records use the Linux boot ID and process start ticks when available, otherwise the start time in UTC. Older records still use the local start time.
 - **Nothing is downloaded before the user has seen it**: what, from whom, how big. `plan` says it, `setup` takes its hash.
 - **"The model runs here", not "nothing leaves your computer".** The agent that uses it can still reach the network.
 
