@@ -100,8 +100,9 @@ with Codex 0.178), hence off by default.
 
 `state.json` holds the settings for each project's main checkout. A subdirectory and a linked worktree share
 the main checkout's settings, command overrides and dev list. An entry saved under another path of that checkout (a link, `~`, a slash at
-the end) is its entry: every reader and writer uses it. When these paths cannot be resolved, nothing is written. Launch in the original folder while
-working in its repository. When following a different repository, launch in its main checkout.
+the end) is its entry: every reader and writer uses it. When an entry under the exact path holds nothing but `open` and another one
+holds settings, the other one is the entry, with the `open` of the exact one, and the next save of the project leaves only that one. When these
+paths cannot be resolved, nothing is written. Launch in the original folder while working in its repository. When following a different repository, launch in its main checkout.
 Outside Git, the folder is the project. Automatic launch and recovery there require an explicit
 **Start anyway** in the bar for this tab. The normal shell verification still applies.
 

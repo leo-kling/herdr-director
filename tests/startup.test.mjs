@@ -118,6 +118,25 @@ test("a project saved under another path keeps its one entry, and Never is follo
   assert.deepEqual(h.json(STATE).projects, { "/old-place": { ...saved, open: false } });
 });
 
+test("an entry with nothing but the choice to open never hides the settings saved under a link", async () => {
+  const saved = { lead: { engine: "codex", mode: "safe" }, dev: { mode: "safe" } };
+  const files = projects => ({ [STATE]: JSON.stringify({ projects }) });
+  const h = herdr({ files: files({ "/link": { ...saved, open: true }, "/shop": { open: false }, "/api": { open: true } }) });
+  h.real = { "/link": "/shop" };
+  assert.equal((await h.readStartup("/shop")).here, false, "the newer choice");
+  await h.saveStartup({ root: "/shop", here: true });
+  assert.deepEqual(h.json(STATE).projects, { "/link": { ...saved, open: true }, "/api": { open: true } }, "one entry again");
+  await h.saveStartup({ root: "/shop", here: null });
+  assert.deepEqual(h.json(STATE).projects["/link"], saved);
+  // An exact entry with settings of its own stays the project's, and so does one with no other beside it.
+  for (const projects of [{ "/link": saved, "/shop": { dev: {}, open: false } }, { "/link": { open: true }, "/shop": { open: false } }]) {
+    const own = herdr({ files: files(projects) });
+    own.real = { "/link": "/shop" };
+    await own.saveStartup({ root: "/shop", here: true });
+    assert.deepEqual(own.json(STATE).projects, { ...projects, "/shop": { ...projects["/shop"], open: true } });
+  }
+});
+
 test("a choice that cannot be saved or read is said in one sentence, and nothing else changes", async () => {
   const h = herdr({ spaces: [shop()] });
   h.refuse = path => path === CHOICE;

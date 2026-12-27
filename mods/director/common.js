@@ -201,9 +201,11 @@ export const clock = (ms) => new Date(ms).toTimeString().slice(0, 5);
 export const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 /* The key of a project in each {path: {...}} table of a settings file: root itself, else the one that leads to it (a link, ~, a
  * slash at the end), as _root_entry in director-dev. Every reader and writer uses it: a second entry would hide the first.
+ * Earlier versions wrote such a second entry, with nothing but "open": it joins the first one here, so the next save writes one.
  * more: other paths to resolve in the same call. Only paths are resolved, never commands. */
 export async function projectKeys(root, tables, more = []) {
-  const others = table => object(table) && !Object.hasOwn(table, root) ? Object.keys(table) : [];
+  const settings = entry => object(entry) && Object.keys(entry).some(key => key !== "open");
+  const others = table => object(table) && (!Object.hasOwn(table, root) || (object(table[root]) && !settings(table[root]))) ? Object.keys(table).filter(key => key !== root) : [];
   const paths = [...new Set([...tables.flatMap(others), ...more].filter(validText))], real = new Map();
   if (paths.length) {
     const r = await exec("python3", ["-I", "-c", `import json, os, sys
@@ -212,7 +214,15 @@ print(json.dumps([os.path.realpath(os.path.expanduser(p)) for p in sys.argv[1:]]
     const dirs = JSON.parse(r.stdout);
     paths.forEach((path, i) => real.set(path, dirs[i]));
   }
-  return { keys: tables.map(table => others(table).find(key => real.get(key) === root) ?? root), real };
+  const keys = tables.map(table => {
+    const own = table?.[root], key = others(table).find(key => real.get(key) === root && (!own || settings(table[key])));
+    if (key && own) {
+      table[key] = { ...table[key], ...own };
+      delete table[root];
+    }
+    return key ?? root;
+  });
+  return { keys, real };
 }
 
 export const norm = (p) => (p ?? "").replace(/\/+$/, "");
