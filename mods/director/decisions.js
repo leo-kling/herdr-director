@@ -281,15 +281,20 @@ export class DecisionsPart {
       if (refused.length) throw new Error(`Changed meanwhile, review again: ${refused.join(", ")}`);
     }, cx, () => showToast(this, cx, { text: `${choices.length} choices kept` }));
   }
-  // A question about the question goes to its ticket as a comment, which wakes the lead. The decision stays open.
+  // A question about the question goes to its ticket as a comment. Backlog tickets do not wake the lead. The decision stays open.
   askLead(d, cx) {
     const typed = this.ask.value(), words = typed.trim(), key = this.key(d.id);
     if (!words) return false;
-    this.run(d.id, () => ticketCommand(["comment", d.linked_tickets[0], "--root", this.board.root, "--by", "user", "--json", "--queue", ticketQueue(),
-      "--", `About ${d.id}: ${words}`]), cx, () => {
+    const ticket = d.linked_tickets[0];
+    let told;
+    this.run(d.id, async () => {
+      const out = await ticketCommand(["comment", ticket, "--root", this.board.root, "--by", "user", "--json", "--queue", ticketQueue(),
+        "--", `About ${d.id}: ${words}`]);
+      told = JSON.parse(out).notify !== null;
+    }, cx, () => {
       const rest = typedSince(asks.get(key) ?? "", typed);
       rest.trim() ? asks.set(key, rest) : asks.delete(key);
-      showToast(this, cx, { text: "Sent to the lead" });
+      showToast(this, cx, { text: told ? "Sent to the lead" : `Comment saved. ${ticket} is in the backlog, so the lead is not told` });
     });
   }
 

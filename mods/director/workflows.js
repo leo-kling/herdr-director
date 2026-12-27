@@ -738,7 +738,7 @@ export class WorkflowsPart {
     const o = this.open, { history } = o, dirty = history?.dirty, count = history?.ops.length || 0, small = width < 1000, tiny = width < NARROW, busy = Boolean(this.saving), name = history?.graph.name || row?.name || "…";
     const undo = history?.past.length && !busy ? (_, cx) => this.undo(cx) : null, redo = history?.future.length && !busy ? (_, cx) => this.undo(cx, false) : null;
     const el = this.header(t, "flow-toolbar").pl(8).child(line(4).flex_1().min_w(0)
-      .child(this.icon(t, "flow-back", "back", "Back to Workflows (Esc)", (_, cx) => this.leave(cx)))
+      .child(this.icon(t, "flow-back", "back", "Back to Workflows", (_, cx) => this.leave(cx)))
       .child(tiny ? text(t, name, "control", t.text).font_medium().min_w(0).truncate().px(4).tooltip(name) : crumbs(t, this, "flow-from", "Workflows", name, cx => this.leave(cx)).ml(4))
       .when(!small && row?.trigger, el => el.child(text(t, row.trigger, "small", t.muted).ml(4).min_w(0).truncate())));
     if (!history) return el;

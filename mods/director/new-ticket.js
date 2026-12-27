@@ -63,6 +63,7 @@ export const draftDirty = view => Boolean(view.draft && draftText(view));
 export function openDraft(view, cx, preset = {}) {
   if (view.draft || view.error) return;
   view.draft = { values: { ...START, ...preset }, more: false };
+  if (view.draft.values.priority === "now" && view.draft.values.status === "backlog") view.draft.values.status = "todo";
   takeOld(view);
   exec("mkdir", ["-p", "-m", "700", `${appHome()}/data/director/drafts`]).catch(() => {});
   cx.spawn(async cx => { await readKept(keptOn(view)).catch(() => {}); checkOffer(view); cx.notify(); });

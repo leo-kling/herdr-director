@@ -537,3 +537,14 @@ test("OK to all shows a refusal with no decision selected", async () => {
   await p.drain();
   assert.ok(p.has("Changed meanwhile, review again: D-1"));
 });
+
+test("Ask the lead says when the comment stayed in the backlog", async () => {
+  for (const notify of [null, { kind: "comment" }]) {
+    const p = await page([question(1)]), exec = p.exec;
+    p.exec = (cmd, args) => args[1] === "comment" ? { code: 0, stdout: JSON.stringify({ notify, queued: Boolean(notify) }) } : exec(cmd, args);
+    p.command("decision-ask").run(p.cx);
+    p.part.ask.type("Which one?");
+    await p.click("decision-confirm");
+    assert.equal(p.part.directorToast.words, notify ? "Sent to the lead" : "Comment saved. T-1 is in the backlog, so the lead is not told");
+  }
+});

@@ -43,7 +43,7 @@ To see how often the announced range was right, ask the lead for the statistics 
 
 ## Write down an idea
 
-1. Press **C**, or **+** in the bar.
+1. Press **C**, or **+** in the bar. If you group by priority, **+** under **Now** starts a **To do** ticket.
 2. Type a title. The description is optional.
 3. Look at the status. In **Backlog**, nothing happens until you move the ticket. In **To do**, the window says **Your lead is told**.
 4. Press **Create**. You can already start typing the next description. If you close the page, reopen **New ticket** to continue.
@@ -57,7 +57,9 @@ Under **⋯** you can set the **Kind**:
 
 ## Change your mind
 
-Open a ticket with a click, or press Space to look at it without leaving the Board. Drag a card to another column, or right-click it for every action below.
+Open a ticket with a click, or press Space to look at it without leaving the Board. Press Space again to return to the actions for your selection. Drag a card to another column, or right-click it for every action below.
+
+**Needs** lists the tickets this one depends on. **Needed by** lists those that depend on it. The links stay when the work is done.
 
 ![The tickets as a list, with one of them open on the right: its status, its question and its activity](screenshots/list.png)
 
@@ -66,7 +68,7 @@ Open a ticket with a click, or press Space to look at it without leaving the Boa
 | Have it done before the rest | **Force now** |
 | Stop it for a while | **Pause**. If its dev is working, it is interrupted at once and keeps its conversation. **Resume** tells the lead to go on |
 | Give it to someone else | Change **Owner** |
-| Add something the lead should know | Write a comment |
+| Add something the lead should know | Write a comment and press ⌘Enter (Ctrl+Enter on Linux) |
 | Give it up | **Cancel ticket**, with a reason. The lead then stops its dev and keeps its branch |
 
 [![On the Board, a ticket gets a higher priority, then Force now puts it first. Another one is paused, then resumed](screenshots/clip-tickets.png)](https://leok.dev/director/media/tickets.mp4)

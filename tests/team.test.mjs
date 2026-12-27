@@ -597,3 +597,14 @@ for (const fresh of [false, true]) test(`typing while saving a ${fresh ? "new" :
   await h.click("team-save");
   assert.deepEqual(h.file.members.map(m => m.role), ["Writer and reviewer"]);
 });
+
+for (const [state, words] of [["starting", "Starting"], ["error", "Error"], ["quota", "Quota reached"], ["disconnected", "Disconnected"]])
+  test(`the row and tip show the live state ${state}`, async () => {
+    const h = host([mia]);
+    await h.open();
+    const root = h.draw({ work: () => [{ state, slug: "search" }] });
+    const row = byId(root, "team-now-mia"), label = words + " · search";
+    assert.ok(texts(row).includes(label));
+    assert.equal(row.calls.tooltip[0], label);
+    if (state !== "starting") assert.equal(h.doing(mia, { state }).state, "blocked");
+  });

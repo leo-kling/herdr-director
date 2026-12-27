@@ -66,7 +66,7 @@ test("a letter opens the menu of a property and the choice is saved alone, at on
 
 test("Depends on is a list of the other tickets, and its links open them", async () => {
   const h = await start([ticket(1, "todo"), ticket(2, "todo", { depends_on: ["T-1"], waiting_on: ["T-1"] }), ticket(3, "todo", { depends_on: ["T-2"] })], { open: "T-2" });
-  assert.ok(h.has("Waits for", "Task 1", "Blocks", "Task 3"));
+  assert.ok(h.has("Needs", "Task 1", "Needed by", "Task 3"));
   h.part.openPageMenu("tickets-set-depends", h.cx);
   await h.render();
   assert.ok(!h.choices("tickets-set-depends").some(label => label.startsWith("T-2")), "never itself");
@@ -682,4 +682,37 @@ test("expanding a preview during a read keeps the history", async () => {
   await h.render();
   assert.equal(h.part.current.reading, false);
   assert.equal(h.part.current.full.id, "T-1");
+});
+
+for (const status of ["done", "canceled"]) test(`links to a ${status} prerequisite describe the relationship`, async () => {
+  const items = [ticket(1, status), ticket(2, "todo", { depends_on: ["T-1"], waiting_on: status === "done" ? [] : ["T-1"] })];
+  const h = await start(items, { open: "T-2" });
+  assert.ok(h.has("Needs", "Task 1"));
+  await h.tap("ticket-waits-T-1");
+  assert.ok(h.has("Needed by", "Task 2"));
+});
+
+for (const layout of ["board", "list"]) test(`adding under Now starts a To do ticket in the ${layout}`, async () => {
+  const h = await start([ticket(1, "todo", { priority: "now" })]);
+  h.part.setView({ group: "priority", layout, boardView: layout }, h.cx);
+  await h.render();
+  if (layout === "board") await h.tap("tickets-column-now-add");
+  else {
+    h.part.list.width = 900;
+    await h.render();
+    await h.clickRow("gnow", 890);
+  }
+  assert.equal(h.part.draft.values.priority, "now");
+  await h.type("ticket-new-title", "Fix the build");
+  await h.tap("ticket-new-create");
+  const args = sent(h, "add")[0];
+  assert.ok(args.includes("--status=todo") && args.includes("now"));
+});
+
+test("Comment shows the shortcut for the host platform", async () => {
+  for (const [platform, tip] of [["macos", "⌘Enter"], ["linux", "Ctrl+Enter"]]) {
+    const h = await start(some, { open: "T-1", platform });
+    await h.type("ticket-comment", "One");
+    assert.equal(h.elements.get("ticket-send").tooltip, tip);
+  }
 });

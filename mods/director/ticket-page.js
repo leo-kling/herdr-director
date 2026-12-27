@@ -3,7 +3,7 @@
 import { div } from "gpui-kit";
 import { v_flex, ScrollHandle } from "gpui-base";
 import { size } from "./director.js";
-import { avatar, button, closePopover, createInput, crumbs, engineIcon, iconButton, input, labelDot, line, menu, openPopover, own, popover, popoverOpen, pressable, priorityIcon, propertyRow, removeInput, smallButton, statusIcon, text, textarea, typedSince, uiIcon } from "./components.js";
+import { avatar, button, closePopover, createInput, crumbs, engineIcon, iconButton, input, keyText, labelDot, line, menu, openPopover, own, popover, popoverOpen, pressable, priorityIcon, propertyRow, removeInput, smallButton, statusIcon, text, textarea, typedSince, uiIcon } from "./components.js";
 import { teammate } from "./team.js";
 import { viewHeader } from "./shell.js";
 import { OWNERS, PRIORITY_LABEL, STATUS_LABEL, blockedReason, changeTickets, ciBadge, ciLink, closed, commentError, estimateWords, fieldLabel, investigationReview, isLate, leftWords, message, reasonText, reportActions, savingKeys, shownTicket, stepWords, ticketCommand, ticketDev, ticketProgress, ticketQueue, writtenSince } from "./ticket-model.js";
@@ -242,7 +242,7 @@ function linkLines(t, view, words, ids, from) {
 }
 function links(t, view, ticket) {
   const decisions = (ticket.depends_on || []).filter(id => id.startsWith("T-")), blocks = (view.file ?? []).filter(other => other.depends_on?.includes(ticket.id)).map(other => other.id);
-  return [linkLines(t, view, "Waits for", decisions, "ticket-waits"), linkLines(t, view, "Blocks", blocks, "ticket-blocks")].filter(Boolean);
+  return [linkLines(t, view, "Needs", decisions, "ticket-waits"), linkLines(t, view, "Needed by", blocks, "ticket-blocks")].filter(Boolean);
 }
 // Only https opens, and only on a click: the address came with the ticket.
 const external = ticket => ticket.external?.key && /^https:\/\/[^\s]+$/.test(ticket.external.url || "") ? ticket.external : null;
@@ -399,7 +399,7 @@ function composer(t, view, ticket) {
   const words = view.directorInputs.get(COMMENT)?.value() ?? "", error = words && commentError(words), empty = !words.trim();
   return v_flex().id("ticket-composer").w_full().flex_none().gap(6).pt(8).pb(16)
     .child(line(8).w_full().items_end().child(div().flex_1().min_w(0).child(textarea(t, view, COMMENT, { label: "Write a comment", step: "control", error: Boolean(error) })))
-      .child(button(t, view, "ticket-send", "Comment", empty || error || view.error ? null : (_, cx) => postComment(view, cx), "secondary", null, { loading: Boolean(view.posting?.has(ticket.id)), tip: empty ? "Write a comment first" : "⌘Enter" }).h(34).flex_none()))
+      .child(button(t, view, "ticket-send", "Comment", empty || error || view.error ? null : (_, cx) => postComment(view, cx), "secondary", null, { loading: Boolean(view.posting?.has(ticket.id)), tip: empty ? "Write a comment first" : keyText("mod-enter") }).h(34).flex_none()))
     .when(error, el => el.child(text(t, error, "small", t.danger)));
 }
 

@@ -28,7 +28,7 @@ export const boardFile = "/repo/.director/tickets.json", privateDir = "/app/data
 export const eventsFile = `${privateDir}/events/${createHash("sha256").update("/repo").digest("hex")}.json`;
 
 // options.width: the width of the screen, in the pixels of the layout.
-export function host({ width = 1300, height = 690 } = {}) {
+export function host({ width = 1300, height = 690, platform } = {}) {
   const storage = new Map(), disk = new Map(), clicks = new Map(), labels = [], colors = [], scroll = [], commands = [], tasks = [];
   const icons = [], pulses = [], tips = [], styles = [], widths = [], sizes = new Map(), fields = new Map(), jumps = [];
   const timers = [], keys = new Map(), elements = new Map(), nodes = new WeakMap(), nodeList = [];
@@ -100,7 +100,7 @@ export function host({ width = 1300, height = 690 } = {}) {
     };
   } };
   const imports = {
-    ...directorHost(element, undefined, { width, height }, { readTextFile: async path => h.teams?.[path] ?? null, ui: { InputState: input, TextareaState: input } }),
+    ...directorHost(element, undefined, { width, height }, { platform, readTextFile: async path => h.teams?.[path] ?? null, ui: { InputState: input, TextareaState: input } }),
     h_flex: () => element(null, "row"), v_flex: () => element(null, "column"), div: element,
     InputState: input, TextareaState: input,
     props: () => ({ space: "s" }), openEditor: (path, ctx) => { h.editor = { path, ctx }; },

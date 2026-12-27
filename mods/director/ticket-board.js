@@ -413,7 +413,7 @@ export function boardPage(t, view, live) {
   if (drag) body.on_window_mouse_move((e, cx) => moveDrag(view, e, cx)).on_window_mouse_up("left", (e, cx) => releaseDrag(view, e, cx));
   if (drag?.active) body.cursor_grabbing().child(liftedCard(t, view, drag, dragPlace(drag), live, drag.ids.length));
   if (view.move) body.child(movingCard(t, view, live));
-  const main = v_flex().relative().size_full().min_h(0).children(boardStrips(t, view)).child(body).children([selectionBar(view, t)].filter(Boolean));
+  const main = v_flex().relative().size_full().min_h(0).children(boardStrips(t, view)).child(body).children([!current && selectionBar(view, t)].filter(Boolean));
   // Checked tickets that a filter hides still need a place for their menus.
   if (!current && view.list.place(view.list.cursor) == null) main.child(div().absolute().top(40).left("40%").children(ticketMenus(t, view)));
   // Over the page, which keeps its size.

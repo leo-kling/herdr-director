@@ -607,3 +607,15 @@ test("a ticket moving while a reason is typed stops the move", async () => {
   assert.deepEqual(h.writes(), []);
   assert.match(h.toast(), /T-1 changed/);
 });
+
+test("the selection bar waits for the preview to close", async () => {
+  const h = await board(some);
+  await h.key("down", "right", "x", "down", "x", "right", "space");
+  assert.equal(h.part.current.id, "T-5");
+  assert.ok(!h.clicks.has("tickets-checked-priority"));
+  await h.key("space");
+  assert.ok(h.labels.includes("2 selected"));
+  await h.tap("tickets-checked-priority");
+  await h.pick("tickets-set-priority", "Low");
+  assert.deepEqual(h.writes().map(([id]) => id).sort(), ["T-2", "T-3"]);
+});

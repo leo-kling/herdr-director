@@ -650,3 +650,15 @@ test("deleting the step being linked cancels the link", async t => {
   view.render(p.cx);
   assert.equal(p.part.open.linking, null);
 });
+
+test("only the examples Back button promises Escape", async t => {
+  const p = open(t);
+  await p.read("status", "list");
+  await p.click("flows-examples");
+  assert.equal(byId(p.draw(), "flow-examples-back").calls.tooltip[0], "Back to Workflows (Esc)");
+  await p.press("escape");
+  await p.view("wNightly");
+  await p.press("escape");
+  assert.equal(p.part.open.id, "wNightly");
+  assert.equal(byId(p.draw(), "flow-back").calls.tooltip[0], "Back to Workflows");
+});

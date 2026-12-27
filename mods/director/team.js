@@ -10,7 +10,7 @@ import { v_flex, ScrollHandle } from "gpui-base";
 import { createHash } from "crypto";
 import { appHome, exec, pickFiles, readTextFile, settings } from "herdr";
 import { buttonSize, radius, size } from "./director.js";
-import { avatar, avatarColor, avatarColors, avatarFile, avatarIds, button, cell, checkMark, createInput, crumbs, createList, emptyState, engineIcon, iconButton, initControls, input, keyText, line, menu, openMenu, popover, pressable, releaseControls, removeInput, row, rowText, rowTitle, showToast, statusIcon, smallButton, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
+import { avatar, avatarColor, avatarColors, avatarFile, avatarIds, button, cell, checkMark, createInput, crumbs, createList, emptyState, engineIcon, iconButton, initControls, input, keyText, line, menu, openMenu, popover, pressable, releaseControls, removeInput, row, rowText, rowTitle, showToast, statusIcon, statusName, smallButton, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
 import { untouched } from "./controls.js";
 import { pageFrame, viewHeader } from "./shell.js";
 
@@ -167,6 +167,8 @@ export function doing(member, work) {
   const on = work && (work.ticket || work.slug);
   if (work?.state === "working") return { state: "working", label: on ? `Working on ${on}` : "Working" };
   if (work?.state === "blocked") return { state: "blocked", label: on ? `Needs lead · ${on}` : "Needs lead" };
+  if (["error", "quota", "disconnected", "starting"].includes(work?.state))
+    return { state: work.state === "starting" ? "idle" : "blocked", label: statusName(work.state) + (on ? ` · ${on}` : "") };
   const [state, label] = member.active === false ? ["off", "Off"] : ["idle", "Idle"];
   return { state, label: on ? `${label} · ${on}` : label }; // a dev at rest still holds its ticket
 }
