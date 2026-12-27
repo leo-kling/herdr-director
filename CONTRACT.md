@@ -1979,6 +1979,8 @@ programs in `<data>/sign/` at each start: `bin/gh`, `bin/glab`, `bin/git`, `hook
 
 ### `gh` and `glab`
 
+With `gh pr edit` and `gh issue edit`, an attachment without a body goes through unchanged so GitHub appends it to the existing text.
+
 | Command | Mark |
 |---|---|
 | `gh pr` and `gh issue`: `create`, `edit` with a body, `comment`, `review`, `reopen` with a comment. `gh pr revert`, `gh discussion`, `gh project item-create` and `item-edit` with a body | The line, last in the text |
@@ -2021,8 +2023,9 @@ director-forge skip    <number|url> [--issue] [--dry-run]
 
 - `list` gives each open request and issue a status: `new` (Director has not answered), `followup` (somebody wrote or pushed since, or a request of Director has a conflict or a failed
   check) or `waiting` (only with `--all`). `show` gives all that a decision needs: text, author and rights, head SHA, size, files, checks, reviews, conflict, comments (`new` since the last
-  visit) and linked tickets. In the JSON, `needs` maps each key of the decisions that a merge needs beside `pull_requests` to its files: `secrets` for keys and credentials, `repo_changes` for CI, dependencies and Git
-  hooks, both for `.npmrc`, `.yarnrc` and `.pypirc`, and both when the site does not list every file. `no_checks` is true for the request of somebody else in a project without any check. What other people wrote is cleaned as in `director-github`, announced as data, and each of its lines starts with `  | `.
+  visit) and linked tickets. In the JSON, `needs` maps each key of the decisions that a merge needs beside `pull_requests` to its files: `secrets` for keys and credentials, `repo_changes` for CI, dependencies (including mise manifests) and Git
+  hooks, both for `.npmrc`, `.yarnrc` and `.pypirc`, and both when the site does not list every file. A rename counts under both names. If the site gives only the new one, the list is incomplete.
+  `no_checks` is true for the request of somebody else in a project without any check. What other people wrote is cleaned as in `director-github`, announced as data, and each of its lines starts with `  | `.
 - Each text that is sent ends with Director's mark, and each merge commit has its trailer. A rebase makes no merge commit: a comment says who merged. `--dry-run` checks everything and sends nothing.
 - `open` needs a pushed branch and never pushes. It writes `request` on the ticket, and a second run finds the open request of that branch. `ready` is for Director's own requests.
 - `merge` names the SHA to the site, which refuses it when the head moved. It is refused for a draft, a head other than `--head`, checks that fail or still run, checks of the project that did not run on it (except on

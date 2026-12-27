@@ -398,6 +398,8 @@ class Tool:
             found = self.template(args.get("template"))
             args.drop("template")
             return self.with_text(args, text, found)
+        if self.name == "gh" and without == "pass" and args.get("attach"):
+            return self.go()  # gh appends to the existing body only when no body is given
         if without == "line" or args.get("attach") or without == "review" and args.get("approve"):
             return self.with_text(args, text, "")
         if without == "new" and not args.get("editor", "description"):

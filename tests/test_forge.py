@@ -74,7 +74,7 @@ def github(i):
     checks = {"passed": "SUCCESS", "failed": "FAILURE", "pending": "PENDING"}.get(i["checks"])
     rollup = dict(state=checks, contexts=dict(nodes=[dict(__typename="CheckRun", name="unit", status="COMPLETED", conclusion=checks, detailsUrl="https://ci.example/1")])) if checks else None
     reviews = [said(c, i) for c in talk if c.get("state")]
-    files = [dict(path=f, additions=3, deletions=1) for f in i["files"]]
+    files = [dict(path=f, additions=3, deletions=1, changeType="RENAMED" if f in i.get("renames", {}) else "MODIFIED") for f in i["files"]]
     return dict(out, isDraft=i["state"] == "draft", headRefOid=i["head"], mergeable={True: "CONFLICTING", False: "MERGEABLE", None: "UNKNOWN"}[i["conflict"]],
                 mergeStateStatus=i.get("status", "CLEAN"), isInMergeQueue=False, reviewDecision=None, statusCheckRollup=rollup, id="node",
                 latestOpinionatedReviews=dict(nodes=reviews), reviews=dict(nodes=reviews), additions=3, deletions=1, changedFiles=len(files), baseRefName="main",
@@ -147,6 +147,8 @@ if db.get("fail") and re.search(db["fail"], path):
 place = re.search(r"(pulls|issues|merge_requests)/(\d+)", path)
 i = item("issue" if place[1] == "issues" and item("issue", place[2]) else "request", place[2]) if place else None
 last = path.rpartition("/")[2]
+if last.startswith("diffs?"):
+    answer([dict(old_path=i.get("renames", {}).get(f, f), new_path=f) for f in i["files"]])
 if last == "permission":
     answer(dict(permission=i and "read" or db.get("rights", "read")))
 if last == "labels":
@@ -856,6 +858,25 @@ def test_each_guarded_file_asks_for_its_own_key(site, files, keys):
         assert d["categories"] == ["pull_requests", *keys] and d["status"] == "open"
     site.settings(decisions={**dict.fromkeys(others, False), "pull_requests": True, **dict.fromkeys(keys, True)})
     site.run("merge", 12, "--head", SHA, "--dry-run")
+
+
+def test_mise_manifests_need_repo_changes(site):
+    paths = [".mise.toml", "mise.local.toml", ".config/mise/config.toml", "app/.mise.test.local.toml", "mise/config.toml"]
+    site.put(site.request(files=paths))
+    assert json.loads(site.run("show", 12, "--json").stdout)["needs"] == {"repo_changes": paths}
+
+
+def test_rename_guard_checks_the_old_path_or_requires_both_keys(site):
+    old, new = ".github/workflows/test.yml", "docs/old.txt"
+    site.put(site.request(files=[new], renames={new: old}))
+    site.settings(decisions={"pull_requests": True, "secrets": True, "repo_changes": False})
+    assert "repo_changes" in site.refused("merge", 12, "--head", SHA, "--dry-run")
+    shown = json.loads(site.run("show", 12, "--json").stdout)
+    if site.host == "gitlab":
+        assert shown["needs"] == {"repo_changes": [old]}
+    else:
+        assert not shown["all_files"] and set(shown["needs"]) == {"repo_changes", "secrets"}
+        assert any("changeType" in payload["query"] for _, _, path, payload, _ in site.calls() if path == "graphql")
 
 
 def test_more_files_than_can_be_read_need_both_keys(hub):

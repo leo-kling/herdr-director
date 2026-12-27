@@ -204,7 +204,8 @@ def list_all(args, project):
 
 def guarded(item):
     """{key of the decisions: files that need it}"""
-    found = {key: [f["path"] for f in item["files"] if pattern.search(f["path"])] for key, pattern in forge.GUARDED.items()}
+    paths = [f[name] for f in item["files"] for name in ("old_path", "path") if name in f]
+    found = {key: [path for path in paths if pattern.search(path)] for key, pattern in forge.GUARDED.items()}
     return {key: paths for key, paths in found.items() if paths}
 
 

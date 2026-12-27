@@ -31,7 +31,7 @@ GUARDED = {"repo_changes": re.compile(
     r"package\.json$|package-lock\.json$|npm-shrinkwrap\.json$|yarn\.lock$|pnpm-lock|pnpm-workspace|bun\.lock|deno\.(json|lock)|"
     r"requirements[^/]*\.txt$|pyproject\.toml$|setup\.(py|cfg)$|uv\.lock$|poetry\.lock$|Pipfile|Cargo\.(toml|lock)$|build\.rs$|go\.(mod|sum)$|"
     r"Gemfile|[^/]*\.gemspec$|composer\.(json|lock)$|pom\.xml$|[^/]*\.gradle|gradle/|Package\.(swift|resolved)$|Podfile|mix\.(exs|lock)$|"
-    r"[^/]*\.csproj$|packages\.lock\.json$|flake\.(nix|lock)$|mise\.toml$|\.tool-versions$|Dockerfile|docker-compose)", re.I),
+    r"[^/]*\.csproj$|packages\.lock\.json$|flake\.(nix|lock)$|(?:\.?mise|(?:\.config/)?mise/config)(?:\.[^/]+)?\.toml$|\.tool-versions$|Dockerfile|docker-compose)", re.I),
     # The three in the middle are in both: they say where packages come from, and hold the token for it.
     "secrets": re.compile(r"(^|/)(\.env|\.npmrc$|\.yarnrc|\.pypirc$|[^/]*\.(pem|key)$)", re.I)}
 
@@ -239,7 +239,7 @@ MORE = {
 }
 WHOLE = """id mergeStateStatus isInMergeQueue
     reviewThreads(last: 50) { nodes { isResolved path line comments(last: 20) { nodes { createdAt %s } } } }
-    files(first: 100) { pageInfo { hasNextPage endCursor } nodes { path additions deletions } }
+    files(first: 100) { pageInfo { hasNextPage endCursor } nodes { path changeType additions deletions } }
     mergeBody: viewerMergeBodyText(mergeType: MERGE) mergeTitle: viewerMergeHeadlineText(mergeType: MERGE)
     squashBody: viewerMergeBodyText(mergeType: SQUASH) squashTitle: viewerMergeHeadlineText(mergeType: SQUASH)
     commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename
@@ -342,7 +342,7 @@ class GitHub(Host):
         files, page = nodes(node["files"]), node["files"]["pageInfo"]
         while page["hasNextPage"] and len(files) < 3000:
             again = self.ask("request0: pullRequest(number: $number) { files(first: 100, after: $after) { pageInfo { hasNextPage endCursor } "
-                             "nodes { path additions deletions } } }", number=number, after=page["endCursor"])["request0"]["files"]
+                             "nodes { path changeType additions deletions } } }", number=number, after=page["endCursor"])["request0"]["files"]
             files, page = files + nodes(again), again["pageInfo"]
         item = self.whole("request", node)
         for thread in nodes(node.get("reviewThreads")):
@@ -357,8 +357,10 @@ class GitHub(Host):
                 for r in nodes((commit.get("statusCheckRollup") or {}).get("contexts"))]
         blocked = {"BLOCKED": "a rule of the branch says no (a review, a check or a protection)", "BEHIND": "the branch must first be brought up to date with its base",
                    "DIRTY": "it has a conflict"}.get(node["mergeStateStatus"], "")
+        # GitHub gives only the destination of a rename. The old name could need either key.
+        complete = not page["hasNextPage"] and len(files) == item["size"]["files"] and all(f.get("changeType") not in (None, "RENAMED") for f in files)
         return dict(item, runs=runs, files=[dict(path=f["path"], added=f["additions"], removed=f["deletions"]) for f in files],
-                    all_files=not page["hasNextPage"], blocked="it is in the merge queue" if node["isInMergeQueue"] else blocked,
+                    all_files=complete, blocked="it is in the merge queue" if node["isInMergeQueue"] else blocked,
                     unsure=node["mergeStateStatus"] == "UNKNOWN" and item["state"] in ("open", "draft"),
                     way=data["viewerDefaultMergeMethod"].lower(), node=node["id"], texts={k: text_of(node[k]) for k in ("mergeBody", "mergeTitle", "squashBody", "squashTitle")})
 
@@ -538,12 +540,31 @@ class GitLab(Host):
             item["known"] = count((again.get("merged") or {}).get("count")) > 0
         files = [dict(path=f["path"], added=f["additions"], removed=f["deletions"]) for f in node.get("diffStats") or []]
         status = node.get("detailedMergeStatus") or "UNCHECKED"
-        return dict(item, files=files, all_files=len(files) >= item["size"]["files"], way="squash" if node.get("squashOnMerge") else "merge", node="",
+        complete = len(files) == item["size"]["files"] and self.original_paths(number, files)
+        return dict(item, files=files, all_files=complete, way="squash" if node.get("squashOnMerge") else "merge", node="",
                     runs=[dict(name=j["name"], state=text_of(j["status"]).lower(), url=f"https://{self.hostname}{text_of(j.get('webPath'))}")
                           for j in nodes((node.get("headPipeline") or {}).get("jobs"))],
                     unsure=status in ("UNCHECKED", "CHECKING", "PREPARING", "APPROVALS_SYNCING"),
                     blocked="" if status == "MERGEABLE" else GL_SAYS.get(status, f"GitLab says {status.lower().replace('_', ' ')}"),
                     texts=dict(merge=text_of(node.get("defaultMergeCommitMessage")), squash=text_of(node.get("defaultSquashCommitMessage"))))
+
+    def original_paths(self, number, files):
+        """diffStats only gives one name. Match the old and new names from the merge request diffs."""
+        remaining = {f["path"]: f for f in files}
+        for page in range(1, (len(files) + 99) // 100 + 1):
+            try:
+                rows = self.api("GET", f"{self.project()}/merge_requests/{number}/diffs?per_page=100&page={page}")
+            except Trouble:
+                return False
+            if not isinstance(rows, list):
+                return False
+            for row in rows:
+                if not isinstance(row, dict) or not row.get("old_path") or row.get("new_path") not in remaining:
+                    return False
+                file = remaining.pop(row["new_path"])
+                if row["old_path"] != file["path"]:
+                    file["old_path"] = row["old_path"]
+        return not remaining
 
     def has_checks(self, base):
         return bool(nodes(self.ask("pipelines(first: 1) { nodes { id } }").get("pipelines")))
