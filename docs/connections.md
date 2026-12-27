@@ -37,6 +37,7 @@ Only Postgres has this switch. For the other tools, the key decides: choose one 
 ## What never happens without you
 
 - **Nothing is connected by itself.** **Already on this computer** lists the MCP servers of Claude Code and Codex. Director does not use one until you press **Copy to Director**.
+- **Put a key in its own field.** Director refuses addresses and commands that look like they contain one.
 - **A saved secret is never shown again.** You can replace it. Director hides it even when a service repeats it in an error.
 - **The lead asks before it changes something outside**, unless you asked for that change. This is an instruction it follows, not a lock. The real limit is what the key or the user is allowed to do.
 

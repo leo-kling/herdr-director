@@ -164,7 +164,7 @@ SECRET_NAME = r"(?:api[-_]?key|access[-_]?key|key|token|secret|password|passwd|p
 SECRET_FLAG = re.compile(rf"--?(?:[\w-]*[-_])?{SECRET_NAME}", re.I)
 SECRET_PAIR = re.compile(rf"((?:^|[\s_-]){SECRET_NAME}\s*[:=]\s*)\S(?!.*\$\{{).*", re.I | re.S)
 NOT_SECRET = re.compile(r"[-~/]|\./|\$\{|\d+$|.{0,3}$|(?:none|basic|bearer|oauth2?|auto|true|false|env|stdin)$", re.I)
-SECRET_SHAPE = re.compile(r"\b(?:sk|pk|rk|ghp|gho|ghs|github_pat|glpat|xox[a-z]|lin_api|lin_oauth|ntn|secret|AKIA|AIza|eyJ)[-_A-Za-z0-9.]{12,}")
+SECRET_SHAPE = re.compile(r"\b(?:(?:sk|pk|rk|ntn)(?=[-_])|secret(?=_)|ghp|gho|ghs|github_pat|glpat|xox[a-z]|lin_api|lin_oauth|AKIA|AIza|eyJ)[-_A-Za-z0-9.]{12,}")
 
 
 def hide_in_url(url: str) -> str:
@@ -172,7 +172,8 @@ def hide_in_url(url: str) -> str:
     host = parts.netloc.rpartition("@")
     query = "&".join(f"{name}=•••" if re.search(rf"(?:^|[-_]){SECRET_NAME}$", unquote(name), re.I) or re.search(r"(?:key|token)$", name, re.I) else pair
                      for pair in parts.query.split("&") for name in [pair.partition("=")[0]]) if parts.query else ""
-    return SECRET_SHAPE.sub("•••", urlunsplit((parts.scheme, ("•••@" if host[1] else "") + host[2], parts.path, query, parts.fragment)))
+    hidden = SECRET_SHAPE.sub("•••", urlunsplit((parts.scheme, ("•••@" if host[1] else "") + host[2], parts.path, query, parts.fragment)))
+    return url if hidden == parts.geturl() else hidden
 
 
 def hide(argv: list[str]) -> list[str]:
@@ -215,7 +216,7 @@ def web_url(url: str) -> str:
         raise Invalid("The address holds a secret. Put it in its own field, so that it stays private.")
     if parts.scheme.lower() != "https" and not private_host(parts.hostname):
         raise Invalid("The address must start with https:// unless it is on this machine or a private network.")
-    return url.rstrip("/") if not parts.query else url
+    return parts.geturl() if parts.query else parts.geturl().rstrip("/")
 
 
 def checked(spec: dict, value: object) -> object:

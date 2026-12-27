@@ -195,6 +195,21 @@ def test_accepted_addresses(connect, url):
     assert connect.add("n8n", {"url": url + "/"})["config"]["url"] == url
 
 
+@pytest.mark.parametrize("word", ["skylight-analytics.example.com", "sketchfab-mcp-server", "skills-mcp-server", "pkgconfig-mcp-server", "secret-santa-events"])
+def test_ordinary_connection_words(word):
+    url = f"HTTPS://example.com/{word}?"
+    assert API.web_url(url) == f"https://example.com/{word}"
+    assert API.hide(["npx", word, url]) == ["npx", word, url]
+
+
+@pytest.mark.parametrize("prefix", ["sk-", "pk_", "rk_", "ntn_", "secret_", "ghp_", "AKIA", "AIza", "eyJ"])
+def test_recognized_keys_are_still_refused(prefix):
+    key = prefix + "ABCD123456789012"
+    with pytest.raises(API.Invalid, match="holds a secret"):
+        API.web_url(f"https://example.com/{key}")
+    assert API.hide(["npx", key]) == ["npx", "•••"]
+
+
 # ---------------------------------------------------------------- secrets
 
 
