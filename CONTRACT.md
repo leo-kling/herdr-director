@@ -1002,7 +1002,7 @@ In `local/__init__.py`, ready to use. `data` is `<appHome>/data/director`, `mode
 | `local.key(data)` | the key, made the first time |
 | `local.weights(data, model)` / `local.model_folder(data, model)` | the file for the server / the folder of a download |
 | `local.size(model)` / `local.address(model, name)` | its bytes / where a file comes from |
-| `local.started(pid)` / `local.alive(process)` | when a process started / whether `{pid, started}` still is the one recorded |
+| `local.started(pid, legacy)` / `local.alive(process)` | process start identifier (optional keyword `legacy=True` for an old local-time record) / whether `{pid, started}` still names that process |
 | `local.listed(path)` | the list, checked, with `source` on each row |
 
 Errors: `Invalid` (exit 2), `Unknown` (3), `Refused` (4), `CannotRun` (5), `NotAccepted` (6), and `ValueError` or `OSError` for the rest (1). `Stopped` is what a `show` raises when the user paused: clean up, then let it through.
@@ -1458,7 +1458,7 @@ need one reinstall to record the path. Commands print one JSON object on success
   in `data/director/update.json`. A result for the same source and version is reused for 86400 seconds
   by default, a failed lookup for 600 at most. Use `--max-age 0` to refresh.
   Missing source, invalid clone or failed lookup still exit 0 with `available: false`, `latest: null` and an error string.
-  Git runs without prompts. Only the fetch in `apply` gets 120 s. Each other call gets 15 s.
+  Git runs without prompts. Each call gets 15 s except the fetch in `apply`.
   Git uses the SSH command configured for the clone (`GIT_SSH_COMMAND`, `core.sshCommand` or `GIT_SSH`).
   In link mode the clone shows its new version even if `install.sh` then fails. `apply` records that install
   as `install_pending: true` with `install_base` (the `commit` and `installed_at` of the manifest) before running it.
@@ -1476,10 +1476,11 @@ need one reinstall to record the path. Commands print one JSON object on success
   shell, or the feed's own loop, is in front.
   This is a point-in-time check. An older updater, a manual pull and Git post-hooks cannot
   protect the linked checkout before Git writes it. Keep those operations for idle periods.
-- `apply` requires a branch with no tracked edits. It runs `git pull --ff-only` with Director auto-update
-  suppressed for that pull, then `./install.sh` with `--link` for link mode and `--no-bin` when `options.bin`
+- `apply` requires a branch with no tracked edits. It gives `git fetch` 120 s to download the update.
+  It checks the branch, head and tracked files again, then runs `git merge --ff-only --no-overwrite-ignore`
+  at the fetched commit with Director auto-update suppressed. It runs `./install.sh` with `--link` for link mode and `--no-bin` when `options.bin`
   is false, preserving the hook choice. The Update click authorizes installer and hook changes.
-  If the pull fails or passes its 15 s limit once the clone is on the new commit (a slow post-merge hook),
+  If the merge fails or passes its 15 s limit once the clone is on the new commit (a slow post-merge hook),
   it still installs.
   On success it refreshes the cache and returns
   `{"from":"0.1.1","to":"0.1.3","installer_changed":true,"restart_lead":true}`.
