@@ -43,10 +43,30 @@ def test_the_brief_has_every_part_that_the_playbook_asks(w):
     brief = " ".join((w.run_folder() / "brief.md").read_text().split())
     template = (BIN.parent / "lead/LEAD.md").read_text(encoding="utf-8").split("```markdown\n")[1].split("```")[0]
     for line in template.splitlines():
-        if line.strip() and not re.search(r"<(?!0-100>|question>|sha>)", line):
+        if line.strip() and not re.search(r"<(?!question>|sha>)", line):
             assert " ".join(line.split()) in brief, line
     for heading in re.findall(r"^([A-Z][a-z]+):", template, re.M):
         assert f"{heading}: " in brief or heading == "Conventions", heading
+
+
+def test_the_size_and_the_steps_reach_the_ticket_and_the_brief(w):
+    w.give("cart", "--size", "small", "--step", "Discount in shop.py", "--step", "Its test", "--step", "Commit")
+    row = w.tickets()["T-1"]
+    assert row["size"] == "small" and row["estimate_min"] == 10 and [step["text"] for step in row["steps"]] == ["Discount in shop.py", "Its test", "Commit"]
+    brief = (w.run_folder() / "brief.md").read_text()
+    assert "Steps:\n1. Discount in shop.py\n2. Its test\n3. Commit\nWhen one is done, run `director-ticket step done`" in brief
+    assert "director-ticket progress" not in brief
+
+
+def test_without_a_word_the_ticket_is_medium_and_the_dev_writes_its_steps(w):
+    w.give()
+    row = w.tickets()["T-1"]
+    assert row["size"] == "medium" and row["estimate_min"] == 25 and "steps" not in row
+    assert 'director-ticket steps T-1 "…" "…" "…"' in (w.run_folder() / "brief.md").read_text()
+    w.finish()
+    w.give(goal="Round the price down.", first=False)
+    row, brief = w.tickets()["T-1"], (w.run_folder() / "round-2.md").read_text()
+    assert row["estimate_min"] == 25 and "Steps:" not in brief
 
 
 def test_called_twice_nothing_is_made_twice(w):

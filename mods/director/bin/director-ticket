@@ -790,7 +790,8 @@ class TicketIndex:
         if seen["left"]:
             high = max(5, round_minutes(seen["high"]))
             out["left_min"] = [min(high, round_minutes(seen["low"])), high]
-        out.update(total_min=max(1, round(whole + seen["left"])), late=seen["late"])
+        total = whole + seen["left"]
+        out.update(total_min=max(1, round_minutes(total) if total >= 20 else round(total)), late=seen["late"])
         return out
 
     def computed(self, ticket: dict) -> dict:

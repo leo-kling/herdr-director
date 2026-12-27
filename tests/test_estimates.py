@@ -106,7 +106,7 @@ def test_pace_counts_only_the_time_of_the_dev():
 def test_a_later_round_is_planned_as_a_small_ticket():
     first = {"min": 40, "low": 20, "high": 80}
     again = item("T-1", (0, "doing"), (60, "review"), (90, "doing"), estimate_min=40, first_estimate=first)
-    assert pace(again, 90) == {"round": 2, "step": 0, "steps": 0, "text": "", "left_min": [5, 20], "total_min": 70, "first_min": 40, "late": 0}
+    assert pace(again, 90) == {"round": 2, "step": 0, "steps": 0, "text": "", "left_min": [5, 20], "total_min": 75, "first_min": 40, "late": 0}
     assert [pace(again, 90 + spent)["late"] for spent in (9, 10, 15, 25)] == [0, 1, 2, 3]
     # An estimate given during the round is for the whole ticket: 80 minutes, 60 of them gone.
     given = item("T-1", (0, "doing"), (60, "review"), (90, "doing"), (91, "estimate_min", 40, 80), estimate_min=80, first_estimate=first)

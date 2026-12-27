@@ -1808,11 +1808,13 @@ listed when the right one is not known. For a task already given, the answer is 
 - An investigation keeps its steps: `start` and `run` when an open investigation has this slug, `worktree add` also when one has no slug yet.
 - With `+branches`, `worktree add` with `--base` or `--branch` stays possible: `give` cannot make that copy, and then uses it.
 
-`director-dev give <slug> --goal-file F --title T --scope PATH... --check CMD [--ticket T-N] [--estimate MIN] [--mandate M-N]`, and the engine
-options of `start`. Repeat `--check` for each command.
+`director-dev give <slug> --goal-file F --title T --scope PATH... --check CMD [--ticket T-N] [--size SIZE] [--estimate MIN] [--step TEXT]... [--mandate M-N]`, and the
+engine options of `start`. Repeat `--check` for each command.
 
 - Makes the ticket, or takes `--ticket`, then the copy, the brief (part 4 of `LEAD.md`, filled in) and the link between them. Starts the dev,
   sends the brief and returns: the lead ends its turn, and Director wakes it.
+- `--size` is medium when nothing says it and the ticket has no estimate. Repeat `--step` for the 3 to 7 steps of the brief. Without it, the brief asks the dev to write them. A later round
+  has steps only when `--step` gives them.
 - **Called again, nothing is made or sent twice.** It goes on where it stopped. With the same goal it says where the dev is. With another goal, once
   the dev has finished, it sends the next round (`round-N.md`) to the same dev, or to a new one if that dev is closed. `--title`, `--scope` and
   `--check` are kept.
@@ -2722,7 +2724,7 @@ fields are optional: a ticket without them stays valid and is not rewritten for 
 - `step` is the first open step, `steps` + 1 when all have ended. `steps` is 0 without a list.
 - `left_min` is the range of the time left, in round numbers, or null without an estimate. The pace of a step starts as the estimate divided by the steps, and the ticket's own pace
   replaces it by one share for each step that ends. The range narrows in the same way.
-- `total_min` is the time in `doing` so far plus the time left. From `late` 1 the screens show it with `first_min`, the first estimate. Both are null without an estimate.
+- `total_min` is the time in `doing` so far plus the time left, in round numbers from 20 minutes. From `late` 1 the screens show it with `first_min`, the first estimate. Both are null without an estimate.
 - `late` is 0, or the highest threshold that is passed: 1 the estimate, 2 one and a half times the estimate or no step for as long as two were planned to take (10 minutes at least),
   3 two and a half times.
 
@@ -3073,6 +3075,9 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
   two minutes without an edit on an unpaused, dependency-free `todo`, or at the next scan when a workflow run waits
   for the lead to do it. Later edits do not repeat or drop it. A status move, a pause or a new wait re-arms it. Skip parked,
   paused, blocked and closed tickets. Drop obsolete signals before claiming.
+- `late` says that the round of a dev's ticket takes too long: once when its `pace.late` reaches 2, once more when it reaches 3, so twice at most for one round, also after a new estimate.
+  `watch.late` keeps what was said, `{"T-12": {"round": 1, "said": 2}}`, through pauses. A ticket that is paused, waits, is blocked or is in review says nothing, and a hint that was not
+  delivered yet is withdrawn then, to be said later if it is still true. No model runs for it.
 - `run-ended` fires once per workflow run that ends with tickets in `review`, with `run`, `name` (the workflow) and
   `tickets`, and the bridge's id as `instance`. It is dropped when none of them is in `review` any more. The hint gives the run number and
   the ticket IDs, never the name: `director-workflow run-show RUN` has it.

@@ -63,7 +63,7 @@ CLAIM = 130
 SETTLE = 60  # the same devs for this long, before one that is not there counts as stopped
 CLOCK_SLACK = 60  # a clock set back by less than this keeps the reservation in use
 CI_BACKOFF = 1800
-KINDS = {"chat", "ci-failed", "dev-ended", "dev-asking", "dev-gone", "run-ended", "unblocked", "ready"}
+KINDS = {"chat", "ci-failed", "dev-ended", "dev-asking", "dev-gone", "run-ended", "unblocked", "ready", "late"}
 FORGE_LOCAL = ("missing", "signed-out")  # what the user corrects on this computer
 FORGE_KINDS = {"request-new", "request-update", "request-merged", "request-closed", "issue-new", "issue-update"}
 FORGE_EVERY = 120
@@ -238,6 +238,34 @@ def observe_tickets(data, now, meta, tickets, awaited=()):
     data["events"] = [e for e in data["events"] if useful(e)]
 
 
+def observe_late(data, now, tickets):
+    """The lead hears twice at most of a round that takes too long: once when it is late, once when it is far too late."""
+    index = ticket.TicketIndex(tickets, ticket.now())
+    known, held = data["watch"].get("late", {}), {e["revision"] for e in data.get("claim", {}).get("events", [])}
+    said = {}
+    for item in tickets:
+        id_ = item["id"]
+        if item.get("status") in ticket.CLOSED:
+            continue
+        number, old = ticket.round_of(item)[0], known.get(id_)
+        old = old if old and old["round"] == number else None
+        looked = active(item) and item["status"] == "doing" and item.get("dev") and item.get("assignee", "dev") == "dev" and not index.waiting_on(item)
+        pace = index.pace(item) if looked else None
+        level = max(0, pace["late"] - 1) if pace else 0
+        waiting = next((e for e in data["events"] if e["kind"] == "late" and e["id"] == id_), None)
+        if waiting and waiting["revision"] not in held and (not level or not old):
+            data["events"].remove(waiting)  # paused, in review, or a new estimate: it was not said yet
+            old, waiting = {"round": number, "said": waiting["was"]} if old else None, None
+        before = old["said"] if old else 0
+        if level > before:
+            enqueue(data, now, "late", id_, was=waiting["was"] if waiting else before)
+        if max(level, before):
+            said[id_] = {"round": number, "said": max(level, before)}
+    data["events"] = [e for e in data["events"] if e["kind"] != "late" or e["id"] in said]
+    if said or known:
+        data["watch"]["late"] = said
+
+
 def in_review(by_id, ids):
     return [id_ for id_ in ids if id_ in by_id and by_id[id_].get("status") == "review" and active(by_id[id_])]
 
@@ -291,6 +319,7 @@ def scan(data, now, snapshot, full, news, directory):
             if news:
                 observe_runs(data, now, tickets, news["ended"])
             observe_tickets(data, now, meta, tickets, news["waiting"] if news else ())
+            observe_late(data, now, tickets)
         return tickets
     finally:
         if meta:

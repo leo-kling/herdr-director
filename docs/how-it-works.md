@@ -48,12 +48,12 @@ It reads the project and finds two pieces of work that do not touch the same fil
 
 For each ticket, the lead creates a worktree in `.director/worktrees/` and a branch named `director/…`. The copy also receives
 [a few local files](mise.md#files-that-git-does-not-hold) that Git ignores, such as `.env`. The lead writes a **brief**: a short
-file with the goal, the files the dev may change and the checks that must pass. Then it starts the devs together.
+file with the goal, the steps, the files the dev may change and the checks that must pass. Then it starts the devs together.
 
 Your own files do not change. You can keep working in them.
 
 *On screen:* **Dev #1** and **Dev #2** appear in **Dev team**, under **Working**. A row shows the task, the ticket and the progress
-the dev reports. Click it to see its terminal.
+that comes from [the steps the dev has done](tickets.md#know-how-long-it-takes). Click it to see its terminal.
 
 ### 3. Devs ask the lead, not you
 

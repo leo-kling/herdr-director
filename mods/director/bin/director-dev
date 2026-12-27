@@ -6,7 +6,7 @@ drives, each in its own worktree, watched live in the Director tab. A dev is a h
 lead talks to it with `hc send` / `hc keys` and follows its agent status (`hc get`: status.state, turn). CONTRACT.md
 is the source of truth for settings, commands and labels.
 
-    director-dev give  <slug> --goal-file F --title T --scope PATH... --check CMD [--ticket T-N] [--estimate MIN]
+    director-dev give  <slug> --goal-file F --title T --scope PATH... --check CMD [--ticket T-N] [--size SIZE] [--step TEXT]...
                       [start options]         (ticket, copy, brief and dev at once. Later, with another goal: the next round)
     director-dev land  <slug> [--check CMD] [--reviewed HASH] (test and show a dev's work, then merge it and close the task)
     director-dev start <name> --cwd DIR [--task T] [--engine KEY] [--model M] [--effort E]
@@ -4936,7 +4936,15 @@ def refuse_foreign(dev: DevTerminal, info: dict | None, listed: dict, ref: str, 
                        f"the code itself. Put the dev's version back: git -C {work} reset --hard {left[:12]}\nThen: {correct_it(dev.name)}")
 
 
-def brief_text(title: str, goal: str, work: Path, name: str, scope: list[str], checks: list[str], report: Path) -> str:
+def steps_text(steps: list[str], ticket_id: str) -> str:
+    """What the percent and the time left of the ticket come from. Without steps from the lead, the dev writes them: it knows the code by then."""
+    first = ("Steps:\n" + "\n".join(f"{n}. {step}" for n, step in enumerate(steps, 1)) if steps else
+             "Steps: once you know the code, write your 3 to 7 steps, each with an end that can be seen: "
+             f'`director-ticket steps {ticket_id} "…" "…" "…"`.')
+    return first + "\nWhen one is done, run `director-ticket step done`."
+
+
+def brief_text(title: str, goal: str, work: Path, name: str, scope: list[str], checks: list[str], report: Path, steps: str) -> str:
     """Part 4 of LEAD.md, filled in."""
     rules = [str(work / rule) for rule in ("AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md") if (work / rule).is_file()]
     missing = [f"`{row['command']}`" if row["command"] else f"get {row['name']}" for row in missing_setup(Path(project_root(str(work))), work)]
@@ -4948,7 +4956,7 @@ def brief_text(title: str, goal: str, work: Path, name: str, scope: list[str], c
         rules and f"Conventions: read {', '.join(rules)} before starting.",
         "Context: start with the files of the scope and their tests.",
         missing and f"This copy is new. First, in the copy: {', '.join(missing)}.",
-        "At each milestone, run `director-ticket progress <0-100>` from your worktree.",
+        steps,
         "At each milestone and before reporting, run `director-dev inbox --mine` there. Handle open notes within scope, recheck for "
         "cancellations and run `director-dev inbox --mine --done N` for each one completed.",
         "To ask another agent: `director-chat agents`, then `director-chat open \"<what to settle>\" --with "
@@ -4969,8 +4977,8 @@ def report_text(report: Path) -> str:
             '   "not_done": ["..."], "questions": ["..."]}')
 
 
-def round_text(number: int, record: dict, goal: str, brief: Path, report: Path) -> str:
-    return (f"# {record['title']}: round {number}\n\nGoal: {goal}\nYour first brief still applies for the rest: {brief}\n"
+def round_text(number: int, record: dict, goal: str, brief: Path, report: Path, steps: str) -> str:
+    return (f"# {record['title']}: round {number}\n\nGoal: {goal}\nYour first brief still applies for the rest: {brief}\n{steps}"
             f"Checks: {', '.join(f'`{check}`' for check in record['checks'])}. Each must pass, run from the worktree.\n{report_text(report)}\n")
 
 
@@ -5038,6 +5046,8 @@ def give(a: argparse.Namespace) -> int:
         if sent and copy and (info or record.get("left")):
             refuse_foreign(dev, info, copy, copy_ref(root, name), record)
 
+        # A lead that says nothing of the size gets the middle one: its real time teaches the next tickets.
+        announced = [*(["--size", a.size] if a.size else []), *(["--estimate", str(a.estimate)] if a.estimate else [])] or ["--size", "medium"]
         # Refused before anything is made: an absence, a full rule of the team, an agent that cannot start.
         if not a.mandate:
             check_dispatch(dev, "")
@@ -5046,7 +5056,8 @@ def give(a: argparse.Namespace) -> int:
         if copy and not record and not (item and item.get("dev") == name) and (dirty(work) or commits_only_in(root, copy["HEAD"], [copy_record(root, name)["base"]])):
             raise NotReady(f"A copy named {name} already holds other work. Use another name.")
         if item:
-            change_ticket(root, "set", item["id"], "--dev", name, "--if-ready", "--if-assignee", "dev")
+            change_ticket(root, "set", item["id"], "--dev", name, *([] if item.get("estimate_min") and not (a.size or a.estimate) else announced),
+                          "--if-ready", "--if-assignee", "dev")
         options = (known["title"], a.effort, a.model, a.engine, a.mode)
         if info is None:
             start(name, str(root), *options, True, a.account, a.mandate, a.teammate)
@@ -5056,14 +5067,16 @@ def give(a: argparse.Namespace) -> int:
         if not copy:
             worktree_add(root, name)
         if not item:
-            estimate = ["--estimate", str(a.estimate)] if a.estimate else []
-            item = json.loads(change_ticket(root, "add", known["title"], "--assignee", "dev", "--dev", name, *estimate, "--json"))
+            item = json.loads(change_ticket(root, "add", known["title"], "--assignee", "dev", "--dev", name, *announced, "--json"))
         record["ticket"] = item["id"]
+        if a.step:
+            change_ticket(root, "steps", item["id"], *a.step)
         if not again:
             number = len(goals) + 1 if sent else 1
             record.update(goals=[*goals, key] if sent else [key], file=f"round-{number}.md" if number > 1 else "brief.md")
-            text = (round_text(number, record, goal, run / "brief.md", report) if number > 1 else
-                    brief_text(known["title"], goal, work, name, known["scope"], known["checks"], report))
+            steps = steps_text(a.step, item["id"])
+            text = (round_text(number, record, goal, run / "brief.md", report, steps + "\n" if a.step else "") if number > 1 else
+                    brief_text(known["title"], goal, work, name, known["scope"], known["checks"], report, steps))
             with ticket_folder(private_folder(root, "runs", name)) as folder:
                 folder.write(record["file"], text)
         save()
@@ -5595,7 +5608,9 @@ def task_parser(p: argparse.ArgumentParser, cmd: str) -> None:
         p.add_argument("--goal-file", required=True, metavar="FILE", help="what must be true at the end, with the user's own examples")
         p.add_argument("--scope", nargs="+", action="extend", default=[], metavar="FILE", help="the files and folders the dev may change")
         p.add_argument("--ticket", default="", metavar="T-N", help="a ticket that exists (default: a new one)")
-        p.add_argument("--estimate", type=int, metavar="MINUTES")
+        p.add_argument("--size", choices=("small", "medium", "large"), help="the time comes from the last tickets of this size (default: medium)")
+        p.add_argument("--estimate", type=int, metavar="MINUTES", help="for a ticket that is known to be different")
+        p.add_argument("--step", action="append", default=[], metavar="TEXT", help="3 to 7 of them, in order, each with an end that can be seen (default: the dev writes them)")
     else:
         p.description = "Test a dev's work and show it. With --reviewed: merge it, test again, close the dev, its copy and its ticket."
         p.add_argument("--reviewed", default="", metavar="HASH", help="the hash printed with the code you read")
