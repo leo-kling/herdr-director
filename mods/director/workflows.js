@@ -10,7 +10,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { appHome, exec, pickFiles, readTextFile, settings } from "herdr";
 import { buttonSize, lineHeight, radius, size, type } from "./director.js";
-import { button, card, cell, createInput, crumbs, createList, emptyState, iconButton, initControls, input, keyRouter, keyText, line, menu, openMenu, popover, propertyRow, releaseControls, removeInput, row, rowList, rowText, rowTitle, settingGroup, settingRow, smallButton, statusIcon, switchMark, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
+import { button, card, cell, createInput, crumbs, createList, emptyState, iconButton, initControls, input, keyRouter, keyText, line, menu, openMenu, popover, propertyRow, releaseControls, removeInput, row, rowList, rowText, rowTitle, settingGroup, settingRow, smallButton, statusIcon, switchMark, syncControls, text, textarea, toggle, uiIcon, typedSince } from "./components.js";
 import { ago } from "./terms.js";
 import { saveArgs, ticketCommand, ticketQueue } from "./ticket-model.js";
 import { History, nodeById, ports, renameError, sameEdge, isMain } from "./flow.js";
@@ -319,7 +319,7 @@ export class WorkflowsPart {
     this.write(cx, "ask", async () => {
       const { title, detail } = askTicket(wish);
       const out = JSON.parse(await ticketCommand(saveArgs(this.root, null, { title, detail, assignee: "lead", status: "todo" }, ticketQueue())) || "null");
-      this.ask.set_value("");
+      this.ask.set_value(typedSince(this.ask.value().trimStart(), wish));
       const id = out?.id ?? out?.ticket?.id;
       this.notice = { text: `${id ? id + " is" : "Your request is"} with the lead. The workflow shows up here when it is written.`, ticket: id };
     });
@@ -514,7 +514,7 @@ export class WorkflowsPart {
   }
   save(cx, then) {
     if (!this.open?.history?.dirty) return;
-    this.write(cx, "save", async cx => { if (await this.sendEdits()) then?.(cx); });
+    this.write(cx, "save", async cx => { if (await this.sendEdits() && !this.late.size) then?.(cx); });
   }
   reload(cx) {
     this.write(cx, "reload", async () => {

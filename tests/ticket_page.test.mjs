@@ -652,3 +652,20 @@ test("Esc after Edit again leaves the text that was not saved where it was", asy
   await h.key("mod-enter");
   assert.ok(!h.has("Your title was not saved"), "the user put the old one back");
 });
+
+test("the next description survives closing the page during creation", async () => {
+  const h = await compose(some);
+  hold(h);
+  await h.type("ticket-new-title", "One");
+  await h.type("ticket-new-detail", "First");
+  await h.tap("ticket-new-create");
+  await h.type("ticket-new-detail", "First and extra");
+  h.part.close();
+  h.hold = null;
+  h.items = [...some, ticket(9, "backlog", { title: "One", detail: "First", created_by: "user", created_at: new Date(h.now).toISOString() })];
+  await h.open("board");
+  h.part.newTicket(h.cx);
+  await h.render();
+  await h.tap("ticket-new-continue");
+  assert.equal(h.field("ticket-new-detail").value(), " and extra");
+});

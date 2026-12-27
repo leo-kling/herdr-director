@@ -90,7 +90,7 @@ These settings are instructions that the lead follows. They are not a lock: what
 
 ## Add a question yourself
 
-You have a choice to make and want it kept with its ticket. Press **+** on the Decisions page. Fill in the question, its ticket, the options and why you recommend one. **Its tickets wait for the answer** is on by default: turn it off if the work can go on meanwhile.
+You have a choice to make and want it kept with its ticket. Press **+** on the Decisions page. Fill in the question, its ticket, the options and why you recommend one. **Its tickets wait for the answer** is on by default: turn it off if the work can go on meanwhile. If you keep typing while the question is added, the form stays open with your edits.
 
 ## If something goes wrong
 

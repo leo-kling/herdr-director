@@ -11,6 +11,7 @@ import { createHash } from "crypto";
 import { appHome, exec, pickFiles, readTextFile, settings } from "herdr";
 import { buttonSize, radius, size } from "./director.js";
 import { avatar, avatarColor, avatarColors, avatarFile, avatarIds, button, cell, checkMark, createInput, crumbs, createList, emptyState, engineIcon, iconButton, initControls, input, keyText, line, menu, openMenu, popover, pressable, releaseControls, removeInput, row, rowText, rowTitle, showToast, statusIcon, smallButton, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
+import { untouched } from "./controls.js";
 import { pageFrame, viewHeader } from "./shell.js";
 
 const POLL_MS = 2000;
@@ -448,15 +449,20 @@ export class TeamPart {
     this.write(cx, async cx => {
       // The revision covers the whole file. When another teammate changed, only the revision was old: send it again.
       for (let turn = 0; ; turn++) {
-        const draft = this.draft;
+        const draft = this.draft, same = untouched(() => this.draft);
         for (const key of ["name", "role"]) draft[key] = draft[key].trim();
         const target = form.lead ? ["lead"] : form.id ? ["set", form.id] : ["add"];
         const args = memberArgs(draft, form.lead || form.id ? form.base : null);
         const revision = this.team.revision;
         try {
-          await teamCommand(this.root, [...target, ...args, "--json",
+          const saved = await teamCommand(this.root, [...target, ...args, "--json",
             ...(target[0] === "add" ? ["--", draft.name] : ["--if-revision", String(revision)])]);
-          break;
+          if (this.form !== form) return;
+          if (same()) return this.leave(cx);
+          // The next Save edits this teammate, even if we just added them.
+          if (!existing) Object.assign(form, { id: JSON.parse(saved).id, name: draft.name, blank: null });
+          form.base = draft;
+          return;
         } catch (e) {
           if (e.code !== 4 || !existing || turn > 2) throw e;
           const file = JSON.parse(await teamCommand(this.root, ["list", "--json"]));
@@ -467,7 +473,6 @@ export class TeamPart {
           if (form.conflicts.size) return; // the page now names what changed
         }
       }
-      if (this.form === form) this.leave(cx);
     });
   }
   change(cx, args) {

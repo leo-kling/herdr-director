@@ -263,6 +263,8 @@ export function createInput(view, id, { value = "", placeholder = "", rows, onCh
 }
 // What was typed in a field after sent left it, while the command ran.
 export const typedSince = (now, sent) => now.startsWith(sent) ? now.slice(sent.length) : now;
+// For a form that closes once it is saved: call it before the command, then ask it if the form still holds what was sent.
+export const untouched = read => { const sent = JSON.stringify(read()); return () => JSON.stringify(read()) === sent; };
 export function removeInput(view, id) {
   const field = view.directorInputs?.get(id);
   if (!field) return;

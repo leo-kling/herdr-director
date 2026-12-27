@@ -9,7 +9,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { appHome, exec, readTextFile, settings } from "herdr";
 import { lineHeight, radius, size, type } from "./director.js";
-import { avatar, button, checkMark, closeMenu, createInput, createList, emptyState, focusKey, iconButton, initControls, input, keycap, keyRouter, keyText, line, menu, menuKey, menuOpen, openMenu, own, releaseControls, row, rowList, rowText, rowTitle, segmented, smallButton, statusName, syncControls, text, textarea, uiIcon } from "./components.js";
+import { avatar, button, checkMark, closeMenu, createInput, createList, emptyState, focusKey, iconButton, initControls, input, keycap, keyRouter, keyText, line, menu, menuKey, menuOpen, openMenu, own, releaseControls, row, rowList, rowText, rowTitle, segmented, smallButton, statusName, syncControls, text, textarea, typedSince, uiIcon } from "./components.js";
 import { readTeam, teamOf, teammate, teamPath } from "./team.js";
 import { viewHeader } from "./shell.js";
 import { ago } from "./terms.js";
@@ -27,7 +27,7 @@ const KINDS = [{ value: "message", label: "Message" }, { value: "question", labe
 const message = e => String(e?.message ?? e).slice(0, 240);
 // What the user typed and did not send, by project and conversation. It outlives the page.
 const drafts = new Map();
-const wordsOf = left => [left.title, left.text, ...left.options || [], left.why?.text].filter(Boolean).join(" ");
+const wordsOf = left => [left.title, left.text, ...left.options || [], left.why?.text, left.summary].filter(Boolean).join(" ");
 // For the question of Update, as [key, words], where key is the project and the conversation. See unsavedTexts in main.js.
 export const leftChats = () => [...drafts].map(([key, left]) => [key, wordsOf(left)]);
 
@@ -87,7 +87,7 @@ export class ChatPart {
   // What is in the fields now, newer than what a closed copy left.
   get texts() {
     if (!this.composer) return [];
-    return [[this.key("new"), this.form.title.value() + this.form.text.value()], ...(this.selected ? [[this.key(this.selected), wordsOf(this.draft()) + this.summary.value()]] : [])];
+    return [[this.key("new"), this.form.title.value() + this.form.text.value()], ...(this.selected ? [[this.key(this.selected), wordsOf(this.draft())]] : [])];
   }
   nameOf(id) { return this.chats?.find(chat => chat.id === id)?.title; }
   get wide() { return (this.width || 1000) >= WIDE; }
@@ -270,13 +270,13 @@ export class ChatPart {
     if (!log) this.logs.set(chat.id, log = { items: [], rows: [], shown: [], last: 0, start: 0, from: null, fresh: 0, below: 0, cursor: null, unfolded: new Set(), scroll: own(this, ScrollHandle.new()) });
     const fresh = chat.unread && chat.unread < chat.messages ? chat.messages - chat.unread + 1 : 0;
     if (fresh !== log.fresh) { log.fresh = fresh; this.showFrom(log, log.from); }
-    const { text = "", kind = "message", to = null, reply = null, why = null, options = [], choices = 2 } = drafts.get(this.key(chat.id)) || {};
+    const { summary = "", text = "", kind = "message", to = null, reply = null, why = null, options = [], choices = 2 } = drafts.get(this.key(chat.id)) || {};
     Object.assign(this, { kind, to, reply, choices, why: why && { ...why }, over: null });
     this.composer.set_value(text);
     this.composer.set_selected_range({ start: text.length, end: text.length });
     this.options.forEach((field, i) => field.set_value(options[i] || ""));
     this.reason.set_value(why?.text || "");
-    this.summary.set_value("");
+    this.summary.set_value(summary);
   }
   select(chat, cx) {
     if (this.selected === chat.id && this.mode !== "new") return;
@@ -288,7 +288,7 @@ export class ChatPart {
   }
   key(id) { return this.root + "\n" + id; }
   draft() {
-    return { text: this.composer.value(), kind: this.kind, to: this.to, reply: this.reply, choices: this.choices, options: this.kind === "poll" ? this.options.map(field => field.value()) : [],
+    return { summary: this.summary.value(), text: this.composer.value(), kind: this.kind, to: this.to, reply: this.reply, choices: this.choices, options: this.kind === "poll" ? this.options.map(field => field.value()) : [],
       why: this.why && { ...this.why, text: this.reason.value() } };
   }
   keepDraft() {
@@ -409,9 +409,16 @@ export class ChatPart {
       this.sent(await chatCommand(this.root, kind === "question" ? ["ask", chat.id, "--to=" + who, "--", text]
         : kind === "poll" ? ["poll", chat.id, ...options.map(words => "--option=" + words), ...(who ? ["--to=" + who] : []), "--", text]
           : ["send", chat.id, ...(reply ? ["--reply-to=" + reply] : []), "--", text]), log, cx);
-      drafts.delete(this.key(chat.id));
-      if (this.selected !== chat.id || this.composer.value().trim() !== text.trim()) return;
-      this.composer.set_value("");
+      const key = this.key(chat.id);
+      if (this.selected !== chat.id || !this.composer) {
+        const draft = drafts.get(key);
+        if (!draft) return;
+        Object.assign(draft, { text: typedSince(draft.text, text), kind: "message", to: null, reply: null, choices: 2, options: [] });
+        if (!wordsOf(draft).trim()) drafts.delete(key);
+        return;
+      }
+      drafts.delete(key);
+      this.composer.set_value(typedSince(this.composer.value(), text));
       for (const field of this.options) field.set_value("");
       Object.assign(this, { kind: "message", to: null, reply: null, choices: 2 });
     });
@@ -501,6 +508,8 @@ export class ChatPart {
     if (this.mode !== "close" || !chat) return;
     this.write(cx, "chat-close-confirm", async () => {
       await chatCommand(this.root, ["close", chat.id, ...(text ? ["--summary=" + text] : [])]);
+      drafts.delete(this.key(chat.id));
+      if (this.selected !== chat.id) return;
       this.mode = null;
       this.summary.set_value("");
       if (this.log) this.log.follow = true;
@@ -520,9 +529,11 @@ export class ChatPart {
       const made = await chatCommand(this.root, ["open", "--with=" + picked.map(a => a.number_handle || a.handle).join(","),
         ...(ticket ? ["--ticket=" + ticket.toUpperCase()] : []), ...(text ? ["--text=" + text] : []), "--", title]);
       this.after(made);
+      const left = typedSince(form.text.value().trimStart(), text);
       for (const key of ["title", "text", "ticket"]) form[key].set_value("");
       form.picked.clear();
       this.show(made.chat);
+      if (left.trim()) this.composer.set_value(left);
     });
   }
 

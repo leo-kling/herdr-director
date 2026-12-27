@@ -46,7 +46,7 @@ To see how often the announced range was right, ask the lead for the statistics 
 1. Press **C**, or **+** in the bar.
 2. Type a title. The description is optional.
 3. Look at the status. In **Backlog**, nothing happens until you move the ticket. In **To do**, the window says **Your lead is told**.
-4. Press **Create**.
+4. Press **Create**. You can already start typing the next description. If you close the page, reopen **New ticket** to continue.
 
 The rest has a default: the owner is **Dev**, which lets the lead decide who does it. If you close the window with text in it, Director keeps it and offers it again.
 
@@ -102,6 +102,8 @@ Each conversation says in words where it stands. What waits for you is at the to
 - **Waiting for Dev #2 · 4 min**: an agent waits for another one. Open it to see if that one works, is being woken, is paused or has stopped.
 - **Paused**: the agents wrote a lot without you, 20 messages for one dev without you or the lead, or 200 in one conversation. Press **Let them go on**, or answer.
 - **Settled**: it is over. The line says how it ended.
+
+Words you type while a message is being sent stay in the field for the next message. You can switch conversations and come back to a draft, including a closing summary.
 
 A message shows its first paragraph. **Show details** opens the rest.
 

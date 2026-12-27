@@ -73,7 +73,7 @@ function host(members = [], extra = {}) {
     if (verb === "set") file.members = file.members.map(m => m.id === args[0] ? { ...m, ...fields } : m);
     if (verb === "lead") file.lead = { ...file.lead, ...fields };
     if (verb === "rm") file.members = file.members.filter(m => m.id !== args[0]);
-    return out({ revision: file.revision, skipped: h.skipped || [] });
+    return out({ ...(verb === "add" ? file.members.at(-1) : {}), revision: file.revision, skipped: h.skipped || [] });
   };
   Object.assign(h, directorHost(element, () => null, { height: 800, zoom: 1 }, { ui: { InputState: State, TextareaState: State },
     exec: (...args) => h.exec(...args), readTextFile: async path => h.files[path] ?? null }));
@@ -579,4 +579,21 @@ test("a second change to the same field needs its own warning", async () => {
   }
   await h.click("team-save");
   assert.equal(h.file.members[0].role, "Writer");
+});
+
+for (const fresh of [false, true]) test(`typing while saving a ${fresh ? "new" : "known"} teammate keeps the form open`, async () => {
+  const h = host(fresh ? [] : [mia]);
+  await h.open();
+  await h.click(fresh ? "team-add" : "team-card-mia");
+  if (fresh) h.part.form.input.name.type("Mia");
+  h.part.form.input.role.type("Writer");
+  byId(h.draw(), "team-save").calls.on_click[0]({}, cx);
+  await Promise.resolve();
+  h.part.form.input.role.type("Writer and reviewer");
+  await settle();
+  assert.equal(h.file.members[0].role, "Writer");
+  assert.equal(h.part.form?.input.role.value(), "Writer and reviewer");
+  assert.equal(h.part.form.conflicts.size, 0);
+  await h.click("team-save");
+  assert.deepEqual(h.file.members.map(m => m.role), ["Writer and reviewer"]);
 });

@@ -871,3 +871,63 @@ test("the keyboard goes from message to message, marks, votes, unfolds and answe
   await settle();
   assert.deepEqual(h.ran("vote"), [["vote", "C-1", "1", "2"]]);
 });
+
+async function twoChats() {
+  const h = host({ ...talk(), "C-2": [said(1, "mia", "Hello")] });
+  await h.tick();
+  await h.pick("rC-1");
+  return h;
+}
+
+for (const switchChat of [false, true]) test(`typing after Send keeps only the next message, switch chats: ${switchChat}`, async () => {
+  const h = await twoChats(), p = h.part;
+  p.composer.type("One");
+  p.send(cx);
+  p.composer.type("One and two");
+  if (switchChat) byId(h.draw(), "chat-rows").calls.on_item_click[0]("rC-2", cx);
+  await settle();
+  if (switchChat) await h.pick("rC-1");
+  assert.equal(p.composer.value(), " and two");
+  p.send(cx);
+  await settle();
+  assert.deepEqual(h.ran("send").map(args => args.at(-1)), ["One", " and two"]);
+});
+
+test("typing while opening a conversation starts its next message", async () => {
+  const h = host(talk()), p = h.part;
+  await h.tick();
+  await p.loadAgents(cx);
+  await settle();
+  p.form.picked.add(p.agents.find(a => a.id !== "user").id);
+  p.form.title.type("Release");
+  p.form.text.type("When do we ship?");
+  p.start(cx);
+  p.form.text.type("When do we ship? And who tests?");
+  await settle();
+  assert.ok(h.ran("open")[0].includes("--text=When do we ship?"));
+  assert.equal(p.composer.value(), " And who tests?");
+});
+
+test("a closing summary belongs to its conversation", async () => {
+  const h = await twoChats();
+  await h.click("chat-close");
+  h.part.summary.type("We agreed");
+  await h.pick("rC-2");
+  await h.pick("rC-1");
+  await h.click("chat-close");
+  assert.equal(h.part.summary.value(), "We agreed");
+});
+
+test("closing one conversation leaves the next summary alone", async () => {
+  const h = await twoChats(), p = h.part;
+  await h.click("chat-close");
+  p.summary.type("End of C-1");
+  p.finish(cx);
+  byId(h.draw(), "chat-rows").calls.on_item_click[0]("rC-2", cx);
+  p.setMode("close", cx);
+  p.summary.type("End of C-2");
+  await settle();
+  assert.equal(p.selected, "C-2");
+  assert.equal(p.summary.value(), "End of C-2");
+  assert.equal(p.mode, "close");
+});

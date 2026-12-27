@@ -77,12 +77,16 @@ export function closeDraft(view, cx) {
   endDraft(view, cx);
 }
 // The view closes with the dialog still open, such as on Herdr's own Esc.
-export const keepDraft = view => { if (draftDirty(view)) swapKept(view, view.draft.taken, { ...typed(view), values: view.draft.values, ...(view.draft.saving && { sent: view.draft.saving }) }); };
+export const keepDraft = view => { if (draftDirty(view)) swapKept(view, view.draft.taken, { ...typed(view), values: view.draft.values, ...(view.draft.saving && { sent: view.draft.saving, sentDetail: view.draft.sentDetail }) }); };
 const oneLine = title => title.replace(/\s+/g, " ").trim();
 // Sent as its page closed, the answer never came: it is not offered once the Board has it.
 export function checkOffer(view) {
   const offer = view.draft && offerOf(view);
-  if (offer?.sent && view.file?.some(ticket => ticket.created_by === "user" && ticket.title === oneLine(offer.title) && writtenSince(ticket.created_at, offer.sent))) swapKept(view, offer);
+  if (offer?.sent && view.file?.some(ticket => ticket.created_by === "user" && ticket.title === oneLine(offer.title) && writtenSince(ticket.created_at, offer.sent))) {
+    const left = typedSince(offer.detail ?? "", offer.sentDetail ?? offer.detail ?? "");
+    if (left.trim()) swapKept(view, offer, { title: "", detail: left, values: offer.values });
+    else swapKept(view, offer);
+  }
 }
 // id: the ticket that was created, if one was.
 function endDraft(view, cx, id) {
@@ -130,7 +134,7 @@ function createTicket(view, cx) {
   const { priority, labels, estimate_min, depends_on, member, kind, ...rest } = draft.values;
   const changes = { ...rest, title: oneLine(title), detail: detail.trimEnd(), ...(kind !== "change" && { kind }), ...(priority && { priority }), ...(labels?.length && { labels }), ...(estimate_min && { estimate_min }),
     ...(depends_on?.length && { depends_on }), ...(member && { member }), ...(needsReason(rest.status) && { comment: detail.trim() }) };
-  draft.saving = Date.now();
+  Object.assign(draft, { saving: Date.now(), sentDetail: detail });
   cx.notify();
   cx.spawn(async cx => {
     try {

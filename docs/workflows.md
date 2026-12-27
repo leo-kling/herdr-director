@@ -71,7 +71,7 @@ director-workflow piece ask-you --into WORKFLOW_ID --after "Run the tests"
 
 `director-workflow list` gives the id. Without `--into`, it prints the piece, to paste in n8n.
 
-An open workflow checks for edits made in n8n or by the lead from its first refresh.
+An open workflow checks for edits made in n8n or by the lead from its first refresh. If you edit a step while saving on the way out, the workflow stays open so you can save the new edit too.
 
 ## What never happens without you
 

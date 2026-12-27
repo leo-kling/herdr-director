@@ -605,3 +605,28 @@ test("the first poll after opening sees a new revision", async t => {
   await p.read("list");
   assert.equal(p.part.graph.revision, (await p.part.command(["show", "wNightly"])).revision);
 });
+
+test("typing while saving on the way out keeps the workflow open", async t => {
+  const p = open(t);
+  await p.view("wNightly");
+  p.part.select({ node: "n2" }, p.cx);
+  const field = p.part.step.input["field run"];
+  field.type("test one");
+  await p.click("flow-back");
+  byId(p.draw(), "flow-leave-save").calls.on_click[0]({}, p.cx);
+  field.type("test two");
+  await p.settle();
+  assert.match(last(p.calls, "edit")[3], /test one/);
+  assert.ok(p.part.open?.history.dirty);
+  assert.match(JSON.stringify(p.part.open.history.ops), /test two/);
+});
+
+test("typing while asking the lead keeps the next request", async t => {
+  const p = open(t);
+  await p.read("list");
+  p.part.ask.type("Send a report");
+  p.part.askLead(p.cx);
+  p.part.ask.type("Send a report every Monday");
+  await p.settle();
+  assert.equal(p.part.ask.value(), " every Monday");
+});
