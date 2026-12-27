@@ -182,7 +182,7 @@ def test_what_was_being_typed_is_not_an_answer(tmp):
         acp.state("idle")
         acp.send("late")
         acp.state("idle")
-        acp.send("permission")
+        acp.send("slow-permission")
         acp.type("1")
         acp.state("blocked:kind=permission")
         acp.type("\r")  # the Enter of that message comes too late as well
@@ -196,7 +196,7 @@ def test_what_was_being_typed_is_not_an_answer(tmp):
 def test_a_paste_begun_before_the_question_waits_in_the_message_line(tmp):
     with Acp(tmp) as acp:
         ready(acp).turn("hi")
-        acp.send("permission")
+        acp.send("slow-permission")
         acp.type("\x1b[200~1")
         acp.state("blocked:kind=permission")
         acp.type("2 eggs\x1b[201~")

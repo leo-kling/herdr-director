@@ -98,7 +98,8 @@ def turn(text):  # returns the stop reason, or None to give no answer
                                 {"content": "Fix", "priority": "high", "status": "in_progress"}])
         update("usage_update", used=34000, size=100000, cost={"amount": 0.12, "currency": "USD"})
         say("Fixed.")
-    elif word == "permission":
+    elif word in ("permission", "slow-permission"):
+        time.sleep(0.5 * (word != "permission"))  # slow: the test has the time to type before the question
         say(json.dumps(permission(rest or "Run rm -rf build", kind="execute", rawInput={"command": "rm -rf build\nls"})))
     elif word == "no-options":
         say(json.dumps(permission(options=[])))
