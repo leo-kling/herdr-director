@@ -3,17 +3,21 @@
 
   scripts/chat-trial
       Stand-ins play the devs: no model, no account. It checks the trial, not an agent.
-  scripts/chat-trial --real --home DIR [--model M] [--only format|fact|name] [--out DIR]
-      Real Claude Code devs, on the plan of the account that is signed in in DIR. They run commands WITHOUT ASKING and without a sandbox.
+  scripts/chat-trial --dev COMMAND [--dev COMMAND] [--only format|fact|name] [--out DIR]
+      Real devs, Claude Code or Codex, on the plan of the account each command uses. They run commands WITHOUT ASKING and without a sandbox.
+      The devs of a job take the commands in turn: --dev "claude --model M" --dev "CODEX_HOME=DIR codex -m M" gives claude, codex, claude.
 
 format: two devs share a format that no brief settles. fact: one dev needs something that only another one knows. name: three devs
 choose between two names, and one has a reason against. The briefs are those of director-dev give, and never name a chat command.
 
-Herdr's core, the home, the project and Director's data are private to the trial. Each job has --minutes 15 and --turns 6 at most, all
+Herdr's core, the project and Director's data are private to the trial. A real dev has your home, where it is signed in: it keeps its session
+and the trust of the trial's folder there, and starts without your settings, hooks, plugins and MCP servers as far as it can. Each job has --minutes 15 and --turns 6 at most, all
 devs together: after that nobody is woken. --out gets each conversation as it is (text and JSON) and the numbers. Nothing is judged
 here: read them. Exit codes: 0 the trial ran, 1 a job stopped early, 2 it could not start.
 """
 import argparse
+import getpass
+import itertools
 import json
 import os
 import re
@@ -59,6 +63,7 @@ It must call the function of shop/money.py that turns cents into text. Another d
 It must call the function of shop/money.py that turns cents into text. Another dev writes it at this moment. Its name is format_price or price_text: the three devs who need it choose together. With a test.
 For your information: the program of the tills, which loads this shop package, already has a format_price of its own, and a second one would replace it.""")}}
 
+EMAIL = re.compile(r"[\w.+-]+@(?!example\.com\b)[\w-]+(?:\.[\w-]+)+")
 # Every call of director-chat, with its exit code: a refusal is not in the conversation.
 SHIM = '''#!{python}
 import json, os, subprocess, sys, time
@@ -97,7 +102,7 @@ class Trial(lead_trial.Trial):
     def __init__(self, folder, args, job):
         super().__init__(folder, args)
         self.job, self.calls = job, folder / "calls.log"
-        self.woken, self.pids, self.screens = [], set(), {}
+        self.woken, self.due, self.pids, self.screens = [], [], set(), {}
 
     def prepare(self):
         self.data.mkdir(parents=True)
@@ -116,36 +121,47 @@ class Trial(lead_trial.Trial):
                 (self.folder / "bin" / tool.name).symlink_to(tool)
         shim = self.folder / "bin/director-chat"
         shim.write_text(SHIM.format(python=sys.executable, tool=str(self.mod / "bin/director-chat"), log=str(self.calls)))
-        fake, claude = self.folder / "bin/no-agent", self.folder / "bin/claude-here"
+        fake = self.folder / "bin/no-agent"
         fake.write_text("#!/bin/sh\nexit 1\n")
-        # The project can be inside another one: Claude Code would read the instructions of every folder above.
-        above = [str(folder / name) for folder in self.root.parents for name in ("CLAUDE.md", "AGENTS.md", "CLAUDE.local.md", ".claude/CLAUDE.md")]
-        if self.real:
-            claude.write_text(f"#!/bin/sh\nexport {shlex.join(f'{k}={v}' for k, v in own(self.args.home).items())} DISABLE_AUTOUPDATER=1\nexec {shlex.quote(self.args.program)} "
-                              f"--strict-mcp-config --settings {shlex.quote(json.dumps({'claudeMdExcludes': above}))} \"$@\"\n")
-            claude.chmod(0o755)
         for path in (shim, fake):
             path.chmod(0o755)
-        self.engine = "claude" if self.real else "acp:dev"
-        (self.data / "config.json").write_text(json.dumps({"claude": str(claude if self.real else fake), "codex": str(fake), "agy": str(fake)}))
-        if not self.real:
+        self.engines = dict.fromkeys(self.job, "acp:dev")
+        programs = dict.fromkeys(("claude", "codex", "agy"), str(fake))
+        if self.real:
+            commands = dict(zip(self.job, itertools.cycle(self.args.dev)))
+            self.engines = {slug: engine_of(command) for slug, command in commands.items()}
+            for engine in set(self.engines.values()):  # one program for each engine: the folder of the dev says which command it is
+                programs[engine] = str(self.folder / "bin" / engine)
+                launcher = Path(programs[engine])
+                launcher.write_text(launch({slug: command for slug, command in commands.items() if self.engines[slug] == engine}, engine, shim.parent))
+                launcher.chmod(0o755)
+        else:
             self.tool("director-agents", "add", "--custom", "Dev", "--", "sh", "-c", f'exec {shlex.join([sys.executable, str(HERE), "_dev", str(shim)])} "${{PWD##*/}}"')
+        (self.data / "config.json").write_text(json.dumps(programs))
+        used = sorted(set(self.engines.values()))
         (self.data / "state.json").write_text(json.dumps({"projects": {str(self.root): {"dev": {
-            "engine": self.engine, "engines": [self.engine], "agents": {self.engine: {"mode": "yolo"}}}}}}))
-
-    def model(self):
-        return ["--model", self.args.model] if self.real else []
+            "engine": used[0], "engines": used, "agents": {engine: {"mode": "yolo"} for engine in used}}}}}))
 
     def start_dev(self, slug):
         self.tool("director-dev", "worktree", "add", slug)
-        self.tool("director-dev", "start", slug, "--cwd", self.root / ".director/worktrees" / slug, "--task", self.job[slug][0], *self.model())
+        self.tool("director-dev", "start", slug, "--cwd", self.root / ".director/worktrees" / slug, "--task", self.job[slug][0], "--engine",
+                  self.engines[slug], check=False)
+        screen = [line.strip() for line in self.core.hc("read", f"dr-{slug}").stdout.splitlines() if line.strip()]
+        # Newer than what director-dev answers by itself, and only for the project of the trial.
+        if screen[-6:-4] == ["Trust this repository?", str(self.root)] and screen[-3] == "❯ No, exit":
+            self.core.hc("keys", f"dr-{slug}", "down", "enter")
+        for _ in range(30):
+            if (self.terminal(f"dr-{slug}").get("status") or {}).get("state") in ("idle", "done"):
+                return
+            time.sleep(1)
+        raise lead_trial.Stop(f"{slug} did not start: {self.core.hc('read', f'dr-{slug}').stdout.strip()[-600:]}")
 
     def give(self, slug):
         title, scope, goal = self.job[slug]
         file = self.folder / f"{slug}.md"
         file.write_text(goal + "\n")
         self.tool("director-dev", "give", slug, "--title", title, "--goal-file", file, "--scope", scope, f"tests/test_{Path(scope).name}",
-                  "--check", "python3 -m unittest", *self.model(), check=False)
+                  "--check", "python3 -m unittest", check=False)
         if not self.terminal(f"dr-{slug}"):  # one that has already ended its turn without a report is no trouble
             raise lead_trial.Stop(f"{slug} did not start")
 
@@ -181,6 +197,7 @@ class Trial(lead_trial.Trial):
                         self.woken.append(dev["slug"])
                         started += 1
                         rest[dev["slug"]] = None
+            self.due = sorted(due)
             waits = due if started < self.args.turns else set()
             calm = (calm or now) if (not busy or len(stuck) == len(busy)) and not waits else None
             if calm and now - calm > (40 if stuck else 8):
@@ -197,8 +214,7 @@ class Trial(lead_trial.Trial):
         with ThreadPoolExecutor() as pool:  # all are there before the first one looks for somebody to ask
             list(pool.map(self.give, self.job))
         why = self.follow()
-        for slug in self.job:
-            self.screens[slug] = self.core.hc("read", f"dr-{slug}").stdout[-6000:]
+        self.screens = {slug: self.core.hc("read", f"dr-{slug}").stdout.strip()[-6000:] for slug in self.job}
         chats, text = [], []
         for row in json.loads(self.tool("director-chat", "list", "--all", "--json") or "[]"):
             chats.append(json.loads(self.tool("director-chat", "show", row["id"], "--json")))
@@ -212,8 +228,8 @@ class Trial(lead_trial.Trial):
             except (OSError, ValueError):
                 reports[slug] = None
         return "\n\n".join(reversed(text)), {
-            "stopped": why, "seconds": round(time.time() - began), "model": self.args.model if self.real else "stand-in", "turns": len(self.job) + len(self.woken),
-            "woken": self.woken, "messages": sum(1 for c in chats for m in c["messages"] if m["parts"][0]["text"]),
+            "stopped": why, "seconds": round(time.time() - began), "engines": self.engines, "turns": len(self.job) + len(self.woken),
+            "woken": self.woken, "never_woken": self.due, "messages": sum(1 for c in chats for m in c["messages"] if m["parts"][0]["text"]),
             "marks": sum(len(m["metadata"].get("marks", ())) for c in chats for m in c["messages"]),
             "refused": [call for call in calls if call["exit"] not in (0, 75)], "calls": calls, "chats": chats, "reports": reports,
             "code": {slug: self.code(slug) for slug in self.job}, "screens": self.screens}
@@ -232,19 +248,27 @@ class Trial(lead_trial.Trial):
         print(f"Still running, started by this trial: {left}", file=sys.stderr)
 
 
-def own(home):
-    """Both: with HOME alone, a CLAUDE_CONFIG_DIR of the user would still name their own folder."""
-    return {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / ".claude")}
+# What keeps the user's own set-up out. An agent has no switch for everything: Codex still reads the AGENTS.md of its folder.
+APART = {"claude": ["--setting-sources", "project", "--strict-mcp-config"],
+         "codex": ["--disable", "hooks", "--disable", "plugins", "--disable", "apps", "-c", "allow_login_shell=false"]}  # its login shell would find the installed Director
 
 
-def signed_in(program, home):
-    """Signed in there, and nowhere else. It asks Claude Code and opens none of its files."""
-    done = subprocess.run([program, "auth", "status"], env={**own(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, check=False)
-    try:
-        found = json.loads(done.stdout)
-        return found["loggedIn"] is True and Path(found["configDirectory"]).resolve() == (home / ".claude").resolve()
-    except (ValueError, KeyError, TypeError):
-        return False
+def engine_of(command):
+    return next((word for word in shlex.split(command) if word in APART), None)
+
+
+def launch(commands, engine, first_on_path):
+    """The program Director starts for this engine, with the user's home: each account keeps its own sign-in there."""
+    # USER too: on a Mac, Claude Code looks for its sign-in under that name.
+    lines = ["#!/bin/sh", shlex.join(["export", f"HOME={Path.home()}", f"USER={getpass.getuser()}", "DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"]),
+             f'export PATH={shlex.quote(str(first_on_path))}:"$PATH"', 'case "${PWD##*/}" in']
+    for number, (slug, command) in enumerate(commands.items()):
+        words = shlex.split(command)
+        program = next(word for word in words if "=" not in word)  # after the variables
+        words = [shutil.which(word) or word if word in (program, engine) else word for word in words]  # the devs have a short PATH
+        line = f"exec env {shlex.join([*words, *APART[engine]])} \"$@\""
+        lines.append(f"  {slug}{'|*' if number == len(commands) - 1 else ''}) {line} ;;")
+    return "\n".join([*lines, "esac", ""])
 
 
 def lead_trial_key(root):
@@ -266,21 +290,16 @@ def main():
     if sys.argv[1:2] == ["_dev"]:
         return stand_in(*sys.argv[2:])
     parser = argparse.ArgumentParser(prog="chat-trial", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--real", action="store_true", help="start real Claude Code devs, which run commands without asking")
-    parser.add_argument("--home", type=Path, metavar="DIR", help="a home where Claude Code is signed in, only with --real")
-    parser.add_argument("--model", default="claude-haiku-5-5")
+    parser.add_argument("--dev", action="append", metavar="COMMAND", help="what starts a real dev, which runs commands without asking. Repeat it to mix them")
     parser.add_argument("--only", choices=JOBS, metavar="JOB", help="format, fact or name")
     parser.add_argument("--minutes", type=float, default=15)
     parser.add_argument("--turns", type=int, default=6)
     parser.add_argument("--out", type=Path, metavar="DIR")
     args = parser.parse_args()
-    if args.real != bool(args.home):
-        parser.error("--real goes with --home: the home where Claude Code is signed in")
-    args.program = shutil.which("claude") or ""
-    if args.real:
-        args.home = args.home.expanduser().resolve()
-        if not args.program or not signed_in(args.program, args.home):
-            parser.error(f"Claude Code is not signed in there. Run: {shlex.join(f'{k}={v}' for k, v in own(args.home).items())} claude auth login")
+    args.real = bool(args.dev)
+    for command in args.dev or ():
+        if not shutil.which(engine_of(command) or ""):
+            parser.error(f"--dev needs claude or codex, installed: {command}")
     if not shutil.which("hc"):
         parser.error("Herdr's command hc is missing")
     for sig in (signal.SIGTERM, signal.SIGHUP):
@@ -300,8 +319,8 @@ def main():
             if trial:
                 trial.close()
             shutil.rmtree(folder, ignore_errors=True)
-        (out / f"{name}.txt").write_text(text, encoding="utf-8")
-        (out / f"{name}.json").write_text(json.dumps(found, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        for kind, what in (("txt", text), ("json", json.dumps(found, indent=1, ensure_ascii=False) + "\n")):
+            (out / f"{name}.{kind}").write_text(EMAIL.sub("<email>", what), encoding="utf-8")  # an agent's screen can show its account
         early = early or bool(found["stopped"])
         ends = [c["chat"]["status"] for c in found.get("chats", ())]
         print(f"{name}: {found.get('messages', 0)} messages, {found.get('marks', 0)} marks, {len(found.get('refused', ()))} refused, "

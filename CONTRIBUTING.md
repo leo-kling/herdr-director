@@ -171,13 +171,15 @@ scripts/lead-trial --real --lead acp:orca --home DIR -- orca acp
 It judges nothing: read the conversations it writes, and ask yourself if somebody who passes by would understand them.
 
 ```bash
-scripts/chat-trial                                     # stand-ins: half a minute, no model
-HOME=DIR CLAUDE_CONFIG_DIR=DIR/.claude claude auth login   # once, for real devs: sign in in a home that is only for this
-scripts/chat-trial --real --home DIR --out OUT         # three jobs with Claude Code and a small model
-scripts/chat-trial --real --home DIR --only fact
+scripts/chat-trial                                                                  # stand-ins: half a minute, no model
+scripts/chat-trial --dev "claude --model MODEL" --out OUT                           # three jobs with real devs
+scripts/chat-trial --dev "claude --model MODEL" --dev "codex -m MODEL" --only fact  # both kinds: the devs of a job take them in turn
 ```
 
-- **`--real` starts real agents.** They use the plan of the account that is signed in in `DIR`, and they run commands without asking and without a sandbox.
+- **`--dev` starts real agents.** They use the plan of the account that is signed in, and they run commands without asking and without a sandbox. For another account, put its folder first:
+  `--dev "CLAUDE_CONFIG_DIR=DIR claude --model MODEL"`. Take small models.
+- They have your home, since that is where they are signed in. They write there what they always write: their session, and that they trust the folder of the trial in `/tmp`.
+  Claude Code starts without your settings, instructions, hooks, plugins and MCP servers. Codex still reads its `AGENTS.md`, its skills and its MCP servers. Switch the servers off in the command: `-c mcp_servers.NAME.enabled=false`.
 - Each job takes 15 minutes and 6 turns at most, all devs together (`--minutes`, `--turns`).
 - `OUT` gets a text and a JSON file for each job, with each call of `director-chat`, its refusals and the turns that were woken. They can show paths of your computer.
 

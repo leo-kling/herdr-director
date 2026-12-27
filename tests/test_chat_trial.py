@@ -1,5 +1,6 @@
 """scripts/chat-trial: stand-ins ask, answer and close on a private core."""
 import json
+import os
 import re
 import runpy
 import shutil
@@ -18,19 +19,32 @@ def test_the_goals_name_no_command():
         assert len(job) in (2, 3) and not [goal for _, _, goal in job.values() if re.search(r"director|chat|\bask\b|poll|vote", goal, re.I)]
 
 
-def test_a_real_agent_needs_its_own_home():
-    done = subprocess.run([sys.executable, str(SCRIPT), "--real"], capture_output=True, text=True, check=False)
-    assert done.returncode == 2 and "--real goes with --home" in done.stderr
+def test_only_agents_it_knows_can_be_started():
+    done = subprocess.run([sys.executable, str(SCRIPT), "--dev", "other --model small"], capture_output=True, text=True, check=False)
+    assert done.returncode == 2 and "--dev needs claude or codex" in done.stderr
 
 
-@pytest.mark.parametrize("status, good", [
-    ('{"loggedIn": true, "configDirectory": "%s/.claude"}', True), ('{"loggedIn": false, "configDirectory": "%s/.claude"}', False),
-    ('{"loggedIn": true, "configDirectory": "/elsewhere/.claude"}', False), ("not JSON", False)])
-def test_the_sign_in_is_that_of_the_home_given(tmp_path, status, good):
-    program = tmp_path / "claude"
-    program.write_text(f"#!/bin/sh\n[ \"$HOME\" = '{tmp_path}' ] && [ \"$CLAUDE_CONFIG_DIR\" = '{tmp_path}/.claude' ] && echo '{status.replace('%s', str(tmp_path))}'\n")
-    program.chmod(0o755)
-    assert runpy.run_path(str(SCRIPT))["signed_in"](str(program), tmp_path) is good
+def test_each_dev_starts_its_own_command(tmp_path):
+    """One program for each engine: the folder of the dev says which account and model it has."""
+    trial = runpy.run_path(str(SCRIPT))
+    (tmp_path / "claude").write_text('#!/bin/sh\nprintf "%s|" "$CLAUDE_CONFIG_DIR" "${PATH%%:*}" "$@"\n')
+    (tmp_path / "claude").chmod(0o755)
+    path, os.environ["PATH"] = os.environ["PATH"], f"{tmp_path}:{os.environ['PATH']}"
+    try:
+        text = trial["launch"]({"one": "CLAUDE_CONFIG_DIR=/a claude --model small", "two": "claude"}, "claude", tmp_path / "first")
+    finally:
+        os.environ["PATH"] = path
+    said = {}
+    for slug in ("one", "two"):
+        (tmp_path / slug).mkdir()
+        said[slug] = subprocess.run(["sh", "-c", text, "claude", "--yolo"], cwd=tmp_path / slug, env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, check=True).stdout
+    apart = "--setting-sources|project|--strict-mcp-config|--yolo|"
+    assert said == {"one": f"/a|{tmp_path}/first|--model|small|{apart}", "two": f"|{tmp_path}/first|{apart}"}
+
+
+def test_no_email_is_kept():
+    hide = runpy.run_path(str(SCRIPT))["EMAIL"]
+    assert hide.sub("-", "Account: mia.k@mail.acme-shop.test | you@example.com") == "Account: - | you@example.com"
 
 
 @pytest.mark.skipif(not shutil.which("hc"), reason="needs Herdr")
