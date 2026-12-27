@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -126,6 +127,58 @@ def test_sandbox_offers_the_newer_release(started):
     members = json.loads(team)["members"]
     assert [m["active"] for m in members] == [True, True, True, False]
     assert [[a["engine"] for a in m["agents"]] for m in members] == [["claude", "acp:opencode", "codex"], ["claude"], [], ["agy"]]
+
+
+def test_the_window_opens_on_a_folder(started):
+    folder, _, _ = started  # Herdr keeps reading the code where a link led when the tab first opened
+    mod = folder / "home/mods/director"
+    assert mod.is_dir() and not mod.is_symlink() and (mod / "main.js").is_file()
+    assert (folder / "linked").read_text().strip() == str(SCRIPT.parents[1] / "mods/director")
+
+
+def test_a_saved_file_touches_the_link(tmp_path):
+    mods, clone, other = tmp_path / "mods", tmp_path / "clone", tmp_path / "other"
+    for made in (mods, clone, other):
+        made.mkdir()
+        (made / "chat.js").write_text("one")
+    link = mods / "director"
+    link.symlink_to(clone)
+
+    def touched(within):
+        os.utime(link, (1, 1), follow_symlinks=False)
+        yield
+        end = time.monotonic() + within
+        while time.monotonic() < end and link.lstat().st_mtime == 1:
+            time.sleep(0.05)
+        yield link.lstat().st_mtime != 1
+
+    def after(change, within):
+        look = touched(within)
+        next(look)
+        change()
+        return next(look)
+
+    def install(target):
+        new = tmp_path / "new"
+        new.symlink_to(target)
+        os.utime(new, (1, 1), follow_symlinks=False)
+        os.replace(new, link)
+
+    watch = subprocess.Popen([sys.executable, SCRIPT.parent / "ui-sandbox-lib/reload-linked", link])
+    try:
+        time.sleep(1)
+        assert after(lambda: (clone / "chat.js").write_text("two words"), 10)
+        assert not after(lambda: (clone / "herdr.d.ts").write_text("written by Herdr"), 1.5)
+        assert not after(lambda: install(other), 1.5), "Herdr sees an install by itself"
+        assert after(lambda: (other / "chat.js").write_text("two words"), 10)
+        assert watch.poll() is None
+        link.unlink()
+        (mods / "chat.js").unlink()
+        mods.rmdir()
+        assert watch.wait(10) == 0, "it ends with the sandbox"
+    finally:
+        watch.kill()
+        watch.wait()
 
 
 def test_view_reaches_the_side_panel_and_the_pages(started):

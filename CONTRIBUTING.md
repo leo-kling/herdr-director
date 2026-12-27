@@ -94,6 +94,17 @@ scripts/ui-sandbox stop            # close the window and delete the sandbox
 It installs your clone into a private folder, `/tmp/director-ui-sandbox`, and makes an `acme-shop` project with tickets in every status, conversations, teammates and
 devs. The agents are stand-ins: they call no model and cost nothing.
 
+To see a change, save the file: Director reloads in the sandbox within a few seconds. An install into the sandbox reloads it too, from this clone or another one:
+
+```bash
+(eval "$(scripts/ui-sandbox env)"; ./install.sh --no-bin)
+```
+
+This installs a copy. With `--link` it installs a link, and adds [the two Git hooks](#run-it-from-your-clone) to the clone.
+
+After a copy, the sandbox shows that copy: a file saved in the clone changes nothing until you install again. The views of `scripts/ui-sandbox open` keep
+the code they had at `start`. Stop the sandbox and start it again to see a change there.
+
 - `start --empty --up-to-date` shows a first start: a folder without Git and no ticket.
 - To use another folder, set `DIRECTOR_UI_SANDBOX` to a path that does not exist yet, and keep it set until `stop`.
 - Run one sandbox at a time, with the desktop unlocked. On a Mac the window opens behind yours. Leave a part of it visible, or the Director tab waits.

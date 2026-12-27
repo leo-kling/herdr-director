@@ -51,6 +51,7 @@ start   installs Director with ./install.sh --link --no-bin into a private HERDR
         --then then presses its buttons in order: set-up,pause.
         --wide / --demo start at that size. A newer Director release is published to the sandbox's update
         source, so the bar shows "Update to v…"; --up-to-date publishes none (the bar shows Check for updates).
+        A file saved in mods/director reloads the Director tab, and so does an install into the sandbox (scripts/ui-sandbox-lib/reload-linked).
         On a Mac the window opens behind the others and does not take the focus, also with restart, size and view.
         The Director tab sets itself up there too, through mods/director-uitest. In a real window, Director waits until a part
         of the window shows.
@@ -426,9 +427,29 @@ find_app() { # the Herdr that open started: the only one with this sandbox's hom
   return 1
 }
 
+# Herdr remembers where Director's folder led when the tab first opened, and reads the code from there until the window closes.
+# Opened on the link, it would still show the clone after an install by copy. So the tab opens on a folder, then the link comes back.
+unlink_mod() {
+  local mod="$home/mods/director"
+  [[ -L $mod ]] || return 0
+  local clone; clone="$(readlink "$mod")"
+  cp -R "$clone" "$sb/opening"
+  echo "$clone" > "$sb/linked"
+  rm "$mod"
+  mv "$sb/opening" "$mod"
+}
+
+relink_mod() { # once the tab has loaded. The link reloads it
+  [[ -f $sb/linked ]] || return 0
+  rm -rf "$home/mods/director"
+  ln -s "$(cat "$sb/linked")" "$home/mods/director"
+  rm "$sb/linked"
+}
+
 launch_app() {
   echo "Opening Herdr on its own core ($session)…"
   local bin; bin="$(app_bin)"
+  unlink_mod
   if [[ $bin == *.app/Contents/MacOS/* ]]; then
     # Started directly, macOS brings the window in front of the person's work. open -g leaves it behind.
     rm -f "$sb/app.pid"
@@ -487,6 +508,14 @@ run_harness() { # opens what data/director-uitest/next.json describes
 work_covered() { # The window is behind the others: without this, the Director tab waits for it to show.
   printf '{"space": %s, "covered": true}\n' "$(json_str "$(cat "$sb/space.id")")" > "$home/data/director-uitest/next.json"
   run_harness build
+  if [[ -f $sb/linked ]]; then
+    rm -f "$home/data/director-uitest/set"
+    relink_mod
+    draw_frames # the reloaded tab says that it is complete, like the first one
+  fi
+  alive "$sb/reload.pid" && return 0
+  python3 "$lib/reload-linked" "$home/mods/director" < /dev/null > "$sb/reload.log" 2>&1 &
+  echo $! > "$sb/reload.pid"
 }
 
 draw_frames() { # Herdr draws a covered window only for a picture, and gives a pane its size only once it is drawn.
@@ -693,6 +722,7 @@ stop() {
   quit_app
   alive "$sb/registry.pid" && kill "$(cat "$sb/registry.pid")" 2>/dev/null || true
   alive "$sb/tools.pid" && kill "$(cat "$sb/tools.pid")" 2>/dev/null || true
+  alive "$sb/reload.pid" && kill "$(cat "$sb/reload.pid")" 2>/dev/null || true
   if [[ -S $socket ]]; then
     # End every terminal of the sandbox core, then the core. Never `hc server status` here: it starts one.
     local t

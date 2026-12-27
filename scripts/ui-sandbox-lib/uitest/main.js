@@ -41,7 +41,10 @@ function noticeOf(bar, what) {
 // The sandbox opens behind the person's windows. macOS says that a covered window is not visible, and Director then waits to
 // set itself up. Here, only the tab in front counts: every part of Director shares this method, and its own timers do the rest.
 // After each step of the setup it waits for a picture of draw_frames: Herdr moves a border from where it was last drawn.
+// A reload brings new code without this change, and a new bar: the list of the bars passes each one here before it is used.
 function workCovered(bar) {
+  const bars = globalThis[Symbol.for("director.bars")];
+  if (!Object.hasOwn(bars, "set")) bars.set = function (space, next) { workCovered(next); return Map.prototype.set.call(this, space, next); };
   const from = Date.now();
   let built = false, said = false;
   Object.getPrototypeOf(bar).onScreen = function () {

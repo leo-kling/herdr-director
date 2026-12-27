@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Reload the sandbox's Director when a file of the clone is saved.
+
+Herdr watches its own mods folder. It does not see a file saved behind a link, but it reloads a mod when the link itself is
+touched, as ./install.sh --link does at its end. A copy needs nothing: Herdr sees its files. Ends with the sandbox.
+"""
+import os
+import sys
+import time
+
+
+def look(link):
+    """Where the link goes and what its files are now, or None if it is not a link. Herdr ignores the same files."""
+    try:
+        target = os.readlink(link)
+    except OSError:
+        return None
+    files = {}
+    for folder, folders, names in os.walk(link):
+        folders[:] = [name for name in folders if not name.startswith(".") and name not in ("__pycache__", "node_modules")]
+        for name in names:
+            if name.startswith(".") or name.endswith(".d.ts") or name == "jsconfig.json":
+                continue
+            path = os.path.join(folder, name)
+            try:
+                found = os.stat(path)
+            except OSError:
+                continue  # saved at this moment: the next look has it
+            files[path] = (found.st_mtime_ns, found.st_size)
+    return target, files
+
+
+def main(link, every=0.5):
+    shown = last = look(link)
+    while os.path.isdir(os.path.dirname(link)):
+        time.sleep(every)
+        now = look(link)
+        if now is None or shown is None or now[0] != shown[0]:
+            shown = now  # an install: Herdr has seen it
+        elif now != shown and now == last:  # changed, and nothing more is being written
+            try:
+                os.utime(link, follow_symlinks=False)
+            except OSError:
+                pass  # an install is replacing it
+            shown = now
+        last = now
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])
