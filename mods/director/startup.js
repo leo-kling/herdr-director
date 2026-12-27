@@ -4,7 +4,7 @@
 import { appHome, closeOverlay, exec, home, nextCommand, openOverlay, panes, props, readTextFile, run, setShared, shared, spaces, writeTextFile } from "herdr";
 import { MOD, TAB_NAME, live, norm, object, projectKeys, settingsDir } from "./common.js";
 
-const KEY = "director-startup", LOOK_MS = 1000, TRIES = 20;
+const KEY = "director-startup", LOOK_MS = 1000, TRIES = 20, RETRY_LOOKS = 10; // RETRY_LOOKS: before a space that could not be checked is tried again
 // Two pixels, not none: if the mod's folder is deleted by hand, Herdr writes an error in this window, and nobody sees it.
 const WINDOW = { mod: "director", kind: "window", key: KEY, keep: true, frame: "none", width: 2, height: 2, at: { x: 0, y: 0 }, props: { part: "startup" } };
 // For one run of Herdr. It outlives a reload of the mod. spaces: those already dealt with. overlay: the id of the window.
@@ -119,7 +119,6 @@ export async function saveStartup({ every, root, here }, asked = "settings") {
   // The projects that are open already stay as they are: it begins with the next one.
   if (on) for (const space of spaces()) now.spaces.add(space.id);
   try {
-    if (every !== undefined || !before.asked) await edit(choicePath(), data => ({ ...data, version: 1, every: every ?? data.every === true, asked: data.asked || asked }));
     if (root) {
       await edit(statePath(), async data => {
         const key = await keyOf(data.projects, root), { open: _, ...project } = data.projects?.[key] || {};
@@ -127,6 +126,7 @@ export async function saveStartup({ every, root, here }, asked = "settings") {
       });
       setShared("director.settings.rev", Math.max(Date.now(), (shared("director.settings.rev") || 0) + 1));
     }
+    if (every !== undefined || !before.asked) await edit(choicePath(), data => ({ ...data, version: 1, every: every ?? data.every === true, asked: data.asked || asked }));
   } catch { now.spaces = known; throw new Error(REREAD); }
   now.answered = true;
   const { needed } = await readChoice();
@@ -180,7 +180,7 @@ async function openIn(view, id, folder) {
 
 export function initStartup(view, cx) {
   now.overlay = props().overlay;
-  Object.assign(view, { passed: new Map(), last: new Map() });
+  Object.assign(view, { passed: new Map(), last: new Map(), later: new Map() });
   const leave = () => closeOverlay(props().overlay);
   // Turned off while another layout was on screen.
   cx.spawn(async () => { if (!(await readChoice()).needed) leave(); });
@@ -196,9 +196,11 @@ export function initStartup(view, cx) {
       const folder = folderOf(space), settled = view.last.get(space.id) === folder;
       view.last.set(space.id, folder);
       if (!folder || !settled || view.passed.get(space.id) === folder) continue;
+      const wait = view.later.get(space.id);
+      if (wait) { view.later.set(space.id, wait - 1); continue; }
       view.opening = true;
       cx.spawn(async () => {
-        try { await openIn(view, space.id, folder); } catch { view.passed.set(space.id, folder); } finally { view.opening = false; }
+        try { await openIn(view, space.id, folder); } catch { view.later.set(space.id, RETRY_LOOKS); } finally { view.opening = false; }
       });
       return;
     }

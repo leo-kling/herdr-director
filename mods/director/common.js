@@ -209,7 +209,7 @@ export async function projectKeys(root, tables, more = []) {
   const paths = [...new Set([...tables.flatMap(others), ...more].filter(validText))], real = new Map();
   if (paths.length) {
     const r = await exec("python3", ["-I", "-c", `import json, os, sys
-print(json.dumps([os.path.realpath(os.path.expanduser(p)) for p in sys.argv[1:]]))`, ...paths]);
+print(json.dumps([os.path.realpath(os.path.expanduser(p)) for p in sys.argv[1:]]))`, ...paths], { timeout: 10000 });
     if (r.code !== 0) throw new Error("Cannot resolve project folders");
     const dirs = JSON.parse(r.stdout);
     paths.forEach((path, i) => real.set(path, dirs[i]));

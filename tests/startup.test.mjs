@@ -28,8 +28,10 @@ function herdr({ files = {}, layout = "main", keeps = true, spaces = [], panes =
     openOverlay: spec => { h.opened.push(plain(spec)); if (h.keeps) list(kept => { kept[spec.key] = plain(spec); }); },
     closeOverlay: id => { h.closed = id; list(kept => { delete kept[KEY]; }); },
     nextCommand: () => new Promise(resolve => { h.command = resolve; }),
-    exec: async (cmd, args) => {
+    exec: async (cmd, args, options) => {
       if (cmd === "rm") delete h.files[args.at(-1)];
+      if (cmd === "python3") h.lookups = [...h.lookups ?? [], options?.timeout];
+      if (cmd === "python3" && h.hangs) return new Promise((_, stop) => { h.stop = () => stop(new Error("timeout")); });
       if (cmd === "python3") return h.unresolved ? { code: 1, stdout: "" } : { code: 0, stdout: JSON.stringify(args.slice(3).map(path => h.real?.[path] ?? path)) };
       if (cmd !== "env") return { code: 0, stdout: "" };
       const root = h.roots[args[3]];
@@ -135,6 +137,35 @@ test("an entry with nothing but the choice to open never hides the settings save
     await own.saveStartup({ root: "/shop", here: true });
     assert.deepEqual(own.json(STATE).projects, { ...projects, "/shop": { ...projects["/shop"], open: true } });
   }
+});
+
+test("a project whose folders cannot be looked up is tried again, and never holds the others", async () => {
+  for (const hangs of [true, false]) {
+    const h = herdr({ files: { ...on, ...led, [STATE]: JSON.stringify({ projects: { "/other": {} } }) }, roots: { "/shop": "/shop", "/api": "/api" },
+      spaces: [shop(), { id: "s2", active: false, folder: "/api", tabs: [{ id: "t2" }] }] });
+    Object.assign(h, hangs ? { hangs } : { unresolved: true });
+    await h.watch();
+    await h.look(2);
+    assert.ok(h.lookups.length && h.lookups.every(ms => ms > 0 && ms <= 10000), "the lookup has an end");
+    h.stop?.();
+    await h.settle();
+    assert.deepEqual(h.tabs, []);
+    Object.assign(h, { hangs: false, unresolved: false });
+    await h.look(2);
+    assert.deepEqual(h.tabs.map(tab => tab.space), ["s2"], "the next space does not wait");
+    await h.look(12);
+    assert.deepEqual(h.tabs.map(tab => tab.space), ["s2", "s1"]);
+  }
+});
+
+test("a first choice that was not saved is not an answer", async () => {
+  const h = herdr({ spaces: [shop()] });
+  h.refuse = path => path === STATE;
+  await assert.rejects(h.saveStartup({ root: "/shop", here: true }, "yes"), /not saved/);
+  assert.deepEqual(h.files, {});
+  h.refuse = null;
+  await h.saveStartup({ root: "/shop", here: true }, "yes");
+  assert.equal(h.json(CHOICE).asked, "yes");
 });
 
 test("a choice that cannot be saved or read is said in one sentence, and nothing else changes", async () => {
