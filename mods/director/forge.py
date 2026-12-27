@@ -118,6 +118,7 @@ class Host:
     def __init__(self, root, hostname, path, found):
         self.root, self.hostname, self.repo, self.remote, self.remotes = root, hostname, path, path, found
         self.viewer, self.can_push = "", False
+        self.calls = self.read = 0  # all of them, and how many when a request was last read
 
     @staticmethod
     def environment():
@@ -127,6 +128,7 @@ class Host:
         return dict(os.environ, LC_ALL="C", NO_COLOR="1", PATH=os.pathsep.join(path))
 
     def run(self, *args, payload=None, timeout=25):
+        self.calls += 1
         try:
             done = subprocess.run([self.tool, *args], input=json.dumps(payload) if payload is not None else "", cwd=self.root, text=True,
                                   errors="replace", capture_output=True, timeout=timeout, env=self.environment())
@@ -355,7 +357,7 @@ class GitHub(Host):
     def full(self, number):
         """All that a decision on this request needs."""
         data = self.ask(f"viewerDefaultMergeMethod request0: pullRequest(number: $number) {{ {LIGHT['request']} {MORE['request']} {WHOLE} }}", number=number)
-        node = data.get("request0")
+        node, self.read = data.get("request0"), self.calls
         if not node:
             raise Trouble(f"There is no {self.noun} {number} in {self.repo}.", "none")
         files, page = nodes(node["files"]), node["files"]["pageInfo"]
@@ -376,10 +378,11 @@ class GitHub(Host):
                 for r in nodes((commit.get("statusCheckRollup") or {}).get("contexts"))]
         blocked = {"BLOCKED": "a rule of the branch says no (a review, a check or a protection)", "BEHIND": "the branch must first be brought up to date with its base",
                    "DIRTY": "it has a conflict"}.get(node["mergeStateStatus"], "")
-        kinds = {f.get("changeType") for f in files}
+        kinds = {f["path"]: f.get("changeType") for f in files}
+        renamed = {path for path, kind in kinds.items() if kind == "RENAMED"}
         files = [dict(path=f["path"], added=f["additions"], removed=f["deletions"]) for f in files]
-        complete = not page["hasNextPage"] and len(files) == item["size"]["files"] and None not in kinds and (
-            "RENAMED" not in kinds or self.original_paths(files, f"repos/{self.repo}/pulls/{number}/files"))  # the old name could need either key
+        complete = not page["hasNextPage"] and len(files) == item["size"]["files"] and None not in kinds.values() and (  # the old name could need either key
+            not renamed or self.original_paths(files, f"repos/{self.repo}/pulls/{number}/files") and renamed == {f["path"] for f in files if "old_path" in f})
         return dict(item, runs=runs, files=files, all_files=complete, blocked="it is in the merge queue" if node["isInMergeQueue"] else blocked,
                     unsure=node["mergeStateStatus"] == "UNKNOWN" and item["state"] in ("open", "draft"),
                     way=data["viewerDefaultMergeMethod"].lower(), node=node["id"], texts={k: text_of(node[k]) for k in ("mergeBody", "mergeTitle", "squashBody", "squashTitle")})
@@ -556,6 +559,7 @@ class GitLab(Host):
     def full(self, number):
         found = nodes(self.ask(f"requestPicked: mergeRequests(iids: $requestIds, first: 1) {{ nodes {{ {GL_LIGHT['request']} {GL_MORE['request']} {GL_WHOLE} }} }}",
                                requestIds=[str(number)]).get("requestPicked"))
+        self.read = self.calls
         if not found:
             raise Trouble(f"There is no {self.noun} {number} in {self.repo}.", "none")
         node, item = found[0], self.whole("request", found[0])
@@ -585,8 +589,10 @@ class GitLab(Host):
         return f"projects/{quote(path or self.repo, safe='')}"
 
     def of_branch(self, head, base):
-        rows = self.api("GET", f"{self.project()}/merge_requests?state=opened&source_branch={quote(head.rpartition(':')[2], safe='')}&target_branch={quote(base, safe='')}")
-        return rows[0]["iid"] if rows else None
+        fork, _, branch = head.rpartition(":")
+        rows = self.api("GET", f"{self.project()}/merge_requests?state=opened&per_page=100&source_branch={quote(branch, safe='')}&target_branch={quote(base, safe='')}")
+        source = self.api("GET", self.project(fork))["id"] if fork and rows else None
+        return next((r["iid"] for r in rows if r["source_project_id"] == (source or r["target_project_id"])), None)  # a fork can have the same branch
 
     def head_name(self, remote, branch):
         path = next((p for name, _, p in self.remotes if name == remote), self.remote)

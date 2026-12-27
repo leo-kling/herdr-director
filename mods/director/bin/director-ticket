@@ -1680,6 +1680,14 @@ def short_lead() -> bool:
     return isinstance(entry, dict) and not entry.get("ended_at") and dev["playbook_of"](str(entry.get("engine"))) != dev["PLAYBOOK"]
 
 
+def forge_notes(root: str) -> dict:
+    """What director-forge and the watch noted of the site, in the private events file."""
+    try:
+        return json.loads(event_path(data_dir(), root).read_text(encoding="utf-8"))["watch"]["forge"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
 def for_the_user(root: str, d: dict) -> bool:
     """Only the user answers this question about a request, whatever the decisions say: Director opened it, its project has no checks, or the
     lead merges only after a click. director-forge notes in the private events file who opened what, as soon as it reads one."""
@@ -1687,9 +1695,8 @@ def for_the_user(root: str, d: dict) -> bool:
     if not about:
         return False
     try:
-        noted = json.loads(event_path(data_dir(), root).read_text(encoding="utf-8"))["watch"]["forge"]["items"]
-        own = noted[f"request:{about['number']}"]["own"] is True
-    except (OSError, ValueError, KeyError, TypeError):
+        own = forge_notes(root)["items"][f"request:{about['number']}"]["own"] is True
+    except (KeyError, TypeError):
         own = False
     return own or NO_CHECKS in d["question"] or short_lead()
 
@@ -1703,7 +1710,7 @@ def about_click(d: dict) -> dict:
     return about
 
 
-def about_request(args: argparse.Namespace) -> dict:
+def about_request(root: str, args: argparse.Namespace) -> dict:
     """The request that this question is about. Its choices are fixed, so that director-forge knows what the user chose."""
     host, number, head = args.request
     found = {"host": host, "number": int(number) if re.fullmatch("[1-9][0-9]{0,9}", number) else 0, "head": head.lower()}
@@ -1713,7 +1720,8 @@ def about_request(args: argparse.Namespace) -> dict:
     if not {label for label, _ in args.option} <= set(REQUEST_CHOICES):
         raise ValueError("The choices about a request are: " + ", ".join(REQUEST_CHOICES))
     args.category = ",".join(dict.fromkeys(["pull_requests", *(args.category or "pull_requests").split(",")]))
-    return found
+    remote = forge_notes(root).get("remote")
+    return {**found, "remote": remote} if remote else found
 
 
 def add_decision(root: str, tickets: list[dict], args: argparse.Namespace) -> dict:
@@ -1722,7 +1730,7 @@ def add_decision(root: str, tickets: list[dict], args: argparse.Namespace) -> di
     for link in links:
         if link not in by_id:
             raise ValueError(f"unknown linked ticket: {link}")
-    request = about_request(args) if args.request else None
+    request = about_request(root, args) if args.request else None
     if not args.option:
         raise ValueError("Give each choice with --option LABEL COST.")
     number = 1 + max((int(d["id"][2:]) for d in decisions(tickets)), default=0)

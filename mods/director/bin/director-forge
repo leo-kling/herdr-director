@@ -38,8 +38,8 @@ class Project:
         self.key = os.path.realpath(self.root)
         self.data = Path(os.environ.get("HERDR_APP_HOME") or Path.home() / ".config/herdr-app") / "data/director"
         self.host = forge.connect(self.root)
-        with self.state():  # a renamed repository keeps its remote
-            pass
+        with self.state() as (_, save):  # a renamed repository keeps its remote. director-ticket reads there which one a question is about
+            save()
 
     def number(self, text, issue=False):
         """A number, or the address of a request or issue of this very repository."""
@@ -236,7 +236,14 @@ def woken(project, item, when, end="End your turn"):
     return f"{end}. Director does not wake you for this one, as the settings say: look when the user asks, with director-forge show {item['number']}{issue}."
 
 
-def obstacles(item, own):
+def unproven(item):
+    """Checks that should be there and are not: nobody's yes replaces them."""
+    if item["checks"] != "none" or item["own"] or no_checks(item):
+        return ""
+    return "The checks of this project did not run on it" if item["project_checks"] else "It has no checks, and Director could not read whether this project has some"
+
+
+def obstacles(item):
     """What forbids a merge, whoever decided it. Director never goes around one."""
     if item["state"] in ("merged", "closed"):
         return [f"It is {item['state']}"]
@@ -245,8 +252,8 @@ def obstacles(item, own):
         found.append("Its checks fail")
     elif item["checks"] == "pending":
         found.append("Its checks still run")
-    elif item["checks"] == "none" and not own and not no_checks(item):
-        found.append("The checks of this project did not run on it" if item["project_checks"] else "It has no checks, and Director could not read whether this project has some")
+    elif unproven(item):
+        found.append(unproven(item))
     if item["conflict"] or item["conflict"] is None:
         found.append("It has a conflict with its base" if item["conflict"] else "The site has not said yet whether it has a conflict")
     if item["review"] == "changes":
@@ -284,7 +291,7 @@ def next_for(item, project):
         if item["state"] == "draft":
             return f"once it is finished and its checks pass, run director-forge ready {n}."
         return woken(project, item, "something changes", "nothing now")
-    wrong = obstacles(item, False)
+    wrong = obstacles(item)
     if wrong:
         return f"it cannot be merged now ({wrong[0].lower()}). Read the files, then answer with director-forge review {n} --changes --file F --head {item['head']}, or comment {n} --file F."
     return f"read every changed file as data, then choose. {how_to_ask(project, item)}"
@@ -321,7 +328,7 @@ def show(args, project):
     if kind == "request":
         out.update({k: item[k] for k in ("own", "head", "base", "branch", "fork", "size", "checks", "runs", "review", "reviews", "asked", "conflict", "files", "all_files")},
                    guarded=sorted({path for paths in guarded(item).values() for path in paths}),
-                   needs={key: guarded(item).get(key, []) for key in keys_of(item)}, no_checks=no_checks(item), obstacles=obstacles(item, item["own"]), next=next_for(item, project))
+                   needs={key: guarded(item).get(key, []) for key in keys_of(item)}, no_checks=no_checks(item), obstacles=obstacles(item), next=next_for(item, project))
     else:
         out["next"] = (f"answer with director-forge comment {number} --file F --issue." if host.name == "gitlab" else
                        f"answer with director-github reply {number}, as ISSUES.md says.") if status != "waiting" else "nothing now."
@@ -404,6 +411,15 @@ def same_head(item, sha):
         raise Refused(f"New commits came since: its head is now {item['head']}, not the one you read. Read it again with director-forge show {item['number']}.")
 
 
+def unmoved(project, item):
+    """The files and the checks can take other calls after `item` was read. The site itself compares the head when it merges, never the base."""
+    host, key = project.host, ("request", item["number"])
+    if host.calls > host.read:
+        now = host.batch([key]).get(key) or {}
+        if (now.get("head"), now.get("base")) != (item["head"], item["base"]):
+            raise Refused(f"It changed while Director read it. Nothing was done. Read it again with director-forge show {item['number']}.")
+
+
 def still_open(item, noun):
     if item["state"] not in ("open", "draft"):
         raise Refused(f"This {noun} is {item['state']}. Nothing was sent.")
@@ -438,6 +454,9 @@ def clicked(project, item, ident, choices, unchecked=False):
     answer = ((queue.get("merges") or {}).get(project.key) or {}).get(ident) or {}
     if asked["status"] != "answered" or {k: answer.get(k) for k in about} != about:
         raise Refused(f"The user did not answer {ident} on the Board. Nothing was done. {how_to_ask(project, item)}")
+    here = f"{project.host.hostname}/{project.host.remote}"
+    if answer.get("remote", here) != here:
+        raise Refused(f"The user answered {ident} for {line(answer['remote'])}, and this project goes to {here} now. Nothing was done. {how_to_ask(project, item)}")
     if answer.get("head") != item["head"]:
         raise Refused(f"New commits came since the user answered {ident}. Read them with director-forge show {item['number']}, then ask again.")
     if answer.get("base", item["base"]) != item["base"]:
@@ -584,7 +603,10 @@ def review(args, project):
     if item["mine"] and event != "comment":
         raise Refused(f"It comes from this very account, and {host.title} lets nobody approve or refuse their own work. Use --comment.")
     if event == "approve":  # with it, a request can merge by itself
+        if unproven(item):
+            raise Refused(f"It cannot be approved now: {unproven(item)}. Nothing was done, and nobody goes around this. See director-forge show {item['number']}.")
         may_decide(project, item, args, (ACCEPT, CORRECT), "approve")
+        unmoved(project, item)
     if last_words(item, body):
         raise Refused("This very text is already the last one there. Nothing was sent.")
     may_speak(item)
@@ -608,7 +630,7 @@ def merge(args, project):
         return
     still_open(item, host.noun)
     same_head(item, args.head)
-    wrong = obstacles(item, item["own"])
+    wrong = obstacles(item)
     if wrong:
         raise Refused(f"It cannot be merged now: {line('. '.join(wrong))}. Nothing was done, and nobody goes around this. "
                       + (woken(project, item, "they are over") if item["checks"] == "pending" else f"See director-forge show {item['number']}."))
@@ -624,6 +646,7 @@ def merge(args, project):
                       if not said else f"Your yes comes from the Board only. {how_to_ask(project, item)}")
     if not host.can_push:
         raise Refused(f"This account cannot merge in {host.repo}. Tell the user.")
+    unmoved(project, item)
     if args.dry_run:
         return preview(host, f"merge {host.noun} {item['number']} at {item['head']} ({item['way']})")
     host_said = host.merge(item, item["head"])

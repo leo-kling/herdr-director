@@ -187,7 +187,9 @@ if "state=open" in path:
     found = [i for i in items if i["kind"] == "request" and i["state"] in ("open", "draft") and i.get("branch") and i["branch"] in path]
     into = re.search(r"&(?:base|target_branch)=([^&]+)", path)
     found = [i for i in found if not into or into[1] == i.get("base", "main")]
-    answer([dict(number=i["number"], iid=i["number"]) for i in found])
+    answer([dict(number=i["number"], iid=i["number"], target_project_id=1, source_project_id=i.get("source", 1)) for i in found])
+if gitlab and method == "GET" and path == "projects/" + db.get("fork", "").replace("/", "%2F"):
+    answer(dict(id=2))
 if last.startswith("workflows"):
     answer(dict(total_count=2, workflows=[dict(path="dynamic/pages", state="active"), dict(path=".github/workflows/ci.yml", state=db.get("ci") or "disabled_manually")]))
 sys.exit("HTTP 404")
@@ -819,6 +821,41 @@ def test_a_click_counts_for_the_branch_that_the_question_names(site):
     site.run("merge", 12, "--head", SHA, "--decision", ident, "--dry-run")
 
 
+def test_a_click_counts_for_its_repository(site):
+    """A remote named upstream comes first: the same number, commit and branch can then be another request."""
+    site.put(site.request())
+    ident = printed(site, site.refused("merge", 12, "--head", SHA))
+    click(site, ident, ACCEPT)
+    site.run("merge", 12, "--head", SHA, "--decision", ident, "--dry-run")
+    site.git("remote", "add", "upstream", f"https://{site.host}.com/team/shop.git")
+    site.put(site.request(url=site.url(12).replace("acme", "team")), repo="team/shop")
+    assert f"{site.host}.com/team/shop now" in site.refused("merge", 12, "--head", SHA, "--decision", ident)
+    path = site.data / "ticket-queue.json"  # an answer of an earlier release does not name it
+    path.write_text(re.sub(r'"remote": "[^"]*", ', "", path.read_text()))
+    site.run("merge", 12, "--head", SHA, "--decision", ident, "--dry-run")
+
+
+@pytest.mark.parametrize("args", [("merge",), ("review", "--approve")])
+@pytest.mark.parametrize("change", [dict(base="production"), dict(head=NEXT)])
+def test_a_request_that_moves_while_it_is_read_is_left_alone(site, args, change):
+    site.settings(decisions={"pull_requests": True})
+    site.put(site.request(renames={"cart.py": "basket.py"}), during=f"""if 'files?' in path or 'diffs?' in path:
+    db['items'][0].update({change!r})
+    (home / 'db.json').write_text(json.dumps(db))""")
+    more = () if args[0] == "merge" else ("--file", site.body)
+    assert "It changed while Director read it" in site.refused(args[0], 12, *args[1:], *more, "--head", SHA)
+    assert not site.writes()
+    site.put(site.request(renames={"cart.py": "basket.py"}), during="")
+    site.run(args[0], 12, *args[1:], *more, "--head", SHA)
+
+
+def test_a_request_read_in_one_call_is_not_read_twice(hub):
+    hub.settings(decisions={"pull_requests": True})
+    hub.put(hub.request())
+    hub.run("merge", 12, "--head", SHA)
+    assert [path.rpartition("/")[2] for _, _, path, *_ in hub.calls()][:2] == ["graphql", "merge"]
+
+
 def test_a_click_counts_for_its_request_and_its_commit(site):
     site.put(site.request(), site.request(13))
     ident = ask(site)
@@ -902,6 +939,21 @@ def test_an_approval_needs_the_same_yes_as_a_merge(site, fields, words):
     assert site.writes()
 
 
+@pytest.mark.parametrize("ci, words", [("active", "did not run on it"), (None, "could not read whether")])
+def test_an_approval_waits_for_the_checks_of_the_project(site, ci, words):
+    site.settings(decisions={"pull_requests": True})
+    fail = {} if ci else dict(fail="workflows", during="if 'pipelines(first' in str(payload): sys.exit('HTTP 500')")
+    site.put(site.request(checks="none"), ci=ci, **fail)
+    site.add()
+    ident = re.search(r"D-\d+", site.ticket("decide", "add", "T-1", "What? This project has no checks.", "--request", site.host, 12, SHA, "--recommend", ACCEPT, "--why", "x",
+                                            "--category", "pull_requests,secrets"))[0]
+    click(site, ident, ACCEPT, no_checks=True)
+    for decided in ((), ("--decision", ident)):
+        assert words in site.refused("review", 12, "--approve", "--file", site.body, "--head", SHA, *decided)
+    assert not site.writes()
+    site.run("review", 12, "--comment", "--file", site.body, "--head", SHA)
+
+
 def test_mise_manifests_need_repo_changes(site):
     paths = [".mise.toml", "mise.local.toml", ".config/mise/config.toml", "app/.mise.test.local.toml", "mise/config.toml"]
     site.put(site.request(files=paths))
@@ -920,6 +972,11 @@ def test_a_renamed_file_counts_under_both_names(site):
     site.put(*site.now(), fail="(files|diffs)[?]")  # the old name cannot be read: it could be any file
     shown = json.loads(site.run("show", 12, "--json").stdout)
     assert not shown["all_files"] and set(shown["needs"]) == {"repo_changes", "secrets"}
+
+
+def test_a_rename_that_only_one_answer_gives_makes_the_list_incomplete(hub):
+    hub.put(hub.request(renames={"cart.py": "basket.py"}), during="if 'files?' in path: answer = lambda v: None; print('[{\"filename\": \"cart.py\", \"status\": \"modified\"}]'); sys.exit()")
+    assert not json.loads(hub.run("show", 12, "--json").stdout)["all_files"]
 
 
 def test_the_old_names_are_only_asked_for_a_renamed_file(hub):
@@ -1179,6 +1236,23 @@ def test_open_finds_only_a_request_into_the_same_branch(site):
     other = site.add("Another")
     assert "already open" in site.run("open", "--ticket", other, *args[3:], "staging").stdout
     assert site.shown(other)["request"]["number"] == 12
+
+
+def test_open_does_not_take_the_request_of_a_fork(tmp_path):
+    """GitLab finds requests by the name of their branch, whatever project it is in."""
+    lab = Site(tmp_path, "gitlab")
+    ident = lab.add()
+    lab.put(lab.request(branch="topic", source=2))
+    pushed(lab)
+    args = ("open", "--ticket", ident, "--head", "topic", "--base", "main", "--title", "Faster cart", "--file", lab.body)
+    assert "Opened" in lab.run(*args).stdout and lab.shown(ident)["request"]["number"] == 101
+    lab.change(101, branch="topic")
+    assert "101 was already open" in lab.run(*args).stdout
+    # From a fork, only its own request counts
+    lab.put(lab.mine(12, branch="topic"), lab.mine(13, branch="topic", source=2), fork="you/shop")
+    host = runpy.run_path(str(BIN.parent / "forge.py"))["GitLab"](str(lab.root), "gitlab.com", "acme/shop", [])
+    host.environment = lambda: lab.env
+    assert (host.of_branch("you/shop:topic", "main"), host.of_branch("topic", "main")) == (13, 12)
 
 
 def test_the_address_of_an_issue_is_not_the_request_of_the_same_number(site):
