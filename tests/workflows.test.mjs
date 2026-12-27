@@ -235,9 +235,23 @@ test("the examples are in groups, and each says what it needs", async t => {
   await p.click("flows-examples");
   const said = texts(p.draw()), groups = ["Every day", "Every week", "When something happens", "From another tool"].map(name => said.indexOf(name));
   assert.ok(groups.every((at, i) => at > (groups[i - 1] ?? -1)), groups.join());
-  assert.ok(said.includes("Ready to use · Every day at 02:00"));
+  assert.ok(said.includes("Every day at 02:00") && !said.some(text => /Ready to use/.test(text)), "one that is ready only says when it runs");
+  assert.ok(said.indexOf("Each example starts turned off. Review the details filled in from your project before you run it.") < groups[0]);
   assert.ok(said.some(text => /^Needs: GitHub's gh command, .+ · Every 15 minutes$/.test(text)));
   assert.equal(said.filter(text => text === "Use this").length, 15);
+});
+
+test("the start page and the examples are in the middle of a wide page", async t => {
+  const p = open(t), middle = () => { const [column] = byId(p.draw(), "flows-scroll").kids; return [Boolean(byId(p.draw(), "flows-scroll").calls.items_center), Boolean(column.calls.w_full), column.calls.max_w?.[0] > 0]; };
+  await p.read("status", "list");
+  p.part.width = 1400;
+  const { status } = p.part;
+  p.part.status = { state: "off", docker: "running" };
+  assert.ok(byId(p.draw(), "flows-local"));
+  assert.deepEqual(middle(), [true, true, true]);
+  p.part.status = status;
+  await p.click("flows-examples");
+  assert.deepEqual(middle(), [true, true, true]);
 });
 
 test("an example opens turned off, with what the project says filled in", async t => {

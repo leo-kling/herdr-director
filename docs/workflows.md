@@ -56,7 +56,7 @@ You can close Herdr: commands and devs go on, and a question waits for you in **
 | Your Linear issues become tickets | Your issues in **Backlog** | A Linear credential in n8n |
 | Weekly database report | The result of a query in a ticket | A Postgres credential in n8n |
 
-Director fills in your test command, GitHub repository, main branch and time zone when it finds them. The page says what is left for you.
+Director fills in your test command, GitHub repository, main branch and time zone when it finds them. Each example says when it runs, and one that misses something says what it needs.
 
 A tool on the internet cannot reach the n8n that Director installs.
 

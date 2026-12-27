@@ -614,8 +614,8 @@ export class WorkflowsPart {
     if (this.notice) notes.push(this.strip(t, "flows-notice", this.notice.text, t.working, { clear: () => { this.notice = null; },
       actions: this.notice.ticket && this.owner.openTicket ? [smallButton(t, this, "flows-notice-open", `Open ${this.notice.ticket}`, (_, cx) => this.owner.openTicket(this.notice.ticket, cx))] : [] }));
     if (notes.length) root.child(this.strips(t, notes));
-    if (!ready) return root.child(v_flex().id("flows-scroll").flex_1().min_w(0).min_h(0).track_scroll(this.scroll).overflow_y_scrollbar()
-      .child(v_flex().flex_none().px(narrow ? 12 : 16).py(16).child(this.setupPage(t, Math.min(960, width - (narrow ? 24 : 32))))));
+    if (!ready) return root.child(v_flex().id("flows-scroll").flex_1().min_w(0).min_h(0).track_scroll(this.scroll).overflow_y_scrollbar().items_center()
+      .child(v_flex().flex_none().w_full().max_w(960 + (narrow ? 24 : 32)).px(narrow ? 12 : 16).py(16).child(this.setupPage(t, Math.min(960, width - (narrow ? 24 : 32))))));
     root.child(this.composer(t, width));
     if (!list) root.child(this.waits(t, "Reading your workflows…"));
     else if (!list.length) root.child(this.center(emptyState(t, { icon: "workflow", title: "No workflow yet", text: "Tell the lead what you want above, or start from an example.",
@@ -703,12 +703,12 @@ export class WorkflowsPart {
     const use = item => button(t, this, "flow-example-use-" + item.name, "Use this", this.saving ? null : (_, cx) => this.write(cx, "example", async () => this.added(await this.command(["example", item.name, "--save"]))))
       .accessibility_label(`Use this: ${item.title}`);
     // Its last line: when it runs, and what is left to do before it can.
-    const about = item => line(6).pt(2).items_start().child(line(0).flex_none().h(lineHeight.small).child(item.ready ? uiIcon(t, "check", 12, t.working) : statusIcon(t, "warning", { size: 12 })))
-      .child(text(t, `${item.ready ? "Ready to use" : `Needs: ${item.needs.join(" · ")}`} · ${item.trigger}`, "small", t.secondary).flex_1().min_w(0).whitespace_normal());
+    const about = item => line(6).pt(2).items_start().when(!item.ready, el => el.child(line(0).flex_none().h(lineHeight.small).child(statusIcon(t, "warning", { size: 12 }))))
+      .child(text(t, [...item.ready ? [] : [`Needs: ${item.needs.join(" · ")}`], item.trigger].join(" · "), "small", t.secondary).flex_1().min_w(0).whitespace_normal());
     const groups = [...new Set((list || []).map(item => item.group))].map(name => settingGroup(t, name, list.filter(item => item.group === name)
       .map(item => settingRow(t, { label: item.title, hint: item.description, error: about(item), narrow, control: use(item) }))));
-    root.child(v_flex().id("flows-scroll").flex_1().min_h(0).track_scroll(this.scroll).overflow_y_scrollbar().child(v_flex().flex_none().w_full().max_w(size.readMax + 32).px(16).py(12).gap(24)
-      .child(text(t, "It is added turned off, with what your project says about itself filled in. Look at it, change what you need, then run it.", "control", t.secondary).whitespace_normal())
+    root.child(v_flex().id("flows-scroll").flex_1().min_h(0).track_scroll(this.scroll).overflow_y_scrollbar().items_center().child(v_flex().flex_none().w_full().max_w(size.readMax + 32).px(16).py(12).gap(24)
+      .child(text(t, "Each example starts turned off. Review the details filled in from your project before you run it.", "control", t.secondary).whitespace_normal())
       .children(error ? [text(t, error, "control", t.danger).whitespace_normal()] : !list ? [text(t, "Loading the examples…", "control", t.muted)] : groups)));
   }
 
