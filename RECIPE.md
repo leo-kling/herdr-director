@@ -287,7 +287,7 @@ agent's key.
     account is one read-only line.
   - **Basic support**: permissions and an optional command. A basic default disables **⇄ Swap**, which gives the reason.
   - **ACP agents** show their state above the usual settings, with the button that helps, then **In this project** and **In every project**.
-- **Add agent** (`agents.js`): search by name, description and publisher. Agents found on this computer come first, then what can be added (an agent the user installs from its website reads **Not installed**), then **Already built in**,
+- **Add agent** (`agents.js`): search by name, description and publisher. The agents to add found on this computer come first, then the others to add (one the user installs from its website reads **Not installed**), then **Already added** and **Already built in**,
   then **Cannot run on this machine** with the reason. ↑, ↓ and Enter work from the search field and **Esc** goes back. The next
   page goes from there to a ready agent: publisher, license, exact command and **What will be installed** (each part with its version, source and
   size), then one button in a foot that stays on screen. The foot shows the progress with **Cancel**, or what failed with **Continue** or

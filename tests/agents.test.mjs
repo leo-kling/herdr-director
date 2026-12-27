@@ -101,14 +101,14 @@ test("rows are grouped, searchable by any word and say why an agent cannot run",
   const h = host([entry("claude-acp", { name: "Claude Agent", native: true }), entry("devin", { name: "Devin", available: false, reason: "It needs uvx, which comes with uv." }),
     entry("goose", { name: "goose", authors: ["Block"] }), entry("kimi", { name: "Kimi", added: true })]);
   const root = await h.open();
-  assert.deepEqual(h.part.rows.map(item => item.title || item.id), ["goose", "kimi", "Already built in (1)", "claude-acp", "Cannot run on this machine (1)", "devin"]);
+  assert.deepEqual(h.part.rows.map(item => item.title || item.id), ["goose", "Already added (1)", "kimi", "Already built in (1)", "claude-acp", "Cannot run on this machine (1)", "devin"]);
   for (const text of ["1.0.0", "Added", "Built in", "It needs uvx, which comes with uv."]) assert.ok(texts(root).includes(text), text);
   h.part.input.search.type("block goo");
   assert.deepEqual(h.part.rows.map(item => item.id), ["goose"]);
   h.part.input.search.type("nothing like this");
   assert.ok(texts(h.draw()).includes("No agent matches “nothing like this”"));
   h.part.open(cx); // a new visit starts without the last search, before the list answers again
-  assert.equal(h.part.rows.length, 6);
+  assert.equal(h.part.rows.length, 7);
 });
 
 test("the page of one agent opens at once, and nothing is installed before its button", async () => {
@@ -553,6 +553,21 @@ test("an agent with several models waits for a choice, and says where a model ru
   assert.deepEqual(h.owner.saved[0].dev.agents, { "acp:opencode": { model: "opencode/big-pickle" } });
   assert.deepEqual(h.owner.saved[0].dev.engines, ["claude", "acp:opencode"]);
   assert.equal(h.hostedModel("acp:goose", "opencode/big-pickle"), "", "another agent may give that name to something else");
+});
+
+test("the agents to add come before those that are there, and a search or a refresh keeps the right one chosen", async () => {
+  const h = host([entry("amp", { added: true }), entry("goose", { description: "Not amp" }), entry("kimi"), entry("local", { local: "/opt/bin/local", added: true }), entry("near", { local: "/opt/bin/near" })]);
+  await h.open();
+  const ids = () => h.part.rows.map(row => row.title || row.id), chosen = () => h.part.rows[h.part.at].id;
+  assert.deepEqual(ids(), ["On this computer (1)", "near", "More agents (2)", "goose", "kimi", "Already added (2)", "amp", "local"]);
+  assert.equal(chosen(), "near");
+  h.part.input.search.type("amp");
+  assert.deepEqual([ids(), chosen()], [["amp", "goose"], "amp"], "its name comes before a mention, added or not");
+  h.part.input.search.type("");
+  h.part.at = ids().indexOf("kimi");
+  h.agents.find(row => row.id === "goose").added = true;
+  await h.part.read();
+  assert.equal(chosen(), "kimi", "the arrow keys go on from the same agent");
 });
 
 test("agents found on this computer come first, and one outside the registry never says Registry version", async () => {

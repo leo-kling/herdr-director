@@ -74,7 +74,8 @@ export function splitCommand(line) {
   return word == null ? words : [...words, word];
 }
 
-// The rows of the Add page: what is already on this computer, what can be added, then what Director already runs, then what cannot run here.
+// The rows of the Add page: what can be added, first from this computer, then what is there already, then what cannot run here.
+// A search looks for a name: an added agent stays among the others.
 function addRows(agents, query) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const found = texts(agents).filter(a => {
@@ -85,8 +86,8 @@ function addRows(agents, query) {
   const named = a => words.length && `${a.id} ${a.name}`.toLowerCase().split(/[^a-z0-9]+/).some(word => word.startsWith(words[0])) ? 0 : 1;
   found.sort((a, b) => named(a) - named(b));
   const group = (title, rows) => rows.length ? [...(title ? [{ title: `${title} (${rows.length})` }] : []), ...rows] : [];
-  const can = found.filter(a => !a.native && (a.available || a.added || a.get)), here = can.filter(a => a.local);
-  return [...group("On this computer", here), ...group(here.length ? "More agents" : "", can.filter(a => !a.local)), ...group("Already built in", found.filter(a => a.native)),
+  const can = found.filter(a => !a.native && (a.available || a.added || a.get)), there = words.length ? [] : can.filter(a => a.added), rest = can.filter(a => !there.includes(a)), here = rest.filter(a => a.local);
+  return [...group("On this computer", here), ...group(here.length ? "More agents" : "", rest.filter(a => !a.local)), ...group("Already added", there), ...group("Already built in", found.filter(a => a.native)),
     ...group("Cannot run on this machine", found.filter(a => !a.native && !a.available && !a.added && !a.get))];
 }
 
@@ -123,7 +124,7 @@ export class AgentsPart {
       if (turn !== this.turn) return;
       this.list = { registry: answer.registry || {}, agents: texts(answer.agents), added: texts(answer.added) };
       this.failed = null;
-      this.filter();
+      this.filter(true);
     } catch (e) { if (turn === this.turn) this.failed = message(e); }
     if (turn === this.turn) this.reading = null;
   }
@@ -138,8 +139,11 @@ export class AgentsPart {
   }
   // The page of a basic engine says whether the registry has a better one: the saved copy is enough.
   learn(cx) { if (!this.list && !this.reading) cx.spawn(async cx => { await this.read(); cx.notify(); }); }
-  filter() {
+  // stay: the agent that the arrow keys chose is still the one chosen, wherever a new reading puts it.
+  filter(stay = false) {
+    const chosen = stay && this.at > this.rows.findIndex(row => !row.title) && this.rows[this.at]?.id;
     this.rows = addRows(this.list?.agents, this.input.search.value());
+    if (chosen) this.at = this.rows.findIndex(row => row.id === chosen);
     if (!this.rows[this.at] || this.rows[this.at].title) this.at = Math.max(0, this.rows.findIndex(row => !row.title));
   }
   refresh(cx) {

@@ -94,7 +94,7 @@ The settings of [Decisions](decisions.md#choose-what-the-lead-decides-alone) are
 Many agents speak the Agent Client Protocol (ACP), a common language between agents and tools.
 
 1. Go to **Settings → Agents** and press **Add agent**.
-2. Search for it. Agents that are already on your computer come first. The list comes from the public ACP registry, and nothing is installed yet. Crush, Hermes, oh-my-pi and OpenClaw are not in that registry: Director adds them, and their page says so.
+2. Search for it. The agents you can add come first, starting with those on your computer. Those you already added are below. The list comes from the public ACP registry, and nothing is installed yet. Crush, Hermes, oh-my-pi and OpenClaw are not in that registry: Director adds them, and their page says so.
 3. Read the page. It names the publisher and says what will be installed, from where and how big. Many agents need Node.js: Director then installs its own copy, only for its agents. Yours does not change. Two cases need you first:
    - Director cannot install Hermes. Press **Open its website**, install it from there, then come back and press **Look again**.
    - OpenClaw works through its Gateway, a program that must already run. **Open its page** says how to set it up.
