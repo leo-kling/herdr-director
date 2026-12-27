@@ -761,17 +761,17 @@ Agents of a project can talk to each other without going through the lead's term
 
 | Command | Effect |
 |---|---|
-| `agents` | who can be reached: `lead`, live devs (`dev-2` and `mia` when it is a teammate), with their state and ticket |
-| `open TITLE --with A,B [--ticket T-n] [--text T]` | a conversation, `C-n`. The title says what has to be settled, in 120 characters at most. `--ask T` in place of `--text` asks those of `--with` a first question, and `--with anyone --ask T` whoever can answer |
+| `agents` | who can be reached: `lead`, live devs (`dev-2` and `mia` when it is a teammate), with their state and ticket. In text, also the conversations of the last hour that are open |
+| `open TITLE --with A,B [--ticket T-n] [--text T]` | a conversation, `C-n`. The title says what has to be settled, in 120 characters at most. `--ask T` in place of `--text` asks those of `--with` a first question. `--with anyone` always asks: whoever can answer. A dev is refused (exit 4), and told where, when the other one already waits for it elsewhere, unread, or asks anyone |
 | `ask C-n TEXT --to A,B` | a question that waits for its answer. `--to anyone` for whoever can, `--to user` for the user. Also `--file F` |
 | `poll C-n QUESTION --option A --option B [--to A,B]` · `vote C-n N OPTION_NUMBER [--why T]` | 2 to 6 options of 80 characters. A vote can change while the poll is open |
 | `end C-n N` | ends a poll, or a question that needs no answer any more: the one who asked, the lead or the user |
 | `react C-n N agree\|disagree\|done\|seen [--why T] [--off]` | one mark per person on the message of someone else. Another one replaces it, the same one again takes it off. `disagree` needs `--why`, 200 characters at most |
 | `list [--all]` · `show C-n [--after N]` | open ones (and closed), messages in order |
-| `send C-n TEXT [--reply-to N]` | `@mia`, `@dev-2`, `@lead`, `@all` and `@user` mention. Also `--file F` (`-` for stdin) instead of the text, here and in `open` |
+| `send C-n TEXT [--reply-to N]` | `@mia`, `@dev-2`, `@lead`, `@all` and `@user` mention. Also `--file F` (`-` for stdin), here, in `ask` and in `open`: the text, or the details after a first sentence given with it |
 | `invite C-n A` · `leave C-n` · `close C-n [--summary T]` · `reopen C-n` | any member can invite. The opener, the lead and the user can close and reopen. An agent closes with `--summary`: how it ended, in one sentence |
 | `inbox [--mine]` · `read C-n [--after N]` | what mentions me, asks me or waits for me, then what is new in one (or every message after N), marked read, with the exact command to answer. `show` marks nothing |
-| `wait C-n [--timeout S]` | prints the next message and marks it read, or exit 75 (default 100 s) |
+| `wait C-n [--timeout S]` | prints the next message and marks it read, or exit 75 (default 100 s, at once when all those asked have stopped). A mark on a message of the caller, except `seen`, ends it too |
 
 A person is a dev task (its slug), so a mention survives a renamed teammate and a dev number that moves to someone else. A dev's slug works as a name too. When two devs run as one teammate, their name means the one in the conversation,
 else use the number. The lead and the user can step in anywhere. Naming someone who is not in the conversation brings them in. Names inside code are only text.
@@ -786,8 +786,9 @@ else use the number. The lead and the user can step in anywhere. Naming someone 
   A message without `--reply-to` answers too when there is no doubt: its writer has one question waiting and mentions the one who asked, or is the user and mentions nobody. The first answer ends the question for all, withdraws the other reminders
   and wakes the one who asked, once. For `anyone`, 3 idle devs at most are woken, else 3 at work once their turn ends, and the lead only when no dev lives. They can read and answer without being invited, and such a reminder keeps no dev open.
 - **Polls.** They end when all those asked have voted, without the devs that stopped, or by hand. Only the end wakes the one who asked. The lead, the user and the one who asked can vote too. The result is an opinion, and a tie says that it is one.
-- **Readable.** A message, question or summary of an agent above 400 characters is refused (exit 2) unless its first paragraph has 200 at most and says something in words: not a list, a title or code. So is a short one that only thanks or confirms,
-  with the mark to use in its place. After a question it always passes. The user's messages are never refused for this.
+  A question to several people that offers a choice (`a or b?`) prints the command of the poll, since its first answer ends it.
+- **Readable.** A message, question or summary of an agent above 400 characters is refused (exit 2) unless its first paragraph has 200 at most and says something in words: not a list, a title or code.
+  When the empty line is missing and the first sentence is short enough, Director adds it. The user's messages are never refused for this.
 - **The end.** `director-watch scan` closes an open conversation where nothing waits (no question, no unread mention, not `held`), once all its devs have stopped for a minute, or 2 hours after its last message, mark or vote. It wakes nobody, makes nothing unread,
   and the user or any member can open it again. Its outcome is the last summary, or a sentence that says nothing was left. It also tells the one who asked, once, when all those asked have stopped. With **Wake on events** off, Director does not scan: conversations are closed by hand.
 - **No loops.** Only a mention, an invitation and what the lines above say wakes. A dev has at most 20 messages in a conversation without the user or the lead, and a conversation at most 200 without the user, then it waits for one of them (`held`). The page says so.
@@ -829,7 +830,7 @@ and `messages` and `unread` do not count them. `index.json` changes with each on
   - `{"state": "settled", "on": [], "by": null, "since": 1767229200000, "n": 6, "outcome": "A session lasts 30 minutes."}`
 - `chat.people[].task`: the title of the dev's ticket, or null: `{"id": "dev:billing", "name": "Mia", "label": "Mia · Dev #3", "task": "Send the invoice by email", …}`.
 - `closed_by`, and `metadata.from` of the message that closes, are `director` (named `Director`) when Director closes a conversation by itself.
-- `read` and `wait` add `news`, `[{n, kind}]`, when something happened to a message of the caller without a new message: `kind` is `answered` (by a mark), `ended`, `stopped` (nobody asked is left) or `disagree`.
+- `read` and `wait` add `news`, `[{n, kind}]`, when something happened to a message of the caller without a new message: `kind` is `answered` (by a mark), `ended`, `stopped` (nobody asked is left), `disagree` or `marked` (`agree` or `done` on a message that asks nothing: it wakes nobody and is not in `inbox`).
 
 Names follow the [A2A protocol](https://a2a-protocol.org) (Apache-2.0), so a bridge to outside agents stays possible.
 

@@ -678,6 +678,7 @@ def test_a_mark_wakes_nobody_and_is_no_message(world):
     assert sorted(marks_of(world, 2)) == [("dev:billing", "agree", None), ("lead", "done", None), ("user", "agree", None)]
     after = world.ok("user", "list")[0]
     assert (after["messages"], after["unread"], after["changes"]) == (before["messages"], before["unread"], 4)
+    assert world.ok("t2", "wait", "C-1", "--timeout", 0)["news"] == [{"n": 2, "kind": "marked"}]  # but one who waits hears of it, once
     assert world.run("t2", "wait", "C-1", "--timeout", 0)[0] == 75
     world.ok("t3", "react", "C-1", 2, "agree")  # the same one again
     world.ok("t1", "react", "C-1", 2, "done", "--off")
@@ -766,7 +767,8 @@ def test_who_answers_without_saying_to_what(world):
     still = world.text("t3", "send", "C-1", "@sam look at this")
     assert "#3 waits for your answer: director-chat send C-1 --reply-to 3" in still
     world.ok("t3", "read", "C-1")
-    assert world.text("t3", "send", "C-1", "@dev-2 grams") == "C-1 #6 sent, as the answer to #3.\nWakes Dev #2.\n"
+    assert world.text("t3", "send", "C-1", "@dev-2 grams") == (
+        "C-1 #6 sent, as the answer to #3. Nothing more to do: Dev #2 closes the conversation.\nWakes Dev #2.\n")
     world.ok("t2", "ask", "C-1", "And the price?", "--to", "user")
     assert world.ok("user", "send", "C-1", "@mia stop")["chat"]["status"]["state"] == "waiting"
     assert world.ok("user", "send", "C-1", "In cents")["message"]["metadata"]["reply_to"] == 7
@@ -819,7 +821,7 @@ def test_who_can_be_asked(world):
     world.ok("t2", "open", "One", "--with", "mia,lead", "--text", "Hello")
     for to, code in (("dev-2", 2), ("nobody", 3), ("sam", 4), ("anyone,lead", 2)):
         assert world.run("t2", "ask", "C-1", "Well?", "--to", to)[0] == code
-    assert world.run("t2", "open", "Two", "--with", "anyone", "--text", "Hello")[0] == 3
+    assert world.run("t2", "open", "Two", "--with", "anyone")[0] == 3
     assert world.run("t2", "open", "Two", "--with", "mia", "--text", "Hello", "--ask", "Well?")[0] == 2
     del world.terminals["t3"]
     assert world.run("t2", "ask", "C-1", "Well?", "--to", "mia")[0] == 4  # it stopped: nobody would answer
@@ -870,7 +872,7 @@ def test_ending_a_poll_by_hand_and_a_stopped_voter(world):
 def test_a_long_message_says_first_what_it_is_about(world):
     world.ok("t2", "open", "One", "--with", "mia")
     details = "- " + "one more detail " * 40
-    for start in ("", "## Summary\n\n", "x y\n\n", "@mia\n\n", "- a list comes first here\n\n", "Too long a start. " * 12 + "\n\n"):
+    for start in ("", "## Summary\n\n", "x y\n\n", "@mia\n\n", "- a list comes first here\n\n", "too long a start, " * 12 + "\n\n"):
         code, _, err = world.run("t2", "send", "C-1", start + details)
         assert code == 2 and "Start with one or two plain sentences" in err
     good = "@mia The invoice needs one more field.\n\n" + details
@@ -881,18 +883,69 @@ def test_a_long_message_says_first_what_it_is_about(world):
     assert [c["id"] for c in world.ok("user", "list")] == ["C-1"]
 
 
-@pytest.mark.parametrize("text, mark", [
-    ("Thank you!", "seen"), ("@mia Thanks, noted.", "seen"), ("It suits me. No answer needed.", "agree"), ("ok", "agree"),
-    ("Merci, bien noté", "seen"), ("Thanks a lot for the help, sounds good", "agree"),
-    ("Thank you. I take the sandbox now.", None), ("Agreed: the file stays.", None), ("yes", None), ("No", None), ("30 minutes", None),
-    ("Done", None), ("ok for A, not for B", None), ("No answer needed", None), ("@mia go", None), ("Noted, but why?", None)])
-def test_only_clear_thanks_are_a_mark(world, text, mark):
-    world.ok("t3", "open", "One", "--with", "dev-2", "--text", "I rename the field.")
-    code, _, err = world.run("t2", "send", "C-1", text)
-    assert code == (2 if mark else 0) and (not mark or f"director-chat react C-1 2 {mark}" in err)
-    world.ok("t3", "send", "C-1", "May I also move it?")  # after a question, anything is an answer
-    world.ok("t2", "send", "C-1", text)
-    world.ok("user", "send", "C-1", text)
+def test_a_long_message_in_one_go_gets_its_empty_line(world):
+    first, rest = "Proposal: each order is one line of JSON.", "The keys are id and name. " * 20
+    world.ok("t2", "open", "One", "--with", "mia", "--ask", f"{first} {rest}")
+    assert texts(world.ok("t3", "read", "C-1"))[1] == f"{first}\n\n{rest.strip()}"
+    whole = f"{first}\n\n{rest.strip()}"
+    world.ok("t2", "send", "C-1", whole)
+    assert texts(world.ok("t3", "read", "C-1")) == [whole]
+
+
+def test_a_first_sentence_and_the_details_from_a_file(world, tmp_path):
+    details = tmp_path / "details.md"
+    details.write_text("- id\n- name\n" * 60)
+    opened = world.ok("t2", "open", "One", "--with", "mia", "--ask", "Do these fields suit you?", "--file", details)
+    assert opened["message"]["parts"][0]["text"].startswith("Do these fields suit you?\n\n- id") and ask_of(world, 2)["state"] == "waiting"
+    world.ok("t2", "end", "C-1", 2)
+    assert "\n\n- id" in world.ok("t2", "send", "C-1", "Here they are again.", "--file", details)["message"]["parts"][0]["text"]
+    details.write_text("Who has the number?")
+    world.ok("t2", "open", "Two", "--with", "mia", "--ask", "--file", details)
+    world.ok("t2", "open", "Three", "--with", "anyone", "--file", details)  # anyone is always asked
+    assert ask_of(world, 2, "C-2")["to"] == ["dev:billing"] and ask_of(world, 2, "C-3")["to"] == "anyone"
+    assert world.run("t2", "open", "Four", "--with", "mia", "--ask")[0] == world.run("t2", "send", "C-1")[0] == 2
+
+
+def test_two_devs_who_think_of_each_other_share_one_conversation(world):
+    world.ok("t2", "open", "Shape of the orders", "--with", "mia", "--ask", "Is JSON fine?")
+    code, _, err = world.run("t3", "open", "The orders", "--with", "dev-2", "--ask", "Is CSV fine?")
+    assert code == 4 and 'Dev #2 waits for you in C-1, "Shape of the orders"' in err and "director-chat read C-1" in err
+    world.ok("t3", "read", "C-1")
+    world.ok("t3", "open", "Something else", "--with", "dev-2", "--ask", "Which port?")
+    world.ok("t2", "open", "Port", "--with", "anyone", "--ask", "Which port?")  # the same, asked to anyone
+    code, _, err = world.run("t3", "open", "The port", "--with", "dev-2", "--ask", "Which port?")
+    assert code == 4 and "Dev #2 asks anyone in C-3" in err and "react C-3 2 seen" in err
+    world.ok("t3", "react", "C-3", 2, "seen")
+    world.ok("t3", "open", "The port", "--with", "dev-2", "--ask", "Which port?")
+    told = world.text("t2", "agents")
+    assert "director-chat show C-n" in told and 'C-1\t"Shape of the orders"' in told
+
+
+def test_a_choice_is_offered_as_a_poll(world):
+    world.dev("t4", 40, "docs", 4)
+    told = world.text("t2", "open", "One", "--with", "anyone", "--ask", "Which name: price_text or format_price?")
+    line = next(line for line in told.splitlines() if "director-chat poll" in line)
+    assert line.endswith('poll C-1 "Which one?" --option price_text --option format_price --to dev-3,dev-4')
+    assert world.ok("t2", "poll", "C-1", "Which one?", "--option", "price_text", "--option", "format_price", "--to", "dev-3,dev-4")
+    assert "director-chat poll" in world.text("t2", "ask", "C-1", "Grams or pounds?", "--to", "dev-3,dev-4")
+    assert "director-chat poll" not in world.text("t2", "ask", "C-1", "Grams or pounds?", "--to", "dev-3")
+    assert "director-chat poll" not in world.text("t2", "ask", "C-1", "Which unit?", "--to", "anyone")
+
+
+def test_an_answer_says_how_to_object(world):
+    world.ok("t2", "open", "One", "--with", "mia", "--ask", "Which name?")
+    world.ok("t3", "send", "C-1", "format_price", "--reply-to", 2)
+    assert 'Something speaks against #3? Say it here: director-chat react C-1 3 disagree --why' in world.text("t2", "read", "C-1")
+    assert "speaks against" not in world.text("t3", "read", "C-1", "--after", 0)
+
+
+def test_nobody_waits_for_a_lead_that_has_stopped(world):
+    world.leads()
+    told = world.text("t2", "open", "One", "--with", "lead", "--ask", "May I?")
+    assert "The lead has stopped" in told and "Wakes" not in told
+    began = time.monotonic()
+    code, _, err = world.run("t2", "wait", "C-1", "--timeout", 30)
+    assert code == 75 and "will not answer" in err and time.monotonic() - began < 10
 
 
 def test_an_agent_says_how_it_ended(world):
