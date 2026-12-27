@@ -221,18 +221,16 @@ export function propertyValue(t, view, name, ticket) {
   return { icon: labels.length ? null : "label", value: labels.length ? labels.map(label => line(6).flex_none().max_w("100%").child(labelDot(label)).child(text(t, label.name, "control", t.text).truncate())) : null, words: labels.map(label => label.name).join(", ") };
 }
 function property(t, view, name, ticket, narrow) {
-  const { icon, value, words } = propertyValue(t, view, name, ticket), id = SET + name, saving = savingKeys(view, ticket.id), off = Boolean(view.error);
-  const muted = (SAVED_AS[name] ?? [name]).some(key => saving.has(key)), list = Array.isArray(value), shown = list ? line(10).flex_wrap().children(value) : value;
+  const { icon, value, words = value } = propertyValue(t, view, name, ticket), id = SET + name, saving = savingKeys(view, ticket.id), off = Boolean(view.error);
+  const muted = (SAVED_AS[name] ?? [name]).some(key => saving.has(key)), pair = name === "estimate" && value?.split(/(?<=,) | (?=\/ )/); // a second line starts between the two times, never inside one
+  const parts = pair?.length > 1 ? pair.map(part => text(t, part, "control", t.text).font_normal().flex_none()) : Array.isArray(value) && value;
+  const shown = parts ? line(pair ? 4 : 10).flex_wrap().children(parts) : value;
   const options = propertyMenu(view, name, () => [ticket], (patch, cx) => requestChange(view, [ticket.id], patch, cx));
-  const wrap = name === "estimate" && value;
-  if (!narrow && !wrap) return propertyRow(t, view, id, { label: PROPERTY_LABEL[name], icon, value: shown, ...(off ? { onOpen: null } : options), empty: UNSET[name], keys: PROPERTY_KEY[name], width: MENU_WIDTH[name] ?? 240, anchor: "right" }).when(muted, el => el.opacity(0.5));
-  const control = menu(t, view, id, { ...options, label: PROPERTY_LABEL[name], width: MENU_WIDTH[name] ?? 240, trigger: (click, open) => smallButton(t, view, id, "", off ? null : click, "ghost").px(6).max_w("100%")
-    .when(wrap, el => el.h("auto").min_h(size.property)).when(!narrow, el => el.ml(-6))
-    .accessibility_label(`${PROPERTY_LABEL[name]}: ${words || value || UNSET[name]}`).tooltip(PROPERTY_LABEL[name] + (PROPERTY_KEY[name] ? ` (${PROPERTY_KEY[name].toUpperCase()})` : ""))
+  if (!narrow) return propertyRow(t, view, id, { label: PROPERTY_LABEL[name], icon, value: shown, words, ...(off ? { onOpen: null } : options), empty: UNSET[name], keys: PROPERTY_KEY[name], width: MENU_WIDTH[name] ?? 240, anchor: "right" }).when(muted, el => el.opacity(0.5));
+  return menu(t, view, id, { ...options, label: PROPERTY_LABEL[name], width: MENU_WIDTH[name] ?? 240, trigger: (click, open) => smallButton(t, view, id, "", off ? null : click, "ghost").px(6).max_w("100%")
+    .accessibility_label(`${PROPERTY_LABEL[name]}: ${words || UNSET[name]}`).tooltip(PROPERTY_LABEL[name] + (PROPERTY_KEY[name] ? ` (${PROPERTY_KEY[name].toUpperCase()})` : ""))
     .when(open, el => el.bg(t.selected)).when(muted, el => el.opacity(0.5)).when(icon, el => el.child(typeof icon === "string" ? uiIcon(t, icon, 14, t.muted) : icon))
-    .child(list ? shown : text(t, value || UNSET[name], "control", value ? t.text : t.muted).font_normal()
-      .when(wrap, el => el.min_w(0).whitespace_normal()).when(!wrap, el => el.truncate())) });
-  return narrow ? control : fact(t, PROPERTY_LABEL[name], control);
+    .child(parts ? shown : text(t, value || UNSET[name], "control", value ? t.text : t.muted).font_normal().truncate()) });
 }
 // Other tickets, one per line.
 function linkLines(t, view, words, ids, from) {
@@ -265,10 +263,8 @@ function workRows(t, view, ticket, live) {
   if (dev.terminal || dev.number) add("Dev", devName(t, dev));
   if (ticket.dev) {
     const branch = "director/" + ticket.dev, copy = (_, cx) => { cx.write_to_clipboard(branch); view.tell({ text: `${branch} copied` }, cx); };
-    rows.push(line(8).w_full().min_h(size.property).child(text(t, "Branch", "small", t.muted).flex_none())
-      .child(smallButton(t, view, "ticket-branch", "", copy, "ghost").px(6).min_w(0).flex_shrink(1).h("auto").min_h(24)
-        .tooltip(`Copy ${branch}`).accessibility_label(`Copy ${branch}`)
-        .child(text(t, branch, "small", t.secondary).font_family(t.type.data).min_w(0).whitespace_normal())));
+    add("Branch", smallButton(t, view, "ticket-branch", "", copy, "ghost").px(6).ml(-6).min_w(0).flex_shrink(1).h("auto").min_h(24)
+      .tooltip(`Copy ${branch}`).accessibility_label(`Copy ${branch}`).child(text(t, branch, "small", t.secondary).min_w(0).whitespace_normal()));
   }
   const step = stepWords(ticket), left = leftWords(ticket);
   if (step) add("Step", text(t, step.replace(/^Step /, ""), "control", t.secondary).min_w(0).whitespace_normal().tooltip(stepsTip(ticket) || step));

@@ -39,12 +39,12 @@ test("the properties are a column in a wide window and buttons under the title i
   assert.ok(!narrow.elements.has("ticket-properties") && narrow.clicks.has("tickets-set-status"));
 });
 
-test("a long estimate can wrap and the whole pair stays on its edit button", async () => {
+test("a long estimate wraps between its two times, and the whole pair stays on its edit button", async () => {
   for (const width of [700, 1300]) {
     const h = await start([ticket(1, "doing", { estimate_min: 45, pace: { late: 1, total_min: 75, first_min: 45 } })], { open: "T-1", width });
     const button = h.elements.get("tickets-set-estimate"), pair = "1 h 15 min, first 45 min";
     assert.equal(button.accessibility_label, "Estimate: " + pair);
-    assert.ok(descendants(button).some(node => node.text === pair && node.wrap && !node.truncate));
+    assert.deepEqual(descendants(button).filter(node => /min/.test(node.text)).map(node => [node.text, Boolean(node.wrap || node.truncate)]), [["1 h 15 min,", false], ["first 45 min", false]]);
     await h.menu("tickets-set-estimate", "1 h");
     assert.deepEqual(h.writes(), [["T-1", "--estimate", "60"]]);
   }
@@ -55,7 +55,7 @@ test("the ticket shows the same branch it copies", async () => {
   const button = h.elements.get("ticket-branch");
   await h.tap("ticket-branch");
   assert.deepEqual(h.copied, ["director/auth-refactor"]);
-  assert.ok(descendants(button).some(node => node.text === h.copied[0] && node.wrap));
+  assert.ok(descendants(button).some(node => node.text === h.copied[0] && node.wrap && !node.font_family), "written like the other values, on the same column");
   assert.equal(button.accessibility_label, "Copy " + h.copied[0]);
 });
 

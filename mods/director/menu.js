@@ -258,9 +258,9 @@ export function select(t, view, id, { label, value, items, onPick, placeholder =
 }
 
 // A property of a ticket or a teammate: its name, and its value as a quiet button. With items it opens their menu,
-// with onOpen it runs that. value: words or an element. Nothing yet: empty, such as "Set priority".
-export function propertyRow(t, view, id, { label, icon, value, empty, onOpen, keys, ...options }) {
-  const said = typeof value === "string" ? value : value ? label : empty;
+// with onOpen it runs that. value: words, or an element and its words. Nothing yet: empty, such as "Set priority".
+export function propertyRow(t, view, id, { label, icon, value, words, empty, onOpen, keys, ...options }) {
+  const said = typeof value === "string" ? value : value ? words || label : empty;
   const draw = (click, open) => {
     const el = button(t, view, id, "", click, "ghost").w_full().justify_start().opacity(1).px(8)
       .accessibility_label(`${label}: ${said}`).when(open, el => el.bg(t.selected)).when(keys, el => el.tooltip(`${label}, ${keys.toUpperCase()}`))
