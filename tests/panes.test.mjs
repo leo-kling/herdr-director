@@ -3172,6 +3172,18 @@ test("a message in a Brief that Herdr drew again elsewhere is not asked for once
   assert.equal(h.updates.filter(cmd => cmd === "apply").length, 1);
 });
 
+test("a message typed in a Brief right after a sleep is asked for", async () => {
+  const h = await updateHost(), { view } = h;
+  await h.poll(4000);
+  const head = h.init({ ...space, part: "head", slot: "lead" });
+  await h.drain();
+  h.now += 5000; // its timer has not run yet
+  head.composer.type("Not sent");
+  h.command(view, "update");
+  await h.drain();
+  assert.ok(!h.updates.includes("apply"));
+});
+
 test("a message left in a Brief that has closed is not asked for", async () => {
   const h = await updateHost(), { view } = h;
   await h.poll(4000);

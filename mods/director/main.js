@@ -767,7 +767,7 @@ export default class Director extends View {
         this.composerFolder = this.folder();
         this.composer = InputState.new({ placeholder: "Message your lead…", value: "" });
         composers.add(this);
-        this.composer.on("change", (_, cx) => cx.notify());
+        this.composer.on("change", (_, cx) => { this.seen = Date.now(); cx.notify(); }); // a timer can be late after sleep
         this.composer.on("submit", (_, cx) => this.submitMessage(cx));
       }
       return;
