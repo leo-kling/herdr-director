@@ -68,6 +68,7 @@ test("the list has what waits first, and the oldest question is open", async () 
   assert.ok(order[0] >= 0);
   assert.deepEqual([...p.part.rows.shown()], ["D-1", "D-2", "D-5", "D-3"], "what is done is folded");
   assert.equal(p.part.selected, "D-1");
+  assert.ok(!p.labels.some(label => /^\d+ open$/.test(label)), "the group has the number, once");
   assert.ok(p.has("Recommended: CSV. Works today"));
   assert.ok(p.has("T-1 · Lead"));
   assert.equal(p.part.answer, undefined, "nothing is chosen for the user, not even the recommendation");

@@ -393,13 +393,13 @@ export class DecisionsPart {
   list(t, wide) {
     const { board } = this, query = this.searching ? this.query.value().trim().toLowerCase() : "";
     const found = d => [d.id, d.question, d.answer, ...d.linked_tickets.flatMap(id => [id, board.byId?.get(id)?.title])].join(" ").toLowerCase().includes(query);
-    const groups = inbox(this.decisions, query ? found : undefined), open = this.decisions.filter(d => d.status === "open").length;
+    const groups = inbox(this.decisions, query ? found : undefined);
     const items = groups.flatMap(({ key, title, items }) => {
       const folded = !query && this.folds.get(key), all = key === "lead" && items.length > 1 && !this.locked;
       return [{ group: key, label: title, count: items.length, open: !folded, action: all ? "OK to all" : null }, ...folded ? [] : items];
     });
     const box = v_flex().id("decision-list").min_h(0).min_w(0).when(wide, el => el.flex_none().w(INBOX.list).border_r_1().border_color(t.divider)).when(!wide, el => el.flex_1())
-      .child(viewHeader(t, this, { count: open ? `${open} open` : null, right: [
+      .child(viewHeader(t, this, { right: [
         iconButton(t, this, "decision-find", uiIcon(t, "search"), "Search (/)", (_, cx) => this.searching ? this.back(cx) : this.search(cx), { active: this.searching }),
         iconButton(t, this, "decision-new", uiIcon(t, "plus"), "New question", this.locked ? null : (_, cx) => this.newForm(cx), { active: Boolean(this.form) })] }));
     if (this.searching) box.child(div().flex_none().p(8).border_b_1().border_color(t.divider).child(input(t, this, "decision-search", { label: "Search decisions", icon: "search" })));
