@@ -213,7 +213,7 @@ export class WorkflowsPart {
     const row = o && this.open === o && o.history && list.find(w => w.id === o.id);
     if (row) {
       // Edited in n8n or by the lead meanwhile.
-      if (o.updated && row.updated_at !== o.updated) await this.refresh(o);
+      if (row.updated_at !== o.updated) await this.refresh(o);
       o.updated = row.updated_at;
       // Started by its trigger while the person watches: follow it.
       if (row.live && row.live !== o.lastLive && !(o.shown && liveRun(o.run)) && !o.pinned) this.showRun(row.live);
@@ -226,6 +226,7 @@ export class WorkflowsPart {
     const graph = await this.command(["show", o.id]);
     if (this.open !== o) return;
     o.history = new History(graph);
+    o.updated = graph.updated_at;
     if (!o.width) Object.assign(o, this.canvasView?.size);
     if (o.width) this.canvasView.fit(true);
     // Opened from the list: the arrows now walk the steps. Never take the keyboard from anything else.
@@ -502,7 +503,7 @@ export class WorkflowsPart {
       const graph = await this.command(["edit", o.id, "--ops", JSON.stringify(history.ops), "--if-revision", String(history.base.revision)], { timeout: 60000 });
       if (this.open !== o) return false;
       history.reset(graph);
-      Object.assign(o, { conflict: null, merged: null, leaving: false, updated: null });
+      Object.assign(o, { conflict: null, merged: null, leaving: false, updated: graph.updated_at });
       this.settle();
       return true;
     } catch (e) {
@@ -520,7 +521,7 @@ export class WorkflowsPart {
       const o = this.open, graph = o.conflict?.graph || await this.command(["show", o.id]);
       if (this.open !== o) return;
       const { clash, lost } = o.history.rebase(graph);
-      Object.assign(o, { conflict: null, merged: { clash, lost, kept: o.history.ops.length }, updated: null });
+      Object.assign(o, { conflict: null, merged: { clash, lost, kept: o.history.ops.length }, updated: graph.updated_at });
       this.settle();
     });
   }

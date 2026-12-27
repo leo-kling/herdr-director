@@ -427,7 +427,7 @@ function pressCard(view, column, { id, hit, mods }, e, cx) {
   view.dragged = false;
   if (mods.shift || mods.platform || mods.control || onMore(hit, view)) return;
   const checked = view.list.checked.has(id) ? view.list.shown().filter(other => view.list.checked.has(other)) : [id];
-  view.drag = { id, ids: checked, face: hit.face, from: column.key, start: e.position, grab: { x: hit.x, y: hit.y }, width: hit.width, height: hit.face.height };
+  view.drag = { id, ids: checked, was: checked.map(other => view.byId.get(other)?.status), face: hit.face, from: column.key, start: e.position, grab: { x: hit.x, y: hit.y }, width: hit.width, height: hit.face.height };
   cx.notify();
 }
 function pointDrag(drag, e) {
@@ -529,8 +529,9 @@ export function followDrag(view, cx) {
   const { drag } = view;
   if (!drag) return;
   const { columns } = layBoard(view), column = columns.find(c => c.faces.some(face => face.ticket.id === drag.id));
-  if (column?.key === drag.from) { drag.face = column.faces.find(face => face.ticket.id === drag.id); return; }
-  if (drag.active) view.tell({ text: `${drag.id} changed meanwhile, so it was not moved`, failed: true }, cx);
+  const moved = drag.ids.find((id, i) => view.byId.get(id)?.status !== drag.was[i]);
+  if (column?.key === drag.from && !moved) { drag.face = column.faces.find(face => face.ticket.id === drag.id); return; }
+  if (drag.active) view.tell({ text: `${moved || drag.id} changed meanwhile, so it was not moved`, failed: true }, cx);
   view.drag = null;
   cx.notify();
 }

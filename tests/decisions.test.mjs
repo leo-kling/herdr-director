@@ -490,3 +490,14 @@ test("what is typed while the answer leaves is not dropped with it", async () =>
   assert.equal(p.part.selected, "D-1");
   assert.ok(p.has("Yes, and tell the bank"));
 });
+
+test("two tabs send the answer visible in the tab that submits", async () => {
+  const p = await page([question(1)]), a = p.part;
+  const b = new a.constructor({ root: a.board.root, decisions: p.store.decisions }, a.owner);
+  b.open("D-1", p.cx);
+  a.note.type("Wait for review");
+  b.note.type("Proceed");
+  p.draw();
+  await p.click("decision-send");
+  assert.ok(p.commands[0].includes("--text=Wait for review"));
+});

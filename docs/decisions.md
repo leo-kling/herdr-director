@@ -18,7 +18,7 @@ Only **Needs you** counts in the orange number of the bar.
 1. Open **Decisions** and read the question. Under it, the lead says what it recommends and why.
 2. Compare the options. Each one says what it costs or changes.
 3. Click one, or press its number. You can add a note, or write your own answer and choose no option.
-4. Press **Send answer** (⌘Enter).
+4. Press **Send answer** (⌘Enter). If you have the question open twice, Director sends the words in the tab you use.
 
 [![A question on the Decisions page: its options, the recommended one, then the choice and Send answer](screenshots/decision.png)](https://leok.dev/director/media/decisions.mp4)
 

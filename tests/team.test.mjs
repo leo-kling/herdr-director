@@ -564,3 +564,19 @@ test("every control of the page has a name, a tab stop and a focus handle", asyn
   await empty.open();
   await check(empty, "empty");
 });
+
+test("a second change to the same field needs its own warning", async () => {
+  const h = host([mia]);
+  await h.open();
+  await h.click("team-card-mia");
+  h.part.form.input.role.type("Writer");
+  for (const role of ["Security", "Support"]) {
+    h.file.members = [{ ...mia, role }];
+    h.file.revision++;
+    await h.click("team-save");
+    assert.equal(h.file.members[0].role, role);
+    assert.ok(h.part.form.conflicts.has("role"));
+  }
+  await h.click("team-save");
+  assert.equal(h.file.members[0].role, "Writer");
+});

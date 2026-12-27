@@ -568,3 +568,42 @@ test("a Shift click in another column checks that card, and the next range start
   await h.clickCard("T-5", 60, 20, { shift: true });
   assert.deepEqual(checked(), ["T-1", "T-3", "T-4", "T-5"]);
 });
+
+test("Undo cannot accept Overwrite after a conflict", async () => {
+  const h = await board(some);
+  await h.key("down", "s");
+  h.items = some.map(item => item.id === "T-1" ? { ...item, status: "review" } : item);
+  await h.key("2");
+  assert.equal(h.part.directorToast.action.label, "Overwrite");
+  await h.key("mod-z");
+  assert.deepEqual(h.writes(), []);
+  assert.equal(h.part.directorToast.action.label, "Overwrite");
+});
+
+test("a checked ticket moving during a drag stops the whole move", async () => {
+  const h = await board(some);
+  await h.key("down", "right", "x", "down", "x");
+  await h.press("T-3");
+  await h.move(h.grab.x + 20, h.grab.y);
+  await h.move(h.middle("review"), 200);
+  assert.ok(h.part.drag.ids.includes("T-2"));
+  h.items = some.map(item => item.id === "T-2" ? { ...item, status: "done" } : item);
+  h.part.refresh(h.cx);
+  await h.render();
+  assert.equal(h.part.drag, null);
+  assert.deepEqual(h.writes(), []);
+  assert.match(h.toast(), /T-2 changed/);
+});
+
+test("a ticket moving while a reason is typed stops the move", async () => {
+  const h = await board(some);
+  await h.key("down", "s");
+  await h.pick("tickets-set-status", "Blocked");
+  h.part.directorInputs.get("tickets-reason").set_value("Waits for a quote");
+  h.items = some.map(item => item.id === "T-1" ? { ...item, status: "done" } : item);
+  h.part.refresh(h.cx);
+  await h.render();
+  await h.tap("tickets-reason-send");
+  assert.deepEqual(h.writes(), []);
+  assert.match(h.toast(), /T-1 changed/);
+});

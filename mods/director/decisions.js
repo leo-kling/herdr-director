@@ -211,7 +211,10 @@ export class DecisionsPart {
     if (step === "revert") return this.decide(d, "revert", [], cx, () => showToast(this, cx, { text: "The lead will undo it" }));
     if (step === "later") return this.later(d, this.until.value().trim(), cx);
     if (step === "ask") return this.askLead(d, cx);
-    if (!pending(d) || !this.ready) return false;
+    if (!pending(d)) return false;
+    // What this page shows: another view of the project may have changed the shared draft.
+    this.typed(this.note.value());
+    if (!this.ready) return false;
     const sent = this.answer, { option, words } = sent;
     this.decide(d, "answer", [...words.trim() ? [`--text=${words}`] : [], ...option != null ? [`--option=${option}`] : []], cx, here => {
       const done = answers.get(this.key(d.id)) === sent;

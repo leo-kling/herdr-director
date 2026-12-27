@@ -10,7 +10,7 @@ import { renderBrief } from "./brief.js";
 import { FilesPart } from "./files.js";
 import { NotesPart, notesDialog } from "./notes.js";
 import { TicketsPart } from "./tickets.js";
-import { leftWords, readBoard, stepWords } from "./ticket-model.js";
+import { leftWords, readBoard, stepWords, ticketQueue } from "./ticket-model.js";
 import { readTeam, teamOf, teammate } from "./team.js";
 import { BASIC_MODES, FULL_ENGINES, LEAD_ENGINES, MOD, PROJECT, ROLE, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, concrete, cut, decisionCount, defaultChoice, devLabel, devNumber, devSlug, fullEngine, hasModel, headState, launcherWarning, live, numberedTitle, openCount, paneStatus, programs, projectWorktrees, redraw, stateOf, validKey, validText, once } from "./common.js";
 import { returnCard } from "./dialogs.js";
@@ -113,7 +113,7 @@ export function pollDevCards(view, cx) {
       if (!files || (files.ready && !(files.tickets?.items || files.tickets?.error))) { // the side panel has not read the tickets yet
         // Share the Devs poll with the bar when Files is closed. Even --done 0 includes pending closures.
         const done = live.get(view.spaceId)?.brief ? "10" : "0";
-        const { tickets, root } = JSON.parse(await readBoard(folder, { done }, view, cx));
+        const { tickets, root } = JSON.parse(await readBoard(folder, { done, queue: ticketQueue() }, view, cx));
         const open = tickets.filter(t => t.status !== "done" && t.status !== "canceled");
         const worktrees = await reviewTrees(state, folder, open.filter(t => t.status === "review" && t.dev && t.kind !== "investigation"));
         files = { tickets: { root, open, items: tickets }, worktrees };

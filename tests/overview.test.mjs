@@ -401,3 +401,19 @@ test("a view closed while it reads an account's defaults leaves them to the next
   await settle(h);
   assert.equal(asked, lost);
 });
+
+test("with Files closed the feed includes tickets waiting in the queue", async () => {
+  const h = host(), path = "/project/.director/tickets.json";
+  const ticket = { id: "T-1", title: "Queue me", status: "todo", assignee: "dev", notify_lead: "new", created_at: "2026-01-01T00:00:00Z" };
+  h.files[path] = JSON.stringify({ tickets: [ticket] });
+  h.exec = (_, args) => {
+    if (args[1] === "board") return { code: 0, stdout: JSON.stringify({ root: "/project", path, tickets: [{ ...ticket, notify_queued: args.includes("--queue") }] }) };
+  };
+  await h.main();
+  const feed = h.init({ ...space, part: "head", slot: "feed" });
+  await h.drain();
+  h.now += 2000;
+  feed.pollDevCards(h.cx);
+  await h.drain();
+  assert.equal(feed.reviewState().cards.tasks[0]?.queueTip, "Waiting for the lead to pick it up");
+});

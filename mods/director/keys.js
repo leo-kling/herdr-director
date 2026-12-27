@@ -74,7 +74,7 @@ export function keyRouter(view, cx, { page, list, dialog, global, part, quiet = 
       }
       if (!read(dialog) && read(list)?.key(e, cx)) return true;
       if (maps.some(map => act(map, names, e, cx))) return true;
-      if (names.includes("mod-z") && views().some(item => runToast(item, cx))) { cx.stop_propagation(); return true; }
+      if (names.includes("mod-z") && views().some(item => item.directorToast?.action?.label === "Undo" && runToast(item, cx))) { cx.stop_propagation(); return true; }
       const start = names.find(name => maps.some(map => map && Object.keys(map).some(chord => chord.startsWith(name + " "))));
       if (!start || e.is_held) return false;
       cx.stop_propagation();

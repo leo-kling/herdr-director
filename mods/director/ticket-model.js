@@ -342,13 +342,15 @@ function finish(view, batch, cx) {
 
 /* The changes that put the previous values back, each with the revision its command returned: anything written since refuses it.
  * null when that would not restore the ticket exactly: Force now, a pause, a status that needs a reason, or a level or pause
- * that the change cleared too. */
+ * that the change cleared too. A new round in either direction can also clear the work already recorded. */
+const startsRound = (before, next) => (before.steps?.some(step => step.done_at) || before.progress != null || before.estimate_why)
+  && (before.assignee !== next.assignee || before.kind !== next.kind || [[before, next], [next, before]].some(([a, b]) => (a.status === "review" || closed(a.status)) && ["todo", "doing"].includes(b.status)));
 function undoBatch(changes) {
   const batch = { undo: true, patch: {}, results: [], changes: [] };
   for (const { id, patch, before, out } of [...changes].reverse()) {
     const keys = properties(patch), next = changed(before, patch);
     const along = ["status", "priority", "paused"].filter(key => !keys.includes(key) && !sameValue(key, before, next));
-    if (!out.revision || along.length || patch.priority === "now" || patch.paused != null || patch.ci
+    if (startsRound(before, next) || !out.revision || along.length || patch.priority === "now" || patch.paused != null || patch.ci
       || (keys.includes("priority") && before.priority === "now") || (keys.includes("status") && needsReason(before.status))) return null;
     const back = Object.fromEntries(keys.map(key => [key, before[key] ?? EMPTY[key] ?? null]));
     if (keys.includes("assignee") && back.assignee === "dev") back.member = before.member ?? null;
@@ -373,6 +375,7 @@ async function saveChange(view, change) {
     if (moved && !patch.comment && keys.every(key => sameValue(key, current, changed(before, patch)))) { change.out = {}; return; }
     if (moved) throw Object.assign(new Error(movedWords(view, current, moved)), { current });
     if (!confirmed && keepsRunning(view, current, patch.status)) throw Object.assign(new Error("Its dev is still running"), { confirm: true });
+    change.before = current; // Undo must account for work done since the last Board read.
     try { return await send(current.revision); } catch (e) {
       if (e.code !== 4 || change.out) throw e;
       const latest = await view.readTicket(id);

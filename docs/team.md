@@ -57,6 +57,7 @@ You can also choose a teammate as the **Owner** of a [ticket](tickets.md).
 
 ## Good to know
 
+- If someone edits the same field, check the warning before you save again to keep your version. Each new conflict gets its own warning.
 - **Remove…** takes a teammate off the team. Old tickets keep the name.
 - The team belongs to one project. **Import** copies teammates from your other projects.
 - The team is stored on your computer, outside the repository. Nobody who clones the project sees it.

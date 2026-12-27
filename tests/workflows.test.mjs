@@ -597,3 +597,11 @@ test("the page never writes a file itself", () => {
   const source = readFileSync(new URL("../mods/director/workflows.js", import.meta.url), "utf8");
   assert.doesNotMatch(source, /writeTextFile/);
 });
+
+test("the first poll after opening sees a new revision", async t => {
+  const p = open(t);
+  await p.view("wNightly");
+  await p.demo("touch", "wNightly");
+  await p.read("list");
+  assert.equal(p.part.graph.revision, (await p.part.command(["show", "wNightly"])).revision);
+});

@@ -271,3 +271,17 @@ test("what a change brings along shows at once, as director-ticket does it", asy
   assert.equal(h.changeRefused({ status: "review", kind: "investigation" }, { kind: "change" }), "Use Implement to approve a change");
 });
 });
+
+for (const [from, patch] of [
+  ["review", { status: "doing" }], ["doing", { status: "review" }], ["doing", { status: "done" }],
+  ["doing", { assignee: "user" }], ["doing", { kind: "investigation" }],
+]) test(`no Undo that loses steps from ${from} through ${JSON.stringify(patch)}`, async t => {
+  const h = project(t, ["Search", "--status", "doing", "--assignee", "dev"]);
+  h.cli("steps", "T-1", "Read", "Write", "Check");
+  h.cli("step", "done", "--ticket", "T-1");
+  if (from !== "doing") h.cli("set", "T-1", "--status", from);
+  if (patch.status !== "review") h.read(); // the Board may not have seen the latest steps yet
+  await h.change("T-1", patch);
+  for (const [key, value] of Object.entries(patch)) assert.equal(h.show("T-1")[key], value, h.words);
+  assert.notEqual(h.action, "Undo");
+});

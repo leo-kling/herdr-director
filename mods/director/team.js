@@ -444,7 +444,7 @@ export class TeamPart {
     }
     const existing = form.lead || form.id;
     if (existing && !this.dirty) return this.leave(cx);
-    const overwrite = form.conflicts.size > 0; // the person has read the warning and pressed Save again
+    form.conflicts.clear(); // the person has read the warning and pressed Save again
     this.write(cx, async cx => {
       // The revision covers the whole file. When another teammate changed, only the revision was old: send it again.
       for (let turn = 0; ; turn++) {
@@ -461,11 +461,10 @@ export class TeamPart {
           if (e.code !== 4 || !existing || turn > 2) throw e;
           const file = JSON.parse(await teamCommand(this.root, ["list", "--json"]));
           if (file.revision === revision) throw e; // refused for another reason
-          const before = form.conflicts.size;
           this.team = file;
           this.mergeForm(file);
           if (!form.id && !form.lead) return;
-          if (form.conflicts.size > (overwrite ? before : 0)) return; // the page now names what changed
+          if (form.conflicts.size) return; // the page now names what changed
         }
       }
       if (this.form === form) this.leave(cx);
