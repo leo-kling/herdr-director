@@ -295,10 +295,8 @@ def _norm(path: str) -> str:
 
 
 def _root_entry(table: dict, root: str) -> object:
-    """The entry of a {path: {...}} table for root (keys may use ~ or trailing slashes)."""
-    if root in table:
-        return table[root]
-    return next((v for k, v in table.items() if isinstance(k, str) and _norm(k) == root), {})
+    """The entry of a {path: {...}} table for root: the rule is in director-ticket, for every command."""
+    return ticket_api().project_entry(table, root)
 
 
 def _for_root(table: object, root: str) -> dict:

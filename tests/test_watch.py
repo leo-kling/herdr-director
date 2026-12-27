@@ -557,3 +557,22 @@ def test_a_dev_opened_again_after_an_earlier_brief(project):
     later = dict(dev(state="idle", turn=1, instance="new"), started=int(time.time() * 1000) - 5000)
     run(dict(later, state="working", turn=0))
     assert run(later)["pending"] == 0
+
+
+@pytest.mark.parametrize("beside", [None, {"open": False}])
+def test_the_settings_saved_under_a_link_count(project, tmp_path, beside):
+    root, data, save, run, board, _ = project
+    link, state = tmp_path / "link", data / "state.json"
+    link.symlink_to(root)
+    save(item(assignee="dev", ci={"revision": "a" * 40, "pr": None, "due_at": 1, "final": None}))
+
+    def settings(**lead):
+        state.write_text(json.dumps({"projects": {str(link): {"lead": lead}, **({str(root): beside} if beside else {})}}))
+    settings(watch=False)
+    assert run(dev(state="blocked")) == {"enabled": False} and board()["enabled"] is False
+    settings(watch=True)
+    assert run(dev(state="blocked"))["pending"] == 1 and board()["enabled"] is True
+    api = runpy.run_path(str(BIN / "director-ticket"))
+    for lead, follows in (({"follow_ci": True}, True), ({}, False), ({"follow_ci": True, "watch": False}, False)):
+        settings(**lead)
+        assert api["ci_enabled"](data, str(root)) is follows

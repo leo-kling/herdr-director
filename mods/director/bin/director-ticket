@@ -2278,14 +2278,28 @@ def event_path(directory: Path, root: str) -> Path:
     return directory / "events" / (hashlib.sha256(root.encode()).hexdigest() + ".json")
 
 
+def project_entry(table: dict, root: str) -> object:
+    """The entry of a project in a {path: {...}} table: under root, else under a path that leads to it (a link, ~, a slash at the end).
+
+    As projectKeys in common.js. Earlier versions could write a second one under root with nothing but "open": the first still has the settings."""
+    def settings(entry):
+        return isinstance(entry, dict) and set(entry) - {"open"}
+    own = table.get(root, {})
+    if root in table and (settings(own) or not isinstance(own, dict)):
+        return own
+    for path, entry in table.items():
+        if path and path != root and (root not in table or settings(entry)) and os.path.realpath(os.path.expanduser(path)) == root:
+            return {**entry, **own} if root in table else entry
+    return own
+
+
 def watch_settings(directory: Path, root: str) -> dict:
     try:
         path = directory / "state.json"
         projects = load(path.read_text(encoding="utf-8"), path).get("projects", {})
     except FileNotFoundError:
         return {}
-    key = root if root in projects else next((k for k in projects if os.path.expanduser(k).rstrip("/") == root), root)
-    return projects.get(key, {}).get("lead", {})
+    return project_entry(projects, root).get("lead", {})
 
 
 def watch_enabled(directory: Path, root: str) -> bool:

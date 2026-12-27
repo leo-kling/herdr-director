@@ -712,6 +712,31 @@ def test_codex_argv_safe_strips_visible_yolo(settings):
     assert "--dangerously-bypass-approvals-and-sandbox" not in argv
 
 
+def test_an_entry_that_only_says_open_does_not_hide_the_settings_under_a_link(settings, tmp_path):
+    """Earlier versions wrote it beside the entry of a link to the same checkout, and Ask first was lost."""
+    root, link, other = settings.root, tmp_path / "link", tmp_path / "other"
+    link.symlink_to(root)
+    other.mkdir()
+    saved = {"dev": {"engine": "codex", "mode": "safe", "max_concurrent": 1}, "lead": {"integration": "merge"}, "open": True}
+
+    def seen(projects):
+        settings.write(state={"projects": projects})
+        try:
+            cd.check_dev_slots(root, 1)
+            limited = False
+        except cd.DevSlotsFull:
+            limited = True
+        return cd.resolve_spec(root).mode, cd.integration(root)["integration"], limited, cd._for_root(projects, root).get("open")
+    for own in ({"open": False}, {"open": True}, {}):
+        for projects in ({root: own, str(link): saved}, {str(link) + "/": saved, root: own}, {str(other): {"dev": {}}, root: own, str(link): saved}):
+            assert seen(projects) == ("safe", "merge", True, own.get("open", True))
+    assert seen({str(link): saved}) == ("safe", "merge", True, True)
+    # An entry with settings of its own is the project's, and a link to another folder is not.
+    assert seen({root: {"open": False, "tag": "work"}, str(link): saved}) == ("yolo", "ask", False, False)
+    assert seen({root: {"open": False}, str(other): saved}) == ("yolo", "ask", False, False)
+    assert seen({root: {"open": False}, str(link): {"open": True}}) == ("yolo", "ask", False, False)
+
+
 @pytest.mark.parametrize("launcher", ["codex", "/opt/bin/codex", "env LANG=C codex", "mise codex", "mise x node -- codex", "npx -y @openai/codex@latest"])
 @pytest.mark.parametrize("unsafe", [
     "--yolo", "--full-auto", "--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust",
