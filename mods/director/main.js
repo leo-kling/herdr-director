@@ -101,6 +101,7 @@ const POLL_MS = 4000, STATUS_MS = 5000, PROFILE_MS = 16000, REDRAW_MS = 20000, R
 const RESTART_WAIT = 60000;
 const TURN_MS = 200, TURN_MAX = 1000; // a zoom Herdr has published counts after the first, one it never makes ends at the second
 const noMandates = "Cannot read away mandates.";
+const NO_ENGINES = "Cannot list dev engines. Retry, or check director-dev engines --json.";
 const restartQueued = "Restart queued. Waiting for the lead to be idle.";
 const STEP_WAIT = 120, QUICK_WAIT = 40, SETTLE_WAIT = 600;    // ms after a pane command, and for the window to keep its size before the panes take theirs
 // lead.branches and lead.merge_requests change what each level does. PR/MR needs branches.
@@ -1027,7 +1028,7 @@ export default class Director extends View {
       if (this.agentPage) showAgent(this, cx, this.selectedAgent);
     } catch {
       this.engines = null;
-      this.enginesError = "Cannot list dev engines. Retry, or check director-dev engines --json.";
+      this.enginesError = NO_ENGINES;
     }
   }
   async engineRows(cwd = this.folder()) {
@@ -1040,15 +1041,17 @@ export default class Director extends View {
   }
   // An agent was added, checked, changed or removed.
   async agentsChanged(cx, selected) {
-    let rows;
-    try { rows = await this.engineRows(); } catch (e) { this.error = String(e?.message ?? e); }
-    if (!rows || this.closed || !this.engines) return;
+    const rows = await this.engineRows().catch(() => null);
+    if (this.closed || !(this.engines || this.enginesError)) return;
     this.engines = rows;
-    takeSettings(this);
-    showSettings(this);
-    if (selected) showAgent(this, cx, selected);
-    else if (this.agentPage && !rows.some(e => e.key === this.agentPage)) this.agentPage = null;
-    if (!rows.some(e => e.key === this.selectedAgent)) this.selectedAgent = this.draft.dev.engine;
+    this.enginesError = rows ? null : NO_ENGINES;
+    if (rows) {
+      takeSettings(this);
+      showSettings(this);
+      if (selected) showAgent(this, cx, selected);
+      else if (this.agentPage && !rows.some(e => e.key === this.agentPage)) this.agentPage = null;
+      if (!rows.some(e => e.key === this.selectedAgent)) this.selectedAgent = this.draft.dev.engine;
+    }
     // The Team page and the other views read their rules again.
     setShared("director.settings.rev", this.settingsRev = Math.max(Date.now(), (shared("director.settings.rev") || 0) + 1));
     cx.notify();

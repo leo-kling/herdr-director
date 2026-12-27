@@ -1182,6 +1182,25 @@ test("Settings gives an ACP agent its own model, effort and permissions", async 
   assert.equal(popup.agentPage, null, "a removed agent leaves its page");
 });
 
+test("an agent added while the list cannot be read is not passed over in silence", async () => {
+  const s = await settingsHost({ section: "agents", engines: [CODEX] }), { h, popup } = s, rev = () => h.shared["director.settings.rev"] || 0;
+  const before = rev(), added = [CODEX, full("agy", "Antigravity")];
+  h.engines = [];
+  await popup.agentsChanged(h.cx);
+  assert.match(s.text(), /Cannot list dev engines/);
+  assert.ok(rev() > before, "the other views read the list again");
+  // The next change, or Retry, brings it back.
+  h.engines = added;
+  await popup.agentsChanged(h.cx);
+  assert.ok(!/Cannot list/.test(s.text()) && s.text().includes("Antigravity"));
+  h.engines = [];
+  await popup.agentsChanged(h.cx);
+  h.engines = added;
+  s.click("s-retry");
+  await s.done();
+  assert.ok(s.text().includes("Antigravity"));
+});
+
 // ── Models, efforts, accounts ──
 test("Engine review is per verified dev, persists independently of Integration and cannot move to the lead", async () => {
   const s = await settingsHost({ project: { lead: { integration: "merge" } }, section: "lead", engines: [
