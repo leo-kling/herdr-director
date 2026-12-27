@@ -146,10 +146,6 @@ class Trial(lead_trial.Trial):
         self.tool("director-dev", "worktree", "add", slug)
         self.tool("director-dev", "start", slug, "--cwd", self.root / ".director/worktrees" / slug, "--task", self.job[slug][0], "--engine",
                   self.engines[slug], check=False)
-        screen = [line.strip() for line in self.core.hc("read", f"dr-{slug}").stdout.splitlines() if line.strip()]
-        # Newer than what director-dev answers by itself, and only for the project of the trial.
-        if screen[-6:-4] == ["Trust this repository?", str(self.root)] and screen[-3] == "❯ No, exit":
-            self.core.hc("keys", f"dr-{slug}", "down", "enter")
         for _ in range(30):
             if (self.terminal(f"dr-{slug}").get("status") or {}).get("state") in ("idle", "done"):
                 return
