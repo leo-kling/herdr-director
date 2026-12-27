@@ -1,7 +1,9 @@
 """Exercise scripts/release in temporary repositories without a remote."""
+import json
 import os
 import re
 import shlex
+import struct
 import subprocess
 from datetime import date
 from pathlib import Path
@@ -190,6 +192,18 @@ def test_recipe_fits_in_the_gallery():
     assert size <= 60_000, (
         f"RECIPE.md is {size:,} bytes. Herdr's gallery leaves out a mod whose RECIPE.md is above 65,536 bytes, so it stays under "
         "60,000. Move details to a page in docs/, such as docs/DESIGN.md, and leave a link.")
+
+
+def test_the_gallery_picture_is_made_from_the_listed_screenshots():
+    root = RELEASE.parents[1]
+    picture = (root / "preview.png").read_bytes()
+    assert struct.unpack(">II", picture[16:24]) == (1920, 1200) and len(picture) < 1_000_000, "make preview.png with scripts/cover"
+    page = (root / "assets/brand/Director-cover.html").read_text()
+    pieces = set(re.findall(r'src="\.\./\.\./(docs/screenshots/[^"]+)"', page))
+    listed = json.loads((root / "docs/docs.json").read_text())["pictures"]["preview.png"]
+    assert pieces and pieces == {path for path in listed if path.endswith(".png")}, "docs/docs.json lists the screenshots that preview.png is cut from"
+    for path in pieces:  # the page counts in pixels of a picture this wide
+        assert struct.unpack(">I", (root / path).read_bytes()[16:20]) == (1600,), f"{path}: correct the pieces in Director-cover.html"
 
 
 def workflow(name):

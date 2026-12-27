@@ -132,7 +132,11 @@ The guides use the pictures in `docs/screenshots/`. `scripts/check-docs` lists t
 4. Crop to Director's own page, without Herdr's tabs, and make it 1600 pixels wide at most: `sips -Z 1600 FILE.png`.
 5. Look at every picture before you commit it. It must show no real name, account or path.
 
-`preview.png` shows the full window for Herdr's gallery. The gallery leaves out a `RECIPE.md` above 64 KB, so keep ours under 60,000 bytes: a test checks it.
+`preview.png` is the card of Herdr's gallery. It is made from [Director-cover.html](assets/brand/Director-cover.html), with pieces cut from `overview.png` and
+`list.png`. After you take one of these two again, or change the page, run `scripts/cover`. It needs Google Chrome or Chromium. Then look at the picture: a piece that moved is
+cut in the wrong place, and its numbers are in the page. [BRAND.md](docs/BRAND.md#picture-for-herdrs-gallery) has the rules.
+
+The gallery leaves out a `RECIPE.md` above 64 KB, so keep ours under 60,000 bytes: a test checks it.
 
 ## Trial of a lead
 

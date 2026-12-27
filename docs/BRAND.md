@@ -56,5 +56,15 @@ cards. Herdr controls the terminal, tab and palette artwork, so these may differ
 launcher icon. Preserve the native appearance in screenshots.
 
 Use the dark appearance, and the light one for Settings. The README shows Overview only. The guides use the
-other pictures of `docs/screenshots/`. Keep the full window in `preview.png`. Check that only demo paths,
+other pictures of `docs/screenshots/`. Check that only demo paths,
 accounts and ticket data appear.
+
+## Picture for Herdr's gallery
+
+`preview.png` is Director's card in the gallery, where it is about 320 px wide. It is a composed picture, not a screenshot: the open D, the name,
+**You ask. Your AI team builds. You decide.** and three pieces cut from `overview.png` and `list.png`.
+Its source is [Director-cover.html](../assets/brand/Director-cover.html), and `scripts/cover` makes it again.
+
+- Use the light workspace color as the background, because most cards of the gallery are dark.
+- Cut the pieces from `docs/screenshots/`. Never draw a screen.
+- Keep every word outside the pieces readable at 320 px: a font size of 100 px or more in the source.

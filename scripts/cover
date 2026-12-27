@@ -1,0 +1,25 @@
+#!/bin/sh
+# Make preview.png, the picture of Director's card in Herdr's gallery, from assets/brand/Director-cover.html.
+#   scripts/cover            write preview.png
+#   scripts/cover FILE.png   write another file, to look at it first
+# It needs Google Chrome or Chromium, and no network. CHROME=/path/to/chrome names another one.
+# Chrome runs without a window and with an empty profile: yours is not opened.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=${1:-$root/preview.png}
+
+chrome=${CHROME:-}
+for name in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" /Applications/Chromium.app/Contents/MacOS/Chromium \
+            google-chrome google-chrome-stable chromium chromium-browser; do
+  [ -n "$chrome" ] || chrome=$(command -v "$name" || true)
+done
+[ -n "$chrome" ] || { echo "scripts/cover: install Google Chrome or Chromium, or set CHROME to its path." >&2; exit 1; }
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+"$chrome" --headless=new --user-data-dir="$work/profile" --no-first-run --disable-background-networking --disable-gpu \
+  --hide-scrollbars --force-device-scale-factor=1 --force-color-profile=srgb --window-size=1920,1200 \
+  --screenshot="$work/cover.png" "file://$root/assets/brand/Director-cover.html" >"$work/log" 2>&1 || true
+[ -s "$work/cover.png" ] || { cat "$work/log" >&2; echo "scripts/cover: Chrome made no picture." >&2; exit 1; }
+cp "$work/cover.png" "$out"
+echo "$out: $(($(wc -c <"$out") / 1000)) KB"

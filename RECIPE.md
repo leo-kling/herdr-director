@@ -1,10 +1,9 @@
 # Director
 
-Director gives you a team of coding agents: you talk to one, the lead, and it hands the work to the others, reviews it and merges it. Ready-made
-workflows start work by themselves in your own n8n, with a dev or the lead inside them, and each project can keep its own tools and
-commands with mise, which is optional. The guides are at <https://leok.dev/director/docs/>, and <https://leok.dev/director/llms.txt> is for agents.
+Director gives you a team of coding agents in one Herdr tab. You talk to one of them, the lead: it splits your request, hands each part to
+another agent, then reviews and merges what comes back. You answer the questions that need you.
 
-A Herdr tab where one coding agent leads and others work for it. The lead (Claude Code, Codex, Antigravity or an agent you add) runs in the left
+The lead (Claude Code, Codex, Antigravity or an agent you add) runs in the left
 half and is the only one you talk to: it splits your request, hands each task to a dev (Claude Code, Codex,
 Antigravity or another agent Herdr knows, each in its own Git worktree), answers their questions, reviews,
 merges on your computer and, by default, asks before pushing. The right half lists the project's devs live, with their state and usage, and shows a dev's
@@ -12,7 +11,10 @@ own terminal when you click it. A side panel on the far right shows what changed
 account's plan usage. A thin
 bar on top shows the project, notices and controls.
 
-![The Director tab on a demo project: the lead's conversation on the left, the four devs grouped by state in the middle, the Inspector with changed files and plan usage on the right, the bar with the pages on top](preview.png)
+Ready-made workflows start work by themselves in your own n8n, with a dev or the lead inside them, and each project can keep its own tools and
+commands with mise, which is optional. Read [the guides](https://leok.dev/director/docs/). For agents: [llms.txt](https://leok.dev/director/llms.txt).
+
+![Director in three steps, with pieces of its screens. You ask: a request typed to the lead. Your AI team builds: two devs at work and one in review. You decide: a question from the lead, with an Answer button](preview.png)
 
 ## Director design system
 
