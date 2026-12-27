@@ -712,6 +712,65 @@ def test_codex_argv_safe_strips_visible_yolo(settings):
     assert "--dangerously-bypass-approvals-and-sandbox" not in argv
 
 
+@pytest.mark.parametrize("launcher", ["codex", "/opt/bin/codex", "env LANG=C codex", "mise codex", "mise x node -- codex", "npx -y @openai/codex@latest"])
+@pytest.mark.parametrize("unsafe", [
+    "--yolo", "--full-auto", "--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust",
+    "-a never", "-anever", "-a=never", "--ask-for-approval never", "--ask-for-approval=never",
+    "-s danger-full-access", "-sdanger-full-access", "-s=danger-full-access", "--sandbox danger-full-access", "--sandbox=danger-full-access",
+    "-c approval_policy=never", "-capproval_policy=never", "-c=approval_policy=never", "--config approval_policy=never", "--config=approval_policy=never",
+    """-c 'approval_policy="never"'""", """-c 'approval_policy = "never"'""", """-c "approval_policy='never'" """, """-c '"approval_policy"="never"'""",
+    "-c sandbox_mode=danger-full-access", "-csandbox_mode=danger-full-access", """--config='sandbox_mode = "danger-full-access"'""",
+    "-a never -s danger-full-access -c approval_policy=never --yolo",
+])
+def test_ask_first_takes_out_what_lets_codex_act_alone(settings, launcher, unsafe):
+    """As main.js does for the lead. Everything else that the user wrote stays, in its order."""
+    base, kept = shlex.split(launcher), ["-s", "read-only", "--search"]
+    asks = cd.build_argv(_spec("codex", [*base, *kept], mode="safe"))
+    assert [arg for arg in asks if arg in kept] == kept
+    for argv in ([*base, *shlex.split(unsafe), *kept], [*base, *kept, *shlex.split(unsafe)]):
+        assert cd.build_argv(_spec("codex", argv, mode="safe")) == asks
+        assert set(shlex.split(unsafe)) <= {*cd.build_argv(_spec("codex", argv)), "--yolo", cd.CODEX_YOLO}  # Auto-approve keeps them
+
+
+@pytest.mark.parametrize("kept", [
+    "-a on-request", "-auntrusted", "--ask-for-approval=on-request", "-s read-only", "-sworkspace-write", "--sandbox=read-only", "-c approval_policy=on-request",
+    """-c 'sandbox_mode="read-only"'""", "-c model_provider=never", "-c", "-a", "--search", "-C danger-full-access", "--profile never",
+])
+def test_ask_first_keeps_what_still_asks(settings, kept):
+    asks = cd.build_argv(_spec("codex", ["codex", *shlex.split(kept)], mode="safe"))
+    assert asks[3:4 + len(shlex.split(kept))] == ["codex", *shlex.split(kept)]
+
+
+def test_ask_first_leaves_a_wrapper_alone_and_says_so(settings, caplog):
+    wrapper = ["my-agent", "codex", "--yolo", "-a", "never"]
+    assert cd.build_argv(_spec("codex", wrapper, mode="safe"))[-5:] == wrapper and "is a wrapper" in caplog.text
+    caplog.clear()
+    cd.build_argv(_spec("codex", ["mise", "x", "--", "codex"], mode="safe"))
+    assert "is a wrapper" not in caplog.text
+
+
+@pytest.mark.parametrize("launcher", ["claude", "mise x -- claude", "npx @anthropic-ai/claude-code"])
+def test_ask_first_takes_out_what_lets_claude_act_alone(settings, launcher):
+    base = shlex.split(launcher)
+
+    def asks(*args):
+        argv = cd.build_argv(_spec("claude", [*base, *args], mode="safe"))
+        return argv[argv.index(base[-1]) + 1:]
+    for unsafe in (["--dangerously-skip-permissions"], ["--allow-dangerously-skip-permissions"], ["--permission-mode", "bypassPermissions"],
+                   ["--permission-mode=bypassPermissions"]):
+        assert asks(*unsafe, "--permission-mode", "plan") == ["--permission-mode", "plan"]
+    for given, kept in (
+            ('{"permissions": {"defaultMode": "bypassPermissions", "deny": ["Read(.env)"]}, "x": "é"}', {"permissions": {"deny": ["Read(.env)"]}, "x": "é"}),
+            ('{"permissions":{"defaultMode":"bypassPermissions"}}', {"permissions": {}})):
+        assert [json.loads(arg) for arg in asks("--settings", given)[1:]] == [kept]
+        option, _, value = asks("--settings=" + given)[0].partition("=")
+        assert option == "--settings" and json.loads(value) == kept
+    # What asks, what is not read here and what Claude itself refuses stay as they were written.
+    for settings_ in ('{"permissions": {"defaultMode": "plan"}}', '{"permissions": []}', "{bad", "settings.json", '{ "x": 1 }'):
+        assert asks("--settings", settings_) == ["--settings", settings_]
+    assert asks("-c", "--settings=./mine.json", "-s", "danger-full-access") == ["-c", "--settings=./mine.json", "-s", "danger-full-access"]
+
+
 @pytest.mark.parametrize("engine, base, extra", [
     ("codex", ["mise", "codex"], ["-m", "m1", "-c", 'model_reasoning_effort="high"']),
     ("codex", ["/usr/bin/env", "FOO=1", "sh", "-c", "codex"], ["-m", "m1", "-c", 'model_reasoning_effort="high"']),

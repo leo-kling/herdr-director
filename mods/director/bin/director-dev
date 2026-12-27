@@ -152,7 +152,8 @@ Full engines run the base command plus Director's flags:
       `codex` / `claude` / `agy`, e.g. `mise codex`) gets model, effort and folder trust. The wrapper owns yolo,
       the daemon, the TUI and the settings. For agy, known launchers count as agy itself (`mise x -- agy`,
       `mise exec agy@latest -- agy`, `mise -- agy`): yolo, model and effort apply to agy's own arguments.
-    - mode safe removes the yolo flags visible in the base (not those inside a wrapper) and adds none: the dev then
+    - mode safe removes what lets the agent act without asking when it is visible in the base, also after a known launcher
+      (`mise x -- codex`, `npx @openai/codex`), but not inside a wrapper (see ask_first), and adds nothing: the dev then
       asks before acting, and every approval is an exit 3 for the lead to answer.
 
     - mode auto requires a direct Claude Code (--permission-mode auto) or Codex (--approve-for-me,
@@ -230,6 +231,9 @@ CLAUDE_YOLO = "--dangerously-skip-permissions"
 AGY_YOLO = "--dangerously-skip-permissions"
 # gemini: only when config.json's "engines" brings Gemini CLI back (see SUPERSEDED).
 YOLO_FLAGS = {"codex": [CODEX_YOLO], "claude": [CLAUDE_YOLO], "agy": [AGY_YOLO], "gemini": ["--yolo"]}
+PACKAGES = {"claude": ("@anthropic-ai/claude-code",), "codex": ("@openai/codex",)}
+# What lets an agent act without asking, beside its values in ask_first.
+UNASKED = {CODEX_YOLO, CLAUDE_YOLO, "--yolo", "--full-auto", "--allow-dangerously-skip-permissions", "--dangerously-bypass-hook-trust"}
 ACCOUNT_ENV = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 ACP = "acp:"  # the engine key of an added ACP agent is acp:<id>
 LOCAL = ACP + "local-model"  # the model on this computer: one dev at a time, and only when it is named
@@ -954,7 +958,7 @@ def _engine_offset(argv: list[str], programs: tuple[str, ...] | dict, packages: 
 
 def _launches_full_engine(argv: list[str]) -> bool:
     """Whether argv runs a full engine, directly or through a known launcher."""
-    return _engine_offset(argv, (*FULL_ENGINES, *AGY_PROGRAMS), ("@anthropic-ai/claude-code", "@openai/codex")) > 0
+    return _engine_offset(argv, (*FULL_ENGINES, *AGY_PROGRAMS), sum(PACKAGES.values(), ())) > 0
 
 
 def lead_account(engine: str, selected: str, argv: list[str], root: str) -> tuple[str, str]:
@@ -1047,6 +1051,48 @@ def _drop_option(argv: list[str], names: tuple[str, ...], value: str | None = No
         out.append(tok)
         i += 1
     return out
+
+
+def ask_first(engine: str, args: list[str]) -> list[str]:
+    """The agent's own arguments without those that let it act without asking, as leadEngineFlags in main.js. The rest stays as written."""
+    def unasked(name: str, value: str) -> bool:
+        if engine == "claude":
+            return name == "--permission-mode" and value == "bypassPermissions"
+        if engine != "codex":
+            return False
+        if name in ("-c", "--config"):
+            key, _, value = (re.sub("[\"']", "", part).strip() for part in value.partition("="))
+            name = {"approval_policy": "-a", "sandbox_mode": "-s"}.get(key, "")
+        return name in ("-a", "--ask-for-approval") and value == "never" or name in ("-s", "--sandbox") and value == "danger-full-access"
+    out, i = [], 0
+    while i < len(args):
+        arg, i = args[i], i + 1
+        found = re.fullmatch(r"(--[\w-]+|-[acs])(?:=(.*))?", arg, re.S) or re.fullmatch(r"(-[acs])(.+)", arg, re.S)
+        if not found or found[1] in UNASKED:
+            out += [] if found else [arg]
+            continue
+        name, inline = found.groups()
+        value = args[i] if inline is None and i < len(args) else inline or ""
+        if unasked(name, value):
+            i += inline is None
+        elif engine == "claude" and name == "--settings" and (asks := settings_that_ask(value)) != value:
+            out += [name, asks] if inline is None else [f"{name}={asks}"]
+            i += inline is None
+        else:
+            out.append(arg)
+    return out
+
+
+def settings_that_ask(text: str) -> str:
+    """Claude's --settings written in the command, without a default mode that never asks. A file is the user's own."""
+    try:
+        data = json.loads(text)
+        if data["permissions"]["defaultMode"] != "bypassPermissions":
+            return text
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return text
+    del data["permissions"]["defaultMode"]
+    return json.dumps(data, ensure_ascii=False)
 
 
 def _codex_configs(argv: list[str]) -> list[str]:
@@ -1171,10 +1217,13 @@ def build_argv(spec: DevSpec) -> list[str]:
         return argv
     # agy follows known launchers (`mise x -- agy`, `mise exec agy@latest -- agy`): they run agy itself, so its
     # flags apply as for a plain agy. Claude and Codex keep the wrapper rule.
-    offset = _engine_offset(argv, AGY_PROGRAMS) if spec.engine == "agy" else 0
+    # Except in Ask first: what lets them act without asking goes, also behind a known launcher.
+    offset = _engine_offset(argv, AGY_PROGRAMS if spec.engine == "agy" else (spec.engine,), PACKAGES.get(spec.engine, ()))
     plain = offset > 0 if spec.engine == "agy" else _program(argv) == spec.engine
     yolo = spec.mode == "yolo"
-    if not plain and not yolo:
+    if offset and not yolo:
+        argv = argv[:offset] + ask_first(spec.engine, argv[offset:])
+    elif not plain and not yolo:
         log.warning("mode safe: %s is a wrapper, its own flags may still skip approvals", _program(spec.base))
     if spec.engine == "codex":
         if spec.model:
@@ -1221,10 +1270,7 @@ def build_argv(spec: DevSpec) -> list[str]:
         argv = _drop_option(argv, ("--effort",))
     if plain:
         bypass_mode = _drop_option(argv, ("--permission-mode",), "bypassPermissions") != argv
-        if not yolo:
-            argv = [t for t in argv if t != CLAUDE_YOLO]
-            argv = _drop_option(argv, ("--permission-mode",), "bypassPermissions")
-        elif CLAUDE_YOLO not in argv and not bypass_mode:
+        if yolo and CLAUDE_YOLO not in argv and not bypass_mode:
             argv.append(CLAUDE_YOLO)
         if not any(t == "--settings" or t.startswith("--settings=") for t in argv):
             settings: dict = {}
