@@ -734,6 +734,8 @@ def test_an_entry_that_only_says_open_does_not_hide_the_settings_under_a_link(se
     # Two other paths of the same checkout, and nothing under its own.
     for projects in ({str(link) + "/": {"open": False}, str(link): saved}, {str(link): saved, str(link) + "/": {"open": False}}):
         assert seen(projects) == ("safe", "merge", True, True)
+    # A damaged entry of another project does not stop the reading.
+    assert seen({"": {}, "  ": {}, "/work/\0": {"dev": {}}, str(link): saved}) == ("safe", "merge", True, True)
     # config.json is written by hand: there the exact path always comes first.
     for own, command in (({}, ["codex"]), ({"codex": "mise codex"}, ["mise", "codex"])):
         settings.write(config={"projects": {str(link): {"codex": "/opt/codex"}, root: own}})

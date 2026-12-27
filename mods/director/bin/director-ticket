@@ -2298,7 +2298,8 @@ def project_entry(table: dict, root: str) -> object:
     own = table.get(root, {})
     if root in table and (settings(own) or not isinstance(own, dict)):
         return own
-    found = [entry for path, entry in table.items() if path and path != root and os.path.realpath(os.path.expanduser(path)) == root]
+    found = [entry for path, entry in table.items()
+             if path.strip() and "\0" not in path and path != root and os.path.realpath(os.path.expanduser(path)) == root]
     saved = next(filter(settings, found), None)
     if root in table:
         return {**saved, **own} if saved else own
