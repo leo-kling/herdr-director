@@ -482,6 +482,14 @@ def test_what_the_user_changes_before_the_brief_is_sent_stops_it(w, monkeypatch,
         assert w.give()[0] == 0 and len(w.sent) == 1
 
 
+@pytest.mark.parametrize("steps", [["One", "Two"], ["One", "Two", "Two"]])
+def test_wrong_steps_are_refused_before_a_dev_starts(w, steps):
+    w.settings(dev={"max_concurrent": 1})
+    code, said = w.give("cart", *(arg for step in steps for arg in ("--step", step)))
+    assert code == 2 and "steps" in said and not w.terminal() and not w.tickets() and not w.copy().exists(), said
+    assert w.give("other")[0] == 0
+
+
 def test_a_next_round_that_waited_for_a_slot_is_sent(w):
     w.settings(dev={"max_concurrent": 1})
     w.turns["cart"] = [w.work(), w.work(code=GOOD + "\n")]

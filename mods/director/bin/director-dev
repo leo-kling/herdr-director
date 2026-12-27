@@ -5107,6 +5107,11 @@ def give(a: argparse.Namespace) -> int:
     goal = Path(a.goal_file).read_text(encoding="utf-8").strip()
     if not 1 <= len(goal) <= 20_000:
         raise NotReady(f"{a.goal_file} must say what to do, in 20,000 characters at most.")
+    if a.step:
+        try:
+            ticket_api().new_steps({}, a.step)
+        except ValueError as exc:
+            raise NotReady(f"{exc}: change --step. Nothing was made.") from exc
     key = hashlib.sha256(goal.encode()).hexdigest()
     run = root / ".director/runs" / name
     work, report = root / ".director/worktrees" / name, run / "report.json"
