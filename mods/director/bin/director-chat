@@ -718,8 +718,8 @@ class Turn:
             return mine[0][0]
         return None
 
-    def answer(self, n: int, question: dict, message: dict | None) -> None:
-        """The first answer ends the question for all, and wakes the one who asked."""
+    def answer(self, n: int, question: dict, message: dict | None, *, wake: bool = False) -> None:
+        """The first answer ends the question for all, and wakes the one who asked. wake: so does this mark."""
         me, first = self.me["id"], question["state"] == "waiting"
         if me not in question["answered_by"]:
             question["answered_by"].append(me)
@@ -734,7 +734,7 @@ class Turn:
         if message and self.inside(by):
             self.ask(by, message, "reply", "answer" if first else "")
         elif not message:
-            self.tell(by, n, "answered")
+            self.tell(by, n, "answered", wake=wake)
 
     def unanswer(self, n: int, question: dict) -> None:
         """The mark that answered was taken off."""
@@ -929,17 +929,18 @@ def view(chat: dict, names: dict, me: str | None = None, facts: SimpleNamespace 
 
 def status(chat: dict, labels: dict, facts: SimpleNamespace | None) -> dict:
     """Who waits for whom, for somebody who has just opened the conversation."""
-    def person(id_: str) -> dict:
+    def person(id_: str, n: int) -> dict:
         doing = USER if id_ == USER else facts.doing(id_) if facts else None
-        return {"id": id_, "name": name_of(id_, labels), "doing": doing, **({"paused": True} if facts and id_[4:] in facts.paused else {})}
+        return {"id": id_, "name": name_of(id_, labels), "doing": doing, "read": chat["people"].get(id_, {}).get("read", 0) >= n,
+                **({"paused": True} if facts and id_[4:] in facts.paused else {})}
     found = {"state": "talking", "on": [], "by": None, "since": quiet_since(chat), "n": chat["messages"], "outcome": None}
     if chat["state"] != "open":
         return {**found, "state": "settled", "since": chat["closed_at"], "outcome": facts.outcome(chat) if facts else chat.get("outcome")}
     if held(chat):
-        return {**found, "state": "held", "on": [person(USER), person(LEAD)], "since": chat["updated_at"]}
+        return {**found, "state": "held", "on": [person(i, chat["messages"]) for i in (USER, LEAD)], "since": chat["updated_at"]}
     for n, q in pending(chat)[:1]:
         on = awaited(chat, q)
-        found.update(state="waiting", on=on if on == ANYONE else [person(i) for i in on], by=q["by"], since=q["at"], n=n)
+        found.update(state="waiting", on=on if on == ANYONE else [person(i, n) for i in on], by=q["by"], since=q["at"], n=n)
     return found
 
 
@@ -984,7 +985,8 @@ def waits(shape: dict) -> str:
     since = f"{name_of(now['by'], labels_of(shape))} waits for"
     if now["on"] == ANYONE:
         return f"{since} an answer from anyone to #{now['n']}, asked {ago(now['since'])}."
-    who = "; ".join(f"{p['name']}, who " + ("is paused by the user" if p.get("paused") else DOING[p["doing"]]) for p in now["on"])
+    who = "; ".join(f"{p['name']}, who " + (DOING["stopped"] if p["doing"] == "stopped" else "is paused by the user" if p.get("paused") else
+                                            "has read it" if p["read"] else DOING[p["doing"]]) for p in now["on"])
     return f"{since} an answer to #{now['n']}, asked {ago(now['since'])}, from {who}."
 
 
@@ -1134,7 +1136,8 @@ class App:
             print(text)
         return 0
 
-    def done(self, turn: Turn, message: dict | None, text: str) -> int:
+    def done(self, turn: Turn, message: dict | None, text: str, *, expects: bool = True) -> int:
+        """expects: an answer can come. It cannot after an answer, a vote or a mark."""
         shape, me = view(turn.chat, self.names, self.me["id"], self), self.me["id"]
         labels = labels_of(shape)
         if message:
@@ -1146,7 +1149,7 @@ class App:
         if me != USER:
             text += "".join("\n" + line for line in self.owed(turn.chat))
         mine = message and message["metadata"].get("ask", {}).get("state") == "waiting" and message["metadata"]["from"]["id"] == me
-        if (turn.woken or mine) and me != USER:
+        if (turn.woken or mine) and expects and me != USER:
             text += "\n" + self.next_step(shape["id"], bool(mine))
         behind = shape["unread"]
         if behind and me != USER:
@@ -1466,7 +1469,7 @@ class App:
             if not any(i in (LEAD, USER) or i in turn.people.live for i in awaited(turn.chat, question)):
                 turn.end(args.n, question)
         return self.done(turn, message, f"{turn.chat['id']} #{args.n}: you voted {clean(question['options'][args.option - 1])}."
-                         + (" All have voted: the poll is over." if question["state"] == "ended" else " You can change it while the poll is open."))
+                         + (" All have voted: the poll is over." if question["state"] == "ended" else " You can change it while the poll is open."), expects=False)
 
     def end(self) -> int:
         with self.turn() as turn:
@@ -1479,7 +1482,7 @@ class App:
             turn.end(self.args.n, question)
         shape = view(turn.chat, self.names)
         result = ask_lines(decorate(turn.chat, [message], labels_of(shape))[0]["metadata"]["ask"], labels_of(shape))[-1]
-        return self.done(turn, message, f"{turn.chat['id']} #{self.args.n} ended. {result}.")
+        return self.done(turn, message, f"{turn.chat['id']} #{self.args.n} no longer waits. {result}.", expects=False)
 
     def react(self) -> int:
         args, why = self.args, reason(self.args.why)
@@ -1507,19 +1510,20 @@ class App:
             turn.chat.setdefault("marks", {}).setdefault(str(n), {})[me] = new
             turn.touch()
             answers = question and not off and args.mark in ("agree", "disagree")
-            if answers and (args.mark not in told or question["state"] == "waiting"):
-                turn.answer(n, question, None)
-                told.append(args.mark)
-            elif args.mark == "disagree" and not off and args.mark not in told:
-                turn.tell(author, n, "disagree")  # once: two agents cannot keep each other awake with marks
-                told.append(args.mark)
-            elif question and not answers:
+            news = not off and args.mark not in told  # once per mark: two agents cannot keep each other awake with them
+            if answers:
+                turn.answer(n, question, None, wake=news and (question["state"] == "waiting" or args.mark == "disagree"))
+            elif question:
                 turn.unanswer(n, question)
+            elif args.mark == "disagree" and news:
+                turn.tell(author, n, "disagree")
+            if news:
+                told.append(args.mark)
             if turn.inside(me):  # the mark says that it was read
                 turn.chat["people"][me]["asked"] = [a for a in turn.chat["people"][me]["asked"] if a["n"] != n]
             turn.box.wakes[:] = [w for w in turn.box.wakes if (w["to"], w["chat"], w["n"]) != (me, turn.chat["id"], n)]
         said = "taken off" if off else f"marked {args.mark}"
-        return self.done(turn, message, f"{turn.chat['id']} #{n} {said}." + (" It is your answer." if answers else ""))
+        return self.done(turn, message, f"{turn.chat['id']} #{n} {said}." + (" It is your answer." if answers else ""), expects=False)
 
     def send(self) -> int:
         text = self.text()
@@ -1541,7 +1545,7 @@ class App:
             elif author and author != turn.me["id"] and turn.inside(author):
                 turn.ask(author, message, "reply")
         return self.done(turn, message, f"{turn.chat['id']} #{message['metadata']['n']} sent"
-                                        f"{f', as the answer to #{reply}' if question else ''}.")
+                                        f"{f', as the answer to #{reply}' if question else ''}.", expects=not question)
 
     @staticmethod
     def worth_it(turn: Turn, text: str, reply: int | None, before: list[dict]) -> None:
@@ -1586,7 +1590,8 @@ class App:
 
     def reopen(self) -> int:
         with self.turn() as turn:
-            turn.owner("reopen")
+            if turn.chat["closed_by"] != DIRECTOR or not turn.inside(turn.me["id"]):  # nobody decided that end: any member can go on
+                turn.owner("reopen")
             turn.check(is_open=False)
             if turn.chat["state"] == "open":
                 return self.done(turn, None, f"{turn.chat['id']} is already open.")

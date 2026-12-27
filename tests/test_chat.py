@@ -516,6 +516,14 @@ def test_a_dev_that_waits_for_the_lead_hands_the_turn_back(followed):
     assert followed.follow(["wait", "auth"])[0] == 1
 
 
+def test_a_question_to_the_lead_waits_for_its_answer_not_for_a_look(followed):
+    followed.ok("t2", "open", "Unit?", "--with", "lead", "--ask", "g or kg?")
+    followed.ok("t1", "read", "C-1")
+    assert "asks you something in C-1" in followed.follow(["wait", "auth"])[1]
+    followed.ok("t1", "send", "C-1", "@dev-2 kg")
+    assert followed.follow(["wait", "auth"], status="done")[0] == 0
+
+
 def test_waiting_after_the_answer_follows_the_turn_it_starts(followed):
     followed.ok("t2", "open", "Unit?", "--with", "lead", "--text", "@lead g or kg?")
     followed.ok("t1", "send", "C-1", "@dev-2 kg")
@@ -710,10 +718,11 @@ def test_a_question_waits_until_its_answer(world):
         "kind": "question", "to": ["dev:billing", "lead"], "state": "waiting", "answered_by": [], "answer": None}
     now = asked["chat"]["status"]
     assert (now["state"], now["by"], now["n"], now["outcome"]) == ("waiting", "dev:auth", 2, None)
-    assert now["on"] == [{"id": "dev:billing", "name": "Mia · Dev #3", "doing": "working"}, {"id": "lead", "name": "Lead", "doing": "idle"}]
+    assert now["on"] == [{"id": "dev:billing", "name": "Mia · Dev #3", "doing": "working", "read": False},
+                         {"id": "lead", "name": "Lead", "doing": "idle", "read": False}]
     assert {p["id"]: p["task"] for p in asked["chat"]["people"]} == {"dev:auth": None, "dev:billing": "Task", "lead": None}
     text = world.text("t3", "read", "C-1")
-    assert "Dev #2 waits for an answer to #2" in text and "Mia · Dev #3, who is working and reads it at its next milestone" in text
+    assert "Dev #2 waits for an answer to #2" in text and "Mia · Dev #3, who has read it; Lead, who is idle and is being woken." in text
     assert text.rstrip().endswith('director-chat send C-1 --reply-to 2 "…". For a plain yes: director-chat react C-1 2 agree')
     assert world.ok("t3", "inbox")[0]["why"] == ["question"]  # reading is not answering
     # The first answer ends it for all: the lead's reminder goes, the one who asked is woken once.
@@ -741,6 +750,12 @@ def test_a_mark_answers_and_the_wait_ends(world):
     assert world.ok("t3", "react", "C-1", 3, "agree")["woken"] == []
     world.ok("t3", "react", "C-1", 3, "agree", "--off")
     assert ask_of(world, 3)["state"] == "waiting"
+    assert world.ok("t3", "react", "C-1", 3, "agree")["woken"] == [] and ask_of(world, 3)["state"] == "answered"
+    # A second answer is noted, and wakes nobody.
+    world.ok("t2", "ask", "C-1", "May I move it?", "--to", "mia,lead")
+    assert world.ok("t1", "react", "C-1", 4, "agree")["woken"] == ["dev:auth"]
+    all_read(world, "t2")
+    assert world.ok("t3", "react", "C-1", 4, "agree")["woken"] == [] and ask_of(world, 4)["answered_by"] == ["lead", "dev:billing"]
 
 
 def test_who_answers_without_saying_to_what(world):
@@ -750,7 +765,8 @@ def test_who_answers_without_saying_to_what(world):
     assert world.ok("t4", "send", "C-1", "@dev-2 grams", "--reply-to", 3)["chat"]["status"]["state"] == "waiting"  # not asked
     still = world.text("t3", "send", "C-1", "@sam look at this")
     assert "#3 waits for your answer: director-chat send C-1 --reply-to 3" in still
-    assert "as the answer to #3" in world.text("t3", "send", "C-1", "@dev-2 grams")
+    world.ok("t3", "read", "C-1")
+    assert world.text("t3", "send", "C-1", "@dev-2 grams") == "C-1 #6 sent, as the answer to #3.\nWakes Dev #2.\n"
     world.ok("t2", "ask", "C-1", "And the price?", "--to", "user")
     assert world.ok("user", "send", "C-1", "@mia stop")["chat"]["status"]["state"] == "waiting"
     assert world.ok("user", "send", "C-1", "In cents")["message"]["metadata"]["reply_to"] == 7
@@ -761,8 +777,9 @@ def test_a_question_to_the_user_shows_until_it_is_answered(world):
     def waiting():
         return json.loads((chat.chat_dir(world.data, str(world.root)) / "wake.json").read_text())["waiting"]
     asked = world.ok("t2", "open", "One", "--with", "user", "--ask", "Which format?")
-    assert asked["woken"] == [] and asked["chat"]["status"]["on"] == [{"id": "user", "name": "USER", "doing": "user"}]
+    assert asked["woken"] == [] and asked["chat"]["status"]["on"] == [{"id": "user", "name": "USER", "doing": "user", "read": False}]
     world.ok("user", "read", "C-1")
+    assert world.ok("user", "list")[0]["status"]["on"][0]["read"]
     assert waiting() == ["C-1"] and world.ok("user", "list")[0]["asks"]
     assert world.ok("user", "react", "C-1", 2, "agree")["woken"] == ["dev:auth"]
     assert waiting() == [] and not world.ok("user", "list")[0]["asks"]
@@ -928,7 +945,8 @@ def later(world, monkeypatch):
     clock = [time.time()]
     monkeypatch.setattr(watch, "time", types.SimpleNamespace(time=lambda: clock[0], localtime=time.localtime, strftime=time.strftime))
     monkeypatch.setattr(chat, "now_ms", lambda: int(clock[0] * 1000))
-    monkeypatch.setattr(watch.runpy, "run_path", lambda path: vars(chat))
+    real = watch.runpy.run_path
+    monkeypatch.setattr(watch.runpy, "run_path", lambda path: vars(chat) if path.endswith("director-chat") else real(path))
 
     def step(seconds, *devs):
         clock[0] += seconds
@@ -958,7 +976,7 @@ def test_a_conversation_where_nothing_waits_ends_by_itself(world, later):
     assert (now["state"], now["closed_by"], now["status"]["outcome"]) == ("closed", "director", "Nothing was left to answer.")
     assert not world.wakes() and now["unread"] == 0 and now["updated_at"] == before["updated_at"]
     assert world.ok("user", "show", "C-1")["messages"][-1]["metadata"]["from"] == {"id": "director", "name": "Director"}
-    assert world.ok("user", "reopen", "C-1")["chat"]["state"] == "open"
+    assert world.ok("t3", "reopen", "C-1")["chat"]["state"] == "open"  # any member, since nobody had closed it
     later(3600, "auth", "billing")
     assert state_of(world)["state"] == "open"
 
@@ -1006,5 +1024,5 @@ def test_a_scan_without_news_does_not_load_the_conversations(world, later, monke
     world.ok("t2", "open", "One", "--with", "mia", "--text", "Hello")
     later(0, "auth", "billing")
     later(61, "auth", "billing")
-    monkeypatch.setattr(watch.runpy, "run_path", lambda path: pytest.fail("loaded for nothing"))
+    monkeypatch.setattr(chat, "upkeep", lambda *_: pytest.fail("loaded for nothing"))
     later(4, "auth", "billing")
