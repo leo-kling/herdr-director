@@ -1195,6 +1195,22 @@ def test_from_a_computer_without_node_to_a_ready_agent(agents, tmp_path):
     assert agents.installs() == [] and agents("runtimes", "--remove")["removed"] == [f"Node.js {NODE_NOW}", f"mise {MISE_NOW}"]
 
 
+def test_a_working_binary_releases_node_after_the_npm_fallback_is_no_longer_needed(tmp_path):
+    store = API.Store(tmp_path)
+    old = API.read_launch("npx", {"package": "demo"}, "1.0.0", False)
+    new = API.read_launch("binary", {"archive": "https://example.com/demo", "cmd": "demo"}, "2.0.0", False)
+    with store.edit() as saved:
+        saved["agents"].append(dict(id="demo", name="Demo", source="registry", good=old, launches=[new, old], accepted=API.publisher(new)))
+    tools = API.runtimes()
+    for agent in ("demo", "other"):
+        tools.use(tmp_path, "node", f"acp:{agent}")
+    API.report(store, "demo", "2.0.0", "failed", None)
+    API.report(store, "demo", "1.0.0", None, {})
+    assert tools.users(tmp_path, "node") == ["acp:demo", "acp:other"]
+    API.report(store, "demo", "2.0.0", None, {})
+    assert tools.users(tmp_path, "node") == ["acp:other"]
+
+
 def test_a_launch_never_installs_node(agents):
     nothing_yet(agents)
     npm.put(agents.data, agents.npm)

@@ -569,7 +569,8 @@ stopped half way, the same hash goes on.
 
 `runtimes` answers `{runtimes: [...], installing, disk, removed}`, `removed` being what `--remove` deleted (`["Node.js 24.24.0"]`). A row is
 `{name, title, version, latest, disk, users}`: `latest` is the version this Director names, `users` the engines that need it (`acp:qwen-code`), or for
-`mise` the runtimes it installed. A version kept for agents still running has a row of its own. `installing` is null or
+`mise` the runtimes it installed. An agent switching from npm to a standalone program keeps Node.js until the new program starts successfully.
+A version kept for agents still running has a row of its own. `installing` is null or
 `{name, title, version, done, total}`, with `done` and `total` in bytes, `total` null when it is not known, as for an npm package.
 `add --install --progress` writes the same to stderr as a line, with the place of the item in the plan: "2 of 3: Node.js 24.24.0, 21 of 53 MB".
 

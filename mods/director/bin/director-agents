@@ -1670,6 +1670,12 @@ def report(store: Store, agent: str, version: str, failed: str | None, options: 
             if options is not None or not entry.get("options"):
                 entry["options"] = read_options(options, version)
     if failed is None and entry["source"] == "registry":
+        # Only retire Node after the replacement has started and its success is on disk.
+        if launch and launch["kind"] != "npx" and launch == entry.get("good") and f"acp:{agent}" in runtimes().users(store.data, "node"):
+            with store.folder():
+                current = find(store.read(), agent)
+                if current.get("good") == launch and current.get("launches", [])[:1] == [launch]:
+                    runtimes().release(store.data, f"acp:{agent}")
         store.prune(entry)
     return {**added_row(store, entry, store.copy()), "revision": saved["revision"]}
 
