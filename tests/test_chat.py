@@ -92,6 +92,9 @@ class World:
         assert code == 0, err
         return result
 
+    def close(self, who, id_):
+        return self.ok(who, "close", id_, "--summary", "It is settled.")
+
     def text(self, who, *args):
         with self.monkeypatch.context() as m:
             m.setenv("HC_TERMINAL_ID", who)
@@ -205,7 +208,7 @@ def test_only_members_write_and_only_owners_close(world):
     assert world.ok("t3", "invite", "C-1", "sam")["woken"] == ["dev:docs"]
     world.ok("t4", "leave", "C-1")
     assert world.run("t4", "send", "C-1", "x")[0] == 4
-    world.ok("t1", "close", "C-1")
+    world.close("t1", "C-1")
     for command in (("send", "C-1", "x"), ("invite", "C-1", "lead"), ("close", "C-1")):
         assert world.run("t2", *command)[0] == 4
     assert world.run("t3", "reopen", "C-1")[0] == 4
@@ -237,7 +240,7 @@ def test_values_and_unknown_ids(world):
     world.ok("t2", "open", "One", "--with", "mia")
     for text in ("", "x" * 8001, "a\0b", "\ud800"):
         assert world.run("t2", "send", "C-1", text)[0] == 2
-    world.ok("t2", "send", "C-1", "x" * 8000)
+    world.ok("t2", "send", "C-1", "What this is about.\n\n" + "x" * 7000)
     assert world.run("t2", "send", "C-1", "x", "--reply-to", 9)[0] == 3
 
 
@@ -274,7 +277,7 @@ def test_the_text_says_how_the_answer_arrives(world):
     assert "wait C-1" not in world.text("t2", "send", "C-1", "no mention")
 
     world.terminals["t2"]["status"]["state"] = "done"  # a finished turn nobody has looked at is woken like any idle dev
-    assert "Wakes Dev #2, Mia · Dev #3." in world.text("t1", "send", "C-1", "@dev-2 @mia fine")
+    assert "Wakes Dev #2, Mia · Dev #3." in world.text("t1", "send", "C-1", "@dev-2 @mia go on")
 
     (world.data / "state.json").write_text(json.dumps({"projects": {str(world.root): {"lead": {"watch": False}}}}))
     assert "wakes you" not in world.text("t1", "send", "C-1", "@mia more")
@@ -302,8 +305,8 @@ def test_limits_stop_two_agents_and_wait_for_the_user_or_the_lead(world, monkeyp
     # The lead frees the devs, but its own messages still count towards the conversation.
     for _ in range(2):
         world.ok("t1", "send", "C-1", "@dev-2 go on")
-        world.ok("t2", "send", "C-1", "@lead ok")
-        world.ok("t3", "send", "C-1", "ok")
+        world.ok("t2", "send", "C-1", "@lead it runs")
+        world.ok("t3", "send", "C-1", "more")
     world.ok("t1", "read", "C-1")
     world.ok("t2", "send", "C-1", "one")
     last = world.ok("t2", "send", "C-1", "@lead and again")
@@ -311,7 +314,7 @@ def test_limits_stop_two_agents_and_wait_for_the_user_or_the_lead(world, monkeyp
     for command in (("send", "C-1", "x"), ("invite", "C-1", "lead")):
         assert world.run("t3", *command)[0] == 4
     assert world.ok("user", "send", "C-1", "@mia go on")["chat"]["held"] is None
-    world.ok("t3", "send", "C-1", "thanks")
+    world.ok("t3", "send", "C-1", "more")
 
 
 def test_agents_that_always_answer_stop_at_the_limit(world, monkeypatch):
@@ -370,9 +373,9 @@ def test_opening_and_reopening_are_not_a_way_around_the_limits(world, monkeypatc
         world.ok("t2", "open", "One", "--with", "mia")
     assert world.run("t2", "open", "One", "--with", "mia")[0] == 4
     for _ in range(2):
-        world.ok("t2", "close", "C-1")
+        world.close("t2", "C-1")
         world.ok("t2", "reopen", "C-1")
-    world.ok("t2", "close", "C-1")
+    world.close("t2", "C-1")
     assert world.run("t2", "reopen", "C-1")[0] == 4
 
 
@@ -542,7 +545,7 @@ def test_only_an_unread_mention_of_this_dev_counts(followed):
     followed.tickets(dict(status="doing", dev="auth", paused_at="today"))
     assert followed.follow(["wait", "auth"])[0] == 5  # the user's pause goes first
     followed.tickets(dict(status="doing", dev="auth"))
-    followed.ok("t1", "close", "C-3")
+    followed.close("t1", "C-3")
     assert followed.follow(["wait", "auth"])[0] == 1
 
 
@@ -576,7 +579,7 @@ def test_who_stays_asleep(sleeping, change):
     elif change == "working":
         world.terminals["t3"]["status"]["state"] = "working"
     elif change == "closed":
-        world.ok("t2", "close", "C-1")
+        world.close("t2", "C-1")
     else:
         world.ok("t3", "leave", "C-1")
     assert not box.deliver(target) and not typed
@@ -638,3 +641,370 @@ def test_agents_lists_who_can_be_reached(world):
         ("lead", "Lead", "idle"), ("dev-2", "Dev #2", "idle"), ("mia", "Mia · Dev #3", "idle")]
     assert rows[1]["ticket"]["paused"] and rows[2]["number_handle"] == "dev-3"
     assert "@mia @dev-3" in world.text("t2", "agents")
+
+
+# -------------------------------------------------- marks, questions, polls, and how a conversation ends
+
+def ask_of(world, n, id_="C-1"):
+    return world.ok("user", "show", id_)["messages"][n - 1]["metadata"].get("ask")
+
+
+def marks_of(world, n):
+    return [(m["id"], m["mark"], m["why"]) for m in world.ok("user", "show", "C-1")["messages"][n - 1]["metadata"].get("marks", [])]
+
+
+def all_read(world, *who):
+    for term in who:
+        world.ok(term, "read", "C-1")
+    assert not world.wakes()
+
+
+def test_a_mark_wakes_nobody_and_is_no_message(world):
+    world.ok("t2", "open", "One", "--with", "mia,lead", "--text", "I rename the field.")
+    all_read(world, "t3", "t1")
+    before = world.ok("user", "list")[0]
+    for who, mark in (("t3", "seen"), ("t1", "done"), ("user", "agree"), ("t3", "agree")):  # one per person: the last one stays
+        done = world.ok(who, "react", "C-1", 2, mark)
+        assert done["woken"] == done["asleep"] == [] and done["message"]["metadata"]["marks"]
+    assert not world.wakes() and world.ok("t2", "inbox") == []
+    assert sorted(marks_of(world, 2)) == [("dev:billing", "agree", None), ("lead", "done", None), ("user", "agree", None)]
+    after = world.ok("user", "list")[0]
+    assert (after["messages"], after["unread"], after["changes"]) == (before["messages"], before["unread"], 4)
+    assert world.run("t2", "wait", "C-1", "--timeout", 0)[0] == 75
+    world.ok("t3", "react", "C-1", 2, "agree")  # the same one again
+    world.ok("t1", "react", "C-1", 2, "done", "--off")
+    assert marks_of(world, 2) == [("user", "agree", None)]
+
+
+def test_what_a_mark_refuses(world):
+    world.dev("t4", 40, "docs", 4, "sam")
+    world.ok("t2", "open", "One", "--with", "mia", "--text", "I rename the field.")
+    assert world.run("t2", "react", "C-1", 2, "agree")[0] == 4  # its own message
+    assert world.run("t4", "react", "C-1", 2, "agree")[0] == 4  # not in it
+    assert world.run("t3", "react", "C-1", 1, "agree")[0] == 2  # an event says nothing
+    assert world.run("t3", "react", "C-1", 9, "agree")[0] == 3
+    assert world.run("t3", "react", "C-1", 2, "disagree")[0] == 2
+    assert world.run("t3", "react", "C-1", 2, "disagree", "--why", "x" * 201)[0] == 2
+    world.close("t2", "C-1")
+    assert world.run("t3", "react", "C-1", 2, "agree")[0] == 4
+
+
+def test_a_disagreement_wakes_the_author_once(world):
+    world.ok("t2", "open", "One", "--with", "mia", "--text", "I rename the field.")
+    all_read(world, "t3")
+    assert world.ok("t3", "react", "C-1", 2, "disagree", "--why", "The app\nreads it.")["woken"] == ["dev:auth"]
+    assert world.wakes() == {("dev:auth", "C-1")} and world.ok("t2", "inbox")[0]["why"] == ["disagree"]
+    assert "#2 (I rename the field.): Mia · Dev #3 disagrees: The app reads it." in world.text("t2", "read", "C-1")
+    assert not world.wakes()
+    # Two agents cannot keep each other awake by taking marks off and putting them back.
+    for _ in range(3):
+        world.ok("t3", "react", "C-1", 2, "disagree", "--off")
+        assert world.ok("t3", "react", "C-1", 2, "disagree", "--why", "Still.")["woken"] == []
+
+
+def test_a_question_waits_until_its_answer(world):
+    world.tickets(dict(dev="billing", status="doing"))
+    world.terminals["t3"]["status"]["state"] = "working"
+    asked = world.ok("t2", "open", "Session length", "--with", "mia,lead", "--ask", "How long is a session?")
+    assert set(asked["woken"]) == {"dev:billing", "lead"} and asked["message"]["metadata"]["ask"] == {
+        "kind": "question", "to": ["dev:billing", "lead"], "state": "waiting", "answered_by": [], "answer": None}
+    now = asked["chat"]["status"]
+    assert (now["state"], now["by"], now["n"], now["outcome"]) == ("waiting", "dev:auth", 2, None)
+    assert now["on"] == [{"id": "dev:billing", "name": "Mia · Dev #3", "doing": "working"}, {"id": "lead", "name": "Lead", "doing": "idle"}]
+    assert {p["id"]: p["task"] for p in asked["chat"]["people"]} == {"dev:auth": None, "dev:billing": "Task", "lead": None}
+    text = world.text("t3", "read", "C-1")
+    assert "Dev #2 waits for an answer to #2" in text and "Mia · Dev #3, who is working and reads it at its next milestone" in text
+    assert text.rstrip().endswith('director-chat send C-1 --reply-to 2 "…". For a plain yes: director-chat react C-1 2 agree')
+    assert world.ok("t3", "inbox")[0]["why"] == ["question"]  # reading is not answering
+    # The first answer ends it for all: the lead's reminder goes, the one who asked is woken once.
+    answer = world.ok("t3", "send", "C-1", "30 minutes", "--reply-to", 2)
+    assert answer["woken"] == ["dev:auth"] and world.wakes() == {("dev:auth", "C-1")}
+    assert world.ok("t1", "inbox") == [] and answer["chat"]["status"]["state"] == "talking"
+    assert ask_of(world, 2)["state"] == "answered" and ask_of(world, 2)["answer"] == 3
+    all_read(world, "t2")
+    assert world.ok("t1", "send", "C-1", "The same here", "--reply-to", 2)["woken"] == []
+    assert ask_of(world, 2)["answered_by"] == ["dev:billing", "lead"] and ask_of(world, 2)["answer"] == 3
+
+
+def test_a_mark_answers_and_the_wait_ends(world):
+    world.ok("t2", "open", "One", "--with", "mia,lead", "--text", "Hello")
+    world.ok("t2", "ask", "C-1", "May I rename it?", "--to", "mia")
+    all_read(world, "t3", "t1")
+    assert world.ok("t3", "react", "C-1", 3, "seen")["woken"] == [] and ask_of(world, 3)["state"] == "waiting"
+    assert world.ok("t1", "react", "C-1", 3, "agree")["woken"] == []  # nobody asked the lead
+    assert world.ok("t3", "react", "C-1", 3, "agree")["woken"] == ["dev:auth"]
+    assert ask_of(world, 3) == {"kind": "question", "to": ["dev:billing"], "state": "answered", "answered_by": ["dev:billing"], "answer": None}
+    assert world.ok("t2", "wait", "C-1", "--timeout", 0)["news"] == [{"n": 3, "kind": "answered"}] and not world.wakes()
+    # Another mind is news, once. The mark taken off leaves the question open.
+    assert world.ok("t3", "react", "C-1", 3, "disagree", "--why", "The app reads it.")["woken"] == ["dev:auth"]
+    all_read(world, "t2")
+    assert world.ok("t3", "react", "C-1", 3, "agree")["woken"] == []
+    world.ok("t3", "react", "C-1", 3, "agree", "--off")
+    assert ask_of(world, 3)["state"] == "waiting"
+
+
+def test_who_answers_without_saying_to_what(world):
+    world.dev("t4", 40, "docs", 4, "sam")
+    world.ok("t2", "open", "One", "--with", "mia,sam", "--text", "Hello")
+    world.ok("t2", "ask", "C-1", "Grams?", "--to", "mia,user")
+    assert world.ok("t4", "send", "C-1", "@dev-2 grams", "--reply-to", 3)["chat"]["status"]["state"] == "waiting"  # not asked
+    still = world.text("t3", "send", "C-1", "@sam look at this")
+    assert "#3 waits for your answer: director-chat send C-1 --reply-to 3" in still
+    assert "as the answer to #3" in world.text("t3", "send", "C-1", "@dev-2 grams")
+    world.ok("t2", "ask", "C-1", "And the price?", "--to", "user")
+    assert world.ok("user", "send", "C-1", "@mia stop")["chat"]["status"]["state"] == "waiting"
+    assert world.ok("user", "send", "C-1", "In cents")["message"]["metadata"]["reply_to"] == 7
+    assert ask_of(world, 7)["state"] == "answered"
+
+
+def test_a_question_to_the_user_shows_until_it_is_answered(world):
+    def waiting():
+        return json.loads((chat.chat_dir(world.data, str(world.root)) / "wake.json").read_text())["waiting"]
+    asked = world.ok("t2", "open", "One", "--with", "user", "--ask", "Which format?")
+    assert asked["woken"] == [] and asked["chat"]["status"]["on"] == [{"id": "user", "name": "USER", "doing": "user"}]
+    world.ok("user", "read", "C-1")
+    assert waiting() == ["C-1"] and world.ok("user", "list")[0]["asks"]
+    assert world.ok("user", "react", "C-1", 2, "agree")["woken"] == ["dev:auth"]
+    assert waiting() == [] and not world.ok("user", "list")[0]["asks"]
+
+
+def test_anyone_can_answer(world):
+    for n in range(4, 9):
+        world.dev(f"t{n}", n * 10, f"dev{n}", n)
+    world.tickets(dict(dev="billing", status="doing", paused_at="today"))
+    world.terminals["t4"]["status"]["state"] = "working"
+    asked = world.ok("t2", "open", "Who knows the sandbox?", "--with", "anyone", "--ask", "Is it free?")
+    # Three idle devs at most, never the lead, the paused one or the one at work: that one sees it by itself.
+    assert asked["woken"] == ["dev:dev5", "dev:dev6", "dev:dev7"] and asked["chat"]["status"]["on"] == "anyone"
+    assert [p["id"] for p in asked["chat"]["people"]] == ["dev:auth"]
+    assert world.ok("t4", "inbox")[0]["why"] == ["anyone"] and world.ok("t1", "inbox") == []
+    assert not world.store().waiting("dev5") and world.store().waiting("dev5", anyone=True)  # it keeps no dev open
+    assert "If not: director-chat react C-1 2 seen" in world.text("t4", "read", "C-1")
+    world.ok("t4", "react", "C-1", 2, "seen")
+    assert world.ok("t4", "inbox") == [] and ask_of(world, 2)["state"] == "waiting"
+    world.ok("t5", "read", "C-1")
+    answer = world.ok("t5", "send", "C-1", "Yes, it is")  # it brings the writer in, and withdraws the other reminders
+    assert answer["message"]["metadata"]["reply_to"] == 2 and answer["chat"]["unread"] == 0
+    assert world.wakes() == {("dev:auth", "C-1")} and world.ok("t8", "inbox") == []
+    code, _, err = world.run("t6", "send", "C-1", "Yes")
+    assert code == 4 and "its question no longer waits" in err
+
+
+def test_anyone_asks_the_lead_only_when_no_dev_lives(world):
+    del world.terminals["t3"]
+    assert world.ok("t2", "open", "One", "--with", "anyone", "--ask", "Is it free?")["woken"] == ["lead"]
+    assert world.ok("t1", "inbox")[0]["why"] == ["anyone"]
+    del world.terminals["t2"]
+    assert world.run("t1", "open", "Two", "--with", "anyone", "--ask", "Is it free?")[0] == 4
+
+
+def test_who_can_be_asked(world):
+    world.ok("t2", "open", "One", "--with", "mia,lead", "--text", "Hello")
+    for to, code in (("dev-2", 2), ("nobody", 3), ("sam", 4), ("anyone,lead", 2)):
+        assert world.run("t2", "ask", "C-1", "Well?", "--to", to)[0] == code
+    assert world.run("t2", "open", "Two", "--with", "anyone", "--text", "Hello")[0] == 3
+    assert world.run("t2", "open", "Two", "--with", "mia", "--text", "Hello", "--ask", "Well?")[0] == 2
+    del world.terminals["t3"]
+    assert world.run("t2", "ask", "C-1", "Well?", "--to", "mia")[0] == 4  # it stopped: nobody would answer
+
+
+def test_a_poll_from_its_question_to_its_result(world):
+    world.dev("t4", 40, "docs", 4, "sam")
+    world.ok("t2", "open", "One", "--with", "mia,sam,lead", "--text", "Hello")
+    world.ok("user", "send", "C-1", "I read along")
+    for options in (["A"], list("ABCDEFG"), ["A", "a"], ["A", "x" * 81]):
+        assert world.run("t2", "poll", "C-1", "Which?", *[x for o in options for x in ("--option", o)])[0] == 2
+    assert world.run("t2", "poll", "C-1", "Which?", "--option", "A", "--option", "B", "--to", "anyone")[0] == 2
+    asked = world.ok("t2", "poll", "C-1", "Which unit?", "--option", "Grams", "--option", "Kilograms")
+    assert set(asked["message"]["metadata"]["ask"]["to"]) == {"dev:billing", "dev:docs", "lead"}  # not the user
+    all_read(world, "t3", "t4", "t1")
+    n = asked["message"]["metadata"]["n"]
+    for vote, code in ((3, 2), (0, 2)):
+        assert world.run("t3", "vote", "C-1", n, vote)[0] == code
+    assert world.run("t3", "vote", "C-1", 2, 1)[0] == 3
+    for who, vote in (("t3", 1), ("t3", 2), ("user", 1), ("t1", 1)):  # a vote can change, and the user is not asked
+        done = world.ok(who, "vote", "C-1", n, vote, *(["--why", "The scale uses them"] if who == "t3" else []))
+        assert done["woken"] == [] and done["chat"]["status"]["on"][-1]["id"] in ("lead", "dev:docs")
+    assert not world.wakes()
+    assert world.ok("t4", "vote", "C-1", n, 2)["woken"] == ["dev:auth"]  # the last one: only the end wakes
+    ask = ask_of(world, n)
+    assert ask["state"] == "ended" and [[v["id"] for v in o["votes"]] for o in ask["options"]] == [["user", "lead"], ["dev:billing", "dev:docs"]]
+    text = world.text("t2", "read", "C-1")
+    assert "Result: a tie between Grams and Kilograms, 2 of 4 votes each. An opinion, not a decision" in text
+    assert "2. Kilograms · 2 (Mia · Dev #3: The scale uses them, Sam · Dev #4)" in world.text("t2", "show", "C-1")
+    assert world.run("t3", "vote", "C-1", n, 1)[0] == 4
+
+
+def test_ending_a_poll_by_hand_and_a_stopped_voter(world):
+    world.dev("t4", 40, "docs", 4, "sam")
+    world.ok("t2", "open", "One", "--with", "mia,sam", "--text", "Hello")
+    options = ("--option", "A", "--option", "B")
+    world.ok("t2", "poll", "C-1", "First?", *options)
+    assert world.run("t3", "end", "C-1", 3)[0] == 4
+    assert world.ok("t2", "end", "C-1", 3)["woken"] == [] and world.run("t2", "end", "C-1", 3)[0] == 4
+    world.ok("t2", "poll", "C-1", "Second?", *options)
+    assert world.ok("user", "end", "C-1", 4)["woken"] == ["dev:auth"]
+    all_read(world, "t2", "t3", "t4")
+    world.ok("t2", "poll", "C-1", "Third?", *options)
+    del world.terminals["t4"]
+    assert world.ok("t3", "vote", "C-1", 5, 1)["woken"] == ["dev:auth"] and ask_of(world, 5)["state"] == "ended"
+
+
+def test_a_long_message_says_first_what_it_is_about(world):
+    world.ok("t2", "open", "One", "--with", "mia")
+    details = "- " + "one more detail " * 40
+    for start in ("", "## Summary\n\n", "x y\n\n", "@mia\n\n", "- a list comes first here\n\n", "Too long a start. " * 12 + "\n\n"):
+        code, _, err = world.run("t2", "send", "C-1", start + details)
+        assert code == 2 and "Start with one or two plain sentences" in err
+    good = "@mia The invoice needs one more field.\n\n" + details
+    world.ok("t2", "send", "C-1", good)
+    world.ok("t2", "send", "C-1", "a " * 199)
+    world.ok("user", "send", "C-1", details)
+    assert world.run("t2", "ask", "C-1", details, "--to", "mia")[0] == world.run("t2", "open", "Two", "--with", "mia", "--text", details)[0] == 2
+    assert [c["id"] for c in world.ok("user", "list")] == ["C-1"]
+
+
+@pytest.mark.parametrize("text, mark", [
+    ("Thank you!", "seen"), ("@mia Thanks, noted.", "seen"), ("It suits me. No answer needed.", "agree"), ("ok", "agree"),
+    ("Merci, bien noté", "seen"), ("Thanks a lot for the help, sounds good", "agree"),
+    ("Thank you. I take the sandbox now.", None), ("Agreed: the file stays.", None), ("yes", None), ("No", None), ("30 minutes", None),
+    ("Done", None), ("ok for A, not for B", None), ("No answer needed", None), ("@mia go", None), ("Noted, but why?", None)])
+def test_only_clear_thanks_are_a_mark(world, text, mark):
+    world.ok("t3", "open", "One", "--with", "dev-2", "--text", "I rename the field.")
+    code, _, err = world.run("t2", "send", "C-1", text)
+    assert code == (2 if mark else 0) and (not mark or f"director-chat react C-1 2 {mark}" in err)
+    world.ok("t3", "send", "C-1", "May I also move it?")  # after a question, anything is an answer
+    world.ok("t2", "send", "C-1", text)
+    world.ok("user", "send", "C-1", text)
+
+
+def test_an_agent_says_how_it_ended(world):
+    world.ok("t2", "open", "One", "--with", "mia", "--ask", "Which?")
+    assert world.run("t2", "close", "C-1")[0] == 2
+    closed = world.ok("t2", "close", "C-1", "--summary", "The field\nis in grams.\n\nDetails.")["chat"]["status"]
+    assert closed["state"] == "settled" and closed["outcome"] == "The field is in grams." and closed["on"] == []
+    assert ask_of(world, 2)["state"] == "ended" and not world.wakes()
+    assert "How it ended: The field is in grams." in world.text("t3", "read", "C-1")
+    world.ok("user", "reopen", "C-1")
+    assert world.ok("user", "close", "C-1")["chat"]["status"]["outcome"] == "The field is in grams."
+
+
+def test_marks_at_once_lose_nothing_and_an_older_index_stays_valid(world):
+    world.ok("t2", "open", "One", "--with", "mia", "--text", "Hello")
+    path = chat.chat_dir(world.data, str(world.root)) / "index.json"
+    assert not {"marks", "questions", "changes"} & set(json.loads(path.read_text())["chats"][0])
+    shown = world.ok("user", "show", "C-1")
+    assert shown["chat"]["changes"] == 0 and "marks" not in shown["messages"][1]["metadata"] and "ask" not in shown["messages"][1]["metadata"]
+    lines = (path.parent / "C-1.jsonl").read_text()
+
+    def mark(n):
+        store = world.store()
+        with store.edit() as box:
+            chat.Turn(store, box, chat.find_chat(box.index, "C-1"), {"id": "user"}, chat.People([], {})).touch()
+            box.index["chats"][0].setdefault("marks", {}).setdefault("2", {})[f"dev:{n}"] = {"mark": "seen", "why": None, "at": n}
+    with ThreadPoolExecutor(20) as pool:
+        list(pool.map(mark, range(20)))
+    assert len(marks_of(world, 2)) == world.ok("user", "list")[0]["changes"] == 20
+    assert (path.parent / "C-1.jsonl").read_text() == lines  # an older Director reads the same messages
+
+
+def test_a_busy_dev_hears_of_it_with_its_notes(world, monkeypatch):
+    monkeypatch.setattr(dev_tool, "project_root", lambda _: str(world.root))
+    monkeypatch.setattr(dev_tool, "ticket_api", lambda: types.SimpleNamespace(**{**vars(chat.ticket), "branch_slug": lambda _: "billing"}))
+
+    def notes():
+        assert dev_tool.main(["inbox", "--mine", "--data", str(world.data)]) == 0
+        return world.capsys.readouterr().out
+    assert notes() == "No open notes.\n"
+    world.ok("t2", "open", "Secret title", "--with", "anyone", "--ask", "Well?")
+    assert notes() == "No open notes.\nChat: C-1. Run director-chat inbox: it says who asks you what.\n"
+
+
+# -------------------------------------------------- what time and stopped devs settle
+
+@pytest.fixture
+def later(world, monkeypatch):
+    """later(seconds, live devs) moves the clock and scans, as Director does."""
+    clock = [time.time()]
+    monkeypatch.setattr(watch, "time", types.SimpleNamespace(time=lambda: clock[0], localtime=time.localtime, strftime=time.strftime))
+    monkeypatch.setattr(chat, "now_ms", lambda: int(clock[0] * 1000))
+    monkeypatch.setattr(watch.runpy, "run_path", lambda path: vars(chat))
+
+    def step(seconds, *devs):
+        clock[0] += seconds
+        rows = [dict(slug=slug, instance="i-" + slug, state="idle", turn=1, started=1) for slug in devs]
+        found = scan(world, devs=json.dumps(rows))
+        assert not watch.unread
+        if "token" in found:  # the lead got them
+            scan(world, {"cmd": "ack", "token": found["token"]})
+        return [e["id"] for e in found.get("events", ()) if e["kind"] == "chat"]
+    return step
+
+
+def state_of(world, id_="C-1"):
+    return next(c for c in world.ok("user", "list", "--all") if c["id"] == id_)
+
+
+def test_a_conversation_where_nothing_waits_ends_by_itself(world, later):
+    world.ok("t2", "open", "One", "--with", "mia", "--text", "@mia I rename it")
+    later(0, "auth", "billing")
+    later(3 * 3600, "auth", "billing")
+    assert state_of(world)["state"] == "open"  # Mia has not read it
+    all_read(world, "t3")
+    world.ok("user", "read", "C-1")
+    before = state_of(world)
+    later(3600, "auth", "billing")
+    now = state_of(world)
+    assert (now["state"], now["closed_by"], now["status"]["outcome"]) == ("closed", "director", "Nothing was left to answer.")
+    assert not world.wakes() and now["unread"] == 0 and now["updated_at"] == before["updated_at"]
+    assert world.ok("user", "show", "C-1")["messages"][-1]["metadata"]["from"] == {"id": "director", "name": "Director"}
+    assert world.ok("user", "reopen", "C-1")["chat"]["state"] == "open"
+    later(3600, "auth", "billing")
+    assert state_of(world)["state"] == "open"
+
+
+def test_a_conversation_ends_once_its_devs_have_stopped(world, later):
+    world.ok("t2", "open", "One", "--with", "mia", "--text", "@mia I rename it")
+    world.ok("t2", "open", "Two", "--with", "user", "--ask", "Which format?")
+    world.ok("t2", "open", "Three", "--with", "mia", "--ask", "Which unit?")
+    later(0, "auth", "billing")
+    later(100)  # one look without the devs proves nothing: Herdr can be starting
+    assert state_of(world)["state"] == "open"
+    later(61)
+    assert state_of(world)["state"] == "closed" and state_of(world, "C-2")["state"] == "open"  # the user can still answer
+    assert state_of(world, "C-3")["status"]["outcome"] == "Nobody was left to answer #2." and not world.wakes()
+    assert later(4) == []
+
+
+def test_the_one_who_asked_hears_that_nobody_will_answer(world, later):
+    world.ok("t1", "open", "One", "--with", "mia", "--ask", "Which unit?")
+    world.ok("t2", "open", "Two", "--with", "mia,lead", "--text", "Hello")
+    world.ok("t1", "read", "C-2")
+    world.ok("t2", "poll", "C-2", "Which?", "--option", "A", "--option", "B", "--to", "mia")
+    later(0, "auth", "billing")
+    del world.terminals["t3"]
+    later(5, "auth")
+    assert ("lead", "C-1") not in world.wakes()
+    told = later(61, "auth")
+    assert told == ["C-1"] and ("dev:auth", "C-2") in world.wakes()
+    assert "those you asked have stopped and will not answer. Ask again: director-chat ask C-1" in world.text("t1", "read", "C-1")
+    assert "Result: nobody voted" in world.text("t2", "read", "C-2")
+    later(61, "auth")
+    assert ("lead", "C-1") not in world.wakes()  # said once
+
+
+def test_a_question_to_anyone_reaches_the_lead_when_the_devs_are_gone(world, later):
+    world.ok("t2", "open", "One", "--with", "anyone", "--ask", "Is it free?")
+    later(0, "auth", "billing")
+    assert later(61, "auth", "billing") == []
+    later(1, "auth")
+    assert later(61, "auth") == ["C-1"]
+    assert world.ok("t1", "inbox")[0]["why"] == ["anyone"]
+
+
+def test_a_scan_without_news_does_not_load_the_conversations(world, later, monkeypatch):
+    world.ok("t2", "open", "One", "--with", "mia", "--text", "Hello")
+    later(0, "auth", "billing")
+    later(61, "auth", "billing")
+    monkeypatch.setattr(watch.runpy, "run_path", lambda path: pytest.fail("loaded for nothing"))
+    later(4, "auth", "billing")

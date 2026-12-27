@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Let the agents of a project talk to each other: open a conversation, invite, mention, answer, close.
+"""Let the agents of a project talk to each other: open a conversation, mention, ask, vote, mark, close.
 
 Run it in the terminal of the lead or of a dev: that terminal says who is speaking. The user reads and
 writes from Director. A message is information. It never approves a command, a merge or a decision.
@@ -20,6 +20,7 @@ import time
 import unicodedata
 import uuid
 from contextlib import contextmanager
+from functools import cached_property
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -32,7 +33,8 @@ def sibling(name: str) -> SimpleNamespace:
 ticket = sibling("director-ticket")  # no-follow private files, locks, tickets and the team
 _dev = None
 
-LEAD, USER = "lead", "user"
+LEAD, USER, ANYONE = "lead", "user", "anyone"
+DIRECTOR = "director"  # closes what nobody closed
 TEXT = 8000
 TITLE = 120
 IN_A_ROW = 20  # messages of one dev without the user or the lead
@@ -40,7 +42,15 @@ IN_ALL = 200  # messages of a conversation without the user or the lead
 OPENS = 10  # conversations a dev can open in an hour: opening wakes too
 ATTEMPTS = 3
 POLL_S = 0.5
-RESERVED = {"lead", "user", "all"}
+RESERVED = {"lead", "user", "all", "anyone", "director"}
+WHY = 200  # what goes with a mark or a vote
+OPTION, OPTIONS = 80, (2, 6)
+HELPERS = 3  # devs woken for a question to anyone
+LONG, START = 400, 200  # a longer message starts with a paragraph of this size at most
+SETTLE_MS = 60_000  # a dev that has just started or stopped, or a message that has just been sent
+OVER_MS = 2 * 3_600_000  # nothing waits and nobody wrote: the conversation is over
+MARKS = {"agree": "agrees", "disagree": "disagrees", "done": "did it", "seen": "read it"}
+NOTHING_LEFT = "Nothing was left to answer."
 NUMBERED = re.compile(r"dev-[1-9][0-9]*")
 CHAT_ID = re.compile(r"C-[1-9][0-9]*")
 MENTION = re.compile(r"(?<![\w@/.`-])@([^\W_][\w-]*)")
@@ -174,8 +184,8 @@ def handle(name: str | None) -> str | None:
 
 
 def shown(person: dict) -> str:
-    if person["id"] in (LEAD, USER):
-        return "Lead" if person["id"] == LEAD else "USER"
+    if person["id"] in (LEAD, USER, DIRECTOR):
+        return {LEAD: "Lead", USER: "USER", DIRECTOR: "Director"}[person["id"]]
     number = f"Dev #{person['number']}" if person.get("number") else person["id"][4:]
     return f"{clean(person['name'])} · {number}" if person.get("name") else number
 
@@ -191,7 +201,7 @@ class People:
         """Numbers and names move. A person stays the same dev task."""
         for id_, person in chat["people"].items():
             now = self.live.get(id_)
-            if now:
+            if now and "number" in now:
                 person.update(number=now["number"], member=now["member"])
             person["name"] = self.names.get(person.get("member"), person.get("name"))
             word = handle(person["name"])
@@ -361,24 +371,32 @@ class Store:
                     wake["reminded"] = False
                     wake["attempts"] -= busy
 
-    def waiting(self, slug: str, since: float = 0) -> bool:
+    def waiting(self, slug: str, since: float = 0, *, anyone: bool = False) -> bool:
+        """anyone: a question to anyone counts too. It never keeps a dev open, since somebody else can answer it."""
         folder = self.open()
         try:
-            return any(w["to"] == "dev:" + slug and w["at"] >= since for w in self._wakes(folder))
+            return any(w["to"] == "dev:" + slug and w["at"] >= since and (anyone or not w.get("anyone"))
+                       for w in self._wakes(folder))
         finally:
             if folder:
                 folder.close()
 
     def asked_lead(self, slug: str, since: int) -> list[str]:
-        """Open conversations where this dev mentioned or invited the lead since then, and the lead has not read it."""
+        """Open conversations where this dev mentioned or invited the lead since then, and the lead has not read it,
+        or asked it a question that has no answer."""
         found = []
         for chat in self.load()["chats"]:
             asked = {a["n"] for a in chat["people"].get(LEAD, {}).get("asked", []) if a["why"] in ("mention", "invited")}
-            if chat["state"] == "open" and asked and any(
+            if chat["state"] == "open" and (any(
+                    q["by"] == "dev:" + slug and q["at"] >= since for _, q in pending(chat, LEAD)) or asked and any(
                     m["metadata"]["n"] in asked and m["metadata"]["from"]["id"] == "dev:" + slug
-                    and m["metadata"]["at"] >= since for m in self.messages(chat)):
+                    and m["metadata"]["at"] >= since for m in self.messages(chat))):
                 found.append(chat["id"])
         return found
+
+    def due(self, slug: str) -> list[str]:
+        """The conversations with something for this dev."""
+        return [chat["id"] for chat in self.load()["chats"] if reasons(chat, "dev:" + slug)]
 
 
 def wake_line(claimed: list[dict]) -> str:
@@ -421,8 +439,85 @@ def held(chat: dict) -> dict | None:
 def waiting(index: dict) -> list[str]:
     """The open conversations that wait for the user: someone asks them, or the devs are held."""
     return [chat["id"] for chat in index["chats"] if chat["state"] == "open"
-            and (held(chat) or any(id_ == USER and person["asked"] and not person.get("left")
-                                   for id_, person in chat["people"].items()))]
+            and (held(chat) or pending(chat, USER) or any(id_ == USER and person["asked"] and not person.get("left")
+                                                          for id_, person in chat["people"].items()))]
+
+
+# Marks, questions and votes live in the index, beside the conversation: under its lock, in one write with the
+# reminders, and out of the way of an older Director, which keeps the fields it does not know.
+
+def awaited(chat: dict, question: dict) -> list[str] | str:
+    """Who can still answer a question or vote."""
+    if question["to"] == ANYONE:
+        return ANYONE
+    return [i for i in question["to"] if i not in question.get("votes", ()) and not chat["people"].get(i, {}).get("left")]
+
+
+def pending(chat: dict, id_: str | None = None) -> list[tuple[int, dict]]:
+    """The questions and polls that wait, oldest first: all of them, or those that name this person."""
+    if chat["state"] != "open":
+        return []
+    return [(int(n), q) for n, q in chat.get("questions", {}).items() if q["state"] == "waiting"
+            and (on := awaited(chat, q)) and (id_ is None or on != ANYONE and id_ in on)]
+
+
+def for_anyone(chat: dict, id_: str, *, unseen: bool = False) -> list[int]:
+    """The questions to anyone that this dev could answer, or the lead when no dev could. unseen: not those it marked seen."""
+    return [n for n, q in pending(chat) if q["to"] == ANYONE and q["by"] != id_ and (id_.startswith("dev:") or id_ in q["woken"])
+            and not (unseen and chat.get("marks", {}).get(str(n), {}).get(id_, {}).get("mark") == "seen")]
+
+
+def reasons(chat: dict, id_: str) -> list[str]:
+    """Why a conversation asks for this person."""
+    person = chat["people"].get(id_, {})
+    why = [a.get("news", a["why"]) for a in person.get("asked", ()) if not person.get("left")]
+    why += [q["kind"] for _, q in pending(chat, id_)]
+    if for_anyone(chat, id_, unseen=True):
+        why.append(ANYONE)
+    if id_ in (LEAD, USER) and chat["state"] == "open" and held(chat):
+        why.append("limit")
+    return list(dict.fromkeys(why))
+
+
+def paragraph(text: str) -> str:
+    """The first one, on one line."""
+    return " ".join(re.split(r"\n[ \t]*\n", text.strip(), maxsplit=1)[0].split())
+
+
+def check_start(text: str) -> None:
+    """A long message of an agent starts with what it is about, for somebody who passes by."""
+    if len(text) <= LONG:
+        return
+    start = paragraph(text)
+    words = re.findall(r"[^\W\d_]{2,}", MENTION.sub(" ", CODE.sub(" ", start)))
+    if len(start) > START or len(words) < 4 or re.match(r"[#>|`~]|[-*+] |\d+[.)] ", start):
+        raise Invalid(f"this message is long ({len(text)} characters) and does not say first what it is about. Start with one or two "
+                      f"plain sentences, {START} characters at most, for somebody who does not know the work. "
+                      "Then an empty line, then the details. --file F, or - for stdin, keeps the lines.")
+
+
+_OF_IT = r"(?: (?:a lot|so much|very much|both|all|again|for (?:it|that|this|the (?:answer|help)|your (?:answer|help))))*"
+GRATEFUL = re.compile(rf"(?:many )?(?:thanks|thank you|thx){_OF_IT}|(?:well |all )?noted|understood|got it|merci(?: beaucoup)?|"
+                      r"(?:c'est |bien )?noté|bien reçu|compris")
+AGREEING = re.compile(r"ok|okay|agreed|i agree|perfect|great|sounds good|(?:all )?(?:fine|good)(?: (?:by|with|for) me)?|"
+                      r"(?:it|that|this)(?: all)? (?:suits me|works for me|is (?:fine|good|ok|okay)(?: (?:by|with|for) me)?)|"
+                      r"d'accord|parfait|ça me va")
+NOTHING_MORE = re.compile(r"no (?:answer|reply) needed|nothing (?:to add|else|more)(?: from me)?")
+
+
+def needless(text: str) -> str | None:
+    """The mark that says as much as this message, when all it does is thank or confirm. Any other word lets it pass."""
+    if len(text) > 160:
+        return None
+    parts = [" ".join(part.split()) for part in re.split(r"[.!,;:\n]+", MENTION.sub(" ", text.replace("’", "'")).casefold())]
+    parts = [part for part in parts if part]
+    if not all(GRATEFUL.fullmatch(p) or AGREEING.fullmatch(p) or NOTHING_MORE.fullmatch(p) for p in parts):
+        return None
+    return "agree" if any(map(AGREEING.fullmatch, parts)) else "seen" if any(map(GRATEFUL.fullmatch, parts)) else None
+
+
+def reason(text: str | None) -> str | None:
+    return body(" ".join(text.split()), "reason", WHY) if text is not None else None
 
 
 class Turn:
@@ -436,8 +531,10 @@ class Turn:
 
     def check(self, *, member: bool = True, is_open: bool = True, limits: bool = True) -> None:
         chat, me = self.chat, self.me["id"]
-        if member and me not in (LEAD, USER) and not self.inside(me):
-            raise Refused(f"You are not in {chat['id']}. Someone in it can invite you.")
+        if member and me not in (LEAD, USER) and not self.inside(me) and not for_anyone(chat, me):
+            late = any(q["to"] == ANYONE for q in chat.get("questions", {}).values())
+            raise Refused(f"You are not in {chat['id']}{', and its question no longer waits' if late else ''}. "
+                          "Someone in it can invite you.")
         if is_open and chat["state"] != "open":
             raise Refused(f"{chat['id']} is closed. director-chat reopen {chat['id']} opens it again.")
         if limits and me not in (LEAD, USER):
@@ -447,6 +544,12 @@ class Turn:
             if chat["since"].get(me, 0) >= IN_A_ROW:
                 raise Refused(f"You sent {IN_A_ROW} messages in {chat['id']}: wait for the user or the lead. "
                               "Go on with your brief.")
+
+    def readable(self, text: str) -> str:
+        """The rules for the messages of an agent. The user writes as they like."""
+        if self.me["id"] != USER:
+            check_start(text)
+        return text
 
     def owner(self, action: str) -> None:
         if self.me["id"] not in (LEAD, USER, self.chat["by"]):
@@ -486,7 +589,9 @@ class Turn:
     def add(self, text: str, *, event: str = "", who: tuple = (), reply_to: int | None = None,
             counted: bool = True) -> dict:
         chat, me = self.chat, self.me["id"]
-        newcomer = self.join(me)
+        newcomer = me != DIRECTOR and self.join(me)
+        if newcomer and me.startswith("dev:"):  # it came for a question to anyone, and has just read it
+            chat["people"][me]["read"] = chat["messages"]
         if counted:
             self.count(newcomer)
         n = chat["messages"] + 1
@@ -499,19 +604,39 @@ class Turn:
             meta["reply_to"] = reply_to
         message = {"messageId": str(uuid.uuid4()), "contextId": chat["contextId"],
                    "role": "ROLE_USER" if me == USER else "ROLE_AGENT", "parts": [{"text": text}], "metadata": meta}
-        if chat["people"][me]["read"] == chat["messages"]:
+        if me == DIRECTOR:  # the end of a conversation is news to nobody
+            for person in (*chat["people"].values(), chat):
+                key = "seen" if person is chat else "read"
+                if person.get(key) == chat["messages"]:
+                    person[key] = n
+        elif chat["people"][me]["read"] == chat["messages"]:
             chat["people"][me]["read"] = n  # nothing from anyone else in between
         chat.update(messages=n, updated_at=meta["at"])
         self.store.added.setdefault(chat["id"], []).append(message)
         return message
 
-    def ask(self, id_: str, message: dict, why: str) -> None:
+    def ask(self, id_: str, message: dict, why: str, news: str = "") -> None:
         """Note what waits for them, and wake them unless that would keep a held conversation going."""
-        n, me = message["metadata"]["n"], self.me["id"]
+        n = message["metadata"]["n"]
         person = self.chat["people"][id_]
         if not any(a["n"] == n for a in person["asked"]):
-            person["asked"].append({"n": n, "why": why})
-        if id_ == USER or why == "reply" or id_ in self.woken:
+            person["asked"].append({"n": n, "why": why, **({"news": news} if news else {})})
+        if why != "reply" or news:
+            self.wake(id_, n)
+
+    def tell(self, id_: str, n: int, news: str, *, wake: bool = True) -> None:
+        """What happened to the message n of this person, without a new message: an older Director reads it as an answer or a mention."""
+        if not self.inside(id_):
+            return
+        why = "mention" if news == "disagree" else "reply"
+        self.chat["people"][id_]["asked"] = [a for a in self.chat["people"][id_]["asked"] if (a["n"], a.get("news")) != (n, news)] + [
+            {"n": n, "why": why, "news": news}]
+        if wake:
+            self.wake(id_, n)
+
+    def wake(self, id_: str, n: int, *, anyone: bool = False) -> None:
+        me = self.me["id"]
+        if id_ == USER or id_ in self.woken:
             return
         if id_ != LEAD and id_ not in self.people.live:
             self.asleep.append(id_)
@@ -520,31 +645,148 @@ class Turn:
             return
         old = [w for w in self.box.wakes if (w["to"], w["chat"]) == (id_, self.chat["id"])]
         self.box.wakes[:] = [w for w in self.box.wakes if w not in old]
-        self.box.wakes.append({"to": id_, "chat": self.chat["id"], "n": n, "at": message["metadata"]["at"],
+        self.box.wakes.append({"to": id_, "chat": self.chat["id"], "n": n, "at": now_ms(),
                                # The user waits until it is read, whoever writes next.
-                               **({"user": True} if me == USER or any(w.get("user") for w in old) else {})})
+                               **({"user": True} if me == USER or any(w.get("user") for w in old) else {}),
+                               **({"anyone": True} if anyone and all(w.get("anyone") for w in old) else {})})
         self.woken.append(id_)
 
-    def say(self, text: str, reply_to: int | None = None) -> dict:
-        """A mention invites, since anyone in the conversation may. Code and unknown words are only text."""
+    def mentioned(self, text: str) -> list[str]:
+        """Code and unknown words are only text."""
         targets = []
         for word in MENTION.findall(CODE.sub(" ", text)):
             if word.casefold() == "all":
-                targets += [i for i, p in self.chat["people"].items() if not p.get("left") and i != USER]
+                targets += self.everyone()
                 continue
             try:
                 targets.append(self.people.find(word, self.chat))
             except (Invalid, Refused, Unknown) as exc:
                 if not isinstance(exc, Unknown):
                     print(f"director-chat: {exc}", file=sys.stderr)
-        targets = [i for i in dict.fromkeys(targets) if i != self.me["id"]]
+        return [i for i in dict.fromkeys(targets) if i != self.me["id"]]
+
+    def everyone(self) -> list[str]:
+        """The members, for @all and for a poll. Naming the user is always on purpose."""
+        return [i for i, p in self.chat["people"].items() if not p.get("left") and i not in (USER, self.me["id"])]
+
+    def say(self, text: str, reply_to: int | None = None, question: dict | None = None, named: list[str] | None = None) -> dict:
+        """A mention invites, since anyone in the conversation may. So does a question that names someone."""
+        asked = question["to"] if question and question["to"] != ANYONE else []
+        targets = list(dict.fromkeys([*asked, *(self.mentioned(text) if named is None else named)]))
         joined = tuple(i for i in targets if self.join(i))
         message = self.add(text, reply_to=reply_to)
         message["metadata"]["mentions"] = targets
         if joined:
             message["metadata"]["who"] = list(joined)
+        if question:
+            meta = message["metadata"]
+            question.update(by=self.me["id"], at=meta["at"], state="waiting", answered_by=[], answer=None, woken=[])
+            self.chat.setdefault("questions", {})[str(meta["n"])] = question
+            self.touch()
         for id_ in targets:
-            self.ask(id_, message, "mention")
+            self.ask(id_, message, "mention", question["kind"] if id_ in asked else "")
+        return message
+
+    # -------- marks, questions and votes: no message, so no turn unless a line below says "wake"
+
+    def touch(self) -> None:
+        self.chat["changes"] = self.chat.get("changes", 0) + 1
+        if self.me["id"] != DIRECTOR:
+            self.chat["touched_at"] = now_ms()
+
+    def question(self, n: int, *, kind: str = "") -> dict:
+        found = self.chat.get("questions", {}).get(str(n))
+        if not found or kind and found["kind"] != kind:
+            raise Unknown(f"#{n} in {self.chat['id']} is not a {kind or 'question or a poll'}.")
+        return found
+
+    def asked_me(self, n: int, *, by_mark: bool = False) -> dict | None:
+        """The question n, when what I say about it is an answer."""
+        found, me = self.chat.get("questions", {}).get(str(n)), self.me["id"]
+        if not found or found["kind"] != "question" or found["by"] == me or found["state"] == "ended":
+            return None
+        named = me in found["to"] if found["to"] != ANYONE else me.startswith("dev:") or me in found["woken"]
+        return found if named or me in (LEAD, USER) and not by_mark else None
+
+    def implied(self, targets: list[str]) -> int | None:
+        """The question a message answers when its writer did not say so. Only when there is no doubt."""
+        me = self.me["id"]
+        mine = [(n, q) for n, q in pending(self.chat, me) if q["kind"] == "question"]
+        if not self.inside(me) and not mine and me not in (LEAD, USER):
+            return next(iter(for_anyone(self.chat, me)), None)
+        if len(mine) == 1 and (mine[0][1]["by"] in targets or me == USER and not targets):
+            return mine[0][0]
+        return None
+
+    def answer(self, n: int, question: dict, message: dict | None) -> None:
+        """The first answer ends the question for all, and wakes the one who asked."""
+        me, first = self.me["id"], question["state"] == "waiting"
+        if me not in question["answered_by"]:
+            question["answered_by"].append(me)
+        if message:
+            question.setdefault("said", []).append(me)
+            question["answer"] = question["answer"] or message["metadata"]["n"]
+        if first:
+            question["state"] = "answered"
+            self.withdraw(n)
+        self.touch()
+        by = question["by"]
+        if message and self.inside(by):
+            self.ask(by, message, "reply", "answer" if first else "")
+        elif not message:
+            self.tell(by, n, "answered")
+
+    def unanswer(self, n: int, question: dict) -> None:
+        """The mark that answered was taken off."""
+        me = self.me["id"]
+        if me in question["answered_by"] and me not in question.get("said", ()):
+            question["answered_by"].remove(me)
+            if not question["answered_by"] and question["state"] == "answered":
+                question["state"] = "waiting"
+
+    def end(self, n: int, question: dict) -> None:
+        question["state"] = "ended"
+        self.withdraw(n)
+        self.touch()
+        if question["by"] != self.me["id"]:
+            self.tell(question["by"], n, "ended")
+
+    def lost(self, n: int, question: dict) -> bool:
+        """Nobody who was asked can answer any more: say it once to the one who asked."""
+        on = awaited(self.chat, question)
+        if question["to"] == ANYONE or any(i in (LEAD, USER) or i in self.people.live for i in on):
+            return False
+        if question["kind"] == "poll" or not on:
+            self.end(n, question)
+        elif not question.get("told"):
+            question["told"] = True
+            self.touch()
+            self.tell(question["by"], n, "stopped")
+        return True
+
+    def withdraw(self, n: int, only: str = "") -> None:
+        """Nothing is expected any more about the question n, from anybody or from one person."""
+        for id_, person in self.chat["people"].items():
+            if id_ != self.chat["questions"][str(n)]["by"] and only in ("", id_):
+                person["asked"] = [a for a in person["asked"] if a["n"] != n]
+        for wake in list(self.box.wakes):
+            if wake["chat"] == self.chat["id"] and wake["n"] == n and only in ("", wake["to"]) \
+                    and wake["to"] != self.chat["questions"][str(n)]["by"]:
+                left = [a["n"] for a in self.chat["people"].get(wake["to"], {}).get("asked", ()) if a["why"] != "reply" or a.get("news")]
+                if left:
+                    wake["n"] = left[-1]
+                else:
+                    self.box.wakes.remove(wake)
+
+    def finish(self, text: str, outcome: str) -> dict:
+        """Close it. Nothing waits any more, and nobody is woken."""
+        for _, question in pending(self.chat):
+            question["state"] = "ended"
+        message = self.add(text, event="closed", counted=False)
+        self.chat.update(state="closed", closed_at=message["metadata"]["at"], closed_by=self.me["id"], outcome=outcome)
+        self.quiet()
+        for person in self.chat["people"].values():
+            person["asked"] = []
         return message
 
     def invite(self, ids: list[str]) -> dict | None:
@@ -563,6 +805,85 @@ class Turn:
 
     def quiet(self, id_: str | None = None) -> None:
         self.box.wakes[:] = [w for w in self.box.wakes if w["chat"] != self.chat["id"] or (id_ and w["to"] != id_)]
+
+
+# ---------------------------------------------------------------- what time and stopped devs settle
+
+def quiet_since(chat: dict) -> int:
+    return max(chat["updated_at"], chat.get("touched_at", 0))
+
+
+def over(chat: dict, live: dict, now: int) -> int | None:
+    """When this conversation ends by itself, in ms, or None while something waits in it."""
+    devs = [i for i, p in chat["people"].items() if i.startswith("dev:") and not p.get("left")]
+    gone = bool(devs) and not any(i in live for i in devs)
+    if held(chat) and not gone:
+        return None
+    for _, q in pending(chat):
+        if live if q["to"] == ANYONE else any(i in (LEAD, USER) or i in live for i in awaited(chat, q)):
+            return None
+        if q["to"] == ANYONE and LEAD in q["woken"]:
+            return None
+    for id_, person in chat["people"].items():
+        if not person.get("left") and (id_ in (LEAD, USER) or id_ in live) and any(
+                a["why"] != "reply" or a.get("news") or id_ == USER for a in person["asked"]):
+            return None
+    return max(quiet_since(chat) + (SETTLE_MS if gone else OVER_MS), now)
+
+
+def upkeep(data: Path, root: str, slugs: list[str]) -> int:
+    """For director-watch: tell who waits for somebody that stopped, and close what is over. slugs are the live devs.
+
+    Returns when time alone can change something next, in ms."""
+    store, now = Store(data, root), now_ms()
+    live = {"dev:" + slug: {"id": "dev:" + slug} for slug in slugs}
+
+    def settle(turn: Turn) -> None:
+        chat = turn.chat
+        for n, question in pending(chat):
+            if now < question["at"] + SETTLE_MS or turn.lost(n, question) or question["to"] != ANYONE:
+                continue
+            if any(i != question["by"] for i in live) or LEAD in question["woken"]:
+                continue
+            if question["by"] != LEAD:
+                question["woken"].append(LEAD)
+                turn.touch()
+                turn.wake(LEAD, n, anyone=True)
+            elif not question.get("told"):
+                question["told"] = True
+                turn.touch()
+                turn.tell(LEAD, n, "stopped")
+        if (at := over(chat, live, now)) is not None and at <= now:
+            alone = [n for n, _ in pending(chat)]
+            last = chat["outcome"] if "outcome" in chat else outcome_of(store.messages(chat))
+            before = chat["updated_at"]
+            text = f"Nobody was left to answer #{alone[0]}." if alone else last or NOTHING_LEFT
+            turn.finish(text, text)
+            chat["updated_at"] = before  # it stays where it was in the list
+
+    def look(box: SimpleNamespace) -> bool:
+        before = json.dumps([box.index["chats"], box.wakes])
+        for chat in box.index["chats"]:
+            if chat["state"] == "open":
+                settle(Turn(store, box, chat, {"id": DIRECTOR}, People(list(live.values()), {})))
+        return json.dumps([box.index["chats"], box.wakes]) != before
+
+    # Most looks change nothing: try on a copy first, without the lock and without writing.
+    trial = SimpleNamespace(index=store.load(), wakes=[])
+    if look(trial):
+        store.added = {}
+        with store.edit() as box:
+            look(box)
+            trial = box
+    times = [q["at"] + SETTLE_MS for chat in trial.index["chats"] for _, q in pending(chat)]
+    times += [at for chat in trial.index["chats"] if chat["state"] == "open" and (at := over(chat, live, now)) is not None]
+    return min((at for at in times if at > now), default=now + OVER_MS)
+
+
+def outcome_of(messages: list[dict]) -> str | None:
+    """The last summary, for a conversation closed before outcomes were kept."""
+    return next((paragraph(m["parts"][0]["text"]) for m in reversed(messages)
+                 if m["metadata"].get("event") == "closed" and m["parts"][0]["text"]), None)
 
 
 # ---------------------------------------------------------------- output
@@ -586,39 +907,131 @@ def ago(at: int) -> str:
     return f"{time.strftime('%b', day)} {day.tm_mday}"
 
 
-def view(chat: dict, names: dict, me: str | None = None) -> dict:
-    """What the page and --json get. Names are today's."""
+def view(chat: dict, names: dict, me: str | None = None, facts: SimpleNamespace | None = None) -> dict:
+    """What the page and --json get. Names are today's. facts: doing(id), paused, titles and outcome(chat) of the App."""
     people = []
     for id_, p in chat["people"].items():
         person = {"id": id_, "name": names.get(p.get("member"), p.get("name")), "number": p.get("number"),
                   "member": p.get("member"), "left": bool(p.get("left"))}
-        people.append({**person, "label": shown(person), "unread": chat["messages"] - p["read"]})
+        people.append({**person, "label": shown(person), "unread": chat["messages"] - p["read"],
+                       "task": facts.titles.get(id_[4:]) if facts and id_.startswith("dev:") else None})
     result = {k: chat[k] for k in ("id", "contextId", "title", "ticket", "state", "by", "opened_at", "updated_at",
                                    "closed_at", "closed_by", "messages")}
     mine = chat["people"].get(me) if me else None
     if me == USER and not mine:  # reads along: everything is new until it was on screen
         mine = {"read": chat.get("seen", 0), "asked": []}
     inside = mine and not mine.get("left")
-    return {**result, "people": people, "held": held(chat) if chat["state"] == "open" else None,
-            "unread": chat["messages"] - mine["read"] if inside else 0, "asks": bool(inside and mine["asked"])}
+    result.update(people=people, held=held(chat) if chat["state"] == "open" else None, changes=chat.get("changes", 0),
+                  unread=chat["messages"] - mine["read"] if inside else 0,
+                  asks=bool(inside and mine["asked"] or me and pending(chat, me)))
+    return {**result, "status": status(chat, labels_of(result), facts)}
+
+
+def status(chat: dict, labels: dict, facts: SimpleNamespace | None) -> dict:
+    """Who waits for whom, for somebody who has just opened the conversation."""
+    def person(id_: str) -> dict:
+        doing = USER if id_ == USER else facts.doing(id_) if facts else None
+        return {"id": id_, "name": name_of(id_, labels), "doing": doing, **({"paused": True} if facts and id_[4:] in facts.paused else {})}
+    found = {"state": "talking", "on": [], "by": None, "since": quiet_since(chat), "n": chat["messages"], "outcome": None}
+    if chat["state"] != "open":
+        return {**found, "state": "settled", "since": chat["closed_at"], "outcome": facts.outcome(chat) if facts else chat.get("outcome")}
+    if held(chat):
+        return {**found, "state": "held", "on": [person(USER), person(LEAD)], "since": chat["updated_at"]}
+    for n, q in pending(chat)[:1]:
+        on = awaited(chat, q)
+        found.update(state="waiting", on=on if on == ANYONE else [person(i) for i in on], by=q["by"], since=q["at"], n=n)
+    return found
+
+
+def name_of(id_: str, labels: dict) -> str:
+    return labels.get(id_) or shown({"id": id_})
+
+
+def decorate(chat: dict, messages: list[dict], labels: dict) -> list[dict]:
+    """Messages with the marks, the question and the votes they got since they were written."""
+    for m in messages:
+        meta = m["metadata"]
+        n = str(meta["n"])
+        if question := chat.get("questions", {}).get(n):
+            closed = chat["state"] != "open" and question["state"] == "waiting"  # closed by an older Director
+            votes = question.get("votes", {})
+            meta["ask"] = {"kind": question["kind"], "to": question["to"], "state": "ended" if closed else question["state"],
+                           "answered_by": list(votes) if question["kind"] == "poll" else question["answered_by"],
+                           "answer": question["answer"]}
+            if question["kind"] == "poll":
+                meta["ask"]["options"] = [{"text": text, "votes": [{"id": id_, "why": v["why"]} for id_, v in votes.items() if v["option"] == i]}
+                                          for i, text in enumerate(question["options"], 1)]
+        marks = [{"id": id_, "name": name_of(id_, labels), **{k: mark[k] for k in ("mark", "why", "at")}}
+                 for id_, mark in chat.get("marks", {}).get(n, {}).items() if mark["mark"]]
+        if marks:
+            meta["marks"] = sorted(marks, key=lambda mark: mark["at"])
+    return messages
 
 
 def labels_of(shape: dict) -> dict:
     return {p["id"]: p["label"] for p in shape["people"]}
 
 
+DOING = {"working": "is working and reads it at its next milestone", "idle": "is idle and is being woken", "stopped": "has stopped and will not answer",
+         "user": "sees it in Director", None: "may see it later"}
+
+
+def waits(shape: dict) -> str:
+    """Who waits for whom, in one line. Empty when nobody does."""
+    now = shape["status"]
+    if now["state"] != "waiting":
+        return ""
+    since = f"{name_of(now['by'], labels_of(shape))} waits for"
+    if now["on"] == ANYONE:
+        return f"{since} an answer from anyone to #{now['n']}, asked {ago(now['since'])}."
+    who = "; ".join(f"{p['name']}, who " + ("is paused by the user" if p.get("paused") else DOING[p["doing"]]) for p in now["on"])
+    return f"{since} an answer to #{now['n']}, asked {ago(now['since'])}, from {who}."
+
+
 def print_head(shape: dict) -> None:
     parts = [shape["id"], json.dumps(clean(shape["title"]), ensure_ascii=False), shape["state"]]
     print(" · ".join(parts + ([shape["ticket"]] if shape["ticket"] else [])))
-    print("With " + ", ".join(p["label"] for p in shape["people"] if not p["left"]))
+    print("With " + ", ".join(p["label"] + (f" ({clean(p['task'])[:60]})" if p["task"] else "") for p in shape["people"] if not p["left"]))
     if shape["held"]:
         who = labels_of(shape)
         names = ", ".join(who.get(i, i) for i in shape["held"]["ids"]) or "Everyone"
         print(f"{names} reached the limit of {shape['held']['limit']} messages: waiting for the user or the lead.")
+    if line := waits(shape):
+        print(line)
+    if shape["status"]["outcome"]:
+        print("How it ended: " + clean(shape["status"]["outcome"]))
 
 
 EVENTS = {"opened": "opened the conversation with", "invited": "invited", "left": "left", "closed": "closed it",
           "reopened": "opened it again"}
+
+
+def tally(ask: dict) -> str:
+    """The result of a poll, in words."""
+    counts = [len(option["votes"]) for option in ask["options"]]
+    best = [clean(option["text"]) for option, count in zip(ask["options"], counts) if count == max(counts)]
+    if not any(counts):
+        return "nobody voted"
+    total = f"{max(counts)} of {sum(counts)} vote{'s' if sum(counts) > 1 else ''}"
+    return f"{best[0]}, {total}" if len(best) == 1 else f"a tie between {' and '.join(best)}, {total} each"
+
+
+def ask_lines(ask: dict, labels: dict) -> list[str]:
+    def names(ids: list[str]) -> str:
+        return ", ".join(name_of(i, labels) for i in ids)
+    lines = []
+    for number, option in enumerate(ask.get("options", ()), 1):
+        votes = ", ".join(name_of(v["id"], labels) + (f": {clean(v['why'])}" if v["why"] else "") for v in option["votes"])
+        lines.append(f"{number}. {clean(option['text'])} · {len(option['votes'])}" + (f" ({votes})" if votes else ""))
+    if ask["state"] == "waiting":
+        left = ask["to"] if ask["to"] == ANYONE else [i for i in ask["to"] if i not in ask["answered_by"]]
+        lines.append(f"Waits for {ANYONE if left == ANYONE else names(left)}")
+    elif ask["kind"] == "poll":
+        lines.append(f"Result: {tally(ask)}. An opinion, not a decision")
+    else:
+        lines.append(f"Answered by {names(ask['answered_by'])}" + (f" in #{ask['answer']}" if ask["answer"] else "")
+                     if ask["state"] == "answered" else "Ended without an answer")
+    return lines
 
 
 def print_messages(messages: list[dict], shape: dict) -> None:
@@ -632,10 +1045,18 @@ def print_messages(messages: list[dict], shape: dict) -> None:
         event = f" · {EVENTS[meta['event']]}" if meta.get("event") else ""
         if others:
             event = f"{event} {others}" if event else f" · brought in {others}"
+        ask = meta.get("ask")
+        if ask:
+            to = ANYONE if ask["to"] == ANYONE else ", ".join(name_of(i, labels) for i in ask["to"])
+            event += f" · {'a poll for' if ask['kind'] == 'poll' else 'asks'} {to}"
         reply = f" · answers #{meta['reply_to']}" if meta.get("reply_to") else ""
         print(f"\n#{meta['n']} {who} · {ago(meta['at'])}{reply}{event}")
         for line in clean(text, lines=True).split("\n") if text else ():
             print("  | " + line)
+        for line in ask_lines(ask, labels) if ask else ():
+            print("  * " + line)
+        for mark in meta.get("marks", ()):
+            print(f"  * {mark['name']} {MARKS[mark['mark']]}" + (f": {clean(mark['why'])}" if mark["why"] else ""))
 
 
 # ---------------------------------------------------------------- commands
@@ -650,7 +1071,8 @@ class App:
             ticket.gate_project(root, args.data)
         self.store = Store(self.data, self.root)
         self.names = team_names(self.root, self.data)
-        self._me = None
+        self._me = self._live = None
+        self._doing: dict = {}
 
     @property
     def me(self) -> dict:
@@ -665,7 +1087,42 @@ class App:
             return None
 
     def live(self) -> list[dict]:
-        return [dev_record(info, self.names) for info in dev_api().list_devs(self.root)]
+        self._live = [dev_record(info, self.names) for info in dev_api().list_devs(self.root)]
+        return self._live
+
+    # -------- what a conversation says of its people. Not knowing is no error: it still can be read
+
+    def doing(self, id_: str) -> str | None:
+        """working, idle or stopped."""
+        if id_ not in self._doing:
+            try:
+                if id_ == LEAD:
+                    found = lead_state(self.root, self.data)
+                else:
+                    found = next((p["state"] for p in (self.live() if self._live is None else self._live) if p["id"] == id_), "stopped")
+                self._doing[id_] = "idle" if found in dev_api().IDLE else "stopped" if found in ("stopped", "gone") else "working"
+            except (RuntimeError, OSError, subprocess.SubprocessError):
+                self._doing[id_] = None
+        return self._doing[id_]
+
+    @cached_property
+    def dev_tickets(self) -> list[dict]:
+        """Those a dev works on or worked on, the open ones last."""
+        try:
+            return sorted((t for t in self.tickets() if t.get("dev")), key=lambda t: t.get("status") not in ticket.CLOSED)
+        except (OSError, ValueError):
+            return []
+
+    @cached_property
+    def titles(self) -> dict:
+        return {t["dev"]: t.get("title") for t in self.dev_tickets}
+
+    @cached_property
+    def paused(self) -> set:
+        return {t["dev"] for t in self.dev_tickets if t.get("paused_at") and t.get("status") not in ticket.CLOSED}
+
+    def outcome(self, chat: dict) -> str | None:
+        return chat["outcome"] if "outcome" in chat else outcome_of(self.store.messages(chat))
 
     def people(self) -> People:
         return People(self.live(), self.names)
@@ -678,25 +1135,43 @@ class App:
         return 0
 
     def done(self, turn: Turn, message: dict | None, text: str) -> int:
-        shape = view(turn.chat, self.names, self.me["id"])
+        shape, me = view(turn.chat, self.names, self.me["id"], self), self.me["id"]
         labels = labels_of(shape)
+        if message:
+            decorate(turn.chat, [message], labels)
         for id_ in dict.fromkeys(turn.asleep):
-            text += f"\n{labels[id_]} has no running dev and will not be woken."
+            text += f"\n{name_of(id_, labels)} has no running dev and will not be woken."
         if turn.woken:
-            text += "\nWakes " + ", ".join(labels[i] for i in turn.woken) + "."
-        if turn.woken and self.me["id"] != USER:
-            text += "\n" + self.next_step(shape["id"])
+            text += "\nWakes " + ", ".join(name_of(i, labels) for i in turn.woken) + "."
+        if me != USER:
+            text += "".join("\n" + line for line in self.owed(turn.chat))
+        mine = message and message["metadata"].get("ask", {}).get("state") == "waiting" and message["metadata"]["from"]["id"] == me
+        if (turn.woken or mine) and me != USER:
+            text += "\n" + self.next_step(shape["id"], bool(mine))
         behind = shape["unread"]
-        if behind and self.me["id"] != USER:
+        if behind and me != USER:
             text += f"\nYou have {behind} unread: director-chat read {shape['id']}"
         return self.emit({"chat": shape, "message": message, "woken": turn.woken, "asleep": turn.asleep}, text)
 
-    def next_step(self, id_: str) -> str:
+    def next_step(self, id_: str, asked: bool = False) -> str:
         """How the answer arrives, or an agent sleeps and polls."""
         wait = f"director-chat wait {id_}"
         if self.me["id"] == LEAD and ticket.watch_settings(self.data, self.root).get("watch", True) is True:
-            return f"Go on, or end your turn: an answer that mentions you wakes you. To wait for it here: {wait}"
+            return (f"Go on, or end your turn: {'the answer' if asked else 'an answer that mentions you'} wakes you. "
+                    f"To wait for it here: {wait}")
         return f"To wait for the answer: {wait}"
+
+    def owed(self, chat: dict) -> list[str]:
+        """What this agent has to answer here, each with the exact command."""
+        me, id_, lines = self.me["id"], chat["id"], []
+        for n, q in pending(chat, me):
+            lines.append(f"#{n} waits for your vote: director-chat vote {id_} {n} OPTION_NUMBER" if q["kind"] == "poll" else
+                         f'#{n} waits for your answer: director-chat send {id_} --reply-to {n} "…". '
+                         f"For a plain yes: director-chat react {id_} {n} agree")
+        for n in for_anyone(chat, me, unseen=True):
+            lines.append(f'#{n} asks anyone. If you know: director-chat send {id_} --reply-to {n} "…". '
+                         f"If not: director-chat react {id_} {n} seen")
+        return lines
 
     @contextmanager
     def turn(self):
@@ -743,23 +1218,49 @@ class App:
 
     def list(self) -> int:
         me = self.reader()
-        chats = [view(c, self.names, me) for c in self.store.load()["chats"] if self.args.all or c["state"] == "open"]
+        chats = [view(c, self.names, me, self) for c in self.store.load()["chats"] if self.args.all or c["state"] == "open"]
         chats.sort(key=lambda c: -c["updated_at"])
         lines = ["\t".join((c["id"], c["state"], f"{c['messages']} messages" + (f", {c['unread']} new" if c["unread"] else ""),
                             ago(c["updated_at"]), ", ".join(p["label"] for p in c["people"] if not p["left"]),
-                            json.dumps(clean(c["title"]), ensure_ascii=False))) for c in chats]
+                            json.dumps(clean(c["title"]), ensure_ascii=False),
+                            *filter(None, (waits(c), clean(c["status"]["outcome"] or ""))))) for c in chats]
         return self.emit(chats, "\n".join(lines) or "No open conversations.")
 
-    def report(self, chat: dict, messages: list[dict], me: str | None) -> int:
-        shape = view(chat, self.names, me)
+    def report(self, chat: dict, messages: list[dict], me: str | None, news: list[dict] | None = None) -> int:
+        shape = view(chat, self.names, me, self)
+        labels = labels_of(shape)
+        decorate(chat, messages, labels)
+        news = [a for a in news or [] if a.get("news") in ("answered", "ended", "stopped", "disagree")]
         if self.args.json:
-            return self.emit({"chat": shape, "notice": " ".join(NOTICE.split()), "messages": messages})
+            return self.emit({"chat": shape, "notice": " ".join(NOTICE.split()), "messages": messages,
+                              **({"news": [{"n": a["n"], "kind": a["news"]} for a in news]} if news else {})})
         print_head(shape)
         if messages:
             print_messages(messages, shape)
-        else:
+        elif not news:
             print("No new message.")
+        if news:
+            before = {m["metadata"]["n"]: m for m in decorate(chat, self.store.messages(chat), labels)}
+            for item in news:
+                print("\n" + self.told(chat, before[item["n"]], item["news"], labels))
+        steps = self.owed(chat) if me and me != USER else []
+        if steps:
+            print("\n" + "\n".join(steps))
         return 0
+
+    @staticmethod
+    def told(chat: dict, message: dict, news: str, labels: dict) -> str:
+        """What happened to a message of this agent, without a message that says it."""
+        meta, start = message["metadata"], clean(paragraph(message["parts"][0]["text"]))
+        what = f"#{meta['n']} ({start[:80] + ('…' if len(start) > 80 else '')})"
+        if news == "stopped":
+            return (f"{what}: those you asked have stopped and will not answer. Ask again: director-chat ask {chat['id']} \"…\" --to anyone. "
+                    f"Or do without: director-chat end {chat['id']} {meta['n']}")
+        said = [f"{m['name']} {MARKS[m['mark']]}" + (f": {clean(m['why'])}" if m["why"] else "") for m in meta.get("marks", ())
+                if m["mark"] == "disagree" or news == "answered" and m["mark"] == "agree"]
+        if news == "ended":
+            said = ask_lines(meta["ask"], labels)[-1:]
+        return f"{what}: " + "; ".join(said or ["the mark was taken off"])
 
     def show(self) -> int:
         chat = find_chat(self.store.load(), self.args.chat)
@@ -776,13 +1277,16 @@ class App:
         with self.store.edit() as box:
             turn = Turn(self.store, box, find_chat(box.index, self.args.chat), me, People([], self.names))
             turn.check(is_open=False, limits=False)
+            news = list(turn.chat["people"].get(me["id"], {}).get("asked", ()))
             messages = self.unread(turn.chat) if (after := getattr(self.args, "after", None)) is None else [
                 m for m in self.store.messages(turn.chat) if m["metadata"]["n"] > after]
             if me["id"] in turn.chat["people"]:  # the user and the lead can look without joining
                 turn.seen()
             elif me["id"] == USER:
                 turn.chat["seen"] = turn.chat["messages"]
-        return self.report(turn.chat, messages, me["id"])
+            else:  # it came for a question to anyone
+                turn.quiet(me["id"])
+        return self.report(turn.chat, messages, me["id"], news)
 
     def wait(self) -> int:
         me, deadline = self.me["id"], time.monotonic() + self.args.timeout
@@ -791,7 +1295,8 @@ class App:
             person = chat["people"].get(me)
             if not person or person.get("left"):
                 raise Refused(f"You are not in {chat['id']}. Someone in it can invite you.")
-            if chat["messages"] > person["read"] and self.unread(chat):
+            if chat["messages"] > person["read"] and self.unread(chat) or any(
+                    a.get("news") in ("answered", "ended", "stopped", "disagree") for a in person["asked"]):
                 return self.read()
             if chat["state"] != "open":
                 raise Refused(f"{chat['id']} is closed.")
@@ -800,27 +1305,30 @@ class App:
                 break
             time.sleep(min(POLL_S, left))
         states = {p["id"]: p["state"] for p in self.live()}
-        others = [f"{p['label']} ({states.get(p['id'], 'stopped')})" for p in view(chat, self.names)["people"]
+        shape = view(chat, self.names, me, self)
+        others = [f"{p['label']} ({states.get(p['id'], 'stopped')})" for p in shape["people"]
                   if p["id"].startswith("dev:") and p["id"] != me and not p["left"]]
-        print(f"No new message in {chat['id']}." + (f" {', '.join(others)}." if others else ""), file=sys.stderr)
+        more = waits(shape) or f"{', '.join(others)}." * bool(others)
+        if any(q["by"] == me and q["to"] != ANYONE and all(self.doing(i) == "stopped" for i in awaited(chat, q)) for _, q in pending(chat)):
+            more += f' Ask someone else: director-chat ask {chat["id"]} "…" --to anyone'
+        print(f"No new message in {chat['id']}." + (f" {more}" if more else ""), file=sys.stderr)
         return 75
 
     def inbox(self) -> int:
         me, rows = self.me["id"], []
         for chat in self.store.load()["chats"]:
-            person = chat["people"].get(me)
-            asked = person["asked"] if person and not person.get("left") else []
-            stuck = me in (LEAD, USER) and chat["state"] == "open" and held(chat)
-            if asked or stuck:
-                why = list(dict.fromkeys([a["why"] for a in asked] + (["limit"] if stuck else [])))
+            if why := reasons(chat, me):
+                person = chat["people"].get(me)
                 rows.append({"id": chat["id"], "title": chat["title"], "why": why, "updated_at": chat["updated_at"],
                              "unread": chat["messages"] - person["read"] if person else chat["messages"]})
         words = {"mention": "mentions you", "invited": "invites you", "reply": "answers you",
-                 "limit": "waits for you to go on"}
-        lines = [f"{r['id']}\t{', '.join(words[w] for w in r['why'])}\t{r['unread']} unread\t"
+                 "limit": "waits for you to go on", "question": "asks you", "poll": "wants your vote", "anyone": "asks anyone",
+                 "answer": "answers your question", "answered": "answers your question", "ended": "ended what you asked",
+                 "stopped": "has nobody left to answer you", "disagree": "disagrees with you"}
+        lines = [f"{r['id']}\t{', '.join(dict.fromkeys(words[w] for w in r['why']))}\t{r['unread']} unread\t"
                  f"{json.dumps(clean(r['title']), ensure_ascii=False)}" for r in rows]
         if rows:
-            lines.append("Read one with director-chat read C-n.")
+            lines.append("Read one with director-chat read C-n: it says how to answer.")
         return self.emit(rows, "\n".join(lines) or "Nothing waits for you.")
 
     # -------- writing
@@ -828,14 +1336,20 @@ class App:
     def open(self) -> int:
         args, me = self.args, self.me
         title = body(" ".join(args.title.split()), "title", TITLE)
-        text = self.text() if args.text is not None or args.file is not None else None
+        if args.ask is not None and (args.text is not None or args.file is not None):
+            raise Invalid("give --text or --ask, not both")
+        text = body(args.ask, "question") if args.ask is not None else (
+            self.text() if args.text is not None or args.file is not None else None)
         if args.ticket and not any(t.get("id") == args.ticket for t in self.tickets()):
             raise Unknown(f"Unknown ticket: {clean(args.ticket)}.")
         people = self.people()
-        ids = [people.find(word) for word in re.split(r"[,\s]+", args.with_.strip()) if word]
+        words = [word for word in re.split(r"[,\s]+", args.with_.strip()) if word]
+        anyone = args.ask is not None and [w.lstrip("@").casefold() for w in words] == [ANYONE]
+        ids = [] if anyone else [people.find(word) for word in words]
         ids = [i for i in dict.fromkeys(ids) if i != me["id"]]
-        if not ids:
-            raise Invalid("--with needs someone else. See director-chat agents.")
+        if not ids and not anyone:
+            raise Invalid("--with needs someone else, or anyone with --ask. See director-chat agents.")
+        helpers = self.helpers() if anyone else []
         with self.store.edit() as box:
             index, now = box.index, now_ms()
             opened = [at for at in index["opened"].get(me["id"], []) if now - at < 3_600_000]
@@ -850,31 +1364,195 @@ class App:
             index["next"] += 1
             index["chats"].append(chat)
             turn = Turn(self.store, box, chat, me, people)
+            if text:
+                turn.readable(text)
             turn.join(me["id"])
             for id_ in ids:
                 turn.join(id_)
             message = turn.add("", event="opened", who=tuple(ids))
-            for id_ in ids:
-                turn.ask(id_, message, "invited")
-            if text:
-                message = turn.say(text)
+            if args.ask is not None:
+                message = self.put(turn, text, {"kind": "question", "to": ANYONE if anyone else ids}, helpers)
+            else:
+                for id_ in ids:
+                    turn.ask(id_, message, "invited")
+                if text:
+                    message = turn.say(text)
         return self.done(turn, message, f"{chat['id']} opened.")
+
+    def helpers(self) -> list[str]:
+        """Who is woken for a question to anyone: idle devs, else those at work once their turn ends, else the lead."""
+        me = self.me["id"]
+        others = [p for p in self.live() if p["id"] != me]
+        free = [p for p in others if p["slug"] not in self.paused]
+        idle = [p["id"] for p in free if self.doing(p["id"]) == "idle"]
+        found = (idle or [p["id"] for p in free])[:HELPERS]
+        if not others and me == LEAD:
+            raise Refused("No dev is running, so nobody would answer. Look yourself, or ask the user.")
+        return found or ([] if others else [LEAD])
+
+    @staticmethod
+    def put(turn: Turn, text: str, question: dict, helpers: list[str]) -> dict:
+        """Ask it, through the same limits and reminders as a message."""
+        if question["to"] != ANYONE and not any(i in (LEAD, USER) or i in turn.people.live for i in question["to"]):
+            raise Refused("Those you ask have no running dev, so nobody would answer. Ask someone else, or --to anyone.")
+        message = turn.say(text, question=question)
+        if question["to"] == ANYONE:
+            question["woken"] = helpers
+            for id_ in helpers:
+                turn.wake(id_, message["metadata"]["n"], anyone=True)
+        return message
+
+    def asked(self, turn: Turn, words: str | None, *, poll: bool = False) -> list[str] | str:
+        """--to: who has to answer."""
+        found = [w for w in re.split(r"[,\s]+", (words or "").strip()) if w]
+        plain = [w.lstrip("@").casefold() for w in found]
+        if ANYONE in plain:
+            if poll:
+                raise Invalid("a poll needs to know who votes: name them, or leave --to out for every member")
+            if len(plain) > 1:
+                raise Invalid("--to is anyone, or names")
+            return ANYONE
+        ids = turn.everyone() if poll and not found else []
+        for word, name in zip(found, plain):
+            ids += turn.everyone() if name == "all" else [turn.people.find(word, turn.chat)]
+        ids = [i for i in dict.fromkeys(ids) if i != turn.me["id"]]
+        if not ids:
+            raise Invalid("--to needs someone else. See director-chat agents.")
+        return ids
+
+    def ask(self) -> int:
+        text = self.text()
+        helpers = self.helpers() if self.args.to.strip().lstrip("@").casefold() == ANYONE else []
+        with self.turn() as turn:
+            turn.check()
+            turn.readable(text)
+            message = self.put(turn, text, {"kind": "question", "to": self.asked(turn, self.args.to)}, helpers)
+        return self.done(turn, message, f"{turn.chat['id']} #{message['metadata']['n']} asked.")
+
+    def poll(self) -> int:
+        text = body(self.args.question, "question")
+        options = [body(" ".join(clean(option).split()), "option", OPTION) for option in self.args.option or ()]
+        if not OPTIONS[0] <= len(options) <= OPTIONS[1] or len({option.casefold() for option in options}) != len(options):
+            raise Invalid(f"a poll needs {OPTIONS[0]} to {OPTIONS[1]} different options: --option A --option B")
+        with self.turn() as turn:
+            turn.check()
+            turn.readable(text)
+            message = self.put(turn, text, {"kind": "poll", "to": self.asked(turn, self.args.to, poll=True), "options": options, "votes": {}}, [])
+        return self.done(turn, message, f"{turn.chat['id']} #{message['metadata']['n']} asked. You are told when all have voted. "
+                                        f"To end it before: director-chat end {turn.chat['id']} {message['metadata']['n']}")
+
+    def message(self, turn: Turn) -> dict:
+        """The message N of the arguments, as it was written."""
+        n = self.args.n
+        found = next((m for m in self.store.messages(turn.chat) if m["metadata"]["n"] == n), None)
+        if not found:
+            raise Unknown(f"No message #{n} in {turn.chat['id']}.")
+        return found
+
+    def vote(self) -> int:
+        args, why = self.args, reason(self.args.why)
+        with self.turn() as turn:
+            turn.check(limits=False)
+            message, question, me = self.message(turn), turn.question(args.n, kind="poll"), turn.me["id"]
+            if question["state"] != "waiting":
+                raise Refused(f"The poll #{args.n} is over.")
+            if me not in (LEAD, USER, question["by"]) and me not in question["to"]:
+                raise Refused(f"The poll #{args.n} does not ask you.")
+            if not 1 <= args.option <= len(question["options"]):
+                raise Invalid(f"#{args.n} has options 1 to {len(question['options'])}")
+            question["votes"][me] = {"option": args.option, "why": why, "at": now_ms()}
+            turn.touch()
+            turn.withdraw(args.n, me)
+            if not any(i in (LEAD, USER) or i in turn.people.live for i in awaited(turn.chat, question)):
+                turn.end(args.n, question)
+        return self.done(turn, message, f"{turn.chat['id']} #{args.n}: you voted {clean(question['options'][args.option - 1])}."
+                         + (" All have voted: the poll is over." if question["state"] == "ended" else " You can change it while the poll is open."))
+
+    def end(self) -> int:
+        with self.turn() as turn:
+            turn.check(limits=False)
+            message, question = self.message(turn), turn.question(self.args.n)
+            if turn.me["id"] not in (LEAD, USER, question["by"]):
+                raise Refused(f"Only the one who asked #{self.args.n}, the lead or the user can end it.")
+            if question["state"] != "waiting":
+                raise Refused(f"#{self.args.n} no longer waits.")
+            turn.end(self.args.n, question)
+        shape = view(turn.chat, self.names)
+        result = ask_lines(decorate(turn.chat, [message], labels_of(shape))[0]["metadata"]["ask"], labels_of(shape))[-1]
+        return self.done(turn, message, f"{turn.chat['id']} #{self.args.n} ended. {result}.")
+
+    def react(self) -> int:
+        args, why = self.args, reason(self.args.why)
+        with self.turn() as turn:
+            turn.check(limits=False)
+            message, me = self.message(turn), turn.me["id"]
+            author, n = message["metadata"]["from"]["id"], args.n
+            if not message["parts"][0]["text"]:
+                raise Invalid(f"#{n} says nothing that a mark could answer")
+            if author == me:
+                raise Refused("A mark is for the message of someone else.")
+            marks = turn.chat.get("marks", {}).get(str(n), {})
+            old = marks.get(me, {})
+            off = args.off or old.get("mark") == args.mark and why in (None, old.get("why"))
+            if off and old.get("mark") != args.mark:
+                return self.done(turn, message, f"{turn.chat['id']} #{n}: you had no such mark there.")
+            if args.mark == "disagree" and not off and not why:
+                raise Invalid(f'say why in one sentence: director-chat react {turn.chat["id"]} {n} disagree --why "…"')
+            question = turn.asked_me(n, by_mark=True)
+            if not turn.inside(me) and me not in (LEAD, USER) and args.mark != "seen":  # it answers a question to anyone
+                turn.join(me)
+                turn.chat["people"][me]["read"] = turn.chat["messages"]
+            told = old.get("told", [])
+            new = {"mark": None if off else args.mark, "why": None if off else why, "at": now_ms(), "told": told}
+            turn.chat.setdefault("marks", {}).setdefault(str(n), {})[me] = new
+            turn.touch()
+            answers = question and not off and args.mark in ("agree", "disagree")
+            if answers and (args.mark not in told or question["state"] == "waiting"):
+                turn.answer(n, question, None)
+                told.append(args.mark)
+            elif args.mark == "disagree" and not off and args.mark not in told:
+                turn.tell(author, n, "disagree")  # once: two agents cannot keep each other awake with marks
+                told.append(args.mark)
+            elif question and not answers:
+                turn.unanswer(n, question)
+            if turn.inside(me):  # the mark says that it was read
+                turn.chat["people"][me]["asked"] = [a for a in turn.chat["people"][me]["asked"] if a["n"] != n]
+            turn.box.wakes[:] = [w for w in turn.box.wakes if (w["to"], w["chat"], w["n"]) != (me, turn.chat["id"], n)]
+        said = "taken off" if off else f"marked {args.mark}"
+        return self.done(turn, message, f"{turn.chat['id']} #{n} {said}." + (" It is your answer." if answers else ""))
 
     def send(self) -> int:
         text = self.text()
         with self.turn() as turn:
             turn.check()
-            reply = self.args.reply_to
+            reply, before = self.args.reply_to, self.store.messages(turn.chat)
             if reply is not None and not 1 <= reply <= turn.chat["messages"]:
                 raise Unknown(f"No message #{reply} in {turn.chat['id']}.")
-            author = None
-            if reply:
-                author = next(m["metadata"]["from"]["id"] for m in self.store.messages(turn.chat)
-                              if m["metadata"]["n"] == reply)
-            message = turn.say(text, reply)
-            if author and author != turn.me["id"] and turn.inside(author):
+            named = turn.mentioned(text)
+            if reply is None:
+                reply = turn.implied(named)
+            if turn.me["id"] != USER:
+                self.worth_it(turn, text, reply, before)
+            question = turn.asked_me(reply) if reply else None
+            author = before[reply - 1]["metadata"]["from"]["id"] if reply else None
+            message = turn.say(turn.readable(text), reply, named=named)
+            if question:
+                turn.answer(reply, question, message)
+            elif author and author != turn.me["id"] and turn.inside(author):
                 turn.ask(author, message, "reply")
-        return self.done(turn, message, f"{turn.chat['id']} #{message['metadata']['n']} sent.")
+        return self.done(turn, message, f"{turn.chat['id']} #{message['metadata']['n']} sent"
+                                        f"{f', as the answer to #{reply}' if question else ''}.")
+
+    @staticmethod
+    def worth_it(turn: Turn, text: str, reply: int | None, before: list[dict]) -> None:
+        """Thanks and "noted" are a mark. After a question, "ok" is an answer: that one always passes."""
+        mark = needless(text)
+        others = [m for m in before if m["metadata"]["from"]["id"] != turn.me["id"] and m["parts"][0]["text"]]
+        last = before[reply - 1] if reply else others[-1] if others else None
+        if not mark or not last or "?" in CODE.sub(" ", last["parts"][0]["text"]) or turn.asked_me(last["metadata"]["n"]):
+            return
+        raise Invalid(f"this only thanks or confirms, and costs its readers a turn. Use a mark: director-chat react {turn.chat['id']} "
+                      f"{last['metadata']['n']} {mark}")
 
     def invite(self) -> int:
         with self.turn() as turn:
@@ -890,7 +1568,10 @@ class App:
             turn.check(limits=False)
             message = turn.add("", event="left", counted=False)
             turn.seen()
+            mine = pending(turn.chat, turn.me["id"])
             turn.chat["people"][turn.me["id"]]["left"] = True
+            for n, question in mine:
+                turn.lost(n, question)
         return self.done(turn, message, f"You left {turn.chat['id']}.")
 
     def close(self) -> int:
@@ -898,11 +1579,9 @@ class App:
         with self.turn() as turn:
             turn.owner("close")
             turn.check(limits=False)
-            message = turn.add(summary, event="closed", counted=False)
-            turn.chat.update(state="closed", closed_at=message["metadata"]["at"], closed_by=turn.me["id"])
-            turn.quiet()
-            for person in turn.chat["people"].values():
-                person["asked"] = []
+            if not summary and turn.me["id"] != USER:
+                raise Invalid('say how it ended, in one sentence that somebody who passes by understands: --summary "…"')
+            message = turn.finish(turn.readable(summary), paragraph(summary) or self.outcome(turn.chat))
         return self.done(turn, message, f"{turn.chat['id']} closed.")
 
     def reopen(self) -> int:
@@ -944,6 +1623,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--with", dest="with_", required=True, metavar="A,B", help="like mia,dev-3,lead")
     p.add_argument("--ticket", metavar="T-n")
     texts(p, "--text", help="the first message")
+    p.add_argument("--ask", metavar="TEXT", help="a first question, for those of --with. --with anyone asks who can answer")
     p = command("list", "list open conversations", chat=False)
     p.add_argument("--all", action="store_true", help="closed ones too")
     p = command("show", "show a conversation without marking it read")
@@ -951,11 +1631,29 @@ def parser() -> argparse.ArgumentParser:
     p = command("send", "send a message. @mia, @dev-2, @lead, @all and @user mention someone")
     p.add_argument("--reply-to", type=int, metavar="N")
     texts(p, "text", nargs="?")
+    p = command("ask", "ask a question that waits for its answer")
+    p.add_argument("--to", required=True, metavar="A,B", help="like mia,lead or user, or anyone: the first answer ends it")
+    texts(p, "text", nargs="?")
+    p = command("poll", "ask members to choose. The result is an opinion")
+    p.add_argument("question")
+    p.add_argument("--option", action="append", metavar="A", help=f"{OPTIONS[0]} to {OPTIONS[1]} of them, {OPTION} characters each")
+    p.add_argument("--to", metavar="A,B", help="who votes (default: every member)")
+    p = command("vote", "vote in a poll, or change your vote")
+    p.add_argument("n", type=int, metavar="N")
+    p.add_argument("option", type=int, metavar="OPTION_NUMBER")
+    p.add_argument("--why", metavar="TEXT")
+    p = command("end", "end a poll, or a question that needs no answer any more")
+    p.add_argument("n", type=int, metavar="N")
+    p = command("react", "mark a message of someone else. It wakes nobody, unless you disagree or it answers a question")
+    p.add_argument("n", type=int, metavar="N")
+    p.add_argument("mark", choices=MARKS)
+    p.add_argument("--why", metavar="TEXT", help=f"needed to disagree: one sentence, {WHY} characters at most")
+    p.add_argument("--off", action="store_true", help="take it off. The same mark again does it too")
     p = command("invite", "invite others")
     p.add_argument("who", nargs="+", metavar="A")
     command("leave", "leave a conversation")
     p = command("close", "close a conversation")
-    p.add_argument("--summary", metavar="TEXT", help="what came out of it")
+    p.add_argument("--summary", metavar="TEXT", help="how it ended, in one sentence. Only the user can leave it out")
     command("reopen", "open a closed conversation again")
     p = command("inbox", "list what mentions you or waits for you", chat=False)
     p.add_argument("--mine", action="store_true", help="the default, as in director-dev inbox")

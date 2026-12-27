@@ -60,6 +60,7 @@ from types import SimpleNamespace
 ticket = SimpleNamespace(**runpy.run_path(str(Path(__file__).resolve().with_name("director-ticket"))))
 GRACE = 120
 CLAIM = 130
+SETTLE = 60  # the same devs for this long, before one that is not there counts as stopped
 CLOCK_SLACK = 60  # a clock set back by less than this keeps the reservation in use
 CI_BACKOFF = 1800
 KINDS = {"chat", "ci-failed", "dev-ended", "dev-asking", "dev-gone", "run-ended", "unblocked", "ready"}
@@ -346,6 +347,28 @@ def observe_chat(data, now, mentions):
             enqueue(data, now, "chat", id_, user=user)
     if mentions or seen:
         data["watch"]["chat"] = {id_: n for id_, (n, _) in mentions.items()}
+
+
+def tend_chats(data, now, devs, directory, root):
+    """Tell who waits for a stopped dev, and close the conversations that are over. True when it may have written.
+
+    Loads director-chat only when a conversation, the live devs or the time asks for it."""
+    path = directory / "chat" / ticket.event_path(directory, root).stem / "index.json"
+    if not path.exists():
+        return False
+    live, memo = sorted({dev["slug"] for dev in devs}), data["watch"].get("chats", {})
+    if memo.get("live") != live or memo["since"] > now:
+        memo = {"live": live, "since": now}
+    data["watch"]["chats"] = memo
+    if now < memo["since"] + SETTLE:
+        memo["next_at"] = memo["since"] + SETTLE
+        return False
+    if memo.get("stamp") == stamps([str(path)]) and now < memo["next_at"]:
+        return False
+    chat = runpy.run_path(str(Path(__file__).resolve().with_name("director-chat")))
+    memo["next_at"] = -(-chat["upkeep"](directory, root, live) // 1000)
+    memo["stamp"] = stamps([str(path)])
+    return True
 
 
 def reserve(data, now, kinds):
@@ -787,6 +810,8 @@ def update(args):
         if args.cmd in ("scan", "observe"):
             observe_away(data, now, ended)
             full = args.cmd == "scan"
+            if full and enabled and source("conversations", lambda: tend_chats(data, now, json.loads(args.devs), args.data, root)):
+                mentions = source("chat reminders", lambda: lead_mentions(args.data, root))
             if full and mentions is not None:
                 observe_chat(data, now, mentions)
             items = scan(data, now, json.loads(args.devs), full, news, args.data) if enabled else None
@@ -827,11 +852,14 @@ def keep_quiet(args, root, now, began, answer, data, tickets, deadlines):
                 due.append(now + GRACE - ticket.elapsed(item.get("updated_at"), ticket.now()))
         elif seen and "since" in seen and not seen.get("ready"):
             due.append(seen["since"] + GRACE)
+    if "chats" in watch:
+        due.append(watch["chats"]["next_at"])
     path, here, meta = ticket.event_path(args.data, root), Path(__file__).resolve(), Path(root) / ".director"
     state = args.data.parent / ".director-migration"
     paths = [here, here.with_name("director-ticket"), args.data / "migration/runtime.py", state / "active", state / "current",
              path, args.data / "state.json", args.data / "ticket-queue.json",
-             args.data / "workflows/lead" / path.name, args.data / "chat" / path.stem / "wake.json", meta, meta / "tickets.json",
+             args.data / "workflows/lead" / path.name, args.data / "chat" / path.stem / "wake.json",
+             args.data / "chat" / path.stem / "index.json", meta, meta / "tickets.json",
              meta / "runs"]
     for slug in sorted(slugs):
         if re.fullmatch(r"[a-zA-Z0-9_-]+", slug):

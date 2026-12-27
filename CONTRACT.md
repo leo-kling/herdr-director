@@ -762,11 +762,15 @@ Agents of a project can talk to each other without going through the lead's term
 | Command | Effect |
 |---|---|
 | `agents` | who can be reached: `lead`, live devs (`dev-2` and `mia` when it is a teammate), with their state and ticket |
-| `open TITLE --with A,B [--ticket T-n] [--text T]` | a conversation, `C-n`. The title has at most 120 characters |
+| `open TITLE --with A,B [--ticket T-n] [--text T]` | a conversation, `C-n`. The title says what has to be settled, in 120 characters at most. `--ask T` in place of `--text` asks those of `--with` a first question, and `--with anyone --ask T` whoever can answer |
+| `ask C-n TEXT --to A,B` | a question that waits for its answer. `--to anyone` for whoever can, `--to user` for the user. Also `--file F` |
+| `poll C-n QUESTION --option A --option B [--to A,B]` · `vote C-n N OPTION_NUMBER [--why T]` | 2 to 6 options of 80 characters. A vote can change while the poll is open |
+| `end C-n N` | ends a poll, or a question that needs no answer any more: the one who asked, the lead or the user |
+| `react C-n N agree\|disagree\|done\|seen [--why T] [--off]` | one mark per person on the message of someone else. Another one replaces it, the same one again takes it off. `disagree` needs `--why`, 200 characters at most |
 | `list [--all]` · `show C-n [--after N]` | open ones (and closed), messages in order |
 | `send C-n TEXT [--reply-to N]` | `@mia`, `@dev-2`, `@lead`, `@all` and `@user` mention. Also `--file F` (`-` for stdin) instead of the text, here and in `open` |
-| `invite C-n A` · `leave C-n` · `close C-n [--summary T]` · `reopen C-n` | any member can invite. The opener, the lead and the user can close and reopen |
-| `inbox [--mine]` · `read C-n [--after N]` | what mentions me or waits for me, then what is new in one (or every message after N), marked read. `show` marks nothing |
+| `invite C-n A` · `leave C-n` · `close C-n [--summary T]` · `reopen C-n` | any member can invite. The opener, the lead and the user can close and reopen. An agent closes with `--summary`: how it ended, in one sentence |
+| `inbox [--mine]` · `read C-n [--after N]` | what mentions me, asks me or waits for me, then what is new in one (or every message after N), marked read, with the exact command to answer. `show` marks nothing |
 | `wait C-n [--timeout S]` | prints the next message and marks it read, or exit 75 (default 100 s) |
 
 A person is a dev task (its slug), so a mention survives a renamed teammate and a dev number that moves to someone else. A dev's slug works as a name too. When two devs run as one teammate, their name means the one in the conversation,
@@ -776,29 +780,39 @@ else use the number. The lead and the user can step in anywhere. Naming someone 
   For a dev, `director-dev inbox SLUG --deliver` sends its notes first, else the chat line, with the same checks and three attempts at most. For the lead, `director-watch scan` turns an unread mention into a `chat` event, always in its own batch.
   With **Wake on events** off, only the user's mentions wake the lead. One stays the user's until the lead reads it, whoever mentions the lead next. Reading or closing the conversation withdraws the reminder. An unread mention keeps a one-shot dev open, like an open note.
   The text output of `open`, `send` and `invite` says how the answer arrives, so nobody sleeps and polls.
-- **No loops.** Only a mention or an invitation wakes. A dev has at most 20 messages in a conversation without the user or the lead, and a conversation at most 200 without the user, then it waits for one of them (`held`). The page says so.
+  `director-dev inbox --mine` also names the conversations with something for the dev, so a busy one hears of them at its next milestone.
+- **Marks** wake nobody and count towards no limit. Two of them wake the author of the message, as a mention does: `disagree`, once per person and message, and the mark that answers a question.
+- **Questions.** Those asked are woken as by a mention. It is answered by a message with `--reply-to` from somebody who was asked, from the lead or the user, or by `agree` or `disagree` from somebody who was asked.
+  A message without `--reply-to` answers too when there is no doubt: its writer has one question waiting and mentions the one who asked, or is the user and mentions nobody. The first answer ends the question for all, withdraws the other reminders
+  and wakes the one who asked, once. For `anyone`, 3 idle devs at most are woken, else 3 at work once their turn ends, and the lead only when no dev lives. They can read and answer without being invited, and such a reminder keeps no dev open.
+- **Polls.** They end when all those asked have voted, without the devs that stopped, or by hand. Only the end wakes the one who asked. The lead, the user and the one who asked can vote too. The result is an opinion, and a tie says that it is one.
+- **Readable.** A message, question or summary of an agent above 400 characters is refused (exit 2) unless its first paragraph has 200 at most and says something in words: not a list, a title or code. So is a short one that only thanks or confirms,
+  with the mark to use in its place. After a question it always passes. The user's messages are never refused for this.
+- **The end.** `director-watch scan` closes an open conversation where nothing waits (no question, no unread mention, not `held`), once all its devs have stopped for a minute, or 2 hours after its last message, mark or vote. It wakes nobody, makes nothing unread,
+  and the user can open it again. Its outcome is the last summary, or a sentence that says nothing was left. It also tells the one who asked, once, when all those asked have stopped. With **Wake on events** off, Director does not scan: conversations are closed by hand.
+- **No loops.** Only a mention, an invitation and what the lines above say wakes. A dev has at most 20 messages in a conversation without the user or the lead, and a conversation at most 200 without the user, then it waits for one of them (`held`). The page says so.
   The lead's messages free a dev from its 20 but count towards the 200, or the two could go on forever. Once there, a message from the lead starts the count again if it has read the conversation so far. The message that reached it wakes nobody, and the earlier mentions by agents wake nobody any more. Invitations and reopening count as
   messages. A dev opens at most 10 conversations an hour.
-- **No authority.** A message from an agent is information: it never approves a command, a merge, a scope change or a decision. Only the user's own messages, sent from the page, count as the user's. Secrets do not belong in a chat.
+- **No authority.** A message, a mark or a vote from an agent is information: it never approves a command, a merge, a scope change or a decision. Only the user's own messages, sent from the page, count as the user's, and a mark or a vote of the user approves nothing either. Secrets do not belong in a chat.
 - Paused tickets, away mandates and stopped devs are respected: nothing wakes them.
 
 Private storage under `<data>/chat/<key>/` (0700, files 0600), never in the checkout. `<key>` is the events key.
 
 | File | Content |
 |---|---|
-| `index.json` | the conversations, their people, limits and the size of each log. Only `director-chat` reads it. The page compares its text, to run the command only after a change |
+| `index.json` | the conversations, their people, limits, marks, questions, votes and outcome, and the size of each log. Only `director-chat` reads it. The page compares its text, to run the command only after a change |
 | `C-n.jsonl` | messages, one per line. Only the first `size` bytes count, so a killed writer leaves no half message |
-| `wake.json` | `{version: 1, root, wakes: [{to: "dev:auth"\|"lead", chat, n, at, user?, reminded?, attempts?}], waiting?: ["C-2"]}`, read by the mod and `director-watch`. No text. `waiting` lists the open conversations with something the user has not read that asks for them, or that are `held`. The app reads it with the wakes for the dot of **Chat**, so it costs no other read |
+| `wake.json` | `{version: 1, root, wakes: [{to: "dev:auth"\|"lead", chat, n, at, user?, anyone?, reminded?, attempts?}], waiting?: ["C-2"]}`, read by the mod and `director-watch`. No text. `waiting` lists the open conversations with something the user has not read that asks for them, a question or poll that waits for them, or that are `held`. The app reads it with the wakes for the dot of **Chat**, so it costs no other read |
 
 Writers hold a lock on the folder. Text at most 8000 characters. Exit codes: 0 done, 1 error, 2 usage or invalid value, 3 unknown id, 4 refused by its state or by who is asking, 75 nothing new yet.
 
 **JSON.** `show`, `read` and `wait` print `{chat, notice, messages}`, `list` an array of `chat`, and a write `{chat, message, woken, asleep}`.
 `chat` is `{id, contextId, title, ticket, state, by, opened_at, updated_at, closed_at, closed_by, messages, people: [{id, name, label, number, member, left, unread}], held: {reason: "conversation"|"agents", limit, ids}|null, unread, asks}`.
-`unread` and `asks` (an unread mention, invitation or answer) are those of the caller. The user has an `unread` without being in the conversation, since the page shows them all.
+`unread` and `asks` (an unread mention, invitation or answer, or a question that waits) are those of the caller. The user has an `unread` without being in the conversation, since the page shows them all.
 People are `lead`, `user` or `dev:<slug>`, and times are Unix milliseconds. A message is an A2A one: `{messageId, contextId, role: "ROLE_USER"|"ROLE_AGENT", parts: [{text}], metadata: {n, chat, at, from: {id, name}, mentions, reply_to, event, who}}`.
 `ROLE_USER` is the user and nobody else. `event` is `opened`, `invited`, `left`, `closed` (its text is the summary) or `reopened`.
 **Marks, questions, polls and the state of a conversation** are fields added to these. All are optional: a message or a conversation without them stays valid. Marks and votes are not messages: they have no number,
-and `messages` and `unread` do not count them. `index.json` changes with each one.
+and `messages` and `unread` do not count them. `index.json` changes with each one, and `chat.changes`, 0 at first, goes up. `react`, `vote` and `end` return the message they changed.
 
 - `metadata.ask`, on a message that asks. `kind` is `question` or `poll`. `to` lists who was asked, or is `"anyone"` (questions only). A poll without `--to` asks every member except its author and the user, who can vote anyway.
   `state` is `waiting`, `answered` (questions only), or `ended`: a poll that is over, or a question that no longer waits without an answer. `answered_by` lists who answered, or who voted. `answer` is the number of the first message that answers, null when a mark does.
@@ -808,17 +822,18 @@ and `messages` and `unread` do not count them. `index.json` changes with each on
 - `metadata.marks`, on any message, oldest first, absent when there are none. `mark` is `agree`, `disagree`, `done` or `seen`. `why` is null, or one sentence of 200 characters at most.
   - `[{"id": "dev:billing", "name": "Mia · Dev #3", "mark": "disagree", "why": "Sessions already end after 30 minutes.", "at": 1767225600000}]`
 - `chat.status`: who waits for whom. `state` is `settled` (closed), `held` (as `held`: only the user or the lead can let it go on), `waiting` (a question or a poll has no answer yet: `n` is its number, the oldest one when there are several) or `talking`.
-  `on` lists those it still waits for, or is `"anyone"`. It is empty when `talking` or `settled`. `since` is when that began, and `n` is the last message when nothing waits. `outcome` is null unless `settled`.
+  `on` lists those it still waits for, or is `"anyone"`. It is empty when `talking` or `settled`. `by` is the one who asked, null unless `waiting`. `since` is when that began, and `n` is the last message when nothing waits. `outcome` is null unless `settled`.
   `doing` is `working` (reads it at its next milestone), `idle` (is being woken), `stopped` (will not answer) or `user`, and null when Herdr did not say. `paused: true` is added when the user paused the dev's ticket: nothing wakes it.
-  - `{"state": "waiting", "on": [{"id": "dev:billing", "name": "Mia · Dev #3", "doing": "working"}], "since": 1767225600000, "n": 2, "outcome": null}`
-  - `{"state": "waiting", "on": "anyone", "since": 1767225600000, "n": 2, "outcome": null}`
-  - `{"state": "settled", "on": [], "since": 1767229200000, "n": 6, "outcome": "A session lasts 30 minutes."}`
+  - `{"state": "waiting", "on": [{"id": "dev:billing", "name": "Mia · Dev #3", "doing": "working"}], "by": "dev:auth", "since": 1767225600000, "n": 2, "outcome": null}`
+  - `{"state": "waiting", "on": "anyone", "by": "dev:auth", "since": 1767225600000, "n": 2, "outcome": null}`
+  - `{"state": "settled", "on": [], "by": null, "since": 1767229200000, "n": 6, "outcome": "A session lasts 30 minutes."}`
 - `chat.people[].task`: the title of the dev's ticket, or null: `{"id": "dev:billing", "name": "Mia", "label": "Mia · Dev #3", "task": "Send the invoice by email", …}`.
 - `closed_by`, and `metadata.from` of the message that closes, are `director` (named `Director`) when Director closes a conversation by itself.
+- `read` and `wait` add `news`, `[{n, kind}]`, when something happened to a message of the caller without a new message: `kind` is `answered` (by a mark), `ended`, `stopped` (nobody asked is left) or `disagree`.
 
 Names follow the [A2A protocol](https://a2a-protocol.org) (Apache-2.0), so a bridge to outside agents stays possible.
 
-In text, every line of a message starts with `  | ` under a notice that it has no authority, without control characters, so it cannot pass for a header or for Director.
+In text, every line of a message starts with `  | ` under a notice that it has no authority, without control characters, so it cannot pass for a header or for Director. What Director says of a message, such as its votes and marks, starts with `  * `.
 
 ### Connections
 
