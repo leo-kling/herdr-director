@@ -271,7 +271,7 @@ function workRows(t, view, ticket, live) {
         .child(text(t, branch, "small", t.secondary).font_family(t.type.data).min_w(0).whitespace_normal())));
   }
   const step = stepWords(ticket), left = leftWords(ticket);
-  if (step) add("Step", text(t, step.replace(/^Step /, ""), "control", t.secondary).min_w(0).truncate().tooltip(stepsTip(ticket) || step));
+  if (step) add("Step", text(t, step.replace(/^Step /, ""), "control", t.secondary).min_w(0).whitespace_normal().tooltip(stepsTip(ticket) || step));
   if (left) add("Time left", text(t, left.replace(/ left$/, ""), "control", t.secondary).tooltip("What 8 of 10 tickets of this size took, then the pace of this one"));
   if (ticket.spent_min) add("Time spent", text(t, duration(ticket.spent_min), "control", isLate(ticket) ? t.attention : t.secondary).tooltip(isLate(ticket) ? "In doing, without pauses. Over its estimate." : "In doing, without pauses"));
   if (ticket.ci || (!closed(ticket.status) && ticket.kind !== "investigation" && ticket.dev)) add("CI", ciTarget(t, view, ticket));

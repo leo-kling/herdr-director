@@ -31,6 +31,33 @@ test("the Board shows the open tickets in five columns that fit a 1300 px window
   assert.deepEqual(h.cards(), ["T-1"]);
 });
 
+test("the loading Board uses the same widths as the open, folded and hidden columns", async () => {
+  for (const settings of [{}, { folded: ["todo"], hiddenColumns: ["doing"] }]) {
+    const h = host();
+    h.part = h.newPart();
+    h.part.poll(h.cx);
+    Object.assign(h.part.view, settings);
+    h.part.width = 1162;
+    h.draw();
+    const widths = h.elements.get("tickets-loading").children.map(node => node.width);
+    await h.render();
+    const columns = heads(h).map(key => h.column(key).width);
+    if (settings.hiddenColumns) columns.push(200);
+    assert.deepEqual(widths, columns);
+  }
+});
+
+test("when empty columns are hidden the loading Board waits for the tickets before drawing groups", () => {
+  const h = host();
+  h.part = h.newPart();
+  h.part.poll(h.cx);
+  h.part.view.empty = false;
+  h.draw();
+  const loading = h.elements.get("tickets-loading");
+  assert.equal(loading.accessibility_label, "Loading tickets");
+  assert.equal(loading.children.length, 1);
+});
+
 test("a column wider than the window keeps its size and scrolls into view with the cursor", async () => {
   const h = await board(some, null, { width: 800 });
   await h.resize({ width: 800, height: 600 }, "tickets-viewport");
@@ -156,6 +183,20 @@ test("a dev at work, a stopped one, a request not sent and a full team each show
   await h.render();
   const owner = descendants(h.elements.get("tickets-card-T-1"));
   assert.ok(owner.some(node => node.bg === "green"));
+});
+
+test("only an unassigned Dev loses its card icon and More still opens at the right edge", async () => {
+  const h = await board([{}, { dev: "gone" }, { member: "missing" }, { dev_number: 4 },
+    { activity: { by: "lead", phase: "preparing", at: today } }].map((fields, i) => ticket(i + 1, "todo", { assignee: "dev", ...fields })));
+  const team = id => descendants(h.elements.get(id)).some(node => node.icon?.endsWith("/team.svg"));
+  assert.ok(!team("tickets-card-T-1"));
+  assert.match(h.elements.get("tickets-card-T-1").tooltip, /Owner: Dev/);
+  for (const n of [2, 4, 5]) assert.ok(team("tickets-card-T-" + n));
+  assert.ok(descendants(h.elements.get("tickets-card-T-3")).some(node => node.text === "M"), "the former teammate keeps an initial");
+  await h.clickCard("T-1", h.column("todo").width - 8 - 21, 18);
+  assert.equal(h.part.directorMenu.open, "tickets-more");
+  await h.key("escape", "mod-b");
+  assert.ok(team("tickets-r-T-1"));
 });
 
 test("a click opens a ticket, the first press on a menu button opens its actions", async () => {
@@ -335,6 +376,17 @@ test("the List keeps long pairs of times whole in the tooltip and the current ti
       assert.ok(h.tips.some(tip => tip.startsWith(pair + "\n")));
     }
   }
+});
+
+test("a narrow card drops the step name as a whole and keeps the remaining time", async () => {
+  const pace = { step: 4, steps: 5, text: "Audit log", left_min: [10, 20] };
+  const h = await board([ticket(1, "doing", { pace })], null, { width: 1162 });
+  assert.ok(h.has("Step 4 of 5", "10 to 20 min left"));
+  assert.ok(h.tips.some(words => words.includes("Step 4 of 5 · Audit log")));
+  await h.resize({ width: 1800, height: 600 }, "tickets-viewport");
+  assert.ok(h.has("Step 4 of 5 · Audit log", "10 to 20 min left"));
+  await h.show("T-1");
+  assert.ok(descendants(h.elements.get("ticket-properties")).some(node => node.text === "4 of 5 · Audit log" && node.wrap));
 });
 
 test("a ticket at work says its step, and its new estimate beside the first one", async () => {

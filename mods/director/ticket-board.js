@@ -7,7 +7,7 @@ import { settings } from "herdr";
 import { buttonSize, motionMs, radius, size } from "./director.js";
 import { avatar, card, cell, checkMark, emptyState, engineIcon, focusKey, iconButton, labelChip, labelDot, line, menu, pressable, priorityIcon, rowList, rowText, rowTitle, smallButton, statusIcon, text, titleLines, titleWidth, transition, uiIcon } from "./components.js";
 import { pageFrame } from "./shell.js";
-import { VIEWS, groupTickets, orderTickets, shownTickets } from "./ticket-filters.js";
+import { groupTickets, orderTickets, shownTickets } from "./ticket-filters.js";
 import { changed, closed, expectsDev, estimateWords, investigationReview, isLate, lateWords, leftWords, needsReason, notSent, queuedRequest, reasonText, savingKeys, shownTicket, stepWords, ticketDev, ticketProgress } from "./ticket-model.js";
 import { countWords, membersOf, openActions, ownerIcon, requestChange, ticketMenus } from "./ticket-actions.js";
 import { ticketPage, ticketSheet } from "./ticket-page.js";
@@ -80,6 +80,9 @@ function ticketNote(t, view, ticket, live) {
 const dim = (el, saving, ...keys) => el.when(keys.some(key => saving.has(key)), el => el.opacity(0.5));
 const ticketIcon = (t, view, ticket) => view.pendingDecision(ticket)?.status === "open" ? statusIcon(t, "decision")
   : statusIcon(t, ticket.status, { pct: ticketProgress(ticket) ?? undefined, paused: Boolean(ticket.paused_at) });
+// The default owner has no face on a card. In review even a dev without a number can have stopped.
+const plainDev = ticket => ticket.assignee === "dev" && !ticket.member && !ticket.dev && !ticket.dev_number && !ticket.activity && ticket.status !== "review";
+const cardOwner = (view, ticket) => view.view.shown.includes("owner") && !plainDev(ticket);
 // The picture of who has it: a teammate, the engine of its dev, or a role. A dot says that its dev works now.
 function ownerMark(t, view, ticket, live, box = 18) {
   const dev = ticketDev(t, ticket, live, view), engine = dev.terminal?.engine;
@@ -151,13 +154,16 @@ function cardFace(t, view, face, live, state = {}) {
     .child(line(6).h(LINE).flex_none().when(state.checking, el => el.child(checkMark(t, state.checked)))
       .when(view.view.shown.includes("id") || state.checking, el => el.child(text(t, ticket.id, "small", t.muted).flex_none())).child(line(0).flex_1())
       .when(state.over, el => el.child(line(0).flex_none().size(LINE).justify_center().rounded(radius.mark).bg(t.selected).child(uiIcon(t, "more", 14))))
-      .when(view.view.shown.includes("owner"), el => el.child(dim(ownerMark(t, view, ticket, live), saving, "assignee", "member"))))
+      .when(cardOwner(view, ticket), el => el.child(dim(ownerMark(t, view, ticket, live), saving, "assignee", "member"))))
     .child(line(6).flex_none().items_start().child(dim(line(0).flex_none().h(LINE).child(ticketIcon(t, view, ticket)), saving, "status", "paused"))
       .child(dim(v_flex().flex_1().min_w(0).children(lines.map(words => text(t, words, "control", color).font_medium().truncate())), saving, "title")));
-  if (!state.lifted) el.tooltip([ticket.title, ticket.detail?.slice(0, 400)].filter(Boolean).join("\n\n")).role("list_box_option").aria_selected(Boolean(state.checked));
+  if (!state.lifted) el.tooltip([ticket.title, view.view.shown.includes("owner") && plainDev(ticket) && "Owner: Dev", ticket.detail?.slice(0, 400)].filter(Boolean).join("\n\n")).role("list_box_option").aria_selected(Boolean(state.checked));
   if (state.active) el.aria_active_descendant();
-  if (note) el.child(line(8).h(NOTE).flex_none().tooltip(note.tip).child(text(t, note.text, "small", t[note.color]).flex_1().min_w(0).truncate())
-    .when(note.end, el => el.child(text(t, note.end, "small", t.muted).flex_none())));
+  if (note) {
+    const short = note.key === "step" && titleWidth(note.text) * 12 + (note.end ? 8 + titleWidth(note.end) * 12 : 0) > factsRoom(width);
+    el.child(line(8).h(NOTE).flex_none().tooltip(note.tip).child(text(t, short ? note.text.split(" · ", 1)[0] : note.text, "small", t[note.color]).flex_1().min_w(0).truncate())
+      .when(note.end, el => el.child(text(t, note.end, "small", t.muted).flex_none())));
+  }
   if (facts.length || more) el.child(line(10).h(META).flex_none().children(facts.map(fact => dim(line(0).flex_none().child(fact.draw()), saving, fact.key)))
     .when(more > 0, el => el.child(text(t, "+" + more, "small", t.muted).flex_none())));
   return el;
@@ -210,7 +216,11 @@ function cardAt(view, column, at) {
   if (i < 0 || x < 0 || x > column.width - INNER * 2) return null;
   return { face: column.faces[i], x, y: y - column.tops[i], width: column.width - INNER * 2 };
 }
-const onMore = (hit, view) => hit && hit.y < 32 && hit.x > hit.width - (view.view.shown.includes("owner") ? 59 : 35) && hit.x < hit.width - (view.view.shown.includes("owner") ? 33 : 9);
+function onMore(hit, view) {
+  if (!hit || hit.y >= 32) return false;
+  const right = hit.width - (cardOwner(view, hit.face.ticket) ? 24 : 0);
+  return hit.x > right - 35 && hit.x < right - 9;
+}
 
 // The chip of a request under a point of its card: the last line, from the left.
 function chipOn(hit) {
@@ -365,10 +375,13 @@ function outlines(t, view) {
   const block = (width, high) => div().h(high).w(width).rounded(radius.mark).bg(t.selected);
   if (view.view.layout === "list") return v_flex().id("tickets-loading").role("status").accessibility_label("Loading tickets").w_full().max_w(size.pageMax).mx("auto").py(4)
     .children([46, 60, 38, 52, 44, 30, 56, 40].map(width => line(12).h(size.row).px(16).child(block(14, 14)).child(block(36, 10)).child(block(width + "%", 10))));
+  const { columns, hidden } = layBoard(view, groupTickets([], view.view, contextOf(view)));
   return h_flex().id("tickets-loading").role("status").accessibility_label("Loading tickets").size_full().p(PAD).gap(GAP).overflow_hidden()
-    .children(VIEWS[view.view.view][1].slice(0, 5).map(status => v_flex().flex_none().w(WIDE).h_full().rounded(radius.card).bg(t.backdrop).px(INNER).gap(CARD_GAP)
-      .child(line(8).h(HEAD).px(8).child(statusIcon(t, status)).child(block(56, 10)))
-      .children([0, 1, 2].map(() => v_flex().flex_none().h(84).w_full().px(12).py(CARD_PAD).gap(10).rounded(radius.card).bg(t.raised).border_1().border_color(t.divider).child(block(28, 8)).child(block("80%", 10)).child(block("45%", 10))))));
+    .when(!columns.length && !hidden, el => el.child(block(88, 10)))
+    .children(columns.map(({ group, width, folded }) => v_flex().flex_none().w(width).h_full().rounded(radius.card).bg(t.backdrop).px(INNER).gap(CARD_GAP)
+      .child(line(8).h(HEAD).px(8).child(groupIcon(t, view, group)).when(!folded, el => el.child(block(56, 10))))
+      .children(folded ? [] : [0, 1, 2].map(() => v_flex().flex_none().h(84).w_full().px(12).py(CARD_PAD).gap(10).rounded(radius.card).bg(t.raised).border_1().border_color(t.divider).child(block(28, 8)).child(block("80%", 10)).child(block("45%", 10))))))
+    .when(hidden, el => el.child(v_flex().w(hidden.width).flex_none().h(HEAD).justify_center().child(block(88, 10))));
 }
 // The tickets of the view in their order, also before the Board is drawn.
 export const boardOrder = view => view.list?.shown().length ? view.list.shown() : view.file ? [...new Set(boardGroups(view).flatMap(group => group.tickets.map(ticket => ticket.id)))] : [];
