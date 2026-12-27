@@ -23,6 +23,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          # The newest commit, not the one of when this run was asked for: another update may have ended meanwhile.
+          ref: main
           persist-credentials: false
 
       - name: Look for a new release
