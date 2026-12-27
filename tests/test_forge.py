@@ -908,17 +908,27 @@ def test_mise_manifests_need_repo_changes(site):
     assert json.loads(site.run("show", 12, "--json").stdout)["needs"] == {"repo_changes": paths}
 
 
-def test_rename_guard_checks_the_old_path_or_requires_both_keys(site):
+def test_a_renamed_file_counts_under_both_names(site):
     old, new = ".github/workflows/test.yml", "docs/old.txt"
-    site.put(site.request(files=[new], renames={new: old}))
+    site.put(site.request(files=["cart.py", new], renames={new: old}))
     site.settings(decisions={"pull_requests": True, "secrets": True, "repo_changes": False})
-    assert "repo_changes" in site.refused("merge", 12, "--head", SHA, "--dry-run")
+    assert f"{old} (repo_changes)" in site.refused("merge", 12, "--head", SHA, "--dry-run")
     shown = json.loads(site.run("show", 12, "--json").stdout)
-    if site.host == "gitlab":
-        assert shown["needs"] == {"repo_changes": [old]}
-    else:
-        assert not shown["all_files"] and set(shown["needs"]) == {"repo_changes", "secrets"}
-        assert any("changeType" in payload["query"] for _, _, path, payload, _ in site.calls() if path == "graphql")
+    assert shown["all_files"] and shown["needs"] == {"repo_changes": [old]}
+    site.change(12, renames={new: "docs/older.txt"})
+    site.run("merge", 12, "--head", SHA, "--dry-run")
+    site.put(*site.now(), fail="(files|diffs)[?]")  # the old name cannot be read: it could be any file
+    shown = json.loads(site.run("show", 12, "--json").stdout)
+    assert not shown["all_files"] and set(shown["needs"]) == {"repo_changes", "secrets"}
+
+
+def test_the_old_names_are_only_asked_for_a_renamed_file(hub):
+    hub.put(hub.request(), hub.request(13, renames={"cart.py": "basket.py"}))
+    asked = lambda: [path for _, _, path, *_ in hub.calls() if "/files?" in path]
+    hub.run("show", 12)
+    assert not asked()
+    hub.run("show", 13)
+    assert len(asked()) == 1
 
 
 def test_more_files_than_can_be_read_need_both_keys(hub):

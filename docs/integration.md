@@ -107,7 +107,7 @@ Two kinds of requests come to you even then:
 
 The lead asks you before it approves such a request too, because an approval can start the merge.
 
-Renaming a file counts too. If Director cannot see the old name, it needs both switches to merge without asking you.
+Renaming a file counts too.
 
 The lead is told never to run the code of somebody else before it has read all of it. For a person who never had a change merged in your project, it asks you first. This is an instruction, not a lock: see [Safety](safety.md).
 

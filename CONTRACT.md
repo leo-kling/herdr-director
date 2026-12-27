@@ -2037,7 +2037,7 @@ director-forge skip    <number|url> [--issue] [--dry-run]
 - `list` gives each open request and issue a status: `new` (Director has not answered), `followup` (somebody wrote or pushed since, or a request of Director has a conflict or a failed
   check) or `waiting` (only with `--all`). `show` gives all that a decision needs: text, author and rights, head SHA, size, files, checks, reviews, conflict, comments (`new` since the last
   visit) and linked tickets. In the JSON, `needs` maps each key of the decisions that a merge needs beside `pull_requests` to its files: `secrets` for keys and credentials, `repo_changes` for CI, dependencies (including mise manifests) and Git
-  hooks, both for `.npmrc`, `.yarnrc` and `.pypirc`, and both when the site does not list every file. A rename counts under both names. If the site gives only the new one, the list is incomplete.
+  hooks, both for `.npmrc`, `.yarnrc` and `.pypirc`, and both when the site does not list every file. A rename counts under both names. If the old one cannot be read, the list is incomplete.
   `no_checks` is true for the request of somebody else in a project without any check. What other people wrote is cleaned as in `director-github`, announced as data, and each of its lines starts with `  | `.
 - Each text that is sent ends with Director's mark, and each merge commit has its trailer. A rebase makes no merge commit: a comment says who merged. `--dry-run` checks everything and sends nothing.
 - `open` needs a pushed branch and never pushes. It writes `request` on the ticket, and a second run finds the open request of that branch into that base. `ready` is for Director's own requests.

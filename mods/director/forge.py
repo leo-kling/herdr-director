@@ -160,6 +160,25 @@ class Host:
             raise self.failure(said, data)
         return data
 
+    def original_paths(self, files, route):
+        """Put `old_path` on the renamed ones, from the list of changes at `route`. False when it does not name exactly these files."""
+        remaining = {f["path"]: f for f in files}
+        for page in range(1, (len(files) + 99) // 100 + 1):
+            try:
+                rows = self.api("GET", f"{route}?per_page=100&page={page}")
+            except Trouble:
+                return False
+            if not isinstance(rows, list):
+                return False
+            for row in rows:
+                old, new = self.names(row) if isinstance(row, dict) else (None, None)
+                if not old or new not in remaining:
+                    return False
+                file = remaining.pop(new)
+                if old != new:
+                    file["old_path"] = old
+        return not remaining
+
     def graphql(self, query, optional=(), **variables):
         """optional: names of fields that this account may not read. They are then missing from the answer."""
         code, data, said = self.run("api", "--hostname", self.hostname, "graphql", "--method", "POST", "--input", "-", payload=dict(query=query, variables=variables))
@@ -357,10 +376,11 @@ class GitHub(Host):
                 for r in nodes((commit.get("statusCheckRollup") or {}).get("contexts"))]
         blocked = {"BLOCKED": "a rule of the branch says no (a review, a check or a protection)", "BEHIND": "the branch must first be brought up to date with its base",
                    "DIRTY": "it has a conflict"}.get(node["mergeStateStatus"], "")
-        # GitHub gives only the destination of a rename. The old name could need either key.
-        complete = not page["hasNextPage"] and len(files) == item["size"]["files"] and all(f.get("changeType") not in (None, "RENAMED") for f in files)
-        return dict(item, runs=runs, files=[dict(path=f["path"], added=f["additions"], removed=f["deletions"]) for f in files],
-                    all_files=complete, blocked="it is in the merge queue" if node["isInMergeQueue"] else blocked,
+        kinds = {f.get("changeType") for f in files}
+        files = [dict(path=f["path"], added=f["additions"], removed=f["deletions"]) for f in files]
+        complete = not page["hasNextPage"] and len(files) == item["size"]["files"] and None not in kinds and (
+            "RENAMED" not in kinds or self.original_paths(files, f"repos/{self.repo}/pulls/{number}/files"))  # the old name could need either key
+        return dict(item, runs=runs, files=files, all_files=complete, blocked="it is in the merge queue" if node["isInMergeQueue"] else blocked,
                     unsure=node["mergeStateStatus"] == "UNKNOWN" and item["state"] in ("open", "draft"),
                     way=data["viewerDefaultMergeMethod"].lower(), node=node["id"], texts={k: text_of(node[k]) for k in ("mergeBody", "mergeTitle", "squashBody", "squashTitle")})
 
@@ -377,6 +397,10 @@ class GitHub(Host):
             return text_of(self.api("GET", f"repos/{self.repo}/collaborators/{quote(login, safe='')}/permission").get("permission"))
         except (Trouble, AttributeError):
             return ""
+
+    def names(self, row):
+        """The old and the new name in a list of changes."""
+        return row.get("filename") if row.get("status") != "renamed" else row.get("previous_filename"), row.get("filename")
 
     def of_branch(self, head, base):
         owner = self.repo.split("/")[0]
@@ -540,7 +564,7 @@ class GitLab(Host):
             item["known"] = count((again.get("merged") or {}).get("count")) > 0
         files = [dict(path=f["path"], added=f["additions"], removed=f["deletions"]) for f in node.get("diffStats") or []]
         status = node.get("detailedMergeStatus") or "UNCHECKED"
-        complete = len(files) == item["size"]["files"] and self.original_paths(number, files)
+        complete = len(files) == item["size"]["files"] and self.original_paths(files, f"{self.project()}/merge_requests/{number}/diffs")  # diffStats only gives the new name
         return dict(item, files=files, all_files=complete, way="squash" if node.get("squashOnMerge") else "merge", node="",
                     runs=[dict(name=j["name"], state=text_of(j["status"]).lower(), url=f"https://{self.hostname}{text_of(j.get('webPath'))}")
                           for j in nodes((node.get("headPipeline") or {}).get("jobs"))],
@@ -548,23 +572,8 @@ class GitLab(Host):
                     blocked="" if status == "MERGEABLE" else GL_SAYS.get(status, f"GitLab says {status.lower().replace('_', ' ')}"),
                     texts=dict(merge=text_of(node.get("defaultMergeCommitMessage")), squash=text_of(node.get("defaultSquashCommitMessage"))))
 
-    def original_paths(self, number, files):
-        """diffStats only gives one name. Match the old and new names from the merge request diffs."""
-        remaining = {f["path"]: f for f in files}
-        for page in range(1, (len(files) + 99) // 100 + 1):
-            try:
-                rows = self.api("GET", f"{self.project()}/merge_requests/{number}/diffs?per_page=100&page={page}")
-            except Trouble:
-                return False
-            if not isinstance(rows, list):
-                return False
-            for row in rows:
-                if not isinstance(row, dict) or not row.get("old_path") or row.get("new_path") not in remaining:
-                    return False
-                file = remaining.pop(row["new_path"])
-                if row["old_path"] != file["path"]:
-                    file["old_path"] = row["old_path"]
-        return not remaining
+    def names(self, row):
+        return row.get("old_path"), row.get("new_path")
 
     def has_checks(self, base):
         return bool(nodes(self.ask("pipelines(first: 1) { nodes { id } }").get("pipelines")))
