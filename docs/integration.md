@@ -142,7 +142,6 @@ Your team works from your Git name and your GitHub or GitLab account. So that no
 | Pull and merge requests, issues, comments, reviews and releases | A small last line: "🤖 Automated with Director, an AI dev team." |
 | Closing a request or an issue without a word | A comment with that line |
 
-- To add a file to the last comment on a GitHub issue or pull request, the agent must include the full text of the comment.
 - **Your own terminals do not change.** Director signs only in the terminals of the lead and of the devs. It writes nothing in your Git settings, your shell files or your project, and the Git hooks of your project
   still run.
 - **The commits of other people keep their message** when an agent only moves them, with a rebase or a cherry-pick.
