@@ -797,6 +797,25 @@ Writers hold a lock on the folder. Text at most 8000 characters. Exit codes: 0 d
 `unread` and `asks` (an unread mention, invitation or answer) are those of the caller. The user has an `unread` without being in the conversation, since the page shows them all.
 People are `lead`, `user` or `dev:<slug>`, and times are Unix milliseconds. A message is an A2A one: `{messageId, contextId, role: "ROLE_USER"|"ROLE_AGENT", parts: [{text}], metadata: {n, chat, at, from: {id, name}, mentions, reply_to, event, who}}`.
 `ROLE_USER` is the user and nobody else. `event` is `opened`, `invited`, `left`, `closed` (its text is the summary) or `reopened`.
+**Marks, questions, polls and the state of a conversation** are fields added to these. All are optional: a message or a conversation without them stays valid. Marks and votes are not messages: they have no number,
+and `messages` and `unread` do not count them. `index.json` changes with each one.
+
+- `metadata.ask`, on a message that asks. `kind` is `question` or `poll`. `to` lists who was asked, or is `"anyone"` (questions only). A poll without `--to` asks every member except its author and the user, who can vote anyway.
+  `state` is `waiting`, `answered` (questions only), or `ended`: a poll that is over, or a question that no longer waits without an answer. `answered_by` lists who answered, or who voted. `answer` is the number of the first message that answers, null when a mark does.
+  `options` is there for a poll only, in order: option 1 is the first. A person has one vote.
+  - `{"kind": "question", "to": ["dev:auth", "lead"], "state": "answered", "answered_by": ["dev:auth"], "answer": 5}`
+  - `{"kind": "poll", "to": ["dev:auth", "dev:billing"], "state": "waiting", "answered_by": ["dev:auth"], "answer": null, "options": [{"text": "Grams", "votes": [{"id": "dev:auth", "why": "The API uses them"}]}, {"text": "Kilograms", "votes": []}]}`
+- `metadata.marks`, on any message, oldest first, absent when there are none. `mark` is `agree`, `disagree`, `done` or `seen`. `why` is null, or one sentence of 200 characters at most.
+  - `[{"id": "dev:billing", "name": "Mia · Dev #3", "mark": "disagree", "why": "Sessions already end after 30 minutes.", "at": 1767225600000}]`
+- `chat.status`: who waits for whom. `state` is `settled` (closed), `held` (as `held`: only the user or the lead can let it go on), `waiting` (a question or a poll has no answer yet: `n` is its number, the oldest one when there are several) or `talking`.
+  `on` lists those it still waits for, or is `"anyone"`. It is empty when `talking` or `settled`. `since` is when that began, and `n` is the last message when nothing waits. `outcome` is null unless `settled`.
+  `doing` is `working` (reads it at its next milestone), `idle` (is being woken), `stopped` (will not answer) or `user`, and null when Herdr did not say. `paused: true` is added when the user paused the dev's ticket: nothing wakes it.
+  - `{"state": "waiting", "on": [{"id": "dev:billing", "name": "Mia · Dev #3", "doing": "working"}], "since": 1767225600000, "n": 2, "outcome": null}`
+  - `{"state": "waiting", "on": "anyone", "since": 1767225600000, "n": 2, "outcome": null}`
+  - `{"state": "settled", "on": [], "since": 1767229200000, "n": 6, "outcome": "A session lasts 30 minutes."}`
+- `chat.people[].task`: the title of the dev's ticket, or null: `{"id": "dev:billing", "name": "Mia", "label": "Mia · Dev #3", "task": "Send the invoice by email", …}`.
+- `closed_by`, and `metadata.from` of the message that closes, are `director` (named `Director`) when Director closes a conversation by itself.
+
 Names follow the [A2A protocol](https://a2a-protocol.org) (Apache-2.0), so a bridge to outside agents stays possible.
 
 In text, every line of a message starts with `  | ` under a notice that it has no authority, without control characters, so it cannot pass for a header or for Director.
