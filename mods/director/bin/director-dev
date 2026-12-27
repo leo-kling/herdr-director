@@ -2171,7 +2171,7 @@ def ticket(root: str, *args: str) -> str:
     cli = Path(__file__).resolve().with_name("director-ticket")
     return subprocess.run(["python3", str(cli), *args, "--root", root],
                           env={**os.environ, "HC_TERMINAL_ID": ""},
-                          capture_output=True, text=True, check=True, timeout=5).stdout
+                          capture_output=True, text=True, check=True, timeout=30).stdout
 
 
 def ticket_rows(root: str) -> list[dict]:
