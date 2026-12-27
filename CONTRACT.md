@@ -3338,8 +3338,8 @@ With `--no-identity`, Claude and Codex return only `account.dir` and skip accoun
 What a role would run on before any of its sessions exists (the Devs banner with no dev opened): prints
 `{"engine": "codex", "account": {dir, label, default}, "limits": [{label, percent, resets_at}] | null}`, exit 0.
 `account` = resolved DIR (omitted, missing or `default` uses `~/.claude` / `~/.codex`), labelled as in Status. `limits` = the account's last known usage:
-Codex uses the most recently modified rollout with usable limits across all date folders in `<home>/sessions`,
-caching results by file identity, size and modification time. Claude's are DIR's plan limits (below). A window
+Codex uses the limits received last (the time of their `token_count` event, else of the file) in the rollouts of all date
+folders in `<home>/sessions`. It keeps them with their file, and reads again only the files written since. Claude's are DIR's plan limits (below). A window
 whose `resets_at` has passed reads 0 % with `resets_at` null. Unknown engine: every field null.
 
 ### Claude plan limits
@@ -3362,7 +3362,7 @@ old values. That time (`at`, epoch seconds) is the later of:
   assistant entry of the transcript;
 - the last response in the session's subagent transcripts, which the prompt cache does not count.
 
-It is never later than the snapshot. A percent only grows inside a window, so a value received later but lower by 5
+It is never later than the snapshot: a response written after it brought other limits, and does not count. A percent only grows inside a window, so a value received later but lower by 5
 points or less (rounding, a late session) does not count. Lower by more, the provider reset the window early: the new
 value shows at once and older ones never bring the previous percent back. When no time is known (`at` 0), the value
 counts as the oldest, and the highest of those is taken. A remembered window without `at` (an earlier release) uses

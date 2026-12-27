@@ -534,6 +534,23 @@ def test_claude_limits_tell_two_responses_of_the_same_second_apart(env):
     assert _week(env) == [3.0]
 
 
+def test_claude_limits_are_not_dated_by_a_later_response(env):
+    """The transcript has it at once, the snapshot a little later: until then its limits are the ones of the response before."""
+    config, now = env["home"] / ".claude", int(time.time())
+    agent = config / "projects" / "-work" / "idle" / "subagents" / "agent-1.jsonl"
+    entry = lambda at: {**_assistant(f"m{at}"), "timestamp": _iso(at)}
+    _limits_snapshot(env, "live", config, response_s=60, seven_day=(3, now + 86400))
+    _limits_snapshot(env, "idle", config, age_s=30, response_s=900, seven_day=(79, now + 86400))
+    _jsonl(agent, [entry(now - 300), entry(now - 10)])
+    cs._recent_limits.cache_clear()
+    assert _week(env) == [3.0]
+    _jsonl(config / "projects" / "-work" / "idle.jsonl", [entry(now - 300), entry(now - 10)])
+    _limits_snapshot(env, "idle", config, age_s=30, seven_day=(79, now + 86400))  # no prompt cache: the transcript tells it
+    assert _week(env) == [3.0]
+    _limits_snapshot(env, "idle", config, seven_day=(20, now + 86400))  # its limits came with the last one
+    assert _week(env) == [20.0]
+
+
 def test_claude_limits_of_a_slower_call_do_not_replace_newer_ones(env, monkeypatch):
     """The batch and a profile run together: the one that read first may save last."""
     config, later, lock = env["home"] / ".claude", int(time.time()) + 86400, cs._cache_lock
@@ -1554,6 +1571,32 @@ def test_profile_codex_global_mtime_and_cached_limits(env, monkeypatch):
     assert _run_status("--profile", "codex")["limits"][0]["percent"] == 83
 
 
+def test_profile_codex_takes_the_last_reading_not_the_last_file(env, monkeypatch):
+    now, read, tail = time.time(), [], cs.read_rollout_tail
+    monkeypatch.setattr(cs, "read_rollout_tail", lambda p, c=None: read.append(Path(p).name) or tail(p, c))
+    said = lambda percent, ago: {**_token_count(1, 0, 1, 1, primary={"used_percent": percent}), "timestamp": _iso(now - ago)}
+    paths = {percent: _rollout(env["home"], f"rollout-{percent}.jsonl", "/work", _iso(now - 9000), [said(percent, ago)], mtime=now - ago)
+             for percent, ago in ((98, 7200), (3, 600))}
+
+    def add(percent, entry, at):
+        with paths[percent].open("a") as fh:
+            fh.write(json.dumps(entry) + "\n")
+        os.utime(paths[percent], (at, at))
+
+    def limits():
+        read.clear()
+        return _run_status("--profile", "codex")["limits"][0]["percent"], len(read)
+    tool_result = {"timestamp": _iso(now), "type": "response_item", "payload": {"type": "function_call_output"}}
+    add(98, tool_result, now)  # it writes last, and says nothing new
+    assert limits() == (3, 2) and limits() == (3, 0)
+    add(98, tool_result, now + 1)
+    assert limits() == (3, 1) and limits() == (3, 0)
+    add(98, said(40, -2), now + 2)
+    assert limits() == (40, 1)
+    paths[98].unlink()
+    assert limits()[0] == 3
+
+
 def test_profile_codex_reads_rollouts_without_limits_once(env, monkeypatch):
     """With an API key no rollout has limits: more of them than the cache remembers must not be read at every call."""
     now, read, tail = time.time(), [], cs.read_rollout_tail
@@ -1579,7 +1622,7 @@ def test_profile_codex_reads_rollouts_without_limits_once(env, monkeypatch):
     _rollout(env["home"], "rollout-new.jsonl", "/work", _iso(now), [_turn()], mtime=now + 2)
     assert limits() == (30, 1) and limits() == (30, 0)
     paths[5].unlink()
-    assert limits() == (20, 1)
+    assert limits() == (20, 2)  # the newer one once more: it could have had older limits than the one that is gone
 
 
 def test_statusline_ignores_both_project_settings(tmp_path):

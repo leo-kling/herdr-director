@@ -1461,7 +1461,7 @@ def _scan_rollout_line(line: bytes, found: dict) -> None:
         if "info" not in found and isinstance(payload.get("info"), dict):
             found["info"] = payload["info"]
         if "rate_limits" not in found and _codex_limits(_dict(payload.get("rate_limits"))):
-            found["rate_limits"] = payload["rate_limits"]
+            found["rate_limits"], found["limits_at"] = payload["rate_limits"], _iso_ts(entry.get("timestamp"))
 
 
 def limit_label(minutes: object) -> str:
@@ -2251,25 +2251,26 @@ def _fresh(limits: list[dict], now: float) -> list[dict]:
 
 
 def _newest_codex_limits(home: Path, cache: Cache | None = None) -> list[dict] | None:
-    """A resumed session can be updated in any date folder. Keep where the limits were found: the newer files up to
-    `newest` had none (none has any with an API key), and those are too many to read or remember one by one."""
+    """The limits that a session received last, whatever it wrote since. A resumed session can be updated in any date
+    folder. Keep the file they are from and their time: the other files up to `newest` had older ones or none (none
+    has any with an API key), and those are too many to read or remember one by one."""
     key = f"limits:{home}"
     last = cache.get(key) if cache else {}
-    newest, source = last.get("newest"), last.get("source")
     files = [[mtime, str(path), inode, size] for mtime, path, inode, size in _rollouts(home)]
-    limits = found = None
+    if "at" not in last or last["source"] and last["source"][1] not in [path for _, path, *_ in files]:
+        last = {}  # saved by an earlier release, or the file is gone
+    newest, source, at, limits = last.get("newest"), last.get("source"), last.get("at") or 0, last.get("limits")
     for stamp in files:
-        if stamp == source:
-            limits = last.get("limits")
-        elif newest and (stamp == newest or stamp[0] < newest[0]) and (not source or stamp[0] >= source[0]):
-            continue
-        else:
-            limits = _codex_limits(_dict(read_rollout_tail(stamp[1], cache).get("rate_limits")))
-        if limits:
-            found = stamp
+        if stamp[0] / 1e9 <= at:
             break
-    if cache and files and (files[0], found) != (newest, source):
-        cache.put(key, {"newest": files[0], "source": found, "limits": limits})
+        if newest and (stamp == newest or stamp[0] < newest[0]):
+            continue
+        tail = read_rollout_tail(stamp[1], cache)
+        found, received = _codex_limits(_dict(tail.get("rate_limits"))), tail.get("limits_at") or stamp[0] / 1e9
+        if found and received > at:
+            source, at, limits = stamp, received, found
+    if cache and files and files[0] != newest:
+        cache.put(key, {"newest": files[0], "source": source, "at": at, "limits": limits})
     return limits
 
 
@@ -2299,8 +2300,8 @@ def _snapshot_config(snap: dict) -> str | None:
     return os.path.realpath(folder) if found and os.path.isabs(folder) else None
 
 
-def _last_response(transcript: Path) -> float:
-    """When the last API response of a transcript arrived, 0 when it has none."""
+def _last_response(transcript: Path, before: float) -> float:
+    """When the last API response of a transcript up to `before` arrived, 0 when it has none."""
     for line in _tail_lines(transcript):
         if b'"assistant"' not in line:
             continue
@@ -2309,7 +2310,9 @@ def _last_response(transcript: Path) -> float:
         except (ValueError, RecursionError):
             continue
         if entry.get("type") == "assistant" and _model(_dict(entry.get("message")).get("model")):
-            return _iso_ts(entry.get("timestamp")) or 0
+            at = _iso_ts(entry.get("timestamp")) or 0
+            if at <= before:
+                return at
     return 0
 
 
@@ -2327,11 +2330,11 @@ def _limits_at(snap: dict, limits: list[dict], seen: float) -> float:
     path = snap.get("transcript_path")
     if isinstance(path, str) and path.endswith(".jsonl") and "\0" not in path:
         transcript = Path(os.path.expanduser(path))
-        at = at or _last_response(transcript)
+        at = at or _last_response(transcript, seen)
         for mtime_ns, agent, *_ in _by_mtime(transcript.with_suffix("").glob("subagents/**/*.jsonl")):
             if mtime_ns / 1e9 <= at:
                 break
-            at = max(at, _last_response(agent))  # a tool's result is written there too
+            at = max(at, _last_response(agent, seen))  # a tool's result is written there too
     return min(at, seen)
 
 
