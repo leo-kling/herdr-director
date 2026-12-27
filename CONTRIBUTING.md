@@ -186,7 +186,8 @@ Docs: internal change, nothing visible
 Merges are exempt, and a revert needs nothing more. If a commit without its guide is already on `main`, add one whose message has `Docs: <its SHA> <reason>`.
 To save unfinished work on your own branch, `git push --no-verify` skips the check. The pull request still runs it.
 
-The guides are published at <https://leok.dev/director/docs/>. `scripts/check-docs --site` says if that copy is older than your clone.
+The guides are published at <https://leok.dev/director/docs/>. `scripts/check-docs --site` says if that copy is older than your clone. The site copies them
+after each release, every six hours at most.
 [docs/README.md](docs/README.md) is the same list for people who read on GitHub, and [docs/BRAND.md](docs/BRAND.md) has the words, colors and artwork to use.
 
 ## Send a change

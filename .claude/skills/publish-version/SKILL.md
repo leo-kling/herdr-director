@@ -16,5 +16,6 @@ Only when the user asked for it: a push to `main` is a release that people insta
 5. Then check, in this order:
    - `git pull --ff-only` brings the commit `release: vX.Y.Z`, and `git describe --tags` prints that version.
    - `CHANGELOG.md` has one section for it, once.
-   - `scripts/check-docs --site` says if the guides on the site are older. The site is another repository: tell the user, do not change it.
+   - `scripts/check-docs --site` says that the site has the guides of this version. A release is not finished before that. The site copies them by itself every
+     six hours, and the maintainer's push hook starts it at once. If it is still older, start its workflow, or tell the user why you cannot.
 6. If the run failed, nothing was published. Read its log, correct it on `main` with a new commit and push again. Never move a tag.
