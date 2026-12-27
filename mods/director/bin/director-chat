@@ -835,7 +835,8 @@ def upkeep(data: Path, root: str, slugs: list[str]) -> int:
         for n, question in pending(chat):
             if now < question["at"] + SETTLE_MS or turn.lost(n, question) or question["to"] != ANYONE:
                 continue
-            if any(i != question["by"] for i in live) or LEAD in question["woken"]:
+            seen = [i for i, m in chat.get("marks", {}).get(str(n), {}).items() if m["mark"] == "seen"]  # those who do not know
+            if any(i != question["by"] and i not in seen for i in live) or LEAD in question["woken"]:
                 continue
             if question["by"] != LEAD:
                 question["woken"].append(LEAD)
@@ -1169,8 +1170,8 @@ class App:
                          f'#{n} waits for your answer: director-chat send {id_} --reply-to {n} "…". '
                          f"For a plain yes: director-chat react {id_} {n} agree")
         for n in for_anyone(chat, me, unseen=True):
-            lines.append(f'#{n} asks anyone. If you know: director-chat send {id_} --reply-to {n} "…". '
-                         f"If not: director-chat react {id_} {n} seen")
+            lines.append(f'#{n} asks anyone. If you know, answer, even if it is not part of your task: director-chat send {id_} --reply-to {n} "…". '
+                         f"If you do not know: director-chat react {id_} {n} seen")
         return lines
 
     @contextmanager
@@ -1262,6 +1263,8 @@ class App:
         """What happened to a message of this agent, without a message that says it."""
         meta, start = message["metadata"], clean(paragraph(message["parts"][0]["text"]))
         what = f"#{meta['n']} ({start[:80] + ('…' if len(start) > 80 else '')})"
+        if news == "stopped" and meta["ask"]["to"] == ANYONE:  # only the lead is told this: a dev's question goes to the lead
+            return f"{what}: no dev knows. Look yourself, ask the user, or do without: director-chat end {chat['id']} {meta['n']}"
         if news == "stopped":
             return (f"{what}: those you asked have stopped and will not answer. Ask again: director-chat ask {chat['id']} \"…\" --to anyone. "
                     f"Or do without: director-chat end {chat['id']} {meta['n']}")

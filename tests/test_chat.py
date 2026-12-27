@@ -798,7 +798,7 @@ def test_anyone_can_answer(world):
     assert [p["id"] for p in asked["chat"]["people"]] == ["dev:auth"]
     assert world.ok("t4", "inbox")[0]["why"] == ["anyone"] and world.ok("t1", "inbox") == []
     assert not world.store().waiting("dev5") and world.store().waiting("dev5", anyone=True)  # it keeps no dev open
-    assert "If not: director-chat react C-1 2 seen" in world.text("t4", "read", "C-1")
+    assert "If you do not know: director-chat react C-1 2 seen" in world.text("t4", "read", "C-1")
     world.ok("t4", "react", "C-1", 2, "seen")
     assert world.ok("t4", "inbox") == [] and ask_of(world, 2)["state"] == "waiting"
     world.ok("t5", "read", "C-1")
@@ -1071,6 +1071,24 @@ def test_a_question_to_anyone_reaches_the_lead_when_the_devs_are_gone(world, lat
     later(1, "auth")
     assert later(61, "auth") == ["C-1"]
     assert world.ok("t1", "inbox")[0]["why"] == ["anyone"]
+
+
+def test_a_question_to_anyone_reaches_the_lead_when_no_dev_knows(world, later):
+    world.dev("t4", 40, "docs", 4, "sam")
+    devs = ("auth", "billing", "docs")
+    world.ok("t2", "open", "One", "--with", "anyone", "--ask", "Is it free?")
+    world.ok("t3", "react", "C-1", 2, "seen")
+    later(0, *devs)
+    assert later(61, *devs) == []  # one of them can still know
+    world.ok("t4", "react", "C-1", 2, "seen")
+    assert later(1, *devs) == ["C-1"]
+    assert world.ok("t1", "inbox")[0]["why"] == ["anyone"]
+    assert world.ok("t1", "send", "C-1", "--reply-to", 2, "It is")["woken"] == ["dev:auth"]
+    world.ok("t1", "open", "Two", "--with", "anyone", "--ask", "Who has the key?")
+    for terminal in ("t2", "t3", "t4"):
+        world.ok(terminal, "react", "C-2", 2, "seen")
+    later(61, *devs)
+    assert "no dev knows. Look yourself, ask the user" in world.text("t1", "read", "C-2")
 
 
 def test_a_scan_without_news_does_not_load_the_conversations(world, later, monkeypatch):
