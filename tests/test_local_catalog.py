@@ -359,6 +359,13 @@ def test_look_says_what_is_there(serve):
         catalog.look("http://127.0.0.1:9/v1", "x")
 
 
+@pytest.mark.parametrize("name", ["sample:cloud", "sample:9b-cloud"])
+def test_look_refuses_a_cloud_name_when_tags_are_unavailable(serve, name):
+    one = serve({"/v1/models": {"data": [{"id": name}, {"id": "local"}]}, "/api/tags": 503})
+    with pytest.raises(ValueError, match="It has local"):
+        catalog.look(one.url, name)
+
+
 def test_look_does_not_follow_a_redirect(serve):
     one = serve({"/v1/models": 302, "/elsewhere": {"data": [{"id": "m"}]}})
     with pytest.raises(ValueError, match="not a model server"):

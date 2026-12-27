@@ -190,13 +190,16 @@ def not_loaded(base: str, name: str, timeout: float) -> int | None:
     return None
 
 
+CLOUD = ("-cloud", ":cloud")  # Models that run on Ollama's servers.
+
+
 def ollama(base: str, timeout: float) -> list[dict]:
     """A cloud model runs on Ollama's own servers: it is left out."""
     end = time.monotonic() + timeout / 3  # the last ones of a long list are not asked about
     loaded = {m["name"]: tokens(m.get("context_length")) for m in rows(ask(base, "/api/ps", timeout), "models", "name")}
     found = []
     for m in rows(ask(base, "/api/tags", timeout), "models", "name"):
-        if m.get("remote_host") or m.get("remote_model") or m["name"].endswith(("-cloud", ":cloud")):
+        if m.get("remote_host") or m.get("remote_model") or m["name"].endswith(CLOUD):
             continue
         context, details = loaded.get(m["name"]), m.get("details")
         if context is None and time.monotonic() < end:
@@ -261,7 +264,7 @@ def look(url: str, name: str) -> dict:
     """{kind, url, model, context} for a server that the user runs, `url` ending in /v1. Invalid when the address is not on this
     computer, or when the context is too small. ValueError when nothing answers or the model is not there."""
     base, timeout = loopback(url), 3.0
-    listed = [m["id"] for m in rows(ask(base, "/v1/models", timeout), "data", "id")]
+    listed = [m["id"] for m in rows(ask(base, "/v1/models", timeout), "data", "id") if not m["id"].endswith(CLOUD)]
     kind, models = "other", [{"name": each, "context": None} for each in listed]
     for each, read in READ.items():
         try:

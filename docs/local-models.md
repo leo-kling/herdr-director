@@ -58,14 +58,14 @@ The agent cannot run `git push`: that is for your lead. It does not read your ow
 Open **Local model** in **Settings → Agents**:
 
 - **Running** shows the memory it uses. You can change time zones without losing track of a model started by this version. After 5 minutes without work it gives most of it back, and it wakes by itself. It then reads the conversation again: in our try, the next answer took a little more than a minute. **Stop now** gives back everything.
-- **Change model** shows the others. The one you have keeps working until the new one is downloaded.
+- **Change model** shows the others. The one you have keeps working until the new one is downloaded. If Director says a dev is using the model, wait for the dev to finish before you resume.
 - **Remove** deletes the model and the program that ran it, and says how much disk comes back. If a dev is using it, stop the dev first.
 
 ## Use a model you already have
 
 On the same page, open **I already have a model**:
 
-- **Ollama, LM Studio or the Llama app:** start it first, then choose the model. Director never starts, stops or changes your app.
+- **Ollama, LM Studio or the Llama app:** start it first, then choose a model that runs on this computer. Director leaves out Ollama models with names ending in `-cloud` or `:cloud`. Director never starts, stops or changes your app.
 - **A `.gguf` file:** Director uses it where it is. It never copies, changes or deletes it.
 
 ## If something goes wrong

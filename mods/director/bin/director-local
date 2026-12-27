@@ -204,6 +204,7 @@ def work(data: Path) -> None:
         step("model")
         if model["source"] == "list":
             download.fetch(data, model, show)
+        refuse_users(data)  # A dev may have started during the download.
         server.stop(data)
         with local.edit(data) as saved:
             before = saved["model"]
@@ -357,6 +358,7 @@ def change(data: Path, args: argparse.Namespace) -> None:
         note = local.read_note(data, "setup.json")
         if note is None:
             raise local.Refused("No setup to go on with.")
+        refuse_users(data)
         begin(data, note["model"], note, note["accepted"])
     elif args.cmd == "pause":
         halt(data)

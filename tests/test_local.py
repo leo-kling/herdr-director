@@ -57,7 +57,9 @@ def fetch(data, model, show):
         show({"done": n, "total": local.size(model), "rate": 1000})
         time.sleep(0.05)
     if fake("cut"): raise OSError("The download stopped at 2.1 of 5.8 GB. What you have is kept.")
-    local.model_folder(data, model).mkdir(parents=True)
+    if fake("join"):
+        (BASE / "fake.json").write_text(json.dumps({"users": ["Dev #2"]}))
+    local.model_folder(data, model).mkdir(parents=True, exist_ok=True)
     (local.model_folder(data, model) / "done").write_text("x")
 def remove(data, keep):
     note("remove, keep", *(m["id"] for m in keep))
@@ -338,6 +340,24 @@ def test_the_model_before_stays_when_the_new_one_fails_the_task(box):
     assert now["model"]["id"] == OTHER and now["trial"]["ok"] is False
     assert box.calls().count(f"remove, keep {OTHER}") == 0
     assert box.run("plan", FIRST)["items"] == []
+
+
+@pytest.mark.parametrize("when", ["before resume", "during download"])
+def test_changing_models_waits_for_a_dev(box, when):
+    box.setup()
+    before = box.calls().count("stop")
+    if when == "before resume":
+        box.fake(cut=True)
+        box.setup(OTHER, code=1)
+        box.fake(users=["Dev #2"])
+        assert "Dev #2" in box.run("resume", "--wait", code=4)
+    else:
+        box.fake(join=True)
+        assert "Dev #2" in box.setup(OTHER, code=1)
+    assert box.calls().count("stop") == before
+    assert box.run("status")["model"]["id"] == FIRST
+    box.fake()
+    assert box.run("resume", "--wait")["model"]["id"] == OTHER
 
 
 def test_a_dev_that_uses_it_is_not_cut(box):
