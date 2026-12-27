@@ -126,7 +126,8 @@ export async function saveStartup({ every, root, here }, asked = "settings") {
       });
       setShared("director.settings.rev", Math.max(Date.now(), (shared("director.settings.rev") || 0) + 1));
     }
-    if (every !== undefined || !before.asked) await edit(choicePath(), data => ({ ...data, version: 1, every: every ?? data.every === true, asked: data.asked || asked }));
+    if (every !== undefined || !before.asked) await edit(choicePath(), data => ({ ...data, version: 1, every: every ?? data.every === true, asked: data.asked || asked }))
+      .catch(error => { if (every !== undefined) throw error; }); // the choice of the project is saved: only the question can come back
   } catch { now.spaces = known; throw new Error(REREAD); }
   now.answered = true;
   const { needed } = await readChoice();

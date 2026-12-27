@@ -182,6 +182,14 @@ test("a first choice that was not saved is not an answer", async () => {
   assert.equal(h.json(CHOICE).asked, "yes");
 });
 
+test("the choice of a project that is saved is not said to be lost when only the answer to the question is", async () => {
+  const h = herdr({ spaces: [shop()] });
+  h.refuse = path => path === CHOICE;
+  const said = await h.saveStartup({ root: "/shop", here: true }, "yes");
+  assert.deepEqual([said.here, said.opens, h.json(STATE).projects], [true, true, { "/shop": { open: true } }]);
+  assert.equal(h.files[CHOICE], undefined);
+});
+
 test("a choice that cannot be saved or read is said in one sentence, and nothing else changes", async () => {
   const h = herdr({ spaces: [shop()] });
   h.refuse = path => path === CHOICE;
