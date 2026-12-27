@@ -310,17 +310,19 @@ function columnsView(t, view, live, groups) {
 }
 
 // ── The List ──
+const estimateWidth = small => small ? 64 : 120;
 // Its column of requests, or null when no ticket shown has one: { left, right, width }, from the right edge of the row. After it come the estimate, the
 // age and the owner, each with the 8 px between two cells, then the 16 px of the row.
 function chipColumn(view, tickets, width) {
   if (!tickets.some(ticket => outsideOf(ticket).length)) return null;
   const on = key => view.view.shown.includes(key), small = width < 900, wide = small ? width < 560 ? 72 : 144 : 200;
-  const right = 16 + (on("owner") ? 32 : 0) + (!small && on("age") ? 88 : 0) + (width >= 640 && on("estimate") ? (small ? 64 : 116) + 8 : 0);
+  const right = 16 + (on("owner") ? 32 : 0) + (!small && on("age") ? 88 : 0) + (width >= 640 && on("estimate") ? estimateWidth(small) + 8 : 0);
   return { left: right + wide, right, width: wide };
 }
 function listCells(t, view, ticket, live, width, column) {
   const { shown } = view.view, saving = savingKeys(view, ticket.id), on = key => shown.includes(key), narrow = width < 560, small = width < 900, note = ticketNote(t, view, ticket, live);
   const quiet = ticket.paused_at || closed(ticket.status), labels = ticket.labels || [], over = isLate(ticket);
+  const estimate = estimateWords(ticket), short = titleWidth(estimate) * 12 > estimateWidth(small);
   const facts = narrow ? [] : factsOf(t, view, ticket), draw = (...keys) => facts.filter(fact => keys.includes(fact.key)).map(fact => fact.draw());
   return [
     !narrow && on("priority") && dim(cell(16).when(ticket.priority, el => el.child(priorityIcon(t, ticket.priority))), saving, "priority"),
@@ -333,8 +335,8 @@ function listCells(t, view, ticket, live, width, column) {
     on("labels") && width >= 760 && labels.length > 2 && rowText(t, "+" + (labels.length - 2)).flex_none().tooltip(labels.slice(2).map(l => l.name).join("\n")),
     ...draw("external"),
     column && line(0).flex_none().w(column.width).child(drawChips(t, chipsOf(ticket, column.width))),
-    width >= 640 && on("estimate") && dim(cell(small ? 64 : 116, "right").when(ticket.estimate_min, el => el.child(rowText(t, small ? duration(over ? ticket.pace?.total_min ?? ticket.spent_min : ticket.estimate_min) : estimateWords(ticket), over ? t.attention : t.muted)
-      .tooltip(small && over ? `${estimateWords(ticket)}\n${estimateTip(ticket)}` : estimateTip(ticket)))), saving, "estimate_min"),
+    width >= 640 && on("estimate") && dim(cell(estimateWidth(small), "right").when(ticket.estimate_min, el => el.child(rowText(t, short ? duration(over ? ticket.pace?.total_min ?? ticket.spent_min : ticket.estimate_min) : estimate, over ? t.attention : t.muted)
+      .tooltip(short ? `${estimate}\n${estimateTip(ticket)}` : estimateTip(ticket)))), saving, "estimate_min"),
     !small && on("age") && cell(80, "right").child(rowText(t, ago(ticket.updated_at) || "").tooltip("Last change")),
     on("owner") && dim(line(0).flex_none().w(24).justify_center().child(ownerMark(t, view, ticket, live)), saving, "assignee", "member"),
   ];

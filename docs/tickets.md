@@ -36,7 +36,7 @@ The work is cut into 3 to 7 steps, each with an end that can be seen. The dev sa
 
 - The time left is a range. It is wide at the start and gets narrower with each step.
 - Time does not count while the ticket is paused, blocked, or waits for you or for another ticket.
-- The first estimate stays. When the work takes longer, you see the new time next to the first one: **20 min, first 10 min**.
+- The first estimate stays. When the work takes longer, you see the new time next to the first one: **20 min, first 10 min**. If only one time fits in the List, point at it or open the ticket to see both.
 - At one and a half times the estimate, or when no step ends for a long time, Director asks the lead to look at the dev. It asks once more at two and a half times, and the card then says **Takes much longer**, with the reason if the dev or the lead gave one. To ask the lead, Director needs **Wake on events**, which is on by default.
 
 To see how often the announced range was right, ask the lead for the statistics of your tickets.
@@ -58,6 +58,8 @@ Under **⋯** you can set the **Kind**:
 ## Change your mind
 
 Open a ticket with a click, or press Space to look at it without leaving the Board. Drag a card to another column, or right-click it for every action below.
+
+Click the branch name to copy it, including the `director/` prefix.
 
 **Needs** lists the tickets this one depends on. **Needed by** lists those that depend on it. The links stay when the work is done.
 

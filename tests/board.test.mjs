@@ -120,7 +120,7 @@ test("a click on the chip opens the request, and a click beside it the ticket", 
   assert.equal(h.part.current.id, "T-1");
   await h.key("escape");
   await h.key("mod-b");
-  const row = descendants(h.elements.get("tickets-r-T-1")), at = 1300 - 16 - 32 - 88 - 124 - 200;
+  const row = descendants(h.elements.get("tickets-r-T-1")), at = 1300 - 16 - 32 - 88 - 128 - 200;
   assert.ok(row.some(node => node.text === "#12 Open"));
   h.part.list.width = 1300; // what the list learns from its first size
   await h.render();
@@ -322,6 +322,18 @@ test("time over the estimate shows both, in the color of a warning", async () =>
   for (const layout of ["board", "list"]) {
     const h = await board([ticket(1, "doing", { estimate_min: 20, spent_min: 65 })], { layout, boardView: layout });
     assert.equal(h.styles.find(([words]) => words === "1 h 5 min / 20 min")?.[1], "warning");
+  }
+});
+
+test("the List keeps long pairs of times whole in the tooltip and the current time in the cell", async () => {
+  const items = [ticket(1, "doing", { estimate_min: 45, pace: { late: 1, total_min: 75, first_min: 45 } }),
+    ticket(2, "review", { estimate_min: 85, spent_min: 155 })];
+  for (const width of [800, 1162]) {
+    const h = await board(items, { boardView: "list" }, { width });
+    for (const [time, pair] of [["1 h 15 min", "1 h 15 min, first 45 min"], ["2 h 35 min", "2 h 35 min / 1 h 25 min"]]) {
+      assert.equal(h.styles.find(([words]) => words === time)?.[1], "warning");
+      assert.ok(h.tips.some(tip => tip.startsWith(pair + "\n")));
+    }
   }
 });
 

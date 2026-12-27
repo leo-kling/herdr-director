@@ -2742,7 +2742,7 @@ fields are optional: a ticket without them stays valid and is not rewritten for 
 - `step` is the first open step, `steps` + 1 when all have ended. `steps` is 0 without a list.
 - `left_min` is the range of the time left, in round numbers, or null without an estimate. The pace of a step starts as the estimate divided by the steps, and the ticket's own pace
   replaces it by one share for each step that ends. The range narrows in the same way.
-- `total_min` is the time in `doing` so far plus the time left, in round numbers from 20 minutes. From `late` 1 the screens show it with `first_min`, the first estimate. Both are null without an estimate.
+- `total_min` is the time in `doing` so far plus the time left, in round numbers from 20 minutes. From `late` 1 the screens show it with `first_min`, the first estimate. When the pair is too wide for the List, the cell shows the new time and its tooltip and the open ticket show both. Both are null without an estimate.
 - `late` is 0, or the highest threshold that is passed: 1 the estimate, 2 one and a half times the estimate or no step for as long as two were planned to take (10 minutes at least),
   3 two and a half times.
 

@@ -1,7 +1,7 @@
 // The open ticket (page, sheet over the Board, side panel) and the new ticket, with a fake Herdr host.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { earlier, host, ticket, today } from "./ticket-host.js";
+import { descendants, earlier, host, ticket, today } from "./ticket-host.js";
 
 const QUEUE = "/app/data/director/ticket-queue.json";
 const worker = { name: "dr-fix", state: "live", status: "working", address: "t2", labels: { "director.role": "dev", "director.project": "/repo",
@@ -37,6 +37,26 @@ test("the properties are a column in a wide window and buttons under the title i
   assert.ok(wide.elements.has("ticket-properties") && wide.has("Set priority", "Add label", "Set estimate", "Add a ticket", "Code change"));
   const narrow = await start(some, { open: "T-1", width: 700 });
   assert.ok(!narrow.elements.has("ticket-properties") && narrow.clicks.has("tickets-set-status"));
+});
+
+test("a long estimate can wrap and the whole pair stays on its edit button", async () => {
+  for (const width of [700, 1300]) {
+    const h = await start([ticket(1, "doing", { estimate_min: 45, pace: { late: 1, total_min: 75, first_min: 45 } })], { open: "T-1", width });
+    const button = h.elements.get("tickets-set-estimate"), pair = "1 h 15 min, first 45 min";
+    assert.equal(button.accessibility_label, "Estimate: " + pair);
+    assert.ok(descendants(button).some(node => node.text === pair && node.wrap && !node.truncate));
+    await h.menu("tickets-set-estimate", "1 h");
+    assert.deepEqual(h.writes(), [["T-1", "--estimate", "60"]]);
+  }
+});
+
+test("the ticket shows the same branch it copies", async () => {
+  const h = await start([ticket(1, "doing", { dev: "auth-refactor" })], { open: "T-1" });
+  const button = h.elements.get("ticket-branch");
+  await h.tap("ticket-branch");
+  assert.deepEqual(h.copied, ["director/auth-refactor"]);
+  assert.ok(descendants(button).some(node => node.text === h.copied[0] && node.wrap));
+  assert.equal(button.accessibility_label, "Copy " + h.copied[0]);
 });
 
 test("Space shows a sheet over the Board that follows the cursor, Enter opens the page", async () => {
