@@ -2,6 +2,7 @@
 
 New here? Read the first two in order. Then open the others when you need them.
 They are easier to read, with a search, at <https://leok.dev/director/docs/>.
+If your question has no answer here, ask it in [the Discord server](https://discord.gg/QcUHYn6fSc).
 
 **Start**
 

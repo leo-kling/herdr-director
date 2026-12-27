@@ -57,6 +57,7 @@ If you installed Director under its earlier name, read [the upgrade guide](docs/
 - **Guides:** <https://leok.dev/director/docs/>. To read them offline, they are also in [docs/](docs/README.md).
 - **Update:** click **Update to v…** when the bar shows it. [Updating](https://leok.dev/director/docs/updating/)
 - **Uninstall:** stop the agents, then run `~/.local/bin/herdr-director uninstall`. [Do these steps first](https://leok.dev/director/docs/updating/#uninstall)
+- **Ask, compare or show what you made:** [the Discord server](https://discord.gg/QcUHYn6fSc).
 - **Something is wrong:** [Troubleshooting](https://leok.dev/director/docs/troubleshooting/), or [open an issue](https://github.com/leo-kling/herdr-director/issues/new).
 - **Contribute:** [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Agents:** read <https://leok.dev/director/llms.txt> to install or use Director, [AGENTS.md](AGENTS.md) to change it.

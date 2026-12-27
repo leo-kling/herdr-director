@@ -1,6 +1,7 @@
 # Contributing
 
 How to change Director and send your change. An agent that works here starts with [AGENTS.md](AGENTS.md).
+If you need help on the way, ask in [the Discord server](https://discord.gg/QcUHYn6fSc).
 
 - [Your first change](#your-first-change)
 - [Where things are](#where-things-are)
