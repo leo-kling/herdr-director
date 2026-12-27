@@ -530,3 +530,55 @@ test("words typed while a note leaves are the next note, not sent twice nor lost
   await h.drain();
   assert.equal(field(await open()).value(), " and the tests, please");
 });
+
+test("a note sent as its dialog closes comes back only if the dev did not get it", async () => {
+  for (const arrives of [true, false]) {
+    const h = host();
+    h.exec = (_, args) => {
+      if (args.includes("note") && arrives) h.files["/notes/auth.json"] = JSON.stringify({ version: 1, root: "/project", slug: "auth",
+        notes: [{ id: 1, text: "Keep the API", state: "pending", at: h.now }] });
+      return args.includes("note") && !arrives ? { code: 1, stderr: "No room" } : { code: 0, stdout: "/notes" };
+    };
+    const open = async () => { const view = h.init({ ...space, part: "inbox", folder: "/project", slug: "auth", label: "auth" }); await h.drain(); return view; };
+    const field = view => view.directorInputs.get("director-note");
+    const first = await open();
+    field(first).type("Keep the API ");
+    first.scoped(() => first.notesPart.add(h.cx));
+    first.close(h.cx); // Herdr drops the answer
+    await h.drain();
+    const view = await open();
+    assert.equal(field(view).value(), "", "not known yet: it is not offered");
+    field(view).type("And the tests");
+    for (let i = 0; i < 8; i++) { h.now += 2000; view.notesPart.poll(h.cx); await h.drain(); }
+    assert.equal(view.notesPart.readError, null);
+    assert.equal(field(view).value(), arrives ? "And the tests" : "Keep the API \nAnd the tests");
+    await view.close(h.cx);
+  }
+});
+
+test("the notes of a dev open twice: a field left alone never erases what the other one kept", async () => {
+  const h = host();
+  h.exec = () => ({ code: 0, stdout: "/notes" });
+  const open = async () => { const view = h.init({ ...space, part: "inbox", slug: "auth", label: "auth" }); await h.drain(); return view; };
+  const field = view => view.directorInputs.get("director-note"), kept = async () => { const view = await open(), words = field(view).value(); await view.close(h.cx); return words; };
+  const panel = await open(), dialog = await open();
+  field(dialog).type("Use the new API");
+  await dialog.close(h.cx);
+  await panel.close(h.cx);
+  assert.equal(await kept(), "Use the new API");
+  // Sent from one of them, it does not come back from the other.
+  const [one, two] = [await open(), await open()];
+  one.notesPart.add(h.cx);
+  await h.drain();
+  await one.close(h.cx);
+  await two.close(h.cx);
+  assert.equal(await kept(), "");
+  // Emptied by hand, it is gone.
+  const typed = await open();
+  field(typed).type("Later");
+  await typed.close(h.cx);
+  const emptied = await open();
+  field(emptied).type("");
+  await emptied.close(h.cx);
+  assert.equal(await kept(), "");
+});

@@ -6,18 +6,23 @@ import { size } from "./director.js";
 import { modFault, noteCommand, readNotes } from "./common.js";
 import { ago } from "./terms.js";
 
-const NOTES_MS = 2000;
+const NOTES_MS = 2000, ANSWER_MS = 13000; // the command of a note has ended by then
 const STATES = { pending: ["todo", "Not read yet"], read: ["doing", "Read"], done: ["done", "Done"], cancelled: ["canceled", "Canceled"] };
 
 // What was typed and not sent, by folder and dev. The panel can move to another worktree, and the dialog can close.
 const drafts = new Map();
+/* Sent by a view that closed before the answer: Herdr drops that answer, so the dev's list says whether the note arrived. Only one that
+ * did not is offered again. */
+const unsure = new Map();
+const received = (key, words) => { unsure.delete(key); if (drafts.get(key) === words) drafts.delete(key); };
 export const leftNotes = () => [...drafts].map(([key, words]) => [key.replace("\0", "\n"), words]);
 
 // owner: the view that holds the focus handles and the field. Make it in init or in an event, never in a render.
 export class NotesPart {
   constructor(owner, { folder, slug }) {
     Object.assign(this, { owner, folder, slug, notes: null, error: null, readError: null, saving: false, turn: 0, at: 0 });
-    this.input = createInput(owner, "director-note", { placeholder: "Leave an instruction for this dev…", rows: [2, 6], value: drafts.get(this.key) });
+    this.opened = drafts.get(this.key) ?? "";
+    this.input = createInput(owner, "director-note", { placeholder: "Leave an instruction for this dev…", rows: [2, 6], value: this.opened });
   }
   get key() { return this.folder + "\0" + this.slug; }
   get root() { return this.folder; }
@@ -26,9 +31,13 @@ export class NotesPart {
   close() {
     if (this.closed) return;
     this.closed = true;
-    const words = typedSince(this.input.value(), this.sending ?? "");
-    if (words.trim()) drafts.set(this.key, words);
-    else drafts.delete(this.key);
+    const typed = this.input.value(), words = typedSince(typed, this.sending ?? "");
+    if (this.sending) unsure.set(this.key, { words: this.sending, at: this.at });
+    // The panel and the dialog can show the same notes: an untouched or emptied field leaves what the other one has kept since.
+    if (this.sending || typed !== this.opened) {
+      if (words.trim()) drafts.set(this.key, words);
+      else if (drafts.get(this.key) === this.opened) drafts.delete(this.key);
+    }
     removeInput(this.owner, "director-note");
   }
   // action: the arguments of director-dev, such as ["inbox", "--read", "3"].
@@ -44,14 +53,18 @@ export class NotesPart {
         if (action) {
           await noteCommand(folder, action[0], slug, ...action.slice(1));
           if (!this.closed && this.sending) this.input.set_value(typedSince(this.input.value(), this.sending));
+          if (this.sending) received(this.key, this.sending);
           this.sending = null;
         }
         this.directory ||= await noteCommand(folder, "inbox", "--path");
         const notes = await readNotes(this.directory, folder, slug);
-        if (turn === this.turn) { this.notes = notes; this.readError = null; }
+        if (turn === this.turn) { this.notes = notes; this.readError = null; this.settle(); }
       } catch (e) {
         modFault(folder, "inbox", e);
-        if (this.closed && this.sending) drafts.set(this.key, this.sending + (drafts.get(this.key) ?? "")); // it was not sent after all
+        if (this.closed && this.sending) { // it was not sent after all
+          unsure.delete(this.key);
+          drafts.set(this.key, this.sending + (drafts.get(this.key) ?? ""));
+        }
         if (action) this.error = e.message;
         else this.readError = e.message;
       } finally {
@@ -63,6 +76,14 @@ export class NotesPart {
         }
       }
     });
+  }
+  settle() {
+    const late = unsure.get(this.key);
+    if (!late || this.closed) return;
+    if (this.notes.some(note => note.at >= late.at && note.text === late.words.trim())) return received(this.key, late.words);
+    if (this.at - late.at < ANSWER_MS) return; // it can still arrive
+    unsure.delete(this.key);
+    this.input.set_value([late.words, this.input.value()].filter(Boolean).join("\n"));
   }
   poll(cx) { if (Date.now() - this.at >= NOTES_MS) this.refresh(cx); }
   add(cx) { if (!this.saving && this.input.value().trim()) this.refresh(cx, ["note", "--", this.input.value()]); }
