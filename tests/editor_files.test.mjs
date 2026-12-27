@@ -1782,3 +1782,19 @@ test("Editor shows the full relative path and save state through editing, a fail
   draw();
   assert.ok(view.labels.some(s => s.startsWith("Saved at ")) && !view.labels.includes("Save failed"));
 });
+
+for (const changed of [false, true]) test(`closing after Undo ignores a pending draft, disk changed: ${changed}`, async t => {
+  const { open, flush, controls, file } = fixture(t), a = await open();
+  let resume;
+  controls.beforeDraft = () => new Promise(resolve => { resume = resolve; });
+  a.code.type("half a thought");
+  controls.beforeDraft = null;
+  a.code.type("disk");
+  await a.close();
+  resume();
+  await flush();
+  if (changed) writeFileSync(file, "written by a dev");
+  const b = await open();
+  assert.equal(b.recovery, false);
+  assert.equal(b.code.value(), changed ? "written by a dev" : "disk");
+});

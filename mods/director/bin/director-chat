@@ -931,7 +931,7 @@ def status(chat: dict, labels: dict, facts: SimpleNamespace | None) -> dict:
         return {**found, "state": "settled", "since": chat["closed_at"], "outcome": facts.outcome(chat) if facts else chat.get("outcome")}
     if held(chat):
         return {**found, "state": "held", "on": [person(i, chat["messages"]) for i in (USER, LEAD)], "since": chat["updated_at"]}
-    for n, q in pending(chat)[:1]:
+    for n, q in (pending(chat, USER) or pending(chat))[:1]:  # what waits for the user comes first
         on = awaited(chat, q)
         found.update(state="waiting", on=on if on == ANYONE else [person(i, n) for i in on], by=q["by"], since=q["at"], n=n)
     return found

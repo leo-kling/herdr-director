@@ -304,6 +304,7 @@ export class WorkflowsPart {
   run(id, cx) {
     this.write(cx, "run " + id, async () => {
       const o = this.open;
+      if (o?.id === id && this.wrong) throw new Error("Correct the marked setting first.");
       if (o?.history?.dirty && o.id === id && !await this.sendEdits()) return;
       const { run } = await this.command(["run", id]);
       if (this.open !== o) return; // the person went elsewhere meanwhile
@@ -426,6 +427,7 @@ export class WorkflowsPart {
   // After undo, redo or a new version: drop what is gone and show the values of the graph.
   settle() {
     const o = this.open, { graph } = o.history;
+    if (o.linking && [o.linking.from, o.linking.to].some(id => id && !nodeById(graph, id))) o.linking = null;
     if (o.sel?.node && !nodeById(graph, o.sel.node)) o.sel = null;
     if (o.sel?.edge && !graph.edges.some(e => sameEdge(e, o.sel.edge))) o.sel = null;
     if (o.panel === "step" && !o.sel?.node) { o.panel = null; this.dropStep(); }

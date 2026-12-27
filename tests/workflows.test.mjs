@@ -630,3 +630,23 @@ test("typing while asking the lead keeps the next request", async t => {
   await p.settle();
   assert.equal(p.part.ask.value(), " every Monday");
 });
+
+test("Run refuses an invalid setting even without other edits", async t => {
+  const p = open(t);
+  await p.view("wNightly");
+  p.part.select({ node: "n2" }, p.cx);
+  p.part.step.input["field timeout"].type("soon");
+  await p.click("flow-run");
+  assert.ok(!last(p.calls, "run"));
+  assert.match(p.part.failed, /marked setting/);
+});
+
+test("deleting the step being linked cancels the link", async t => {
+  const p = open(t), view = await p.view("wNightly");
+  p.part.select({ node: "n2" }, p.cx);
+  await p.key("c");
+  assert.ok(p.part.open.linking);
+  await p.click("flow-step-delete");
+  view.render(p.cx);
+  assert.equal(p.part.open.linking, null);
+});

@@ -669,3 +669,17 @@ test("the next description survives closing the page during creation", async () 
   await h.tap("ticket-new-continue");
   assert.equal(h.field("ticket-new-detail").value(), " and extra");
 });
+
+test("expanding a preview during a read keeps the history", async () => {
+  const h = await start(some), read = h.part.readTicket.bind(h.part);
+  let release;
+  const wait = new Promise(done => { release = done; });
+  h.part.readTicket = async id => { await wait; return read(id); };
+  h.part.peekTicket("T-1", h.cx);
+  h.draw();
+  h.part.openTicket("T-1", h.cx);
+  release();
+  await h.render();
+  assert.equal(h.part.current.reading, false);
+  assert.equal(h.part.current.full.id, "T-1");
+});

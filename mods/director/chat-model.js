@@ -183,7 +183,8 @@ export function statusOf(chat) {
   const said = chat.status || {};
   if (chat.state !== "open") return { ...said, state: "settled", on: [], since: chat.closed_at, outcome: said.outcome ? oneLine(said.outcome) : null };
   if (chat.held) return { ...said, state: "held", on: said.on || [] };
-  if (said.state === "waiting" && (said.on === "anyone" || said.on?.length)) return said;
+  // A mention of the user counts too when an older question waits for someone else.
+  if (said.state === "waiting" && (said.on === "anyone" || said.on?.length) && (!chat.asks || waitsForUser(said))) return said;
   if (chat.asks) return { state: "waiting", on: [{ id: "user", name: "You", doing: "user" }], since: chat.updated_at, mention: true };
   return { ...said, state: "talking", on: [] };
 }

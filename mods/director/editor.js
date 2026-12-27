@@ -178,12 +178,12 @@ async function loadDraft(file) {
   const saved = revision ? JSON.parse(raw.slice(header[0].length)) : null;
   if (revision && (saved?.file !== file || typeof saved.base !== "string" || typeof saved.text !== "string"))
     throw new Error("Invalid editor draft");
-  return { folder, prefix: header[1], file, revision, saved };
+  return { folder, prefix: header[1], file, revision, saved: saved?.text === saved?.base ? null : saved };
 }
 
-async function checkpoint(draft, base, text) {
+async function checkpoint(draft, base, text, last = false) {
   const { folder, prefix, file } = draft;
-  if (text === base) {
+  if (text === base && !(last && draft.writing)) { // a write on its way would land after the clear: a newer one stands over it
     if (draft.revision) await python(DRAFT, folder, file, "clear", String(draft.revision));
     draft.saved = null;
     return;
@@ -280,8 +280,8 @@ export class EditorPart {
     if (this.directorFocus) releaseControls(this);
     // Herdr gives close a short, separate cleanup window. Start a fresh write here.
     const draft = this.draft, text = this.content(), save = this.unfinished;
-    const final = draft && (this.dirty || draft.saved) && !this.recovery && !this.discarding
-      ? checkpoint(draft, this.base, text) : null;
+    const final = draft && (this.dirty || draft.saved || draft.writing) && !this.recovery && !this.discarding
+      ? checkpoint(draft, this.base, text, true) : null;
     if (this.reg && globalThis[REG] === this.reg) delete globalThis[REG];
     this.gen = (this.gen ?? 0) + 1;
     this.watch?.cancel(); this.watch = null;

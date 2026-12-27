@@ -931,3 +931,29 @@ test("closing one conversation leaves the next summary alone", async () => {
   assert.equal(p.summary.value(), "End of C-2");
   assert.equal(p.mode, "close");
 });
+
+test("a mark added during a read of new messages appears on the next poll", async () => {
+  const h = host(talk(), { "C-1": { changes: 0 } });
+  await h.tick();
+  h.say("C-1", "mia", "new");
+  const exec = h.exec, marks = [{ id: "dev:docs", mark: "agree" }];
+  h.exec = (cmd, args) => {
+    if (args.includes("read")) {
+      h.exec = exec;
+      h.logs["C-1"][1] = said(2, "mia", "Hi", { marks });
+      h.chats[0].changes++;
+      h.rev++;
+    }
+    return exec(cmd, args);
+  };
+  await h.tick();
+  await h.tick();
+  assert.deepEqual(h.part.log.items[1].metadata.marks, marks);
+});
+
+test("a mention takes priority over a question for a dev without replying to it", () => {
+  const status = { state: "waiting", on: [{ id: "dev:docs", doing: "working" }], n: 2, since: T0 };
+  const h = host(talk(), { "C-1": { asks: true, status } });
+  assert.equal(h.sections(h.chats)[0].key, "you");
+  assert.equal(h.part.replyTo(h.chats[0]), null);
+});

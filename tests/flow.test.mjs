@@ -253,3 +253,19 @@ test("a graph of 60 steps is searched and compared well within a frame", () => {
   const { user, system } = process.cpuUsage(start);
   assert.ok((user + system) / 1000 / 200 < 4);
 });
+
+for (const zoom of [0.3, 0.4, 0.6]) test(`the nearest output wins at ${zoom * 100}% zoom`, () => {
+  const n = node("A", 0, 0, { outputs: ["a", "b", "c", "d"] });
+  for (const i of n.outputs.keys()) {
+    assert.equal(flow.hit({ nodes: [n], edges: [] }, flow.outPoint(n, i, 4), zoom).out, i);
+  }
+});
+
+test("reloading keeps a rename that uses the name of a deleted step", () => {
+  const base = shop();
+  const mine = flow.applyOps(base, [{ op: "delete", node: "mail" }, { op: "rename", node: "ticket", name: "mail" }]);
+  const theirs = flow.applyOps(base, [{ op: "move", node: "start", x: 16, y: 0 }]);
+  const result = flow.rebase(base, mine, theirs);
+  assert.deepEqual(result.lost, []);
+  assert.equal(result.graph.nodes.find(n => n.id === "ticket").name, "mail");
+});

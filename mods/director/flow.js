@@ -147,14 +147,18 @@ export const onScreen = (view, box, width, height) => {
 export const snap = value => Math.round(value / GRID) * GRID;
 
 // ── What is under a point ──
-const near = (p, q, reach) => Math.hypot(p.x - q.x, p.y - q.y) <= reach;
 // Ports keep the same reach on screen at any zoom, but never swallow the node.
 const portReach = z => Math.min(12 / z, NODE / 4);
 export function hit(graph, p, z = 1, known = ports(graph)) {
   const inside = n => p.x >= n.x && p.x <= n.x + NODE && p.y >= n.y && p.y <= n.y + NODE;
   for (const n of [...graph.nodes].reverse()) { // the last one is drawn on top
     const { outputs } = known.get(n.id);
-    const out = outputs.findIndex((_, i) => near(p, outPoint(n, i, outputs.length), portReach(z)));
+    // At low zoom the circles overlap. Pick the closest port.
+    let out = -1, reach = portReach(z);
+    for (let i = 0; i < outputs.length; i++) {
+      const at = outPoint(n, i, outputs.length), distance = Math.hypot(p.x - at.x, p.y - at.y);
+      if (distance <= reach) { out = i; reach = distance; }
+    }
     if (out >= 0) return { kind: "out", node: n.id, out };
     if (inside(n)) return { kind: "node", node: n.id };
   }
@@ -274,8 +278,9 @@ const edgeOp = (op, e) => ({ op, from: e.from, out: e.out || 0, to: e.to, in: e.
 export function rebase(base, mine, theirs) {
   const clash = [], lost = [], kept = [];
   const all = diff(base, mine, true), moving = new Map(all.filter(op => op.op === "rename").map(op => [op.node, op]));
-  // A name is free when its step gives it up here too.
-  const taken = op => renameError({ nodes: theirs.nodes.filter(n => !moving.has(n.id)) }, op.node, op.name);
+  // A name is free when its step gives it up here too, or goes.
+  const dropped = new Set(all.filter(op => op.op === "delete").map(op => op.node));
+  const taken = op => renameError({ nodes: theirs.nodes.filter(n => !moving.has(n.id) && !dropped.has(n.id)) }, op.node, op.name);
   for (let op; (op = [...moving.values()].find(taken));) moving.delete(op.node);
   const name = id => nodeById(mine, id)?.name ?? nodeById(base, id)?.name ?? nodeById(theirs, id)?.name ?? id;
   for (const op of all) {

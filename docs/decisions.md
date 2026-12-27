@@ -39,7 +39,7 @@ Not ready to answer?
 
 You allowed the lead to decide some things without you. Each choice it makes that way is listed under **Lead chose**, with the options it had and its reason. **The work does not wait for you.**
 
-- **OK** keeps the choice. It moves to **Done**. **OK to all** keeps every one.
+- **OK** keeps the choice. It moves to **Done**. **OK to all** keeps every one. If a choice changed in the meantime, Director tells you which one to review.
 - **Revert…** takes it back.
 
 If you do nothing, the choice stands.

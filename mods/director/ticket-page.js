@@ -25,7 +25,8 @@ export function openPage(view, id, cx, { peek = false, comment = false } = {}) {
   const same = view.current?.id === id, order = view.current && !view.current.peek ? view.current.order : view.layout === "board" ? boardOrder(view) : [];
   view.drag = view.move = null;
   view.reportAction = same ? view.reportAction : null;
-  view.current = { ...same && view.current, id, peek, order: order.includes(id) ? [...order] : [] };
+  // The same object for the same ticket: a read on its way fills it.
+  view.current = Object.assign(same ? view.current : {}, { id, peek, order: order.includes(id) ? [...order] : [] });
   if (!same) {
     if (popoverOpen(view) === CI) closePopover(view, cx);
     view.pageScroll ??= own(view, ScrollHandle.new());

@@ -67,7 +67,7 @@ If you only see the dev's name, your Herdr cannot show its screen: open the dev 
 
 The Inspector, on the right, has three tabs.
 
-- **Files** shows what changed. The menu at the top picks whose files you see: yours or a dev's. **Changed** lists the changed files only, **All** lists every file. Click a file to read or edit it. In the editor, ⌘S saves, ⌘F finds and ⌘G goes to a line. **+** creates a file.
+- **Files** shows what changed. The menu at the top picks whose files you see: yours or a dev's. **Changed** lists the changed files only, **All** lists every file. Click a file to read or edit it. In the editor, ⌘S saves, ⌘F finds and ⌘G goes to a line. **+** creates a file. If you undo all your edits before closing the editor, it opens the file from disk next time.
 - **Tickets** is a short list of the open tickets.
 - **Notes** holds the notes for the dev whose files you are looking at.
 

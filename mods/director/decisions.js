@@ -240,7 +240,7 @@ export class DecisionsPart {
         if (stayed) this.mode = null;
         done?.(stayed);
       } catch (e) {
-        if (here()) this.failed = reason(e);
+        if (here() && (from || form)) this.failed = reason(e);
         else showToast(this, cx, { text: reason(e), failed: true });
       }
       board.saving = null;
@@ -402,6 +402,7 @@ export class DecisionsPart {
         iconButton(t, this, "decision-new", uiIcon(t, "plus"), "New question", this.locked ? null : (_, cx) => this.newForm(cx), { active: Boolean(this.form) })] }));
     if (this.searching) box.child(div().flex_none().p(8).border_b_1().border_color(t.divider).child(input(t, this, "decision-search", { label: "Search decisions", icon: "search" })));
     if (board.error) box.child(div().flex_none().p(8).child(this.problem(t, "decision-error", board.error, t.attention)));
+    if (!items.length) this.rows.columns = [];
     if (!items.length) return box.child(this.middle(emptyState(t, query ? { title: "No match", text: "Try a ticket, a word of the question or an answer." }
       : { icon: "choice", title: "No questions yet", text: "When your lead needs you to choose, the question shows here." })));
     return box.child(rowList(t, this, "decision-rows", { items, height: INBOX.row, label: "Decisions", selected: this.form ? null : this.selected,

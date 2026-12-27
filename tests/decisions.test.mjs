@@ -518,3 +518,22 @@ test("typing while saving a question keeps the form open", async () => {
   assert.ok(p.commands[0].includes("--why=Dates"));
   assert.equal(p.part.form?.why.value(), "Dates and headers");
 });
+
+test("no search results leaves no decisions for the keyboard", async () => {
+  const p = await page([choice(1), choice(2)]);
+  p.part.search(p.cx);
+  p.part.query.type("no such word");
+  assert.ok(p.has("No match"));
+  p.part.query.blur();
+  await p.key("down");
+  assert.ok(!p.part.selected);
+  assert.equal(p.part.rows.shown().length, 0);
+});
+
+test("OK to all shows a refusal with no decision selected", async () => {
+  const p = await page([choice(1), choice(2)]);
+  p.store.refuse.add("D-1");
+  p.command("decision-ok-all").run(p.cx);
+  await p.drain();
+  assert.ok(p.has("Changed meanwhile, review again: D-1"));
+});

@@ -1097,3 +1097,13 @@ def test_a_scan_without_news_does_not_load_the_conversations(world, later, monke
     later(61, "auth", "billing")
     monkeypatch.setattr(chat, "upkeep", lambda *_: pytest.fail("loaded for nothing"))
     later(4, "auth", "billing")
+
+
+def test_status_names_the_users_question_before_an_older_one_for_a_dev(world):
+    world.ok("t2", "open", "Unit", "--with", "mia,user", "--text", "Hello")
+    world.ok("t2", "ask", "C-1", "Grams or kilograms?", "--to", "mia")
+    question = world.ok("t2", "ask", "C-1", "Which price?", "--to", "user")
+    row = world.ok("user", "list")[0]
+    assert row["asks"]
+    assert row["status"]["n"] == question["message"]["metadata"]["n"]
+    assert [person["id"] for person in row["status"]["on"]] == ["user"]

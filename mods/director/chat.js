@@ -154,7 +154,7 @@ export class ChatPart {
       const fresh = got.messages.filter(m => m.metadata.n > log.last);
       const stay = log.last && (log.from != null || !this.atEnd(log)) && !log.follow;
       log.last = Math.max(log.last, got.chat.messages);
-      log.changes = got.chat.changes || 0;
+      log.changes = changes; // a mark set since the list was read is seen by the next one
       // Those it draws next: the last ones, or the changed ones in place.
       await this.prepare(changed ? [...got.messages.slice(log.start, log.start + PAGE), ...got.messages.slice(-PAGE)] : got.messages.slice(-PAGE), chat, cx);
       if (stay && log.from == null) log.from = log.start; // who reads above keeps what is on screen
