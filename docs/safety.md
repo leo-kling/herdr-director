@@ -132,7 +132,7 @@ Director can report its own faults as public issues. **This is off until you tur
 
 When it is on, Director posts in [its issue tracker](https://github.com/leo-kling/herdr-director/issues) **from your GitHub account**. Anyone can see your name and the report.
 
-- **After a crash,** a report has the versions of Director, Herdr and your system, the agent, the command, the type of error and the places in Director's code. It has no error message, no path and nothing from your project.
+- **After a crash,** a report has the versions of Director, Herdr and your system, the agent, the command and its first known subcommand, the type of error and the places in Director's code. It has no error message, no path and nothing from your project.
 - **The lead can describe a fault** in three short lines. Director refuses a text with a path, an email address, a link, a likely secret or a name from your project. This filter cannot recognize every private detail.
 
 Each issue ends with a line that says it was automated with Director. Director looks for the same fault first, and opens three issues a day at most. It uses the account `gh` is signed in to, and never asks you for a key.

@@ -2069,7 +2069,7 @@ Match private names at word boundaries, ignoring case and internal separators. R
 or more. Exempt the project names `director` and `herdr-director`, the default branch names `main`,
 `master`, `trunk`, `develop` and `dev`, and the public repository's own owner.
 
-Crash hooks supply only fixed identifiers and Director frames. No diagnostic strings,
+Crash hooks supply only fixed identifiers and Director frames. The command can include its first subcommand if it is on the fixed list. No diagnostic strings,
 argument values or project data enter a crash report. The mod supplies a fixed site and
 exception kind.
 

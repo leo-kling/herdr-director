@@ -1,8 +1,10 @@
 """Public issue reporting. A private PATH contains only fixture executables."""
+import argparse
 import concurrent.futures
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -230,9 +232,29 @@ def test_damaged_consent_means_off_and_can_be_given_again(app):
 
 
 def test_every_command_can_be_reported():
-    import runpy
     known = runpy.run_path(str(BIN / "director-issue"))["COMMANDS"]
     assert set(known) == {p.name.removeprefix("director-") for p in BIN.glob("director-*")} - {"issue"}
+
+
+@pytest.mark.parametrize("name", ["chat", "ticket", "agents", "workflow", "acp", "dev"])
+def test_public_subcommands_are_reported_by_name_only(name, monkeypatch):
+    known = runpy.run_path(str(BIN / "director-issue"))["COMMANDS"][name].split()
+    tool = runpy.run_path(str(BIN / f"director-{name}"))
+    if name == "acp":  # builds its parser inside main
+        parsers = []
+
+        def capture(parser):
+            parsers.append(parser)
+            raise SystemExit
+
+        monkeypatch.setattr(argparse.ArgumentParser, "parse_args", capture)
+        with pytest.raises(SystemExit):
+            tool["main"]()
+        parser = parsers[0]
+    else:
+        parser = tool["parser"]()
+    commands = next(action.choices for action in parser._actions if isinstance(action, argparse._SubParsersAction))
+    assert {cmd for cmd in commands if not cmd.startswith("_")} <= set(known)
 
 
 @pytest.mark.parametrize("file", ["team/{}.json", "acp/agents.json", "connections.json", "chat/{}/index.json",

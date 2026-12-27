@@ -33,15 +33,15 @@ CONFIG = DATA / "auto-issue.json"
 QUEUE = DATA / "issue-queue.json"
 HERE = Path(__file__).resolve()
 COMMANDS = {
-    "dev": "start ask run wait reply stop note inbox away engines lead-sync context state memory integration decisions ls name",
-    "ticket": "add list show set done comment progress stats learned board next enqueue ack report implement ci decide",
+    "dev": "start ask run wait reply stop note inbox away engines lead-sync context state memory integration decisions ls name give land worktree",
+    "ticket": "add list show set done comment progress stats learned board next enqueue ack report implement ci decide steps step",
     "github": "list show reply skip",
     "team": "list show add set rm lead assign move teams import role",
-    "agents": "list add rm set accept retry check resolve report fetch",
-    "acp": "run probe",
-    "chat": "agents open list show send invite leave close reopen inbox read wait",
+    "agents": "list add rm set accept retry check resolve report fetch plan propose runtimes",
+    "acp": "run probe sign-in",
+    "chat": "agents open list show send invite leave close reopen inbox read wait ask poll vote end react",
     "connect": "providers list show add set rm on off check found call",
-    "workflow": "status setup start stop remove use list show save edit on off rm copy export run runs run-show cancel retry open examples example "
+    "workflow": "status setup start stop remove use list show save edit on off rm copy export run runs run-show cancel retry open examples example pieces piece "
                 "commands bridge",
     "sign": "line trailer env",
     "forge": "list show open ready comment review merge close skip",
