@@ -2144,8 +2144,9 @@ identify only the program and failed hc commands report only the operation and a
   This dev-specific flag also goes to Codex wrappers such as `mise codex`, alongside model and effort.
 - Interactive Claude Code has no equivalent flag. At startup only, answer its folder-trust dialog once
   when the terminal and displayed folder match `--cwd`. If it includes a repository, that path must
-  match the main checkout. Never accept a home folder or a list of worktrees. Claude Code may remember
-  the decision. Director doesn't edit either engine's config.
+  match the main checkout. Since 2.1.358 the dialog shows only the main checkout, or `--cwd` when the dev works
+  there: that path must be the project's root. Never accept a home folder or a list of worktrees. Claude Code may
+  remember the decision. Director doesn't edit either engine's config.
 
 A dev runs in a herdr-core terminal **without a pane** named `dr-<slug>` (≤ 32 characters).
 Use the exact slug for tickets and devs. It must contain 1–29 lowercase ASCII letters, digits,

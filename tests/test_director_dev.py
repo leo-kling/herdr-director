@@ -1841,6 +1841,82 @@ def test_claude_trust_requires_matching_terminal_and_screen(started, settings):
         assert not hc.sent("keys")
 
 
+def _claude_question(path, what="repository", cols=0, more=": https://code.claude.com/docs/en/permissions"):
+    """Claude Code 2.1.358 shows the main repository, never the dev's copy. A path too long for `cols` is cut."""
+    cut = [path[at:at + cols - 4] for at in range(0, len(path), cols - 4)] if cols else [path]
+    shown = "\n".join(f" │ {part}" for part in cut) if len(cut) > 1 else f" {path}"
+    return (f"{'─' * (cols or 120)}\n Trust this {what}?\n\n{shown}\n\n Files here can run code without asking. Learn more{more}\n\n"
+            f" ❯ No, exit\n   Yes, I trust this {what}\n\n enter to confirm · esc to cancel")
+
+
+@pytest.mark.parametrize("mode", ["safe", "yolo"])
+@pytest.mark.parametrize("linked", [True, False])
+def test_start_claude_answers_the_question_of_2_1_358_once(started, settings, mode, linked):
+    cwd = settings.root + "/.director/worktrees/fix" if linked else settings.root
+    hc = started([None, ("blocked", 0), ("blocked", 0), ("idle", 0), ("idle", 0), ("done", 1)],
+                 screen=_claude_question(settings.root, "repository" if linked else "folder"))
+    assert cd.main(["run", "fix", "--cwd", cwd, "--engine", "claude", "--mode", mode,
+                    "--file", _brief(settings.tmp), "--keep"]) == 0
+    assert hc.sent("keys") == [["hc", "keys", "--json", "t9", "down", "enter"]]
+    assert "brief.md" in hc.sent("send")[0][-1]
+
+
+@pytest.mark.parametrize("what", ["repository", "folder"])
+def test_claude_question_forms_a_dev_can_meet(what):
+    """With a link or an address, on a narrow terminal, and with either choice selected."""
+    root = "/srv/work/acme-shop"
+    cwd = root if what == "folder" else root + "/.director/worktrees/fix"
+    ask = lambda text: cd.claude_dialog(text, cwd, root, {"cwd": cwd})
+    text = _claude_question(root, what)
+    link = _claude_question(root, what, more="")
+    for screen in (text, link, "mise WARN a notice of the wrapper\n" + text, _claude_question(root, what, cols=20),
+                   link.replace("asking. Learn", "asking.\n Learn"), text.replace("asking. Learn", "asking.\n Learn")):
+        assert ask(screen) == ("trust", ["down", "enter"])
+        assert ask(screen.replace("❯ No, exit\n   Yes", "  No, exit\n ❯ Yes")) == ("trust", ["enter"])
+
+
+def test_claude_question_requires_this_project_and_nothing_more(started, settings):
+    """Another path, the home folder, one more line or choice, and any other word are left to the lead."""
+    root, cwd = settings.root, settings.root + "/dev"
+    text = _claude_question(root)
+    yes, no = "Yes, I trust this repository", "❯ No, exit"
+    assert cd.claude_dialog(text, cwd, root, {"cwd": cwd}) == ("trust", ["down", "enter"])
+    assert cd.claude_dialog(text, cwd, root, {}) is None
+    assert cd.claude_dialog(text, cwd, root, {"cwd": root}) is None
+    assert cd.claude_dialog(text, cwd, root, {"cwd": cwd, "foreground": {"cwd": "/else"}}) is None
+    home = str(Path.home().resolve())
+    assert cd.claude_dialog(_claude_question(home), cwd, home, {"cwd": cwd}) is None
+    assert cd.claude_dialog(_claude_question(home, "folder"), home, home, {"cwd": home}) is None
+    for screen in (
+            _claude_question(root + "-other"), _claude_question("/other"), _claude_question(cwd), _claude_question(str(Path(root).parent)),
+            _claude_question(root, "folder"), _claude_question(cwd, "folder"),
+            text.replace("repository?", "repository and your home folder?"), text.replace("Trust this", "Do you trust this"),
+            text.replace(root, f"{root}\n Opened from {cwd}"), text.replace(root, f"{root}\n /other"), text.replace(root, ""),
+            text.replace(" Files here", " An earlier Yes doesn't cover it.\n Files here"),
+            text.replace("run code", "run code and change settings"), text.replace("code.claude.com", "example.com"),
+            "/other\n" + text, text + "\n" + text, text + "\nDo you want to run a command?",
+            text.replace(yes, "Yes, trust every listed worktree"), text.replace(yes, yes + " and my home folder"),
+            text.replace(no, "❯ No, continue without trusting the repository"), text.replace(no, "No, exit"),
+            text.replace(yes, f"{yes}\n   Yes, and all others"), text.replace(no, f"{no}\n   Not now"),
+            text.replace("esc to cancel", "esc to go back"), text.replace("\n\n enter to confirm · esc to cancel", "")):
+        hc = started([None, ("blocked", 0)], screen=screen)
+        with pytest.raises(RuntimeError, match="blocked"):
+            cd.start("fix", cwd, engine="claude")
+        assert not hc.sent("keys")
+
+
+def test_claude_question_reads_a_cut_path_exactly():
+    """A line that is not full was cut at a space: "/srv/my shop" must not pass for "/srv/myshop"."""
+    root = "/srv/work/myshop"
+    cwd = root + "/.director/worktrees/fix"
+    ask = lambda text: cd.claude_dialog(text, cwd, root, {"cwd": cwd})
+    text = _claude_question(root, cols=16)
+    assert " │ /srv/work/my\n │ shop\n" in text and ask(text) == ("trust", ["down", "enter"])
+    for screen in (text.replace("─" * 16, "─" * 18), text.replace("─" * 16 + "\n", ""), text.replace("│ shop", "│ shop\n │ -other"),
+                   text.replace("│ shop", "│ shop2"), text.replace("│ shop", "shop"), _claude_question(root).replace(root, "│ " + root + "-other")):
+        assert ask(screen) is None
+
+
 def test_start_claude_safe_stops_on_bypass_dialog(started, tmp_path):
     """Trusting the folder never authorizes bypassing permissions in safe mode."""
     hc = started([None, "starting"], screen="Bypass Permissions mode\n 1. No, exit\n 2. Yes, I accept")

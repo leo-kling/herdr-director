@@ -173,6 +173,7 @@ import fcntl
 import fnmatch
 import hashlib
 import io
+import itertools
 import json
 import logging
 import math
@@ -237,6 +238,9 @@ ACP_READY_S = 600  # director-acp works before it is ready: a new version may ha
 AGENTS_TIMEOUT_S = 10.0
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 CLAUDE_ACCEPT = re.compile(r"^\s*(?:2\.\s*)?yes, i accept\s*$", re.I | re.M)
+# "Learn more" is a link where the terminal has links, and an address elsewhere.
+CLAUDE_WARNING = ("Files here can run code without asking. Learn more",
+                  "Files here can run code without asking. Learn more: https://code.claude.com/docs/en/permissions")
 # Spread load: score = plan % used + SPREAD_PER_DEV per live dev on the engine.
 SPREAD_UNKNOWN = 50
 SPREAD_FULL = 95
@@ -1944,6 +1948,39 @@ def run_args(name: str, cwd: str, spec: DevSpec, task: str, root: str, instance:
             *(["--label", f"director.instance={instance}"] if instance else []), "--cwd", cwd, "--", *launch, *argv]
 
 
+def claude_keys(lines: list[str], yes: str) -> tuple[str, list[str]] | None:
+    """The keys that choose `yes`. No is selected first since Claude Code 2.1.351, so Enter alone would exit."""
+    if lines[-3:] == ["❯ No, exit", yes, "enter to confirm · esc to cancel"]:
+        return "trust", ["down", "enter"]
+    if lines[-3:] == ["No, exit", "❯ " + yes, "enter to confirm · esc to cancel"]:
+        return "trust", ["enter"]
+    return None
+
+
+def claude_question(lines: list[str], cwd: str, root: str) -> tuple[str, list[str]] | None:
+    """The trust question since Claude Code 2.1.358, for this project's root only. A dev in its own copy sees
+    the main repository. One more line, as for a home folder or a list of worktrees, is left to the user."""
+    what = "folder" if cwd == root else "repository"
+    title = f"Trust this {what}?"
+    if lines.count(title) != 1 or root == str(Path.home().resolve()):
+        return None
+    at = lines.index(title)
+    above, body = lines[:at], lines[at + 1:-3]
+    if any(line.startswith(("/", "~/", "│")) for line in above):
+        return None
+    path = [line[2:] for line in itertools.takewhile(lambda line: line.startswith("│ "), body)]
+    if path:
+        # Too long for the terminal. A line that is not full was cut at a space, which the screen no longer shows.
+        width = len(above[-1]) if above and set(above[-1]) == {"─"} else 0
+        if any(len(part) != width - 4 for part in path[:-1]):
+            return None
+    else:
+        path = body[:1]
+    if "".join(path) != root or " ".join(body[len(path):]) not in CLAUDE_WARNING:
+        return None
+    return claude_keys(lines, f"Yes, I trust this {what}")
+
+
 def claude_dialog(text: str, cwd: str, root: str, info: dict) -> tuple[str, list[str]] | None:
     """Only answer a folder prompt for this dev and, if shown, its own repository."""
     if "bypass permissions mode" in text.lower() and CLAUDE_ACCEPT.search(text):
@@ -1957,6 +1994,8 @@ def claude_dialog(text: str, cwd: str, root: str, info: dict) -> tuple[str, list
     if "Do you trust the files in this folder?" in lines and paths == [cwd]:
         if lines[-2:] in (["1. Yes, proceed", "2. No, exit"], ["❯ 1. Yes, proceed", "2. No, exit"]):
             return "trust", ["enter"]
+    if question := claude_question(lines, cwd, root):
+        return question
     pairs = list(zip(lines, lines[1:]))
     if ("Accessing workspace:", cwd) not in pairs or not any(s.startswith("Quick safety check:") for s in lines):
         return None
@@ -1968,12 +2007,7 @@ def claude_dialog(text: str, cwd: str, root: str, info: dict) -> tuple[str, list
         yes += " and its repository"
     elif paths != [cwd]:
         return None
-    # Claude Code 2.1.351 selects No by default. Require the exact two choices and footer.
-    if lines[-3:] == ["❯ No, exit", yes, "enter to confirm · esc to cancel"]:
-        return "trust", ["down", "enter"]
-    if lines[-3:] == ["No, exit", "❯ " + yes, "enter to confirm · esc to cancel"]:
-        return "trust", ["enter"]
-    return None
+    return claude_keys(lines, yes)
 
 
 def agy_dialog(text: str, cwd: str, info: dict) -> tuple[str, list[str]] | None:
