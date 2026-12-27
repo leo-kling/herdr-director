@@ -893,6 +893,47 @@ for (const switchChat of [false, true]) test(`typing after Send keeps only the n
   assert.deepEqual(h.ran("send").map(args => args.at(-1)), ["One", " and two"]);
 });
 
+for (const away of [false, true]) test(`a poll prepared during Send keeps its options, switch chats: ${away}`, async () => {
+  const h = await twoChats(), p = h.part;
+  p.composer.type("One");
+  p.send(cx);
+  p.setKind("poll", cx);
+  p.composer.type("Which unit?");
+  p.options[0].type("Grams");
+  p.options[1].type("Kilograms");
+  if (away) byId(h.draw(), "chat-rows").calls.on_item_click[0]("rC-2", cx);
+  await settle();
+  if (away) await h.pick("rC-1");
+  p.send(cx);
+  await settle();
+  assert.deepEqual(h.ran("poll"), [["poll", "C-1", "--option=Grams", "--option=Kilograms", "--", "Which unit?"]]);
+});
+
+test("a question prepared during Send still goes to the chosen dev", async () => {
+  const h = await twoChats(), p = h.part;
+  p.composer.type("One");
+  p.send(cx);
+  p.setKind("question", cx);
+  p.to = ["dev:docs"];
+  p.composer.type("Which one?");
+  await settle();
+  p.send(cx);
+  await settle();
+  assert.deepEqual(h.ran("ask"), [["ask", "C-1", "--to=dev-2", "--", "Which one?"]]);
+});
+
+test("a reply chosen during Send keeps its message number", async () => {
+  const h = await twoChats(), p = h.part;
+  p.composer.type("One");
+  p.send(cx);
+  p.answer(2, cx);
+  p.composer.type("Two");
+  await settle();
+  p.send(cx);
+  await settle();
+  assert.deepEqual(h.ran("send")[1], ["send", "C-1", "--reply-to=2", "--", "Two"]);
+});
+
 test("typing while opening a conversation starts its next message", async () => {
   const h = host(talk()), p = h.part;
   await h.tick();

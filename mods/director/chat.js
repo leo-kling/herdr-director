@@ -405,6 +405,8 @@ export class ChatPart {
         : new Set(options.map(words => words.toLowerCase())).size < options.length ? "Two options are the same." : null;
     if (wrong) { this.failed = wrong; cx.notify(); return; }
     const to = this.asked(chat), who = to === "anyone" ? to : to?.map(id => this.handleOf(id, chat)).join(","), reply = kind === "message" && this.replyTo(chat);
+    const settings = ({ kind, to, reply, choices, options }) => JSON.stringify([kind, to, reply, choices, options]);
+    const sent = settings(this.draft()), reset = { kind: "message", to: null, reply: null, choices: 2 };
     this.write(cx, "chat-send", async cx => {
       this.sent(await chatCommand(this.root, kind === "question" ? ["ask", chat.id, "--to=" + who, "--", text]
         : kind === "poll" ? ["poll", chat.id, ...options.map(words => "--option=" + words), ...(who ? ["--to=" + who] : []), "--", text]
@@ -413,14 +415,16 @@ export class ChatPart {
       if (this.selected !== chat.id || !this.composer) {
         const draft = drafts.get(key);
         if (!draft) return;
-        Object.assign(draft, { text: typedSince(draft.text, text), kind: "message", to: null, reply: null, choices: 2, options: [] });
+        draft.text = typedSince(draft.text, text);
+        if (settings(draft) === sent) Object.assign(draft, reset, { options: [] });
         if (!wordsOf(draft).trim()) drafts.delete(key);
         return;
       }
       drafts.delete(key);
       this.composer.set_value(typedSince(this.composer.value(), text));
+      if (settings(this.draft()) !== sent) return;
       for (const field of this.options) field.set_value("");
-      Object.assign(this, { kind: "message", to: null, reply: null, choices: 2 });
+      Object.assign(this, reset);
     });
   }
   setKind(kind, cx) {
