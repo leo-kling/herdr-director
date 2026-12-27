@@ -256,8 +256,8 @@ function unsavedTexts(home) {
   return [["Decisions", "New question", leftAnswers(), of(bar => bar.decisions)], ["Board", "New ticket", leftTicketTexts(), of(bar => bar.board)],
     ["Chat", "New conversation", leftChats(), of(bar => bar.chat)], ["Team", "New teammate", [], of(bar => bar.team)],
     ["Workflows", "New request", [], of(bar => bar.workflows)], ["Inspector", "New ticket", [], of(bar => panel(bar)?.tickets)],
-    ["Inspector", "Note", leftNotes(), of(bar => panel(bar)?.notesPart)],
-    ["Brief", "Message", [], [...composers].map(view => ({ texts: [[(view.project || view.composerFolder) + "\nnew", view.composer.value()]] }))]].flatMap(([page, fresh, left, parts]) => {
+    ["Inspector", "Note", leftNotes(), []],
+    ["Brief", "Message", [], [...composers].filter(view => !view.gone()).map(view => ({ texts: [[(view.project || view.composerFolder) + "\nnew", view.composer.value()]] }))]].flatMap(([page, fresh, left, parts]) => {
     const found = new Map(left), open = parts.flatMap(part => part.texts);
     for (const [key] of open) found.delete(key);
     for (const [key, words] of open) if (words.trim()) found.set(key, words);

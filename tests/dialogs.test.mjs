@@ -520,15 +520,16 @@ test("words typed while a note leaves are the next note, not sent twice nor lost
   let view = await open();
   field(view).type("Keep the API");
   view.notesPart.add(h.cx);
-  field(view).type("Keep the API and the tests");
+  assert.equal(field(view).value(), "", "it left");
+  field(view).type("And the tests");
   await h.drain();
-  assert.equal(field(view).value(), " and the tests");
+  assert.equal(field(view).value(), "And the tests");
   fail = true;
   view.notesPart.add(h.cx);
-  field(view).type(" and the tests, please");
+  field(view).type("Please");
   view.notesPart.close();
   await h.drain();
-  assert.equal(field(await open()).value(), " and the tests, please");
+  assert.equal(field(await open()).value(), "And the tests\nPlease");
 });
 
 test("a note sent as its dialog closes comes back only if the dev did not get it", async () => {
@@ -554,6 +555,77 @@ test("a note sent as its dialog closes comes back only if the dev did not get it
     assert.equal(field(view).value(), arrives ? "And the tests" : "Keep the API \nAnd the tests");
     await view.close(h.cx);
   }
+});
+
+// A dev whose notes arrive or not. lost: the words of the sends that fail.
+function inbox() {
+  const h = host(), lost = new Set(), notes = [];
+  h.exec = (_, args) => {
+    const text = args.at(-1);
+    if (args.includes("note") && lost.has(text)) return { code: 1, stderr: "No room" };
+    if (args.includes("note")) notes.push({ id: notes.length + 1, text, state: "pending", at: h.now + (h.skew ?? 0) });
+    h.files["/notes/auth.json"] = JSON.stringify({ version: 1, root: "/project", slug: "auth", notes });
+    return { code: 0, stdout: "/notes" };
+  };
+  const open = async () => { const view = h.init({ ...space, part: "inbox", folder: "/project", slug: "auth", label: "auth" }); await h.drain(); return view; };
+  const field = view => view.directorInputs.get("director-note");
+  const add = (view, words) => { field(view).type(words); view.scoped(() => view.notesPart.add(h.cx)); };
+  const leave = async (view, words) => { add(view, words); view.close(h.cx); await h.drain(); }; // Herdr drops the answer
+  const wait = async view => { for (let i = 0; i < 8; i++) { h.now += 2000; view.scoped(() => view.notesPart.poll(h.cx)); await h.drain(); } };
+  return { h, lost, notes, open, field, add, leave, wait };
+}
+
+test("two notes on their way: each one that did not arrive comes back, and only those", async () => {
+  for (const [lost, back] of [[["A"], "A"], [["B"], "B"], [["A", "B"], "A\nB"], [[], ""]]) for (const closes of [true, false]) {
+    const { h, lost: refused, open, field, add, leave, wait } = inbox();
+    lost.forEach(words => refused.add(words));
+    await leave(await open(), "A");
+    let view = await open();
+    if (closes) { await leave(view, "B"); view = await open(); }
+    else { add(view, "B"); await h.drain(); }
+    await wait(view);
+    assert.equal(field(view).value(), back, `lost ${lost}, closed ${closes}`);
+  }
+});
+
+test("the same words sent twice: the one that did not arrive comes back", async () => {
+  const { h, lost, notes, open, field, add, leave, wait } = inbox();
+  lost.add("Again");
+  await leave(await open(), "Again");
+  lost.clear();
+  const view = await open();
+  add(view, "Again");
+  await h.drain();
+  await wait(view);
+  assert.deepEqual([notes.length, field(view).value()], [1, "Again"]);
+});
+
+test("a note that arrived is not offered again when the clock of the computer moves", async () => {
+  for (const skew of [-3600000, 3600000]) {
+    const { h, open, field, leave, wait } = inbox();
+    h.skew = skew;
+    await leave(await open(), "A");
+    const view = await open();
+    await wait(view);
+    assert.equal(field(view).value(), "", String(skew));
+  }
+});
+
+test("a note sent from one field leaves the other one, and the same words typed again are kept", async () => {
+  const { h, notes, open, field, add, wait } = inbox();
+  const first = await open();
+  field(first).type("Run the tests");
+  await first.close(h.cx);
+  const [panel, dialog] = [await open(), await open()];
+  add(dialog, "Run the tests");
+  await h.drain();
+  await wait(panel);
+  assert.equal(field(panel).value(), "", "not sent a second time from there");
+  field(dialog).type("Run the tests");
+  await dialog.close(h.cx);
+  await panel.close(h.cx);
+  assert.equal(field(await open()).value(), "Run the tests");
+  assert.equal(notes.length, 1);
 });
 
 test("the notes of a dev open twice: a field left alone never erases what the other one kept", async () => {

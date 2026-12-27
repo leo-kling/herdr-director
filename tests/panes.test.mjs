@@ -3043,7 +3043,9 @@ test("Update lists the texts it would drop, and discards them only after a yes",
   const head = h.init({ ...space, part: "head", slot: "lead" });
   await h.drain();
   const kept = (id, value) => () => { view.board.kept = value && new Map([[id, value]]); };
-  const panel = part => () => { files.files = part; };
+  const inbox = h.init({ ...space, part: "inbox", folder: "/project", slug: "search", label: "search" });
+  await h.drain();
+  const note = inbox.notesPart;
   const texts = [
     ["Board · New ticket", words => { view.board.startForm(null, cx); field(view.board, "ticket-new-title").set_value(words); }, () => { view.board.draft = null; }],
     ["Board · T-1", words => kept("T-1", { comment: words, unsaved: {} })(), kept()],
@@ -3053,7 +3055,7 @@ test("Update lists the texts it would drop, and discards them only after a yes",
     ["Chat · New conversation", words => view.chat.form.text.set_value(words), () => view.chat.form.text.set_value("")],
     ["Team · New teammate", words => { view.team.startForm({}, cx); field(view.team, "team-name").set_value(words); }, () => view.team.closeForm()],
     ["Workflows · New request", words => view.workflows.ask.set_value(words), () => view.workflows.ask.set_value("")],
-    ["Inspector · search", words => panel({ notesPart: { texts: [["/project\nsearch", words]] } })(), panel(null)],
+    ["Inspector · search", words => note.input.type(words), () => note.input.type("")],
     ["Brief · Message", words => head.composer.set_value(words), () => head.composer.set_value("  ")],
   ];
   const question = "Discard unsaved text and update?", asks = () => drawBar(h, view, null).includes(question);
@@ -3077,6 +3079,53 @@ test("Update lists the texts it would drop, and discards them only after a yes",
   await h.drain();
   assert.equal(h.updates.filter(cmd => cmd === "apply").length, 1);
   assert.ok(!asks());
+});
+
+test("Update asks for a note kept behind a field left alone, and for one on its way", async () => {
+  const h = await updateHost(), { view, exec = h.exec } = h;
+  let answer;
+  h.exec = (cmd, args) => args.includes("note") ? new Promise(done => { answer = done; }) : args.includes("inbox") ? { code: 0, stdout: "/notes" } : exec?.(cmd, args);
+  await h.poll(4000);
+  const open = async () => { const dialog = h.init({ ...space, part: "inbox", folder: "/project", slug: "search", label: "search" }); await settle(h); return dialog; };
+  const asks = async () => {
+    h.command(view, "update");
+    await settle(h);
+    const asked = drawBar(h, view, null).includes("Discard unsaved text and update?") && h.labels.includes("Inspector · search");
+    if (asked) h.click("director-update-discard-back");
+    return asked;
+  };
+  const panel = await open(), dialog = await open();
+  view.reviewState().files = { notesPart: panel.notesPart }; // the Inspector
+  dialog.notesPart.input.type("Not sent");
+  await dialog.close(h.cx);
+  assert.ok(await asks(), "the panel was open before it was typed");
+  view.reviewState().files = null;
+  await panel.close(h.cx);
+  const sender = await open();
+  sender.scoped(() => sender.notesPart.add(h.cx));
+  sender.close(h.cx);
+  await settle(h);
+  assert.ok(answer && await asks(), "nobody knows yet if it arrived");
+  assert.ok(!h.updates.includes("apply"));
+});
+
+test("a message in a Brief that Herdr drew again elsewhere is not asked for once its view is gone", async () => {
+  const h = await updateHost(), { view } = h;
+  await h.poll(4000);
+  const head = h.init({ ...space, part: "head", slot: "lead" });
+  await h.drain();
+  head.composer.set_value("Not sent");
+  h.command(view, "update");
+  await h.drain();
+  assert.ok(!h.updates.includes("apply"), "still there");
+  drawBar(h, view, null);
+  h.click("director-update-discard-back");
+  head.dropped = true; // no close
+  h.now += 5000;
+  alive(h);
+  h.command(view, "update");
+  await h.drain();
+  assert.equal(h.updates.filter(cmd => cmd === "apply").length, 1);
 });
 
 test("a message left in a Brief that has closed is not asked for", async () => {
