@@ -59,7 +59,7 @@ import { DecisionsPart, leftAnswers } from "./decisions.js";
 import { TeamPart, teamPath } from "./team.js";
 import { WorkflowsPart, wakeBridge } from "./workflows.js";
 import { EditorPart } from "./editor.js";
-import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, LOCAL_MODEL, MOD, MODULE, PASS_ON, PROJECT, PR_OPEN, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, forgeTrouble, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectTag, readLeads, readNotes, redraw, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
+import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, LOCAL_MODEL, MOD, MODULE, PASS_ON, PROJECT, PR_OPEN, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, forgeTrouble, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectKeys, projectTag, readLeads, readNotes, redraw, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
 import { exitCurrent, exitDevs, exitProject, initExit, leadRunning, leaveSignIn, loadAway, needsSignIn, openExit, renderAway, renderExit, initAway } from "./dialogs.js";
 import { applyAccent, refreshIssues, renderSettings, finishSettings, initSettings, modelControls, refreshStartup, reloadSettings, showAgent, showSettings, takeSettings } from "./settings.js";
 import { devBanner, initInbox, initNewTicket, leadAccountDir, pollDevCards, renderHead, renderInbox, shownDev, teamAccount, teamEngines } from "./overview.js";
@@ -1157,23 +1157,11 @@ export default class Director extends View {
     await readLeads();
     const { data: config } = await read("config.json");
     const { text: stateText, data: stateFile } = await read("state.json");
-    // Match director-dev's real paths for project aliases and folder rules. Resolve only paths, never commands.
-    const aliases = table => table && !Object.hasOwn(table, root) ? Object.keys(table) : [];
+    // Match director-dev's real paths for project aliases and folder rules.
     const rules = Array.isArray(config.rules) ? config.rules : [];
-    const paths = [...new Set([...aliases(stateFile.projects), ...aliases(config.projects),
-      ...rules.map(r => r?.prefix)].filter(validText))];
-    const resolved = new Map();
-    if (paths.length) {
-      const r = await exec("python3", ["-I", "-c", `import json, os, sys
-print(json.dumps([os.path.realpath(os.path.expanduser(p)) for p in sys.argv[1:]]))`, ...paths]);
-      if (r.code !== 0) throw new Error("Cannot resolve project folders");
-      const dirs = JSON.parse(r.stdout);
-      paths.forEach((p, i) => resolved.set(p, dirs[i]));
-      for (const rule of rules) if (resolved.has(rule?.prefix)) rule.prefix = resolved.get(rule.prefix);
-    }
-    const key = table => aliases(table).find(k => resolved.get(k) === root) ?? root;
-    const stateKey = key(stateFile.projects), project = stateFile.projects?.[stateKey];
-    const commands = config.projects?.[key(config.projects)];
+    const { keys: [stateKey, configKey], real } = await projectKeys(root, [stateFile.projects, config.projects], rules.map(r => r?.prefix));
+    for (const rule of rules) if (real.has(rule?.prefix)) rule.prefix = real.get(rule.prefix);
+    const project = stateFile.projects?.[stateKey], commands = config.projects?.[configKey];
     if (project !== undefined && !object(project)) throw new Error("Invalid project in state.json");
     const limit = project?.dev?.max_concurrent;
     if (limit != null && limit !== "" && !validDevLimit(limit))

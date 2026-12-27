@@ -199,6 +199,21 @@ export async function loadChangelog(view) {
 export const clock = (ms) => new Date(ms).toTimeString().slice(0, 5);
 
 export const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+/* The key of a project in each {path: {...}} table of a settings file: root itself, else the one that leads to it (a link, ~, a
+ * slash at the end), as _root_entry in director-dev. Every reader and writer uses it: a second entry would hide the first.
+ * more: other paths to resolve in the same call. Only paths are resolved, never commands. */
+export async function projectKeys(root, tables, more = []) {
+  const others = table => object(table) && !Object.hasOwn(table, root) ? Object.keys(table) : [];
+  const paths = [...new Set([...tables.flatMap(others), ...more].filter(validText))], real = new Map();
+  if (paths.length) {
+    const r = await exec("python3", ["-I", "-c", `import json, os, sys
+print(json.dumps([os.path.realpath(os.path.expanduser(p)) for p in sys.argv[1:]]))`, ...paths]);
+    if (r.code !== 0) throw new Error("Cannot resolve project folders");
+    const dirs = JSON.parse(r.stdout);
+    paths.forEach((path, i) => real.set(path, dirs[i]));
+  }
+  return { keys: tables.map(table => others(table).find(key => real.get(key) === root) ?? root), real };
+}
 
 export const norm = (p) => (p ?? "").replace(/\/+$/, "");
 export const tilde = (p) => (p === "~" || p?.startsWith("~/") ? `${home()}${p.slice(1)}` : p);

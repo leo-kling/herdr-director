@@ -7,6 +7,7 @@ import { host as barHost } from "./helpers/panes.mjs";
 
 const DATA = "/app/data/director", CHOICE = `${DATA}/startup.json`, STATE = `${DATA}/state.json`, WINDOWS = "/app/windows.json";
 const COUNT = `${DATA}/startup-window.json`, LEADS = `${DATA}/leads.json`, KEY = "director-startup";
+const resolver = moduleSource("common").match(/^async function projectKeys[\s\S]*?^}/m)[0]; // the rest of common.js needs a window
 const plain = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 
 // Herdr as measured in a real window: a kept window is written in windows.json under the layout on screen, and closing it takes it out.
@@ -18,7 +19,8 @@ function herdr({ files = {}, layout = "main", keeps = true, spaces = [], panes =
   h.lines = () => Object.entries(json(WINDOWS).kept ?? {}).filter(([, kept]) => kept[KEY]).map(([name]) => name);
   h.cx = { notify() {}, timer: { every: (ms, fn) => h.timers.push(fn) }, spawn: fn => { h.tasks.push(fn(h.cx)); } };
   const context = {
-    norm: path => (path ?? "").replace(/\/+$/, ""), object: v => v !== null && typeof v === "object" && !Array.isArray(v), settingsDir: () => DATA, MOD: "director", TAB_NAME: "Director",
+    norm: path => (path ?? "").replace(/\/+$/, ""), object: v => v !== null && typeof v === "object" && !Array.isArray(v), validText: v => typeof v === "string" && Boolean(v.trim()),
+    settingsDir: () => DATA, MOD: "director", TAB_NAME: "Director",
     live: new Map(), appHome: () => "/app", home: () => "/home/test", spaces: () => h.spaces, panes: () => h.panes, props: () => ({ part: "startup", overlay: "window" }),
     shared: key => h.shared[key], setShared: (key, value) => { h.shared[key] = value; },
     readTextFile: async path => h.files[path] ?? null,
@@ -28,6 +30,7 @@ function herdr({ files = {}, layout = "main", keeps = true, spaces = [], panes =
     nextCommand: () => new Promise(resolve => { h.command = resolve; }),
     exec: async (cmd, args) => {
       if (cmd === "rm") delete h.files[args.at(-1)];
+      if (cmd === "python3") return h.unresolved ? { code: 1, stdout: "" } : { code: 0, stdout: JSON.stringify(args.slice(3).map(path => h.real?.[path] ?? path)) };
       if (cmd !== "env") return { code: 0, stdout: "" };
       const root = h.roots[args[3]];
       return !root ? { code: 128, stdout: "" } : { code: 0, stdout: typeof root === "string" ? `${root}/.git\n${root}/.git\n${root}\n` : root.join("\n") + "\n" };
@@ -41,7 +44,7 @@ function herdr({ files = {}, layout = "main", keeps = true, spaces = [], panes =
     },
     [Symbol.for("director.startup")]: h.run = { spaces: new Set(), ...run },
   };
-  Object.assign(h, vm.runInNewContext(moduleSource("startup") + "\n({ readStartup, saveStartup, initStartup, followStartup, saidOfStartup })", context));
+  Object.assign(h, vm.runInNewContext(resolver + "\n" + moduleSource("startup") + "\n({ readStartup, saveStartup, initStartup, followStartup, saidOfStartup })", context));
   h.settle = async () => { for (let i = 0; i < 60; i++) await new Promise(setImmediate); };
   h.watch = () => { h.view = {}; h.initStartup(h.view, h.cx); return h.settle(); };
   h.look = async (times = 2) => { for (let i = 0; i < times; i++) { h.timers.forEach(fn => fn(h.cx)); await h.settle(); } };
@@ -91,6 +94,28 @@ test("one project: Always, Never and As everywhere, beside its other settings", 
   said = await h.saveStartup({ root: "/shop", here: null });
   assert.deepEqual([said.here, said.opens], [null, true]);
   assert.deepEqual(h.json(STATE).projects["/shop"], { tag: "S" });
+});
+
+test("a project saved under another path keeps its one entry, and Never is followed", async () => {
+  const saved = { lead: { engine: "codex", mode: "safe" }, dev: { mode: "safe", max_concurrent: 1 } };
+  for (const old of ["/old-place", "/shop/"]) {
+    const h = herdr({ files: { [STATE]: JSON.stringify({ projects: { [old]: { ...saved, open: true } } }) } });
+    h.real = { [old]: "/shop" };
+    assert.equal((await h.readStartup("/shop")).here, true);
+    const said = await h.saveStartup({ root: "/shop", here: false });
+    assert.deepEqual([said.here, h.json(STATE).projects], [false, { [old]: { ...saved, open: false } }]);
+    // Which entry is this project's cannot be known: nothing is written, startup.json neither.
+    const before = plain(h.files);
+    h.unresolved = true;
+    await assert.rejects(h.saveStartup({ root: "/shop", here: true }), /Cannot resolve project folders/);
+    assert.deepEqual(h.files, before);
+  }
+  // The folder of the project moves between the read and the write.
+  const h = herdr({ files: { [STATE]: JSON.stringify({ projects: { "/shop": saved } }) } });
+  h.real = { "/old-place": "/shop" };
+  h.refuse = path => { if (path !== STATE) return; h.refuse = null; h.files[STATE] = JSON.stringify({ projects: { "/old-place": saved } }); return true; };
+  await h.saveStartup({ root: "/shop", here: false });
+  assert.deepEqual(h.json(STATE).projects, { "/old-place": { ...saved, open: false } });
 });
 
 test("a choice that cannot be saved or read is said in one sentence, and nothing else changes", async () => {
@@ -184,10 +209,12 @@ test("it leaves alone what is not a project of this computer, or already has Dir
     "the home folder": { roots: { "/shop": "/home/test" } },
     "a tab already there": { panes: [{ tab: "t1", mod: "director" }] },
     "turned off here": { files: { [STATE]: JSON.stringify({ projects: { "/shop": { open: false }, "/x": { open: true } } }) } },
+    "turned off here, under an older path": { real: { "/old": "/shop" }, files: { [STATE]: JSON.stringify({ projects: { "/old": { open: false } } }) } },
     "another space has it": { others: [{ id: "s0", folder: "/shop", tabs: [{ id: "t0" }] }], panes: [{ tab: "t0", mod: "director" }] },
   };
-  for (const [why, { roots = { "/shop": "/shop" }, space, panes = [], files, others = [] }] of Object.entries(cases)) {
+  for (const [why, { roots = { "/shop": "/shop" }, space, panes = [], files, others = [], real }] of Object.entries(cases)) {
     const h = herdr({ files: { ...on, ...led, ...files }, roots, panes, spaces: [shop(space), ...others] });
+    h.real = real;
     await h.watch(); await h.look(4);
     assert.deepEqual(h.tabs, [], why);
   }

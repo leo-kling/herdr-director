@@ -458,7 +458,8 @@ export function refreshStartup(view, cx) {
   });
 }
 const saveOpening = (view, cx, id, change, where) => saveSetting(view, cx, id, draft => Object.assign(draft.startup, change), { write: async () => {
-  view.startup = await startupTools.saveStartup({ ...where, ...change });
+  const found = await startupTools.saveStartup({ ...where, ...change }), { here } = view.startup;
+  view.startup = where ? found : { ...found, here, opens: here ?? found.every }; // a choice for all does not read this project's own
   view.startupRead = view.startupProblem = null; // a read that began before this one is late
 } });
 const startupUnread = (view, t) => view.startupProblem && line(8).role("alert").items_start().child(note(t, view.startupProblem, t.danger).flex_1().min_w(0))

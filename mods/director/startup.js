@@ -2,7 +2,7 @@
 // Herdr has no setting for this. It opens again, at each start, a mod's window with a key and "keep" (windows.json, one list
 // for each layout). Ours shows this mod with part "startup": it draws nothing and watches the spaces. No layout is changed.
 import { appHome, closeOverlay, exec, home, nextCommand, openOverlay, panes, props, readTextFile, run, setShared, shared, spaces, writeTextFile } from "herdr";
-import { MOD, TAB_NAME, live, norm, object, settingsDir } from "./common.js";
+import { MOD, TAB_NAME, live, norm, object, projectKeys, settingsDir } from "./common.js";
 
 const KEY = "director-startup", LOOK_MS = 1000, TRIES = 20;
 // Two pixels, not none: if the mod's folder is deleted by hand, Herdr writes an error in this window, and nobody sees it.
@@ -22,20 +22,23 @@ async function read(path) {
 }
 // Another writer can come between the read and the write: change is then applied to what it wrote. It returns null to write nothing.
 async function edit(path, change, tries = 3) {
-  const { text, data } = await read(path), next = change(data);
+  const { text, data } = await read(path), next = await change(data);
   if (!next) return;
   try { await writeTextFile(path, JSON.stringify(next, null, 2) + "\n", text); }
   catch (error) { if (tries < 2) throw error; await edit(path, change, tries - 1); }
 }
 
-export async function readChoice() {
+const keyOf = async (projects, root) => (await projectKeys(root, [projects])).keys[0];
+// root: also what this project chose (here), and whether Director opens with it (opens).
+export async function readChoice(root) {
+  let choice, projects;
   try {
-    const [{ data: choice }, { data: state }] = await Promise.all([read(choicePath()), read(statePath())]);
-    const projects = object(state.projects) ? state.projects : {};
-    const here = root => typeof projects[root]?.open === "boolean" ? projects[root].open : null;
-    return { every: choice.every === true, asked: choice.asked, here, opens: root => here(root) ?? choice.every === true,
-      needed: choice.every === true || Object.keys(projects).some(root => here(root)) };
+    const [{ data }, { data: state }] = await Promise.all([read(choicePath()), read(statePath())]);
+    choice = data;
+    projects = object(state.projects) ? state.projects : {};
   } catch { throw new Error(`Cannot read startup.json or state.json in ${settingsDir()}.`); }
+  const every = choice.every === true, open = root ? projects[await keyOf(projects, root)]?.open : null, here = typeof open === "boolean" ? open : null;
+  return { every, asked: choice.asked, here, opens: here ?? every, needed: every || Object.values(projects).some(project => project?.open === true) };
 }
 
 const kept = data => object(data.kept) ? data.kept : {};
@@ -105,22 +108,22 @@ async function remove() {
 const REREAD = "Your choice was not saved. Try again.";
 export async function readStartup(root) {
   let choice;
-  try { choice = await readChoice(); } catch (error) { return { every: false, here: null, opens: false, state: "blocked", problem: error.message }; }
+  try { choice = await readChoice(root); } catch (error) { return { every: false, here: null, opens: false, state: "blocked", problem: error.message }; }
   const { state, problem = "" } = await check().catch(() => ({ state: "blocked", problem: REFUSED }));
-  return { every: choice.every, here: choice.here(root), opens: choice.opens(root), state, problem };
+  return { every: choice.every, here: choice.here, opens: choice.opens, state, problem };
 }
 // { every } or { root, here }. asked: how the question of the bar was answered, the first time only.
 export async function saveStartup({ every, root, here }, asked = "settings") {
-  const before = await readChoice(), known = new Set(now.spaces);
+  const before = await readChoice(root), known = new Set(now.spaces);
   const on = every === true || here === true;
   // The projects that are open already stay as they are: it begins with the next one.
   if (on) for (const space of spaces()) now.spaces.add(space.id);
   try {
     if (every !== undefined || !before.asked) await edit(choicePath(), data => ({ ...data, version: 1, every: every ?? data.every === true, asked: data.asked || asked }));
     if (root) {
-      await edit(statePath(), data => {
-        const { open: _, ...project } = data.projects?.[root] || {};
-        return { ...data, projects: { ...data.projects, [root]: here === null ? project : { ...project, open: here } } };
+      await edit(statePath(), async data => {
+        const key = await keyOf(data.projects, root), { open: _, ...project } = data.projects?.[key] || {};
+        return { ...data, projects: { ...data.projects, [key]: here === null ? project : { ...project, open: here } } };
       });
       setShared("director.settings.rev", Math.max(Date.now(), (shared("director.settings.rev") || 0) + 1));
     }
@@ -163,7 +166,7 @@ async function holdLead(space, folder) {
 async function openIn(view, id, folder) {
   const pass = () => { view.passed.set(id, folder); };
   const root = await projectRoot(folder);
-  if (!root || !(await readChoice()).opens(root)) return pass();
+  if (!root || !(await readChoice(root)).opens) return pass();
   // A second lead on the same project would work against the first one.
   for (const other of spaces()) if (other.id !== id && !other.machine && hasDirector(other)
     && await projectRoot(live.get(other.id)?.folder || folderOf(other)) === root) return pass();

@@ -99,7 +99,7 @@ function standIn(first = {}) {
       if (saved.refuses) throw Error(saved.refuses);
       Object.assign(saved, "every" in change ? { every: change.every } : { here: change.here });
       saved.state = now().opens ? "works" : "off";
-      return now();
+      return change.root ? now() : { ...now(), here: null, opens: saved.every }; // it was not told which project
     } } };
 }
 async function startupPage(more, section = "startup") {
@@ -135,6 +135,13 @@ test("a project follows Startup, or always or never opens Director", async () =>
     assert.equal(s.chosen("s-startup-here"), label);
   }
   assert.equal((await startupPage({}, "general")).chosen("s-startup-here"), "As everywhere (Off)");
+  for (const [here, label] of [[false, "Never"], [true, "Always"], [null, "As everywhere (On)"]]) {
+    const other = await startupPage({ here });
+    other.set("s-startup-every", true);
+    await other.done();
+    other.go("general");
+    assert.equal(other.chosen("s-startup-here"), label, "after a choice for all of them");
+  }
   const blocked = { every: true, state: "blocked", problem: "This layout is locked." };
   assert.match((await startupPage(blocked, "general")).text(), /This layout is locked\./);
   assert.doesNotMatch((await startupPage({ ...blocked, here: false }, "general")).text(), /locked/, "it does not open here anyway");
