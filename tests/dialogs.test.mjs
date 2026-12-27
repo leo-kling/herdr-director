@@ -1,7 +1,7 @@
 // node --test tests/dialogs.test.mjs — The I'm away and Exit dialogs.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { host, noGit, ui, space, engine, shell, editor, state, deliverEvent, watchHost, turnPage } from "./helpers/panes.mjs";
+import { host, noGit, ui, space, engine, shell, editor, state, deliverEvent, watchHost, turnPage, settle } from "./helpers/panes.mjs";
 import { palette } from "../mods/director/director.js";
 
 test("Exit says in one line what stops and what stays, and folds the list", async () => {
@@ -626,6 +626,38 @@ test("a note sent from one field leaves the other one, and the same words typed 
   await panel.close(h.cx);
   assert.equal(field(await open()).value(), "Run the tests");
   assert.equal(notes.length, 1);
+});
+
+test("a field left behind by the other one of the same dev shows its words before it sends or takes any", async () => {
+  for (const act of ["add", "type"]) for (const sent of [true, false]) {
+    const { h, notes, open, field, add } = inbox();
+    const panel = await open();
+    field(panel).type("Use the old API");
+    const dialog = await open();
+    if (sent) { add(dialog, "Use the old API"); await h.drain(); }
+    field(dialog).type("Use the new API");
+    await dialog.close(h.cx);
+    const before = notes.length;
+    if (act === "add") panel.scoped(() => panel.notesPart.add(h.cx));
+    else field(panel).type("Use the old API!");
+    await h.drain();
+    assert.deepEqual([field(panel).value(), notes.length], ["Use the new API", before], `${act}, ${sent}`);
+    panel.scoped(() => panel.notesPart.add(h.cx));
+    await h.drain();
+    assert.deepEqual([field(panel).value(), notes.at(-1).text, notes.length], ["", "Use the new API", before + 1]);
+  }
+});
+
+test("the same words sent from two fields at once: the one that is refused comes back", async () => {
+  for (const refused of [0, 1]) {
+    const { h, notes, open, field, add, wait } = inbox(), [one, two] = [await open(), await open()], { exec } = h, answers = [];
+    h.exec = (cmd, args) => args.includes("note") ? new Promise(done => answers.push(ok => done(ok ? exec(cmd, args) : { code: 1, stderr: "No room" }))) : exec(cmd, args);
+    add(one, "Again");
+    add(two, "Again");
+    for (const i of [0, 1]) { answers[i](i !== refused); await settle(h); }
+    await wait(two);
+    assert.deepEqual([notes.length, field(two).value()], [1, "Again"], String(refused));
+  }
 });
 
 test("the notes of a dev open twice: a field left alone never erases what the other one kept", async () => {

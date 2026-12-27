@@ -30,17 +30,21 @@ export class NotesPart {
   constructor(owner, { folder, slug }) {
     const key = folder + "\n" + slug, box = boxes.get(key) ?? { text: "", sent: [], read: 0 };
     boxes.set(key, box);
-    Object.assign(this, { owner, folder, slug, box, notes: null, error: null, readError: null, saving: false, turn: 0, at: 0 });
+    Object.assign(this, { owner, folder, slug, box, notes: null, error: null, readError: null, saving: false, turn: 0, at: 0, shown: box.text });
     this.input = createInput(owner, "director-note", { placeholder: "Leave an instruction for this dev…", rows: [2, 6], value: box.text,
-      onChange: words => { box.text = words; } });
+      onChange: words => { if (this.current()) box.text = this.shown = words; } });
   }
   is(target) { return this.folder === target?.folder && this.slug === target?.slug; }
   close() {
     if (!this.closed) removeInput(this.owner, "director-note");
     this.closed = true;
   }
-  // The panel and the dialog can show the same dev.
-  show() { if (!this.closed && this.input.value() !== this.box.text) this.input.set_value(this.box.text); }
+  // The panel and the dialog can show the same dev: a field left behind first shows the words of the other one.
+  current() { return this.shown === this.box.text || this.show(); }
+  show() {
+    this.shown = this.box.text;
+    if (!this.closed && this.input.value() !== this.shown) this.input.set_value(this.shown);
+  }
   // action: the arguments of director-dev, such as ["inbox", "--read", "3"]. words: the note it sends.
   refresh(cx, action, words) {
     if (this.saving || (this.loading && !action)) return;
@@ -59,6 +63,7 @@ export class NotesPart {
     cx.spawn(async cx => {
       try {
         if (action) await noteCommand(folder, action[0], slug, ...action.slice(1));
+        box.sent.sort((a, b) => (a === send) - (b === send)); // its note settles this one, not the same words from another field
         await read();
         box.sent = box.sent.filter(other => other !== send);
       } catch (e) {
@@ -83,7 +88,7 @@ export class NotesPart {
   // Not before the list is read: it says later whether the note arrived.
   add(cx) {
     const words = this.input.value();
-    if (!this.saving && this.notes && words.trim()) this.refresh(cx, ["note", "--", words.trim()], words);
+    if (this.current() && !this.saving && this.notes && words.trim()) this.refresh(cx, ["note", "--", words.trim()], words);
   }
 
   row(t, { id, state, text: words, at }) {
