@@ -139,6 +139,20 @@ test("an entry with nothing but the choice to open never hides the settings save
   }
 });
 
+test("among several paths of a project, the one with settings stays its entry, in any order and after each save", async () => {
+  const saved = { lead: { engine: "codex", mode: "safe" }, dev: { mode: "safe" } };
+  const three = [["/shop/", { open: true }], ["/link", saved], ["/shop", { open: false }]];
+  for (const entries of [three, [...three].reverse(), three.slice(0, 2)]) {
+    const h = herdr({ files: { [STATE]: JSON.stringify({ projects: Object.fromEntries(entries) }) } });
+    h.real = { "/link": "/shop", "/shop/": "/shop" };
+    if (entries.length === 3) assert.equal((await h.readStartup("/shop")).here, false);
+    for (const here of [false, true, false]) {
+      assert.equal((await h.saveStartup({ root: "/shop", here })).here, here);
+      assert.deepEqual(h.json(STATE).projects, { "/shop/": { open: true }, "/link": { ...saved, open: here } });
+    }
+  }
+});
+
 test("a project whose folders cannot be looked up is tried again, and never holds the others", async () => {
   for (const hangs of [true, false]) {
     const h = herdr({ files: { ...on, ...led, [STATE]: JSON.stringify({ projects: { "/other": {} } }) }, roots: { "/shop": "/shop", "/api": "/api" },

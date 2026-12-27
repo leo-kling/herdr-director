@@ -201,11 +201,12 @@ export const clock = (ms) => new Date(ms).toTimeString().slice(0, 5);
 export const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 /* The key of a project in each {path: {...}} table of a settings file: root itself, else the one that leads to it (a link, ~, a
  * slash at the end), as _root_entry in director-dev. Every reader and writer uses it: a second entry would hide the first.
- * Earlier versions wrote such a second entry, with nothing but "open": it joins the first one here, so the next save writes one.
+ * tables[0] is that of state.json. Earlier versions wrote such a second entry there, with nothing but "open": the one that holds
+ * settings comes first, and an exact one with only "open" joins it, so the next save writes one.
  * more: other paths to resolve in the same call. Only paths are resolved, never commands. */
 export async function projectKeys(root, tables, more = []) {
   const settings = entry => object(entry) && Object.keys(entry).some(key => key !== "open");
-  const others = table => object(table) && (!Object.hasOwn(table, root) || (object(table[root]) && !settings(table[root]))) ? Object.keys(table).filter(key => key !== root) : [];
+  const others = (table, i) => object(table) && (!Object.hasOwn(table, root) || (i === 0 && object(table[root]) && !settings(table[root]))) ? Object.keys(table).filter(key => key !== root) : [];
   const paths = [...new Set([...tables.flatMap(others), ...more].filter(validText))], real = new Map();
   if (paths.length) {
     const r = await exec("python3", ["-I", "-c", `import json, os, sys
@@ -214,8 +215,9 @@ print(json.dumps([os.path.realpath(os.path.expanduser(p)) for p in sys.argv[1:]]
     const dirs = JSON.parse(r.stdout);
     paths.forEach((path, i) => real.set(path, dirs[i]));
   }
-  const keys = tables.map(table => {
-    const own = table?.[root], key = others(table).find(key => real.get(key) === root && (!own || settings(table[key])));
+  const keys = tables.map((table, i) => {
+    const own = table?.[root], found = others(table, i).filter(key => real.get(key) === root);
+    const key = (i === 0 ? found.find(key => settings(table[key])) : null) ?? (own ? null : found[0]);
     if (key && own) {
       table[key] = { ...table[key], ...own };
       delete table[root];

@@ -1,6 +1,6 @@
 // node --test tests/lead_command.test.mjs. The lead's command, prompts and saved roles. The fixture is in helpers/lead.mjs.
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { test } from "node:test";
 import { fixture } from "./helpers/lead.mjs";
@@ -353,6 +353,17 @@ test("rules match the main checkout from a subdirectory and safe options stay in
   assert.ok(await v.loadSettings());
   assert.deepEqual(v.leadBase.argv, ["codex", "--sandbox", "read-only", "--ask-for-approval=on-request", "--no-alt-screen",
     "--no-daemon", "-m", "custom", "-c", 'model_reasoning_effort="high"']);
+});
+
+test("in config.json the exact path of a project comes before a link to it, even when it is empty", async t => {
+  const f = fixture(t), v = f.view(), link = f.root + "-link";
+  symlinkSync(f.root, link);
+  f.save({ lead: { engine: "codex" } });
+  for (const [own, command] of [[{}, "codex"], [undefined, "other"]]) {
+    writeFileSync(f.config, JSON.stringify({ projects: { [link]: { codex: "other" }, [f.root]: own } }));
+    assert.ok(await v.loadSettings());
+    assert.equal(v.leadBase.argv[0], command);
+  }
 });
 
 test("a lead whose agent is not installed says what to do next, and keeps quiet otherwise", async t => {
