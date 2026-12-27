@@ -156,7 +156,8 @@ slots in use and the wake status. Filters in use add a second line. Each project
   then links, comments, CI, labels, estimate, age and owner. Labels and age give way first in a narrow pane.
 - Both group by status, priority or owner, and the List by label or not at all. A ticket with several labels shows once, under the first.
 - Every change saves one property at once with `changeTickets`, on the condition that nobody else changed it. The message offers **Undo**,
-  except after **Force now**, a pause or a return to a status that needs a reason.
+  except after **Force now**, a pause or a return to a status that needs a reason, or when the change or its undo would clear
+  finished steps, progress, the reason for an estimate or an investigation report.
 - **Decisions** (`decisions.js`) reads like an inbox: a 340 px list, and the decision beside it, its text at most 720 px wide.
   Under 900 px it shows one part at a time, with an arrow to go back.
   - The list has **Needs you** (the oldest first), **Lead chose** with **OK to all**, **Later** and **Done**, which starts folded. A row of 56 px

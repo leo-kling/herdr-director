@@ -77,7 +77,8 @@ Open a ticket with a click, or press Space to look at it without leaving the Boa
 
 The lead hears about each change when it is idle and the Director tab is on screen. To stop a dev at once, use **Pause** first: a canceled ticket's dev runs until the lead reads your message.
 
-Director offers **Undo** for 5 seconds only when it can restore the ticket. ⌘Z does the same on the Board and the list.
+After a change, a message offers **Undo** for 5 seconds. It is not there when Director cannot put everything back,
+such as the finished steps of a ticket. ⌘Z does the same on the Board and the list.
 
 To change several tickets at once, select them with **X** (`Shift ↓` adds the next one).
 

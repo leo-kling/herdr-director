@@ -2,7 +2,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -283,5 +283,27 @@ for (const [from, patch] of [
   if (patch.status !== "review") h.read(); // the Board may not have seen the latest steps yet
   await h.change("T-1", patch);
   for (const [key, value] of Object.entries(patch)) assert.equal(h.show("T-1")[key], value, h.words);
+  assert.notEqual(h.action, "Undo");
+});
+
+for (const status of ["blocked", "todo", "backlog"]) test(`no Undo that loses a percentage through ${status}`, async t => {
+  const h = project(t, ["Search", "--status", "doing", "--assignee", "dev"]);
+  h.cli("set", "T-1", "--dev", "search");
+  h.cli("progress", "60", "--ticket", "T-1");
+  h.read();
+  assert.equal(h.show("T-1").progress, 60);
+  await h.change("T-1", status === "blocked" ? { status, comment: "Waits for a quote" } : { status });
+  assert.equal(h.show("T-1").status, status, h.words);
+  assert.notEqual(h.action, "Undo");
+});
+
+test("no Undo that loses an investigation report", async t => {
+  const h = project(t, ["Search", "--status", "review", "--assignee", "dev", "--kind", "investigation"]);
+  const file = join(h.root, ".director/tickets.json"), data = JSON.parse(readFileSync(file, "utf8"));
+  data.tickets[0].investigation_report = join(h.root, ".director/runs/search/report.md");
+  writeFileSync(file, JSON.stringify(data));
+  h.read();
+  await h.change("T-1", { status: "doing" });
+  assert.equal(h.show("T-1").status, "doing", h.words);
   assert.notEqual(h.action, "Undo");
 });

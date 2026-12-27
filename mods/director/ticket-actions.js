@@ -17,7 +17,11 @@ export const membersOf = view => teamOf(view.teamRoot)?.members || [];
 export const keysOf = view => view.owner?.keys ?? view.keys;
 export const askingNow = view => popoverOpen(view) === REASON ? view.asking : null;
 // The tickets an action is for, as they show now.
-const ticketsOf = (view, ids) => ids.map(id => view.byId?.get(id)).filter(ticket => ticket?.status).map(ticket => shownTicket(view, ticket));
+const ticketOf = (view, id) => {
+  const ticket = view.byId?.get(id);
+  return ticket?.status && shownTicket(view, ticket);
+};
+const ticketsOf = (view, ids) => ids.map(id => ticketOf(view, id)).filter(Boolean);
 const all = (list, test) => list.length > 0 && list.every(test);
 export const countWords = (count, word = "ticket") => `${count} ${word}${count === 1 ? "" : "s"}`;
 export const actedOn = ids => ids.length === 1 ? ids[0] : countWords(ids.length);
@@ -95,7 +99,7 @@ export function requestChange(view, ids, patch, cx) {
 function askFirst(view, ids, patch, { reason, running }, cx) {
   const last = view.asking, same = last?.reason && last.patch.status === patch.status && String(last.ids) === String(ids), refused = view.unsaid?.get(ids[0]);
   const typed = same ? view.directorInputs?.get(REASON)?.value() : refused?.status === patch.status ? refused.comment : "";
-  view.asking = { ids, patch, reason, running, was: ids.map(id => view.byId?.get(id)?.status) };
+  view.asking = { ids, patch, reason, running, was: ids.map(id => ticketOf(view, id)?.status) };
   if (!ids.includes(view.list?.cursor)) view.list?.focus(ids[0], cx, { ring: false });
   const field = reason && createInput(view, REASON, { value: typed || "", placeholder: patch.status === "blocked" ? "What does it wait for?" : "Why?",
     onSubmit: (_, cx) => answerReason(view, cx) });
@@ -109,10 +113,13 @@ function answerReason(view, cx) {
   const { ids, patch, reason, running } = view.asking, comment = reason ? view.directorInputs.get(REASON).value().trim() : "";
   if (reason && commentError(comment, null, patch.status)) return;
   if (view.error) return view.tell({ text: view.locked, failed: true }, cx);
-  const moved = ids.find((id, i) => view.byId?.get(id)?.status !== view.asking.was[i]);
+  const moved = ids.find((id, i) => ticketOf(view, id)?.status !== view.asking.was[i]);
   view.asking = null;
   closePopover(view, cx);
-  if (moved) return view.tell({ text: `${moved} changed meanwhile, so it was not moved`, failed: true }, cx);
+  if (moved) {
+    if (comment) (view.unsaid ??= new Map()).set(ids[0], { ...patch, comment });
+    return view.tell({ text: `${moved} changed meanwhile, so nothing was moved`, failed: true }, cx);
+  }
   changeTickets(view, ids, { ...patch, ...(comment && { comment }), ...(running && { confirmed: true }) }, cx);
 }
 

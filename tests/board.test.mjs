@@ -592,7 +592,7 @@ test("a checked ticket moving during a drag stops the whole move", async () => {
   await h.render();
   assert.equal(h.part.drag, null);
   assert.deepEqual(h.writes(), []);
-  assert.match(h.toast(), /T-2 changed/);
+  assert.equal(h.toast(), "T-2 changed meanwhile, so nothing was moved");
 });
 
 test("a ticket moving while a reason is typed stops the move", async () => {
@@ -600,12 +600,60 @@ test("a ticket moving while a reason is typed stops the move", async () => {
   await h.key("down", "s");
   await h.pick("tickets-set-status", "Blocked");
   h.part.directorInputs.get("tickets-reason").set_value("Waits for a quote");
-  h.items = some.map(item => item.id === "T-1" ? { ...item, status: "done" } : item);
+  h.items = some.map(item => item.id === "T-1" ? { ...item, status: "todo" } : item);
   h.part.refresh(h.cx);
   await h.render();
   await h.tap("tickets-reason-send");
   assert.deepEqual(h.writes(), []);
-  assert.match(h.toast(), /T-1 changed/);
+  const refusal = h.toast();
+  await h.key("s");
+  await h.pick("tickets-set-status", "Blocked");
+  assert.equal(h.part.directorInputs.get("tickets-reason").value(), "Waits for a quote");
+  assert.equal(refusal, "T-1 changed meanwhile, so nothing was moved");
+});
+
+for (const reason of [false, true]) test(`a move reaching disk during the next ${reason ? "reason" : "drag"} keeps the shown status`, async () => {
+  const h = await board(some);
+  let release;
+  h.hold = new Promise(done => { release = done; });
+  await h.key("down", "right", "s");
+  await h.pick("tickets-set-status", "Doing");
+  if (reason) {
+    await h.key("s");
+    await h.pick("tickets-set-status", "Blocked");
+    h.part.directorInputs.get("tickets-reason").set_value("Waits for a quote");
+  } else await drag(h, "T-2", "review");
+  h.items = some.map(item => item.id === "T-2" ? { ...item, status: "doing" } : item);
+  h.hold = null;
+  release();
+  await new Promise(setImmediate);
+  await h.render();
+  assert.equal(h.part.byId.get("T-2").status, "doing");
+  if (reason) await h.tap("tickets-reason-send");
+  else {
+    assert.ok(h.part.drag?.active, h.toast());
+    await h.drop(h.middle("review"), 200);
+  }
+  assert.deepEqual(h.writes().map(args => args.at(-1)), ["--status=doing", reason ? "--status=blocked" : "--status=review"]);
+});
+
+for (const moved of [false, true]) test(`a priority drag checks the other card's column when its ${moved ? "priority" : "status"} changes`, async () => {
+  const items = [ticket(1, "todo", { priority: "high" }), ticket(2, "todo", { priority: "high" }), ticket(3, "todo", { priority: "low" })];
+  const h = await board(items);
+  h.part.setView({ group: "priority", layout: "board", hiddenColumns: [] }, h.cx);
+  await h.render();
+  h.part.list.checked.add("T-1");
+  h.part.list.checked.add("T-2");
+  await h.render();
+  await drag(h, "T-1", "low");
+  assert.deepEqual(h.part.drag.ids, ["T-1", "T-2"]);
+  const change = moved ? { priority: "medium" } : { status: "doing" };
+  h.items = items.map(item => item.id === "T-2" ? { ...item, ...change } : item);
+  h.part.refresh(h.cx);
+  await h.render();
+  assert.equal(Boolean(h.part.drag), !moved);
+  if (!moved) await h.drop(h.middle("low"), 200);
+  assert.deepEqual(h.writes().sort(), moved ? [] : [["T-1", "--priority", "low"], ["T-2", "--priority", "low"]]);
 });
 
 test("the selection bar waits for the preview to close", async () => {

@@ -253,7 +253,7 @@ function columnHeader(t, view, column) {
       .child(iconButton(t, view, id + "-add", uiIcon(t, "plus", buttonSize.smallIcon), `New ticket in ${group.label}`, (_, cx) => view.newTicket(cx, group.patch), { small: true })));
 }
 
-function columnView(t, view, column, live, drop) {
+function columnView(t, view, column, live, drop, columns) {
   const { key, group, left, width, folded, faces, tops, total } = column, { list } = view, high = bodyHeight(view), id = "tickets-column-" + key;
   const target = drop?.key === key, box = v_flex().id(id + "-box").relative().flex_none().w(width).h_full().rounded(radius.card).bg(target ? t.hover : t.backdrop).child(columnHeader(t, view, column));
   if (folded) return pressable(t, view, box.items_center().hover(s => s.bg(t.hover)).tooltip(`Show ${group.label}`).child(text(t, group.tickets.length, "small", t.muted)),
@@ -273,7 +273,7 @@ function columnView(t, view, column, live, drop) {
     .on_item_secondary_click((ticketId, _, cx) => cardMenu(view, ticketId, cx));
   if (scroll) cards.track_scroll(scroll);
   const top = columnTop(view, key), body = v_flex().id(id + "-body").relative().w_full().flex_none().h(high)
-    .on_mouse_down("left", (e, cx) => { view.press = press(e); if (view.press) pressCard(view, column, view.press, e, cx); })
+    .on_mouse_down("left", (e, cx) => { view.press = press(e); if (view.press) pressCard(view, columns, view.press, e, cx); })
     .on_mouse_move((e, cx) => {
       const hit = view.drag?.active ? null : cardAt(view, column, e.local_position), over = hit ? hit.face.ticket.id : null;
       if (over !== view.overCard) { view.overCard = over; cx.notify(); }
@@ -303,7 +303,7 @@ function columnsView(t, view, live, groups) {
   const count = list.shown().length;
   return h_flex().id("tickets-board").relative().size_full().min_w(0).items_stretch().p(PAD).gap(GAP).overflow_x_scrollbar().track_scroll(view.boardScroll)
     .role("list_box").accessibility_label("Board")
-    .children(laid.columns.map(column => columnView(t, view, column, live, drop)))
+    .children(laid.columns.map(column => columnView(t, view, column, live, drop, laid.columns)))
     .when(laid.hidden, el => el.child(hiddenView(t, view, laid.hidden, drop)))
     // Tab reaches the cards as one stop. The keys then move the cursor.
     .child(focusKey(t, view, "tickets-cards", () => {}, `Board, ${countWords(count)}`, { role: "list_box", keys: (e, cx) => list.key(e, cx) }).focus(s => s.border_0()));
@@ -423,11 +423,17 @@ export function boardPage(t, view, live) {
 
 /* ── Moving a card ── Herdr has no drag between elements, so the page follows the pointer from the press to the release, and
  * only then. view.drag is the press: { id, ids, face, from, grab, width, height, x, y, active }. */
-function pressCard(view, column, { id, hit, mods }, e, cx) {
+function cardColumns(columns) {
+  const keys = new Map();
+  for (const { key, faces } of columns) for (const { ticket } of faces) keys.set(ticket.id, key);
+  return keys;
+}
+function pressCard(view, columns, { id, hit, mods }, e, cx) {
   view.dragged = false;
   if (mods.shift || mods.platform || mods.control || onMore(hit, view)) return;
   const checked = view.list.checked.has(id) ? view.list.shown().filter(other => view.list.checked.has(other)) : [id];
-  view.drag = { id, ids: checked, was: checked.map(other => view.byId.get(other)?.status), face: hit.face, from: column.key, start: e.position, grab: { x: hit.x, y: hit.y }, width: hit.width, height: hit.face.height };
+  const was = cardColumns(columns);
+  view.drag = { id, ids: checked, was, face: hit.face, from: was.get(id), start: e.position, grab: { x: hit.x, y: hit.y }, width: hit.width, height: hit.face.height };
   cx.notify();
 }
 function pointDrag(drag, e) {
@@ -529,9 +535,9 @@ export function followDrag(view, cx) {
   const { drag } = view;
   if (!drag) return;
   const { columns } = layBoard(view), column = columns.find(c => c.faces.some(face => face.ticket.id === drag.id));
-  const moved = drag.ids.find((id, i) => view.byId.get(id)?.status !== drag.was[i]);
+  const now = cardColumns(columns), moved = drag.ids.find(id => now.get(id) !== drag.was.get(id));
   if (column?.key === drag.from && !moved) { drag.face = column.faces.find(face => face.ticket.id === drag.id); return; }
-  if (drag.active) view.tell({ text: `${moved || drag.id} changed meanwhile, so it was not moved`, failed: true }, cx);
+  if (drag.active) view.tell({ text: `${moved || drag.id} changed meanwhile, so nothing was moved`, failed: true }, cx);
   view.drag = null;
   cx.notify();
 }

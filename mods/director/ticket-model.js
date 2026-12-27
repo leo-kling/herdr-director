@@ -343,8 +343,14 @@ function finish(view, batch, cx) {
 /* The changes that put the previous values back, each with the revision its command returned: anything written since refuses it.
  * null when that would not restore the ticket exactly: Force now, a pause, a status that needs a reason, or a level or pause
  * that the change cleared too. A new round in either direction can also clear the work already recorded. */
-const startsRound = (before, next) => (before.steps?.some(step => step.done_at) || before.progress != null || before.estimate_why)
-  && (before.assignee !== next.assignee || before.kind !== next.kind || [[before, next], [next, before]].some(([a, b]) => (a.status === "review" || closed(a.status)) && ["todo", "doing"].includes(b.status)));
+function startsRound(before, next) {
+  const statuses = [before.status, next.status], moved = before.status !== next.status;
+  const restarts = moved && statuses.some(status => status === "todo" || status === "doing");
+  if (restarts && before.progress != null && !before.steps?.length) return true;
+  if (moved && statuses.includes("doing") && before.investigation_report) return true;
+  return (before.steps?.some(step => step.done_at) || before.progress != null || before.estimate_why)
+    && (before.assignee !== next.assignee || before.kind !== next.kind || (restarts && statuses.some(status => status === "review" || closed(status))));
+}
 function undoBatch(changes) {
   const batch = { undo: true, patch: {}, results: [], changes: [] };
   for (const { id, patch, before, out } of [...changes].reverse()) {
