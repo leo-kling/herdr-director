@@ -5,8 +5,9 @@ import { button, closePopover, keyRouter, line, modeIcon, openCommands, openPopo
 import { boardPages, buttonSize } from "./director.js";
 import { ticketProgress } from "./ticket-model.js";
 import { awayDialog, newTicketDialog } from "./dialogs.js";
+import { pinCopied } from "./pins.js";
 import { leadGaps, leadNeeds, sections } from "./settings.js";
-import { awayActive, base, decisionCount, decisionLevel, integrationOf, openCount, projectTag, projectTags, tilde, updates } from "./common.js";
+import { awayActive, base, decisionCount, decisionLevel, integrationOf, leadEngine, openCount, projectTag, projectTags, tilde, updates } from "./common.js";
 
 // A page is one line here, its name in boardPages (director.js) and its content in renderPage() (main.js). A page that is
 // not in boardPages does not exist yet, and is listed nowhere.
@@ -66,7 +67,7 @@ function leadCommands(view) {
   const roles = leadRoles(view), dev = roles?.dev, away = awayState(view);
   const swap = !roles ? "Settings are not loaded yet" : dev.mode === "auto" ? "Engine review is for devs only"
     : leadNeeds(view, dev.engine, roles.lead);
-  const section = "Lead";
+  const section = "Lead", pub = view.live?.batch, engine = pub?.status?.[pub.lead]?.engine || roles?.lead.engine; // as the lead's header does
   return [
     { id: "lead-brief", label: "Show the brief", icon: "note", section, run: show(true) },
     { id: "lead-terminal", label: "Show the lead's terminal", icon: "lead", section, run: show(false) },
@@ -74,6 +75,8 @@ function leadCommands(view) {
       hint: roles && `${integrationOf(roles.lead).label} · ${decisionLevel(roles.lead).label}`, keywords: "integration push permissions decides",
       run: cx => openPopover(view, AUTONOMY, cx) },
     { id: "away", label: away === "away" ? "Away, review or stop" : away === "back" ? "Read the return summary" : "I'm away", icon: "moon", section, run: () => openAway(view) },
+    // Only these conversations can be read.
+    ...leadEngine(engine) ? [{ id: "pin-copied", label: "Pin copied message", icon: "pin", section, keywords: "exchange clipboard paste", run: cx => pinCopied(view, cx) }] : [],
     { id: "restart-lead", label: "Restart lead", icon: "play", section, hint: "When it is idle", run: cx => {
       if (!view.restartLead(cx, "Restart requested")) view.notice = "The lead is not running.";
       cx.notify();

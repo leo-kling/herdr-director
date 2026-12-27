@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { moduleSource } from "./director-host.js";
 import { host, space, ui, watchHost } from "./helpers/panes.mjs";
 
-const { bare, search, squash, still } = Function(moduleSource("pins") + "\nreturn { bare, search, squash, still };")();
+const { bare, holding, search, squash, still, toCompare } = Function(moduleSource("pins") + "\nreturn { bare, holding, search, squash, still, toCompare };")();
 
 /* ── A terminal. It cuts lines at its width as Herdr does: a wide sign takes two columns and is never split. ── */
 const signs = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -176,8 +176,66 @@ test("no terminal, no history: nothing is found", async () => {
   assert.equal(await find(terminal([], 60), wanted(shop, 0)), null);
 });
 
-/* ── The screens ── */
+/* ── Find the exchanges that hold a copied text ── */
+// What brief.py says of the exchanges, newest first.
+const textsOf = turns => turns.map(([message, ...said], i) => ({ exchange: "u-" + i, at: PIN.at, text: message, answer: said.at(-1), forms: [[message, ...said].map(bare)] })).reverse();
 const PIN = { id: "a1", exchange: "u-1", session: "test", at: "2026-01-02T10:00:00Z", text: LONG };
+async function heldBy(turns, copied) {
+  const want = toCompare(copied);
+  return want && (await holding(textsOf(turns), want, async () => {})).map(one => Number(one.exchange.slice(2)));
+}
+// What a selection of these rows gives, with the spaces that fill them.
+const copy = (term, from = 0, to = term.rows.length) => term.rows.slice(from, to).map(row => row.cells.map(cell => cell.text || " ").join("")).join("\n");
+
+test("a copied message or answer gives its exchange, whatever the terminal did to it", async () => {
+  for (const mark of ["❯", ">", "›"]) for (const width of [24, 60]) {
+    const term = terminal(talk([shop[1]], { mark, width }), width), under = term.rows.findIndex((_, i) => term.words(i).startsWith("●"));
+    for (const [from, to] of [[0, under], [1, 2], [under], [under, under + 1], [0]]) assert.deepEqual(await heldBy(shop, copy(term, from, to)), [1], `${mark} ${width} ${from}`);
+  }
+  assert.deepEqual(await heldBy(shop, "⏺ It reads every invoice"), [1]);
+  assert.deepEqual(await heldBy(shop, "port of the invoi"), [1], "a part that starts and ends in a word");
+});
+
+test("a table copied with its borders is the one of the answer", async () => {
+  const turns = [...shop, ["Compare them", "| Export | Time |\n| --- | --- |\n| Invoices of the shop | 42 seconds each |\n| Orders of the month | 3 seconds |"]];
+  const shown = "┌──────────────┬────────────┐\n│ Export       │ Time       │\n├──────────────┼────────────┤\n│ Invoices of  │ 42 seconds │\n│ the shop     │ each       │\n├──────────────┼────────────┤\n│ Orders of    │ 3 seconds  │\n│ the month    │            │\n└──────────────┴────────────┘";
+  assert.deepEqual(await heldBy(turns, shown), [5]);
+});
+
+test("a selection over the commands of the lead, or over two exchanges, is still found", async () => {
+  const turns = [["Why is the export of the shop slow?", "I look at the index first.", "It reads every invoice, one query each."], ["And the search page of the shop?", "It waits for the new index."]];
+  const all = "❯ Why is the export of the shop slow?\n\n● I look at the index first.\n\n● Bash(npm test)\n  ⎿  48 passed\n\n● It reads every invoice, one query each.\n";
+  assert.deepEqual(await heldBy(turns, all), [0]);
+  // The commands and their results can be most of it.
+  const results = Array.from({ length: 6 }, (_, i) => `● Bash(npm test ${i})\n  ⎿  ${i}8 passed, 2 files changed`).join("\n");
+  assert.deepEqual(await heldBy(turns, all.replace("● Bash(npm test)", results)), [0]);
+  assert.deepEqual(await heldBy(turns, "● It reads every invoice, one query each.\n\n❯ And the search page of the shop?"), [1, 0], "newest first");
+});
+
+test("a text from elsewhere is in no exchange", async () => {
+  assert.deepEqual(await heldBy(shop, "A line of another terminal, which nobody said here"), []);
+  assert.deepEqual(await heldBy(shop, "It reads every invoice:\nand then a lot more text that comes from some other place\nas does this long line here"), []);
+  assert.deepEqual(await heldBy(shop, "Merged. Shop\nPushed to the branch\nand a line of another terminal"), [], "a few short words in common prove nothing");
+  for (const nothing of [undefined, "", " \n ", "───"]) assert.equal(await heldBy(shop, nothing), null);
+});
+
+test("a short text that is a whole message comes before the words it is a part of", async () => {
+  assert.deepEqual(await heldBy(shop, "ok"), [3, 2]);
+  const many = Array.from({ length: 12 }, (_, i) => [`Look at order ${i}`, "Done."]);
+  assert.deepEqual(await heldBy([...many, ["ok", "Merged."]], "❯ ok"), [12]);
+  assert.equal((await heldBy(many, "Look")).length, 12);
+  assert.deepEqual(await heldBy([["Go", "On it."]], "goon"), [], "a short text is not looked for across two texts");
+});
+
+test("rests while it compares a long conversation", async () => {
+  let rests = 0;
+  const texts = textsOf(Array.from({ length: 1000 }, (_, i) => [`Message ${i} about an order`, `Answer ${i} of the lead`]));
+  assert.equal((await holding(texts, toCompare("Answer 7 of the lead"), async () => { rests++; })).length, 1);
+  assert.equal(rests, 1000);
+  assert.ok(toCompare("word ".repeat(1e6)).whole.length <= 20000);
+});
+
+/* ── The screens ── */
 async function pinHost({ engine = "claude", list = [] } = {}) {
   const base = await watchHost(), { h, view, term } = base;
   h.visible = true;
@@ -353,4 +411,91 @@ test("the saved copy knows its pin is kept, even when nothing is shared with the
   await h.drain();
   assert.equal(asked.at(-1)[0], "unpin");
   assert.ok(words().includes("Pin again"));
+});
+
+/* ── Pin copied message ── */
+const TEXTS = textsOf(shop);
+async function copiedHost(clipboard, more) {
+  const at = await pinHost(more);
+  at.h.clipboard = clipboard;
+  at.answers.texts = { pins: undefined, texts: TEXTS };
+  at.answers.pin = { said: "Exchange pinned" };
+  at.choose = async () => {
+    at.draw("director-lead-more");
+    at.h.clicks["director-lead-more-1"]({}, at.h.cx);
+    await at.h.drain();
+  };
+  return at;
+}
+
+test("Pin copied message pins the exchange of the text, and reads the clipboard only at the click", async () => {
+  const { h, draw, choose, asked } = await copiedHost("● It reads every\n  invoice:");
+  assert.ok(draw("director-lead-more").includes("Pin copied message"));
+  h.sample(8);
+  await h.drain();
+  asked.length = 0;
+  assert.equal(h.clipboardReads, undefined);
+  await choose();
+  assert.equal(h.clipboardReads.length, 1);
+  assert.deepEqual(asked, [["texts", undefined, "test"], ["pin", "u-1", "test"]]);
+  assert.equal(h.notices.at(-1).title, "Exchange pinned");
+  assert.equal(h.overlay, undefined);
+});
+
+test("the command menu has it too, for a lead whose conversation can be read", async () => {
+  const { h, view, asked } = await copiedHost(LONG);
+  asked.length = 0;
+  h.command(view, "pin-copied");
+  await h.drain();
+  assert.deepEqual(asked.map(([what, id]) => [what, id]), [["texts", undefined], ["pin", "u-1"]]);
+  const other = await copiedHost(LONG, { engine: "agy" });
+  assert.ok(!other.h.commands(other.view).some(item => item.id === "pin-copied"));
+  assert.ok(!other.draw("director-lead-more").includes("Pin copied message"));
+});
+
+test("says what to do when there is nothing to pin, and never the copied text", async () => {
+  const secret = "hunter2 is not in the conversation of the lead";
+  const { h, choose, asked, answers } = await copiedHost(secret);
+  await choose();
+  assert.match(h.notices.at(-1).title, /^The text you copied is not in the lead's current conversation\. Copy /);
+  assert.equal(h.notices.at(-1).level, "warning");
+  assert.ok(!JSON.stringify([h.notices, h.calls, h.keys, h.writes, h.published, h.storage, asked]).includes("hunter2"));
+  asked.length = 0;
+  h.clipboard = undefined; // a picture, or nothing
+  await choose();
+  assert.match(h.notices.at(-1).title, /^You have not copied any text\. Copy /);
+  assert.deepEqual(asked, []);
+  h.clipboard = "Look";
+  answers.texts = { texts: textsOf(Array.from({ length: 12 }, (_, i) => [`Look at order ${i}`, "Done."])) };
+  await choose();
+  assert.match(h.notices.at(-1).title, /^The text you copied is in 12 exchanges\. Copy more /);
+  answers.texts = { error: "Director cannot read it" };
+  await choose();
+  assert.equal(h.notices.at(-1).title, "Director cannot read it");
+  assert.equal(h.overlay, undefined);
+});
+
+test("several exchanges are listed, newest first, and one click pins one", async () => {
+  const { h, choose, asked, answers } = await copiedHost("❯ ok");
+  await choose();
+  assert.deepEqual([h.overlay.kind, h.overlay.props.part, h.overlay.props.choose.map(one => one.exchange).join()], ["dialog", "pin", "u-3,u-2"]);
+  assert.ok(!JSON.stringify(h.overlay).includes("forms"));
+  asked.length = 0;
+  const dialog = h.init({ ...space, ...h.overlay.props, overlay: "o" });
+  await h.drain();
+  h.labels.length = 0;
+  dialog.render(h.cx);
+  assert.deepEqual(asked, [], "nothing to read again");
+  for (const words of ["Which exchange?", "2 have this text", "ok"]) assert.ok(h.labels.includes(words), words);
+  assert.ok(h.labels.some(words => words.endsWith(" · Merged.")) && h.labels.some(words => words.endsWith(" · Pushed to the branch.")));
+  answers.pin = { error: "This project has 50 pins" };
+  h.clicks["director-pin-choice-1"]({}, h.cx);
+  await h.drain();
+  assert.ok(!h.closed, "a refusal leaves the list");
+  answers.pin = { said: "This exchange is already pinned." };
+  h.clicks["director-pin-choice-1"]({}, h.cx);
+  await h.drain();
+  assert.deepEqual(asked.at(-1), ["pin", "u-2", "test"]);
+  assert.equal(h.notices.at(-1).title, "This exchange is already pinned.");
+  assert.ok(h.closed);
 });

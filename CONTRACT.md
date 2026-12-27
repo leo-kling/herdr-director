@@ -2456,7 +2456,7 @@ not prove a merge. The Brief reports source and sync times. It never writes exce
 "session", "key", "asked", "at", "pinned", "message", "message_state", "answer", "answer_state", "open", "removed"?}]}`. Only
 `brief.py ROOT CWD SESSION_JSON ACTION_JSON` reads and writes it. It locks `<sha256>.lock` and replaces the file atomically, so two windows can use it.
 
-- `ACTION_JSON` is `{"do", "id"?}`: `pin` (`id` is the `exchange` of a turn of the Brief, the last exchange without it), `unpin`, `restore`, `list`, `show`, `find`. Each answers
+- `ACTION_JSON` is `{"do", "id"?}`: `pin` (`id` is the `exchange` of a turn of the Brief, the last exchange without it), `unpin`, `restore`, `list`, `show`, `find`, `texts`. Each but `texts` answers
   `{"pins": [{"id", "exchange", "session", "at", "text", "answer"}], …}`, newest first, or `{"error"}` with words for the user.
 - **An exchange** is one message the user typed, or sent while the lead worked, and the last answer of the lead before the next one. A wake-up from
   Director also ends it, unless the user still waits for an answer. Tools, thinking and summaries of a compacted conversation are left out.
@@ -2466,6 +2466,12 @@ not prove a merge. The Brief reports source and sync times. It never writes exce
   A text with a likely credential is not saved: it is empty, with the state `hidden`, and the user is told.
 - `unpin` writes `removed`. `restore` brings the pin back for 60 seconds, then the next call deletes it.
 - A file that cannot be read is never written over: the next change renames it `<sha256>.<ns>.bad` and starts a new one. The list says so.
+- **A copied text.** `texts` changes nothing and answers `{"texts": [{"exchange", "at", "text", "answer", "forms"}]}`, newest first, up to 6 MiB, from the same 64 MiB of the conversation as `find`.
+  `text` and `answer` are the starts, without a likely credential. `forms` has the message and each text of the lead with only their letters and digits, in lower case: as a terminal shows them, then
+  as they are written if that differs (links, blocks of code). Only the exchange that a message started has it: the others have an empty one.
+- `pins.js` reads the clipboard at the click on **Pin copied message** and compares it there, up to 20,000 characters. The copied text never goes to a file, a log, a notice or a command: Herdr's `exec`
+  has no standard input, and other programs can list arguments. A text under 24 characters must be inside one message. If no exchange has the whole text, its 40 longest rows or table cells count:
+  half of them, or a fifth with a row of 24 characters. One match is pinned, 2 to 8 are listed, and more are refused, unless 8 or fewer are that text and nothing else.
 - **Going back.** No row is saved. `find` reads up to the last 64 MiB of the conversation, and answers `find: {"why"}` (`closed`, `other` or `gone`), or the start of the message, of its
   neighbors and the end of its answer, with the same clues for each message that starts with the same words. `pins.js` then reads the terminal from its end, 128 rows at a time, and rests
   as soon as it has worked for 8 ms: Herdr stops a script that works too long at once. A message starts at the left edge with the mark of the agent, and never is the field being typed in.

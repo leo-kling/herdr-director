@@ -261,6 +261,48 @@ def test_says_why_there_is_nothing_to_look_for(claude):
     assert claude.do("find", name)["find"] == {"why": "gone"}
 
 
+def test_gives_the_texts_of_the_whole_conversation_to_compare(project):
+    project.user("Why is the export slow?")
+    project.lead("I look at **it**.")
+    project.tool()
+    project.lead("It reads [every invoice](https://shop.example/invoices):\n\n```sql\nselect 1\n```")
+    project.user("Director: event, a dev has finished")
+    project.lead("T-4 is ready.")
+    for n in range(8):
+        project.user(f"Message {n}")
+        project.lead(f"Answer {n}")
+    texts = project.do("texts")["texts"]
+    assert [t["text"] for t in texts[:2]] == ["Message 7", "Message 6"] and len(texts) == 10, "newest first, further than the Brief"
+    event, question = texts[-2:]
+    assert question["forms"] == [["whyistheexportslow", "ilookatit", "itreadseveryinvoiceselect1"],
+                                 ["whyistheexportslow", "ilookatit", "itreadseveryinvoicehttpsshopexampleinvoicessqlselect1"]]
+    assert question["text"] == "Why is the export slow?" and question["at"] and question["answer"].startswith("It reads")
+    # The message is only in the exchange it started, the answer to Director in its own.
+    assert event["forms"] == [["", "t4isready"]]
+    assert project.do("pin", question["exchange"])["said"] == "Exchange pinned"
+    assert project.do("pin", question["exchange"])["said"] == "This exchange is already pinned."
+
+
+def test_the_list_to_choose_from_shows_no_credential_and_saves_nothing(project):
+    project.user("The password is swordfish")
+    project.lead("The token: abc is out of the code.")
+    one = project.do("texts")["texts"][0]
+    assert (one["text"], one["answer"]) == ("Hidden: it may contain a credential.", "")
+    assert not (project.home / "data/director/pins").exists()
+    assert project.do("texts", session=False)["error"].startswith("Director cannot read the lead's conversation yet.")
+    assert project.do("pin", one["exchange"])["said"].startswith("Exchange pinned. The saved copy leaves out the message and the answer")
+
+
+def test_the_texts_stay_under_what_herdr_takes_from_a_command(claude):
+    long = "an invoice of the shop " * 9000
+    for n in range(50):
+        claude.lines += claude.said("user", f"Message {n}") + claude.said("assistant", f"{n} {long}")
+    claude.add()
+    texts = claude.do("texts")["texts"]
+    assert texts[0]["text"] == "Message 49" and 0 < len(texts) < 50, "the oldest are left out"
+    assert len(json.dumps(texts)) < 7 * 1024 * 1024
+
+
 def test_nothing_to_pin(claude):
     assert claude.do("pin")["error"].startswith("There is nothing to pin yet.")
     assert claude.do("pin", session=False)["error"].startswith("Director cannot read the lead's conversation yet.")

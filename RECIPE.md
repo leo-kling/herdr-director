@@ -83,7 +83,7 @@ The tab has four regions; every pane is a copy of the `director` mod except the 
    - The line shows the lead's face and name when the team has one, the icon and the word of its state, then engine, model and effort.
      A session that never asks shows two gray arrows to the right, with **Auto-approve** when there is room. A limit near its end or a lost
      argument shows a warning. Each has its reason on hover.
-     Then come a small ring for the context with its percent, **Brief | Terminal**, the pins once there is one, and **⋯** (Pin last exchange, Lead settings, Restart lead when idle).
+     Then come a small ring for the context with its percent, **Brief | Terminal**, the pins once there is one, and **⋯** (Pin last exchange, Pin copied message, Lead settings, Restart lead when idle).
      Each exchange in Brief has a pin too (Claude Code and Codex only). The pins open a list, newest first, with **Unpin** and **Undo**. A click scrolls the terminal
      to the message and selects it. If it is not surely the same message, a dialog shows the saved copy and says why.
      Hover over the state for the account, access, folder, tokens, cost, skill and every limit.

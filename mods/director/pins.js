@@ -13,6 +13,9 @@ const TALL = 12;        // rows of a long message that are selected
 const WORK_MS = 8;      // of search at once, half a frame. Herdr stops a script that works too long, and the window waits for it
 const CLUE = 60;        // rows where the end of an answer can be, above the next message
 const SHORT = 24, WEAK = 8; // characters: a shorter message, or a shorter clue, proves little
+const COPIED = 20000, PIECES = 40; // of a copied text: the characters, and the rows, that are compared
+const ENOUGH = 0.2;     // the share of its rows that an exchange must hold
+const MATCHES = 8;      // exchanges to choose from
 
 /* ── Find one message among the rows of a terminal. No Herdr in here. ── */
 // The same as squash() and bare() in brief.py. A terminal cuts a text in rows and pads them, so spaces say nothing.
@@ -94,6 +97,37 @@ export function still(read, { row }, mine) {
   return at.at(-1)?.row === row || at.length === 1 ? at.at(-1) : null;
 }
 
+/* ── Find the exchanges that hold a copied text. No Herdr in here. ── */
+// What there is to compare, or null without a letter or a digit. A piece is a row, or a cell of a table in it.
+export function toCompare(copied) {
+  const start = (copied ?? "").slice(0, COPIED), whole = bare(start);
+  const pieces = [...new Set(start.split(/[\r\n|│┃]+/).map(bare))].filter(words => words.length >= WEAK);
+  return whole ? { whole, pieces: pieces.sort((a, b) => b.length - a.length).slice(0, PIECES) } : null;
+}
+/* texts: what brief.py says of each exchange. A selection can also take the lines between two texts, such as the commands of the lead, or the end
+ * of another exchange. Then the exchanges that hold the most of its rows count: half of them, or fewer with a long one. rest: see search. */
+export async function holding(texts, { whole, pieces }, rest) {
+  const all = [], same = [], parts = [];
+  // A short text is not looked for across the end of a text and the start of the next one.
+  const holds = (forms, joined, words) => words.length < SHORT ? forms.some(form => form.some(text => text.includes(words))) : joined.some(text => text.includes(words));
+  const total = pieces.reduce((sum, words) => sum + words.length, 0);
+  for (const one of texts) {
+    const { forms } = one, joined = forms.map(form => form.join(""));
+    if (holds(forms, joined, whole)) {
+      all.push(one);
+      if (forms.some(form => form.includes(whole))) same.push(one);
+    } else if (!all.length) {
+      const found = pieces.filter(words => holds(forms, joined, words)), length = found.reduce((sum, words) => sum + words.length, 0);
+      if (length >= SHORT && (found[0].length >= SHORT || length >= total / 2)) parts.push({ one, share: length / total });
+    }
+    await rest();
+  }
+  // "ok" is in a lot of words: the messages that say only that come first.
+  if (all.length) return all.length > MATCHES && same.length ? same : all;
+  const best = parts.reduce((most, { share }) => Math.max(most, share), 0);
+  return best < ENOUGH ? [] : parts.filter(({ share }) => share >= best / 2).map(({ one }) => one);
+}
+
 /* ── The pins of a project. The bar reads them, every copy of the space shows them. ── */
 // A saved copy opened while Director is updated finds nothing shared yet: it then reads and changes the pins itself.
 const spaceData = view => live.get(view.spaceId) ?? (view.part === "pin" ? view.pinData ??= { view } : undefined);
@@ -101,7 +135,7 @@ const rootOf = main => main.project || main.folder();
 export const pinsOf = data => data?.pins?.list ?? [];
 
 async function ask(main, action) {
-  const folder = main.folder(), root = rootOf(main), session = ["pin", "list", "find"].includes(action.do) ? await main.openConversation() : null;
+  const folder = main.folder(), root = rootOf(main), session = ["pin", "list", "find", "texts"].includes(action.do) ? await main.openConversation() : null;
   const r = await exec("python3", ["-I", modDir() + "/brief.py", root, folder, JSON.stringify(session), JSON.stringify(action)], { timeout: ASK_MS });
   const answer = r.code === 0 ? JSON.parse(r.stdout) : { error: "Director could not read its pins. Try again." };
   const data = spaceData(main);
@@ -124,18 +158,15 @@ export function followPins(main, cx) {
 }
 // The words of a click that failed. After a pin they are in Herdr's own corner: the header is one line high.
 const say = (title, failed) => notify({ title, level: failed ? "warning" : "success", timeout: failed ? 8000 : 4000 });
-function change(view, cx, action, done) {
+// One at a time. work gets the bar's view and what the copies of the space share.
+function change(view, cx, work) {
   const data = spaceData(view), main = data?.view;
   // Nothing comes back to a view that closes: the bar reads the list again, and the next click counts.
   if (!main || (data.pinning && Date.now() - data.pinning < ASK_MS)) return;
   data.pinning = Date.now();
   if (data.pins) data.pins.next = data.pinning + 2000;
   cx.spawn(async cx => {
-    try {
-      const answer = await ask(main, action);
-      if (answer.error) say(answer.error, true);
-      else { if (answer.said) say(answer.said); done?.(data); }
-    } catch (e) {
+    try { await work(main, data, cx); } catch (e) {
       modFault(rootOf(main), "pins", e);
       say("Director could not change the pins. Try again.", true);
     } finally {
@@ -145,10 +176,38 @@ function change(view, cx, action, done) {
     }
   });
 }
+const act = (action, done) => async (main, data) => {
+  const answer = await ask(main, action);
+  if (answer.error) say(answer.error, true);
+  else { if (answer.said) say(answer.said); done?.(data); }
+};
 // exchange: the one of a turn of the Brief. Without it, the last one.
-export const pinExchange = (view, cx, exchange) => change(view, cx, { do: "pin", id: exchange });
-const unpin = (view, cx, id) => change(view, cx, { do: "unpin", id }, data => { data.pins.undo = id; });
-const undo = (view, cx) => change(view, cx, { do: "restore", id: spaceData(view).pins.undo }, data => { data.pins.undo = null; });
+export const pinExchange = (view, cx, exchange, done) => change(view, cx, act({ do: "pin", id: exchange }, done));
+const unpin = (view, cx, id) => change(view, cx, act({ do: "unpin", id }, data => { data.pins.undo = id; }));
+const undo = (view, cx) => change(view, cx, act({ do: "restore", id: spaceData(view).pins.undo }, data => { data.pins.undo = null; }));
+const resting = cx => {
+  let from = Date.now();
+  return async () => {
+    if (Date.now() - from < WORK_MS) return;
+    await cx.sleep(0);
+    from = Date.now();
+  };
+};
+// From a click only. The copied text stays in here: it is never saved, logged or shown, and never on a command line.
+export function pinCopied(view, cx) {
+  const want = toCompare(cx.read_from_clipboard());
+  if (!want) return say("You have not copied any text. Copy a message from the lead's terminal, then try again.", true);
+  change(view, cx, async (main, data, cx) => {
+    const { texts, error } = await ask(main, { do: "texts" });
+    if (error) return say(error, true);
+    const found = await holding(texts, want, resting(cx));
+    if (!found.length) say("The text you copied is not in the lead's current conversation. Copy a message from its terminal, then try again.", true);
+    else if (found.length > MATCHES) say(`The text you copied is in ${found.length} exchanges. Copy more of the message, then try again.`, true);
+    else if (found.length === 1) await act({ do: "pin", id: found[0].exchange })(main, data);
+    else openOverlay({ mod: MOD, kind: "dialog", width: 480, height: size.viewHeader + 24 + found.length * (size.devRow + 2),
+      props: { part: "pin", space: view.spaceId, choose: found.map(({ exchange, at, text, answer }) => ({ exchange, at, text, answer })) } });
+  });
+}
 
 /* ── Go back to a message ── */
 const WHY = {
@@ -169,12 +228,7 @@ async function jump(view, main, id, cx, current) {
   if (!terminal || !lead()) return { why: "closed" };
   if (!lead().scroll) return { why: "screen" };
   const read = (from, count) => terminalRows(terminal, from, count);
-  let from = Date.now();
-  const rest = async () => {
-    if (Date.now() - from < WORK_MS) return;
-    await cx.sleep(0);
-    from = Date.now();
-  };
+  const rest = resting(cx);
   // Codex always draws the field being typed in last.
   const look = () => search(read, want, rest, engineIn(lead()) === "codex");
   let found = await look();
@@ -227,7 +281,8 @@ export function openPin(view, cx, id) {
 // For the menu of the header. Only the conversations of Claude Code and Codex can be read.
 export function pinItems(view, engine) {
   const count = pinsOf(spaceData(view)).length;
-  return [...leadEngine(engine) ? [{ id: "pin", label: "Pin last exchange", icon: "pin", run: cx => pinExchange(view, cx) }] : [],
+  return [...leadEngine(engine) ? [{ id: "pin", label: "Pin last exchange", icon: "pin", run: cx => pinExchange(view, cx) },
+    { id: "pin-copied", label: "Pin copied message", icon: "note", run: cx => pinCopied(view, cx) }] : [],
     ...count ? [{ id: "pins", label: "Pinned exchanges", icon: "pinned", hint: String(count), run: cx => openPopover(view, PINS, cx, { back: terminalBack(view) }) }] : []];
 }
 // The list, under its button. Without room for the button, it hangs from the same place, and the menu opens it.
@@ -240,13 +295,16 @@ export function pinsButton(t, view, engine, room) {
     trigger: room ? (toggle, open) => iconButton(t, view, PINS, busy ? statusIcon(t, "working", { label: tip }) : uiIcon(t, "pinned"), tip, toggle, { quiet: true, active: open }) : undefined,
     content: close => pinList(t, view, engine, data, list, close) });
 }
+// An exchange in a list: the start of the message, then its time and the start of the answer.
+const exchangeRow = (t, view, id, { at, text: words, answer }, click, label) =>
+  pressable(t, view, line(4).id(id).w_full().flex_none().h(size.devRow).px(8).rounded(radius.action).hover(s => s.bg(t.hover)), id, click, `${label}: ${words}`)
+    .child(v_flex().flex_1().min_w(0).gap(2).child(rowTitle(t, words).flex_none().w_full().tooltip(words))
+      .child(rowText(t, [ago(at), answer].filter(Boolean).join(" · ")).tooltip(dateTime(at) || "No date")));
 function pinList(t, view, engine, data, list, close) {
   const rows = v_flex().id(PINS + "-list").w_full().max_h(300).overflow_y_scrollbar();
   rows.children(list.map(pin => {
     const open = (_, cx) => { close(cx); openPin(view, cx, pin.id); };
-    const id = PINS + "-row-" + pin.id;
-    return pressable(t, view, line(4).id(id).w_full().flex_none().h(size.devRow).px(8).rounded(radius.action).hover(s => s.bg(t.hover)), id, open, `Go back to: ${pin.text}`)
-      .child(v_flex().flex_1().min_w(0).gap(2).child(rowTitle(t, pin.text).flex_none().w_full().tooltip(pin.text)).child(rowText(t, [ago(pin.at), pin.answer].filter(Boolean).join(" · ")).tooltip(dateTime(pin.at) || "No date")))
+    return exchangeRow(t, view, PINS + "-row-" + pin.id, pin, open, "Go back to")
       .child(iconButton(t, view, PINS + "-off-" + pin.id, uiIcon(t, "pinned"), "Unpin", (_, cx) => { cx.stop_propagation(); unpin(view, cx, pin.id); }, { quiet: true }));
   }));
   return v_flex().w_full().gap(8).child(text(t, "Pinned exchanges", "control", t.text).font_semibold().px(8))
@@ -265,7 +323,8 @@ export function pinMark(t, view, id, exchange) {
 
 /* ── The saved copy, in a dialog ── */
 export function initPin(view, cx) {
-  const { id } = props();
+  const { id, choose } = props();
+  if (choose) return;
   cx.spawn(async cx => {
     try { view.pin = await ask(spaceData(view)?.view ?? view, { do: "show", id }); } catch (e) {
       modFault(rootOf(view), "pins", e);
@@ -274,8 +333,21 @@ export function initPin(view, cx) {
     cx.notify();
   });
 }
+// The exchanges that hold a copied text, newest first. Esc closes the dialog, as any other of Herdr.
+function renderChoice(t, view, { choose, overlay }) {
+  const close = () => closeOverlay(overlay);
+  return v_flex().size_full().bg(t.raised).text_color(t.text).font_family(t.type.ui)
+    .child(line().flex_none().h(size.viewHeader).pl(16).pr(8).border_b_1().border_color(t.divider)
+      .child(text(t, "Which exchange?", "section", t.text).font_semibold().flex_none())
+      .child(text(t, `${choose.length} have this text`, "control", t.muted).flex_1().min_w(0).truncate())
+      .child(iconButton(t, view, "director-pin-close", uiIcon(t, "close"), "Close (Esc)", close)))
+    .child(v_flex().id("director-pin-choice").flex_1().min_h(0).w_full().overflow_y_scrollbar().p(8).gap(2)
+      // The answer of a command never reaches a view that has closed: the dialog waits for it.
+      .children(choose.map((one, i) => exchangeRow(t, view, "director-pin-choice-" + i, one, (_, cx) => pinExchange(view, cx, one.exchange, close), "Pin"))));
+}
 const STATE = { hidden: "Not saved: it may contain a credential.", cut: "Cut here: Director saves the first 20,000 characters." };
 export function renderPin(view, t) {
+  if (props().choose) return renderChoice(t, view, props());
   const { id, why, overlay } = props(), { pin, error } = view.pin ?? {}, gone = view.pin && !pinsOf(spaceData(view)).some(p => p.id === id);
   const close = () => closeOverlay(overlay);
   const part = (who, words, state) => v_flex().flex_none().w_full().gap(4).child(text(t, who, "control", t.secondary).font_medium())
@@ -289,7 +361,7 @@ export function renderPin(view, t) {
     .child(line().flex_none().h(size.viewHeader).pl(16).pr(8).border_b_1().border_color(t.divider)
       .child(text(t, "Pinned exchange", "section", t.text).font_semibold().flex_none())
       .child(text(t, ago(pin?.at), "control", t.muted).flex_1().min_w(0).truncate().tooltip(dateTime(pin?.at) || "No date"))
-      .when(pin, el => el.child(smallButton(t, view, "director-pin-off", gone ? "Pin again" : "Unpin", (_, cx) => change(view, cx, { do: gone ? "restore" : "unpin", id }), "ghost",
+      .when(pin, el => el.child(smallButton(t, view, "director-pin-off", gone ? "Pin again" : "Unpin", (_, cx) => change(view, cx, act({ do: gone ? "restore" : "unpin", id })), "ghost",
         uiIcon(t, gone ? "pin" : "pinned", 14))))
       .child(iconButton(t, view, "director-pin-close", uiIcon(t, "close"), "Close", close)))
     .when(why, el => el.child(line(8).flex_none().px(16).py(8).border_b_1().border_color(t.divider).child(uiIcon(t, "history", 14, t.secondary))

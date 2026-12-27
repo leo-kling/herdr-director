@@ -83,7 +83,7 @@ export function host({ startup } = {}) {
         const timer = register(ms, (cx) => { timer.cancel(); fn(cx); });
         return timer;
       },
-    }, notify() {}, stop_propagation() {}, focus_handle() {
+    }, notify() {}, stop_propagation() {}, read_from_clipboard: () => { (h.clipboardReads ??= []).push(scope.view()?.part); return h.clipboard; }, focus_handle() {
       if (h.rendering) throw new Error("cx.focus_handle() cannot run during render");
       return { is_focused: () => false, focus() {}, release() {} };
     },

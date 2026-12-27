@@ -24,14 +24,17 @@ Two views share the same space:
 - **Terminal** is the lead's real session.
 - **Brief** is the short version: what needs you, the latest exchange, results, who is working and what waits. You can write to the lead from there. Press Enter or **Send**.
 
-The **⋯** menu has **Pin last exchange**, **Lead settings** and **Restart lead**. The restart waits until the lead is idle.
+The **⋯** menu has **Pin last exchange**, **Pin copied message**, **Lead settings** and **Restart lead**. The restart waits until the lead is idle.
 
 ### Pin an exchange
 
-Pin a message you sent, with the lead's answer, to come back to it later. There are two ways:
+Pin a message you sent, with the lead's answer, to come back to it later. There are three ways:
 
 - Open the **⋯** menu and choose **Pin last exchange**.
 - In **Brief**, click the pin beside your message.
+- For an older exchange, copy your message or the answer in the lead's terminal, all of it or a part. Then open the **⋯** menu, or search with Cmd K (Ctrl K on Linux), and choose **Pin copied message**.
+
+**Pin copied message** pins the whole exchange that has this text. If several have it, choose one in the list, or press Esc to close it. If more than eight have it, Director asks you to copy more. It only looks in the lead's current conversation.
 
 Once you have a pin, a pin button shows in the header. It lists the pins of the project, newest first, with the start of each message and answer. The pin on a row unpins it, and **Undo** brings it back for one minute.
 

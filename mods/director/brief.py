@@ -30,6 +30,8 @@ PINS = 50          # in a project
 KEPT = 20000       # characters of the message, and of the answer
 KEY = 400          # characters that are enough to recognize a message in the terminal
 UNDO = 60          # seconds during which an unpinned exchange can come back
+SENT = 6 * 1024 * 1024  # of the conversation given to pins.js at once: Herdr takes 8 MiB from a command
+WORDS = 200000     # characters of one message in it
 OTHERS = ("Director:", "<hc ")  # typed in the terminal by Director or by another agent
 
 
@@ -173,7 +175,13 @@ def squash(text):
 
 def bare(text):
     """The agent draws Markdown: only letters and digits stay the same on the screen."""
-    return "".join(c for c in unicodedata.normalize("NFC", text) if c.isalnum()).lower()
+    return re.sub(r"[\W_]+", "", unicodedata.normalize("NFC", text)).lower()
+
+
+def drawn(text):
+    """What a terminal leaves out of Markdown: the address of a link, and the line that opens or closes a block of code."""
+    text = re.sub(r"(?m)^[ \t]*(?:```|~~~).*$", "", text)
+    return re.sub(r"\[([^\[\]\n]{1,500})\]\([^()\s]{1,2000}\)", r"\1", text)
 
 
 def walk(lines, session):
@@ -236,11 +244,12 @@ def exchanges(session, cwd):
             if not said["other"]:
                 asked = {"message": said["text"], "flat": said["flat"], "at": said["at"], "asked": said["key"], "typed": len(typed) - 1}
             if asked and said["key"] == said["opened"]:
-                now = {**asked, "key": said["key"], "keys": {said["key"]}, "first": not said["other"], "answer": "", "part": None}
+                now = {**asked, "key": said["key"], "keys": {said["key"]}, "first": not said["other"], "answer": "", "part": None, "said": []}
                 found.append(now)
         elif now:
             now["answer"] = now["answer"] + "\n\n" + said["text"] if said["part"] and said["part"] == now["part"] else said["text"]
             now["part"] = said["part"]
+            now["said"].append(said["text"])
             now["keys"].add(said["key"])
     return [e for e in found if e["first"] or e["answer"]], typed, cut
 
@@ -370,9 +379,31 @@ def copied(exchange, last):
     return copy
 
 
+def excerpts(copy):
+    return {"text": HIDDEN if copy.get("message_state") == "hidden" else clip(copy["message"], 160), "answer": clip(copy["answer"], 120)}
+
+
 def pin_summary(pin):
-    return {"id": pin["id"], "exchange": pin["key"], "session": pin["session"], "at": pin.get("at"),
-            "text": HIDDEN if pin.get("message_state") == "hidden" else clip(pin["message"], 160), "answer": clip(pin["answer"], 120)}
+    return {"id": pin["id"], "exchange": pin["key"], "session": pin["session"], "at": pin.get("at"), **excerpts(pin)}
+
+
+def spoken_texts(found):
+    """Each exchange with all that was said in it, newest first, as bare() leaves it. Herdr gives a command no standard input, and other
+    programs can list its arguments: so pins.js gets the texts and compares them itself with what the user copied."""
+    texts, size = [], 0
+    for e in reversed(found):
+        if not e["key"] or not e["asked"]:
+            continue
+        # The message is where the user typed it, not again where Director typed after it.
+        message, said = bare(e["message"][:WORDS]) if e["first"] else "", [text[:WORDS] for text in e["said"]]
+        shown = [drawn(text) for text in said]
+        forms = [[message, *map(bare, form)] for form in ([shown] if shown == said else [shown, said])]
+        one = {"exchange": e["key"], "at": e["at"], **excerpts(copied(e, False)), "forms": forms}
+        size += len(json.dumps(one))
+        if size > SENT:
+            break
+        texts.append(one)
+    return texts
 
 
 def heard(session, cwd):
@@ -409,10 +440,12 @@ def whereabouts(pin, session, cwd):
 def pin_action(root, cwd, session, action):
     name, want = action["do"], action.get("id")
     result = {}
+    if name in ("pin", "texts") and not session:
+        raise Refused("Director cannot read the lead's conversation yet. Try again once the lead has answered.")
+    if name == "texts":
+        return {"texts": spoken_texts(heard(session, cwd)[0])}
     with Pins(root) as pins:
         if name == "pin":
-            if not session:
-                raise Refused("Director cannot read the lead's conversation yet. Try again once the lead has answered.")
             found, _, _ = heard(session, cwd)
             exchange = next((e for e in reversed(found) if want in e["keys"]), None) if want else found[-1] if found else None
             if not exchange or not exchange["key"] or not exchange["asked"]:

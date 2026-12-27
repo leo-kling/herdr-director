@@ -98,6 +98,7 @@ Director has no account and no server, and it sends no usage statistics.
 
 **What Director reads.** To show your account and how much of your plan is used, it reads the local files of Claude Code, Codex and Antigravity, including the email of the
 account. It does not keep or show your sign-in tokens. For **Brief**, it reads the lead's conversation from the files that Claude Code or Codex keep. To pin an exchange and to go back to it, it reads the same files and the lead's terminal.
+It reads your clipboard only when you choose **Pin copied message**, to find the exchange. It does not save, show or send the text you copied.
 
 **The lead also reads the instructions you wrote for your other agents, and so sends them to its own provider.** For example, a lead on Antigravity sends
 your `~/.claude/CLAUDE.md` to Google. When it starts, each lead runs `director-dev context`, which shows it the first
