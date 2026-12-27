@@ -1827,7 +1827,7 @@ engine options of `start`. Repeat `--check` for each command.
   `--check` are kept.
 - A dev that is already open outside the copy, as in the main folder, is refused: its commits would go to the user's branch.
 - It keeps every rule of `run`: assignment, waits, pauses, mandates, the rule of the team and the limit of devs. These refusals come before
-  anything is made. With no free slot the ticket and its copy are made, the ticket stays in `todo` with one comment, and the same command starts
+  anything is made. A pause that comes while the dev starts is seen before the brief is sent. With no free slot the ticket and its copy are made, the ticket stays in `todo` with one comment, and the same command starts
   it later.
 - Exit 0 given or already given, 1 failed, 2 refused, 3 the dev waits for an answer, 75 no free slot.
 
@@ -1843,7 +1843,8 @@ engine options of `start`. Repeat `--check` for each command.
 4. With it, it merges the commit that was shown into the current branch, without a merge commit when it can, and runs the checks there. If they fail, the merge is undone
    (`git reset --keep`), but only when it is still the last thing on the branch. Otherwise it stays, and the lead is told to tell the user. A conflict
    undoes the merge and follows **Merge conflicts** in Decisions.
-5. It closes the dev, the copy and the ticket. Called again after an interruption, it goes on from the last step done.
+5. It closes the dev, the copy and the ticket. Called again after an interruption, it goes on from the last step done. A ticket that the user opened
+   again after that is refused, and stays open: `give` with the same slug makes a new copy for it.
 
 **A lead on a short playbook merges only after the user's yes on the Board**, for each version of the code. The other leads merge at step 4 as above.
 
@@ -2287,7 +2288,7 @@ restarts. Writers flock the project inbox directory across read, change and atom
   bin directory to PATH and forwards a non-default HERDR_APP_HOME so the dev sees the same inbox.
 - Send one fixed, unforced message pointing to `inbox --mine` for the pending batch. Never
   paste note text. Use `hc send --if idle` so a new turn during delivery prevents input.
-  hc has no such condition for `done`: verify the terminal, launch and turn once more right before that send, like for the lead.
+  hc has no such condition for `done`: verify the terminal, launch and turn once more right before that send, like for the lead, and the ticket too.
 - Leave the reminder pending while the prompt holds a draft. hc waits a minute for one, then submits it with our line.
   Text in the last prompt line (`❯` or `›`) counts, unless it is dimmed: agents show their own hints that way. `hc attach --observe`
   shows the styles without typing or resizing. A screen that cannot be read counts as a draft.
@@ -2900,11 +2901,12 @@ a decision. Its revision starts at 1 and increases on every change.
   Queue first, then save the ticket. If either write fails, exit 1 and keep both files as they were, so a
   retried `add` never leaves a duplicate. `replaces` holds the event this one replaced. If the command
   dies before saving the ticket, `next` restores that event, matching its own kind and revision.
+  To withdraw a request, save the ticket first: `next` drops an event that its ticket no longer waits for.
 - Before pickup, a user edit with `--queue` supersedes a matching private `new`, `now`, `reopen` or
   `implement` request. Reassigning between Dev and Lead keeps the request under a new revision with
   the new assignee. Keep the private title and comment unless the user supplies replacements.
   Assigning to You, canceling, closing or parking the ticket withdraws the pending request silently,
-  without stamping `notified_at`. After pickup the usual cancel, close and backlog notifications apply.
+  without stamping `notified_at`. So does another priority for a `now` request, and only for that one. After pickup the usual cancel, close and backlog notifications apply.
   Reassignment alone never creates a request from an imported or acknowledged notification.
 - For an explicit Pause, the view queues the event only after its interrupt. It captures the dev terminal's
   address at the click (live, role `dev`, name `dr-<slug>`, same `director.project`), saves with

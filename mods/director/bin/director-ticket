@@ -17,7 +17,7 @@ import subprocess
 import sys
 import time
 import unicodedata
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from datetime import date, datetime, timezone
 from graphlib import CycleError, TopologicalSorter
 from math import ceil
@@ -1437,6 +1437,11 @@ def enqueue(queue: Queue, root: str, ticket: dict, event: dict | None, comment: 
 def save_user_request(meta: Folder, root: str, data: dict, queue: Queue, ticket: dict,
                       event: dict | None, comment: str | None = None) -> None:
     """With both locks held, keep the user action retryable if either write fails."""
+    if not event:  # a withdrawal: next_event drops what its ticket no longer waits for, so nothing is lost in between
+        meta.write("tickets.json", dump(data))
+        with suppress(OSError):
+            enqueue(queue, root, ticket, None, None)
+        return
     previous = enqueue(queue, root, ticket, event, comment)
     try:
         meta.write("tickets.json", dump(data))
@@ -2170,7 +2175,8 @@ def write_command(meta: Folder, root: str, args: argparse.Namespace) -> int:
     # Check the private request against the pre-edit ticket under both locks. In particular,
     # a checkout carrying notify_lead=implement must never manufacture user approval.
     replacing = (args.by == "user" and ticket.get("notify_lead") in PICKUPS
-                 and (args.status in (*CLOSED, "backlog") or getattr(args, "priority", None) not in (None, "now")
+                 and (args.status in (*CLOSED, "backlog")
+                      or (ticket["notify_lead"] == "now" and getattr(args, "priority", None) not in (None, "now"))
                       or (getattr(args, "assignee", None) and args.assignee != ticket.get("assignee"))))
     with queue if queue and args.by == "user" else nullcontext() as q:
         pickup = None

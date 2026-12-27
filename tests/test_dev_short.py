@@ -236,6 +236,9 @@ def test_each_open_ticket_has_its_next_command(w):
     assert steps()[0] == "  T-1 waits for the user's yes: D-1 on the Board, in Decisions."
     w.board("answer", YES)
     assert steps()[0] == "  T-1: the user answered. Run director-dev land cart" == steps("show", "T-1")[0]
+    assert w.land()[0] == 0
+    w.ticket("set", "T-1", "--status", "todo", "--by", "user", "--comment", "One more case")
+    assert "The user opened T-1 again" in steps("show", "T-1")[0] and "director-dev give cart --goal-file FILE" in steps("show", "T-1")[0]
     assert "Next" not in w.ticket("list", "--json")
     w.led_by("claude")
     assert not steps()

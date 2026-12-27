@@ -1624,6 +1624,42 @@ def test_withdraw_before_pickup(tmp_path, action):
     assert saved["notify_lead"] is None and not saved.get("notified_at")
 
 
+@pytest.mark.parametrize("kind", ["new", "reopen", "implement"])
+def test_a_priority_keeps_the_request(tmp_path, kind):
+    queue = tmp_path / "q.json"
+    if kind == "implement":
+        investigation(tmp_path)
+        ticket(tmp_path, "implement", "T-1", "--confirm", json.loads(ticket(tmp_path, "report", "T-1"))["token"], "--queue", queue)
+    elif kind == "new":
+        view(tmp_path, queue, "add", "Job", "--assignee", "dev")
+    else:
+        ticket(tmp_path, "add", "Job", "--assignee", "dev", "--status", "done")
+        view(tmp_path, queue, "set", "T-1", "--status", "todo", "--comment", "Again")
+    event = pending(tmp_path, queue)
+    for priority in ("high", "low"):
+        assert view(tmp_path, queue, "set", "T-1", "--priority", priority)["changed"]
+        assert event["kind"] == kind and pending(tmp_path, queue) == event
+    assert ack(tmp_path, queue, event)["acked"]
+
+
+def test_a_withdrawal_cut_before_the_ticket_is_saved_loses_nothing(tmp_path, monkeypatch):
+    queue = tmp_path / "q.json"
+    view(tmp_path, queue, "add", "Job", "--assignee", "dev")
+    event = pending(tmp_path, queue)
+    cli = runpy.run_path(str(CLI))
+    write = cli["Folder"].write
+
+    def killed(folder, name, text):
+        if name == "tickets.json":
+            raise KeyboardInterrupt
+        write(folder, name, text)
+    monkeypatch.setattr(cli["Folder"], "write", killed)
+    with pytest.raises(KeyboardInterrupt):
+        cli["main"](["set", "T-1", "--root", str(tmp_path), "--by", "user", "--assignee", "user", "--queue", str(queue)])
+    assert pending(tmp_path, queue) == event
+    assert not view(tmp_path, queue, "set", "T-1", "--assignee", "user")["queued"] and pending(tmp_path, queue) is None
+
+
 @pytest.mark.parametrize("fail", ["tickets.json", "q.json"])
 def test_reassign_implementation_is_retryable_if_either_write_fails(tmp_path, monkeypatch, fail):
     queue = tmp_path / "q.json"

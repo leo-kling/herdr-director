@@ -3682,10 +3682,10 @@ def away_command(args) -> dict:
 
 
 def check_dispatch(dev: DevTerminal, mandate: str, used: int | None = None, *,
-                   data: Path | None = None) -> list[dict]:
-    """Check at admission and again before input, including after a slow engine startup."""
+                   data: Path | None = None, items: list[dict] | None = None) -> list[dict]:
+    """Check at admission and again before input, including after a slow engine startup. items: tickets that are not the dev's yet."""
     snapshot = ticket_api().away_snapshot if mandate else None
-    items = assigned_tickets(dev)
+    items = assigned_tickets(dev) if items is None else items
     queue = _load_json((data or SETTINGS_DIR) / "ticket-queue.json")
     if queue is None or not isinstance(queue.get("away", {}), dict):
         raise ValueError("Cannot verify away mandates. Check the private ticket queue.")
@@ -4637,9 +4637,10 @@ class Inbox:
             "Handle open notes within your brief and mark each finished note with "
             "director-dev inbox --mine --done N.")
         # hc's own guard closes the race with a new turn, but it has none for "done": look once more right before.
+        # The user may also have paused the ticket meanwhile.
         try:
-            now_is = ready()
-        except HcTimeout:
+            now_is = self.eligible() and ready()
+        except (HcTimeout, OSError, ValueError):
             now_is = ""
         mismatch = not now_is
         if now_is:
@@ -5003,12 +5004,23 @@ def round_text(number: int, record: dict, goal: str, brief: Path, report: Path, 
             f"Checks: {', '.join(f'`{check}`' for check in record['checks'])}. Each must pass, run from the worktree.\n{report_text(report)}\n")
 
 
+def reopened(record: dict, status: str) -> bool:
+    """The user opened this ticket again after land merged it. A branch that waits for them is not merged."""
+    return bool(record.get("landed")) and not record.get("branch") and (bool(record.get("closed")) or status != "review")
+
+
 def give_ticket(root: Path, name: str, wanted: str, record: dict) -> dict | None:
     """The ticket this task already has, or the one named. None: a new one."""
     rows = ticket_rows(str(root))
     mine = [item for item in rows if item.get("dev") == name]
     if record.get("ticket") and record["ticket"] not in [item["id"] for item in mine]:
         record.clear()  # that task is over: its name can serve again
+    if any(item["id"] == record.get("ticket") and reopened(record, item["status"]) for item in mine):
+        kept = {key: record[key] for key in ("ticket", "title", "scope", "checks") if key in record}
+        record.clear()
+        record.update(kept)
+    if record.get("landed") and not record.get("branch"):
+        raise NotReady(f"{name} is merged, and only its end is left: director-dev land {name}")
     if record.get("landed"):
         raise NotReady(f"{name} is finished: {record['ticket']} stays in review until the branch {record.get('branch')} is merged. Use another name.")
     held = record.get("ticket") or (mine[0]["id"] if len(mine) == 1 else "")
@@ -5077,6 +5089,8 @@ def give(a: argparse.Namespace) -> int:
             check_dispatch(dev, "")
         elif not item:
             raise NotReady("During an absence, only the tickets of the mandate may be given: add --ticket T-n. See director-dev away show.")
+        else:
+            check_dispatch(dev, a.mandate, items=[item])
         if copy and not record and not (item and item.get("dev") == name) and (dirty(work) or commits_only_in(root, copy["HEAD"], [copy_record(root, name)["base"]])):
             raise NotReady(f"A copy named {name} already holds other work. Use another name.")
         if item:
@@ -5097,7 +5111,7 @@ def give(a: argparse.Namespace) -> int:
             change_ticket(root, "steps", item["id"], *a.step)
         if not again:
             number = len(goals) + 1 if sent else 1
-            record.update(goals=[*goals, key] if sent else [key], file=f"round-{number}.md" if number > 1 else "brief.md")
+            record["file"] = f"round-{number}.md" if number > 1 else "brief.md"
             steps = steps_text(a.step, item["id"])
             text = (round_text(number, record, goal, run / "brief.md", report, steps + "\n" if a.step else "") if number > 1 else
                     brief_text(known["title"], goal, work, name, known["scope"], known["checks"], report, steps))
@@ -5114,9 +5128,15 @@ def give(a: argparse.Namespace) -> int:
                 change_ticket(root, "comment", item["id"], "Waiting for a dev slot. I'll retry when a dev exits.")
             raise DevSlotsFull(f"{exc} {item['id']} waits in todo. When another task has landed, run the same command again.") from exc
         change_ticket(root, "set", item["id"], "--status", "doing", "--if-ready", "--if-assignee", "dev", "--if-dev", name)
-        record["sent"] = {"at": time.time(), "turn": ((dev.poll() if info is None else info) or {}).get("turn") or 0}
+        turn = ((dev.poll() if info is None else info) or {}).get("turn") or 0
         if not again:
             drop_question(root, record)  # it was about the code before this round
+        for row in ticket_rows(str(root)):
+            if row["id"] == item["id"]:
+                ready_ticket(row)  # the user can pause it while its dev starts
+        record["sent"] = {"at": time.time(), "turn": turn}
+        if not again:  # only now: a round that waited for a slot or for the user is not sent yet
+            record["goals"] = [*goals, key] if sent else [key]
         for old in ("tested", "left", "merge", "failing"):  # what was merged before this round says nothing of the new work
             record.pop(old, None)
         save()
@@ -5425,7 +5445,7 @@ def next_steps(root: str, tickets: list[dict]) -> list[str]:
             continue
         try:
             ready_ticket({"kind": "change", "waiting_on": [], **item})
-            lines.append(f"  {next_step_of(root, ident, name)}")
+            lines.append(f"  {next_step_of(root, ident, name, item['status'])}")
         except (NotReady, AssignmentMismatch) as exc:
             lines.append(f"  {exc}")
         except (RuntimeError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -5435,23 +5455,25 @@ def next_steps(root: str, tickets: list[dict]) -> list[str]:
     return lines
 
 
-def next_step_of(root: str, ident: str, name: str | None) -> str:
+def next_step_of(root: str, ident: str, name: str | None, status: str) -> str:
     if not name:
         return f"{ident} has no dev yet. When the user wants it: director-dev give NAME --ticket {ident}"
     record = _read_json(task_home(Path(root)) / f"{name}.json")
     if record.get("ticket") != ident:
         record = {}
-    if record.get("landed"):
+    if reopened(record, status):
+        return f"The user opened {ident} again after its merge. {correct_it(name)}"
+    if record.get("branch"):
         return f"{ident} is ready on the branch {record.get('branch')} and waits for the user."
     if record.get("failing"):
         return f"{ident}: its tests still fail after {SEND_BACKS} corrections. Tell the user."
     if state(DevTerminal(name, root).poll()) in ("working", "starting"):
         return f"{ident}: its dev is at work. Director wakes you when it has finished."
     asked = record.get("asked") or {}
-    status, question = merge_question(Path(root), name, record, asked.get("hash", ""))
-    if asked and status == "open":
+    answer, question = merge_question(Path(root), name, record, asked.get("hash", ""))
+    if asked and answer == "open":
         return f"{ident} waits for the user's yes: {question['id']} on the Board, in Decisions."
-    return f"{ident}: {'the user answered. Run ' if status in ('yes', 'no') else ''}director-dev land {name}"
+    return f"{ident}: {'the user answered. Run ' if answer in ('yes', 'no') else ''}director-dev land {name}"
 
 
 def land(a: argparse.Namespace) -> int:
@@ -5474,6 +5496,9 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
     name = ticket_api().validate_slug(a.name)
     with task_record(root, ".land", LAND_WAIT_S if short else 0), task_record(root, name) as (record, save):
         if record.get("landed"):
+            again = [row["id"] for row in ticket_rows(str(root)) if row["id"] in record["tickets"] and reopened(record, row["status"])]
+            if again:
+                raise NotReady(f"{name} is merged already, and the user opened {some(again)} again. Nothing was changed. {correct_it(name)}")
             return close_task(root, name, record, save, short)
         if short:
             replace_checks(root, record, a.check)
@@ -5599,6 +5624,9 @@ def close_task(root: Path, name: str, record: dict, save: Callable[[], None], sh
                 change_ticket(root, "set", ident, "--status", "review", "--comment", f"Ready on the branch {branch}. Nothing is merged into the base.")
         elif ident in rows:
             change_ticket(root, "set", ident, "--status", "done")
+    if not branch:
+        record["closed"] = True  # what the user does with the ticket from now on stays
+        save()
     said = integration(str(root))
     push = NO_PUSH if short and not branch and said["integration"] == "ask" else PUSH_SAID[said["integration"]]
     if branch:

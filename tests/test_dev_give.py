@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent / "helpers"))
-from tasks import BIN, GOAL, TEST, World, dd  # noqa: E402  pylint: disable=wrong-import-position
+from tasks import BIN, GOAL, GOOD, TEST, World, dd  # noqa: E402  pylint: disable=wrong-import-position
 
 
 @pytest.fixture
@@ -399,3 +399,69 @@ def test_nothing_is_given_to_a_dev_that_is_not_in_its_copy(w):
     assert not w.sent and not w.tickets() and not w.copy().exists()
     w.dev("stop", "cart")
     assert w.give()[0] == 0 and len(w.sent) == 1
+
+
+# ---- what the user says meanwhile
+
+
+@pytest.mark.parametrize("to", ["todo", "doing"])
+def test_a_ticket_opened_again_after_its_merge_goes_on(w, to):
+    w.turns["cart"] = [w.work(), w.work(code=GOOD + "\n\ndef more():\n    return 1\n")]
+    w.give()
+    assert w.land("cart", "--reviewed", re.search(r"--reviewed (\w+)", w.land()[1])[1])[0] == 0
+    for _ in range(2):  # an old command, repeated
+        assert w.land()[0] == 0 and w.tickets()["T-1"]["status"] == "done"
+    w.ticket("set", "T-1", "--status", to, "--by", "user", "--comment", "One more case")
+    code, said = w.land()
+    assert code == 2 and "opened T-1 again" in said and "director-dev give cart --goal-file FILE" in said
+    assert w.tickets()["T-1"]["status"] == to and w.dev("give", "other", "--ticket", "T-1", "--goal-file", w.data / "goal.md")[0] == 2
+    code, said = w.give(goal="One more case", first=False)  # the title, the scope and the tests are kept
+    assert code == 0 and "T-1 is with" in said and len(w.sent) == 2 and list(w.tickets()) == ["T-1"]
+    assert "One more case" in (w.run_folder() / "brief.md").read_text()
+    code, said = w.land()
+    assert "+def more" in said and w.land("cart", "--reviewed", re.search(r"--reviewed (\w+)", said)[1])[0] == 0
+    assert w.tickets()["T-1"]["status"] == "done" and "def more" in (w.root / "shop.py").read_text()
+
+
+def test_a_ticket_outside_the_mandate_is_left_as_it_is(w):
+    w.ticket("add", "Chosen", "--assignee", "dev")
+    w.ticket("add", "Not chosen", "--assignee", "dev")
+    w.away("T-1")
+    before = w.tickets()["T-2"]["updated_at"], w.tickets()["T-2"].get("dev"), w.tickets()["T-2"].get("estimate_min")
+    code, said = w.give("other", "--mandate", "M-1", "--ticket", "T-2")
+    assert code == 1 and "M-1" in said and not w.copy("other").exists()
+    assert before == (w.tickets()["T-2"]["updated_at"], w.tickets()["T-2"].get("dev"), w.tickets()["T-2"].get("estimate_min"))
+
+
+@pytest.mark.parametrize("round_", [1, 2])
+def test_a_pause_while_the_dev_starts_stops_the_brief(w, monkeypatch, round_):
+    w.turns["cart"] = [w.work(), w.work(code=GOOD + "\n")]
+    if round_ == 2:
+        w.give()
+    goal, sent, real = f"Goal {round_}", len(w.sent), dd.drop_question
+
+    def pauses(*args):
+        w.ticket("set", "T-1", "--paused", "yes", "--by", "user")
+        return real(*args)
+    monkeypatch.setattr(dd, "drop_question", pauses)
+    code, said = w.give(goal=goal, first=round_ == 1)
+    assert code == 2 and "The user paused T-1" in said and len(w.sent) == sent
+    monkeypatch.setattr(dd, "drop_question", real)
+    w.ticket("set", "T-1", "--paused", "no", "--by", "user")
+    code, said = w.give(goal=goal, first=round_ == 1)
+    assert code == 0 and "T-1 is with" in said and len(w.sent) == sent + 1, said
+    assert sorted(file.name for file in w.run_folder().glob("*.md")) == ["brief.md", "round-2.md"][:round_]
+
+
+def test_a_next_round_that_waited_for_a_slot_is_sent(w):
+    w.settings(dev={"max_concurrent": 1})
+    w.turns["cart"] = [w.work(), w.work(code=GOOD + "\n")]
+    w.give()
+    w.land()
+    w.terminals.pop(w.terminal()["address"])
+    w.give("other")
+    assert w.give(goal="More", first=False)[0] == 75
+    w.terminals.pop(w.terminal("other")["address"])
+    sent = len(w.sent)
+    code, said = w.give(goal="More", first=False)
+    assert code == 0 and "T-1 is with" in said and len(w.sent) == sent + 1, said

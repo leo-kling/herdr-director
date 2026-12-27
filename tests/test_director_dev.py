@@ -3101,6 +3101,25 @@ def test_inbox_reaches_a_dev_whose_finished_turn_nobody_looked_at(inbox_dev):
     assert guarded[4:6] == ["--if", "idle"] and plain[4].startswith("Director: run director-dev inbox --mine") and "--force" not in plain
 
 
+def test_inbox_sees_a_pause_right_before_the_send(inbox_dev, tmp_path, monkeypatch):
+    box, target, hc = inbox_dev
+    store = tmp_path / ".director/tickets.json"
+    store.parent.mkdir()
+    item = dict(id="T-1", dev="x", assignee="dev", status="doing")
+
+    def write(**fields):
+        store.write_text(json.dumps(dict(version=1, next=2, tickets=[dict(item, **fields)])))
+    write()
+    real = cd.holds_draft
+    monkeypatch.setattr(cd, "holds_draft", lambda address: (write(paused_at="today"), real(address))[1])
+    assert not box.deliver(target) and not hc.sent("send")
+    with box.edit() as data:
+        assert (data["notes"][0]["reminded"], data["notes"][0]["attempts"]) == (False, 0) and "last_send" not in data
+    monkeypatch.setattr(cd, "holds_draft", real)
+    write()
+    assert box.deliver(target)
+
+
 @pytest.mark.parametrize("st", ["idle", "done"])
 def test_inbox_never_adds_to_a_draft(inbox_dev, monkeypatch, st):
     box, target, hc = inbox_dev
