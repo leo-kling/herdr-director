@@ -13,7 +13,7 @@ Each change is saved at once. There is no button to press. If a change cannot be
 | Change the lead's agent, model or permissions | **Tech lead** | [Agents](choosing-agents.md) |
 | Let the lead decide more, or less | **Autonomy** | [Decisions](decisions.md#choose-what-the-lead-decides-alone) |
 | Let the lead push, or stop it | **Autonomy** | [Integration](integration.md) |
-| Open pull requests as drafts, or let the lead answer those of others and issues | **Pull requests and issues** | [Below](#pull-requests-and-issues) |
+| Open pull requests as drafts, or let the lead answer those of others and issues | **Pull requests and issues** | [Integration](integration.md#work-with-pull-requests) |
 | Stop the lead from starting a turn by itself | **Automation** | [Below](#automation) |
 | Be told when GitHub CI fails | **Automation** | [Tickets](tickets.md#follow-github-ci) |
 | Limit how many devs run at once | **Dev team** | [Agents](choosing-agents.md#usage-limits) |
@@ -64,11 +64,11 @@ The lead is the agent you talk to. The devs are the agents it gives work to.
 
 ### Pull requests and issues
 
-What the lead does on GitHub or GitLab. **It writes in public, from your account.** Each message says that it was automated. Each time something new wakes the lead, it uses your plan.
+What the lead does on GitHub or GitLab. [Work with pull requests](integration.md#work-with-pull-requests) explains it step by step, and [Tickets](tickets.md#github-issues) does it for issues. **It writes in public, from your account.** Each message says that it was automated. Each time something new wakes the lead, it uses your plan.
 
 | Setting | What it does |
 | --- | --- |
-| **When to open it** | **As a draft, from the start**: the request opens early, the work goes on there, and the lead marks it as ready at the end. **Once finished**: it opens when the work is reviewed and the checks pass. It is in **Autonomy** too, under **Open PR/MR** |
+| **When to open it** | **As a draft, from the start**: the request opens with the first part of the work, the rest goes there too, and the lead marks it as ready at the end. **Once finished**: it opens when the work is reviewed and the checks pass. It is in **Autonomy** too, under **Open PR/MR** |
 | **Answer and correct on its own PR/MR** | For a request that Director opened. The lead follows its checks, answers the comments and corrects on the same branch, until it is merged or closed |
 | **Handle PR/MR from others** | The lead reads each new one and answers. Then it asks you what to do with it, in [Decisions](decisions.md) |
 | **Merge or refuse PR/MR from others** | It chooses without asking you. This one is sensitive |

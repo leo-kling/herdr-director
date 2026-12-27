@@ -135,6 +135,13 @@ Open the Director tab again. The lead starts by itself and takes up its last con
 **"CI not followed."**
 Turn on **Wake on events** and **Follow GitHub CI** in **Settings → Automation**, and check that `gh auth status` works. See [Tickets](tickets.md#follow-github-ci).
 
+**A pull request or an issue on a ticket does not change any more, or the lead does not see a new one.**
+Run `director-forge list` in your project. If it asks you to sign in, run `gh auth login` for GitHub or `glab auth login` for GitLab. Director then looks again within 30 minutes. If it lists what you expect, check the switches in
+**Settings → Pull requests and issues**, and **Wake on events** in **Settings → Automation**. See [Integration](integration.md#if-something-goes-wrong).
+
+**The lead says that your account cannot write or merge in the repository.**
+The account `gh` or `glab` is signed in to has no right to write in that repository. Ask its owner for the right, or sign in with another account.
+
 **The update does not go through.**
 [Updating](updating.md#if-the-update-does-not-go-through) lists each message.
 

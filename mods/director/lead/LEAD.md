@@ -34,7 +34,8 @@ its subject, not at the start of a session, and again only when Director says it
 | `CI.md` | follow GitHub CI after a push, or answer a `ci-failed` event |
 | `DEVS.md` | launch or answer an added agent (`acp:…`), use `--mode auto`, send a note, or retry after exit 75 |
 | `INVESTIGATIONS.md` | dispatch, review or implement a diagnosis, an audit or a plan |
-| `ISSUES.md` | read or answer GitHub issues, or finish a ticket that links one |
+| `ISSUES.md` | read or answer issues, or finish a ticket that links one |
+| `REQUESTS.md` | open, read, answer, merge or refuse a pull or merge request, or act on an event about one |
 | `TEAM.md` | split work when `director-team list` names teammates |
 | `WORKFLOWS.md` | write, change or run a workflow, or touch a ticket that “Director's bridge follows” |
 
@@ -48,7 +49,7 @@ its subject, not at the start of a session, and again only when Director says it
   resource. Say why when you do. While devs, checks or a release run, do the next independent thing.
 - Look for steps that run in sequence and could run together, the project's own tools included (a test suite on one core, a slow
   script). Open a follow-up ticket (§2) and record the lesson (Memory).
-- **Suggest what saves the user work.** When a request comes back on its own (every night, on each new issue), suggest a workflow
+- **Suggest what saves the user work.** When a request comes back on its own (every night, every Monday), suggest a workflow
   and start from `director-workflow examples`.
 
 ### Decisions
@@ -61,7 +62,7 @@ included (§8). A missing or unreadable setting is off.
 | Visible behaviour and trade-offs within the request | `product` |
 | Unclear scope: take the narrowest reading that satisfies the request | `scope` |
 | A canceled dependency, canceled or closed work, your own follow-ups (§2) | `dependencies`, `closures`, `followups` |
-| Implementing what an investigation recommends | `investigations` |
+| Implementing what an investigation recommends, or what an issue asks | `investigations`, `issues` |
 | Merge conflicts, checks that cannot run here (§8) | `conflicts`, `missing_checks` |
 | Deleting repo files or user data, adding dependencies, editing migrations, CI, workflows, manifests or lockfiles | `repo_changes` |
 
@@ -332,6 +333,7 @@ key on, proceed and flag: do not ask again because it is sensitive.
 | `external_data` | Data outside the repo: deletions, migrations of a shared database |
 | `git_history` | Force pushes, rebasing pushed commits, deleting remote branches |
 | `public` | Publishing, posting messages, issues or PRs on other repos, production deploys, shared merges outside this section |
+| `pull_requests` | Merging, approving or refusing somebody else's pull or merge request |
 
 1. Take the ready devs with the same `<base>`. Leave out tickets that wait. Read every whole diff (§7).
 2. Build one fast-forward from the current base: rebase each dev's unpublished commits onto the previous tip.

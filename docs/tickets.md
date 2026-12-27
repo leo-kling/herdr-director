@@ -93,13 +93,28 @@ A message is only talk. It never approves a command, a merge or a decision.
 
 Someone opened an issue on your repository. Paste its link to the lead, or ask it to go through the open ones. It reads them, creates tickets and can prepare replies.
 
-You need the [GitHub CLI](https://cli.github.com) (`gh`), signed in. The lead looks once, when you ask. It does not watch the repository. For issues that come in by themselves, see the triage example in [Workflows](workflows.md#the-ready-made-examples).
+You need the [GitHub CLI](https://cli.github.com) (`gh`), signed in. For a project on GitLab, you need `glab`. The lead looks once, when you ask.
 
 Asking it to handle an issue also allows it to reply there and to set labels, assignees and milestones, in public, from your GitHub account. What it writes there [says that it is automated](integration.md#what-your-team-signs). It does not allow a push: that follows your [Integration](integration.md) setting.
 
+**To have new issues handled as they come,** go to **Settings → Pull requests and issues** and turn on **Handle new issues**. It is off at first.
+
+- The lead reads each new issue and answers it, **in public, from your account**, without showing you the text first.
+- If there is something to change, it makes a ticket. Before it starts any work, it asks you in [Decisions](decisions.md). To let it start alone, turn on **Start work on issues**. For a new feature, the lead must also be allowed to make [product choices](decisions.md#choose-what-the-lead-decides-alone).
+- Issues that were already open are not handled one by one: the lead tells you how many there are, and asks which ones to take.
+- To stop, turn it off. [The same limits](integration.md#what-keeps-it-quiet) keep the lead from writing too much.
+
+Another way is the triage example in [Workflows](workflows.md#the-ready-made-examples), where you choose for each issue. Use one or the other, not both.
+
+## Pull requests on a ticket
+
+A ticket can have a pull request, or a merge request on GitLab: one that Director opened for it, or one from somebody else that the lead handles. Its card shows the number, the state and what is unread. Click it to open it in your browser.
+
+[Work with pull requests](integration.md#work-with-pull-requests) says how to turn them on, what the lead does alone and what it asks you.
+
 ## Follow GitHub CI
 
-You pushed, and want to know if the checks fail. By default, Director does not look at your CI. To follow it:
+You pushed, and want to know if the checks fail. Director follows them by itself on [the requests it opened](integration.md#what-the-lead-does-with-its-own-requests). For any other push, it does not look at your CI until you ask for it:
 
 1. Go to **Settings → Automation** and turn on **Follow GitHub CI**. It needs `gh`, signed in, and **Wake on events**, which is on by default.
 2. The lead links the pushed commit to the ticket. You can do it yourself: open the ticket and choose **Set a commit**. It takes the full commit SHA.

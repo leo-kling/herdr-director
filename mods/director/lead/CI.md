@@ -2,6 +2,9 @@
 
 After a push that was authorized, or when you review a change that is already pushed. Never push only to follow CI.
 
+A PR/MR that Director opened is followed without this, on GitHub and GitLab: an event says when its checks fail (`REQUESTS.md`). For any
+other push, these steps work on GitHub only. On GitLab, say that nobody follows the pipeline.
+
 1. When you integrate, put the exact commit and the results of your own checks in the report.
 2. For each ticket on the pushed tip: `director-ticket ci <ID> --revision <full SHA> [--pr <GitHub PR URL>]`. Use the commit that was
    really pushed, also after a rebase. Do it again after each later push.

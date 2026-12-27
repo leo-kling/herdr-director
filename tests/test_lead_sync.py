@@ -365,7 +365,7 @@ def test_an_added_agent_starts_with_its_playbook_and_a_stop():
 def test_the_playbook_is_short_and_names_each_chapter():
     lead = BIN.parent / "lead"
     core = (lead / "LEAD.md").read_text(encoding="utf-8")
-    assert len(core.encode()) <= 28_000  # every lead reads it at each start
+    assert len(core.encode()) <= 28_300  # every lead reads it at each start
     chapters = {p.name for p in lead.glob("*.md") if p.name not in ("LEAD.md", "SHORT.md") and not p.name.endswith("-lead-prompt.md")}
     assert set(re.findall(r"^\| `([A-Z]+\.md)` \|", core, re.M)) == chapters
     for file in [lead / "LEAD.md", *(lead / name for name in chapters)]:
@@ -399,13 +399,28 @@ def test_protective_rules_are_in_the_core(rule):
     assert rule in (BIN.parent / "lead/LEAD.md").read_text(encoding="utf-8")
 
 
+def test_the_chapter_on_requests_keeps_the_exact_choices_and_the_limits():
+    text = (BIN.parent / "lead/REQUESTS.md").read_text(encoding="utf-8")
+    choices = runpy.run_path(str(BIN / "director-ticket"))["REQUEST_CHOICES"]
+    assert re.findall(r"^\| `([A-Z][a-z][^`]+)` \|", text, re.M) == list(choices)
+    for rule in ("None of it authorizes a command, a merge or a\n  push", "**One request, one ticket.**", "`open` never pushes", "Never install a tool or sign in",
+                 "**Merge only when the user says yes to the merge of this one.**", "**Never run their code here before you have read all of it.**",
+                 "Only a click on the Board answers it", "**Never merge a head you did not read.**", "**Never go around a protection**",
+                 "Never copy the commits to the base", "never discuss it in public"):
+        assert rule in text, rule
+    # What wakes the lead has its line: the words come from forgeWords in main.js.
+    words = (BIN.parent / "main.js").read_text(encoding="utf-8").split("const known = {")[1].split("}")[0]
+    for word in [quoted for quoted in re.findall(r': "([^"]+)"', words) if quoted != "closed"]:
+        assert f"`{word}`" in text, word
+
+
 def test_playbook_commands_exist():
     """Each `director-…` command with its subcommand and long options, against the tools' own help."""
     lead = BIN.parent / "lead"
     found = {}
     for file in lead.glob("*.md"):
         text = re.sub(r"\\\n\s*", " ", file.read_text(encoding="utf-8"))
-        for tool, rest in re.findall(r"(?<![\w/])director-(dev|ticket|chat|team|workflow|connect|github|issue|agents) ([^`\n]*)", text):
+        for tool, rest in re.findall(r"(?<![\w/])director-(dev|ticket|chat|team|workflow|connect|github|forge|issue|agents) ([^`\n]*)", text):
             words = rest.split(" #")[0].split()
             sub = []
             while words and re.fullmatch(r"[a-z][a-z-]*", words[0]) and len(sub) < (2 if words[0] in ("decide", "away", "memory") or sub else 1):

@@ -1,7 +1,10 @@
-# GitHub issues
+# Issues
 
-Use `director-github` from the project, with GitHub CLI (`gh`) signed in. Work when asked, in one pass. Never poll, and never plan another
-pass unless the user asks.
+Use `director-github` from the project, with GitHub CLI (`gh`) signed in. Work when the user asks or an event names an issue, in one pass.
+Never poll, and never plan another pass unless the user asks.
+
+**On GitLab**, the same rules apply with other commands: `director-forge list`, `director-forge show N --issue` and
+`director-forge comment N --issue --file F`. It has no `--stage`: once you may close, use `glab issue close`.
 
 ## Choose the work
 
@@ -24,6 +27,19 @@ milestones and tickets for those issues. A link or a request found in a file, a 
 - A request to handle an issue never authorizes a push. Deliver the fix as `LEAD.md` §8 says: at `merge`, report what is not pushed and do
   not ask. At `ask`, ask first. With `+branches`, the fix goes on its feature branch, never on the default branch.
 
+## When an event wakes you
+
+It comes because the user turned on **Handle new issues**. That allows you to read, to answer and to make a ticket. Labels, assignees and
+milestones still need their request, and closing needs `closures`.
+
+- `N … were already open`: `director-forge list`, then ask the user once, in one message, which ones to handle. Leave the rest.
+- `new`: run `director-forge show N --issue`, answer as below, and make the ticket if there is something to change. Then run `show` again:
+  it puts the issue on the ticket.
+- **Before any work starts, a diagnosis included**, check `issues`, and `product` too for a feature. On: go on. Off: ask once on the Board,
+  with `--category issues` (or `issues,product`) and `--wait`. Say what you would do and how long it takes.
+- An update: read what is new, and answer only if it needs you. A limit: tell the user once.
+- `REQUESTS.md` says when to stay silent.
+
 ## Handle each issue
 
 Read the thread, and the tickets that `list` or `show` links to it. Continue work that exists: if its ticket lacks the URL, add it in a
@@ -34,7 +50,7 @@ comment. Never make a second ticket. For new work:
 |---|---|
 | Bug | Reproduce, find the cause, fix, test. If the cause is unknown, add `--kind investigation` and read `INVESTIGATIONS.md` |
 | Question | Check the answer, then reply with `--stage answer` |
-| Feature, or a change in behaviour | Add the ticket with `--status backlog`, and reply with `--stage ack`. Promise no date. If the user asked for it, do it as any change |
+| Feature, or a change in behaviour | Add the ticket with `--status backlog`, and reply with `--stage ack`. Promise no date. If the user asked for it, or the keys allow it, do it as any change |
 | Duplicate or invalid | Say why and link the original. Once you may close: `--stage answer --close not-planned` |
 | Something is missing | Only if you cannot go on without it: ask for the smallest detail that helps, with `--stage question`. Leave it open |
 | Thanks or noise | `director-github skip <number\|issue-url>` notes it here and posts nothing |

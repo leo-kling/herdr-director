@@ -89,7 +89,7 @@ The lead then removes each dev's copy and branch. The command it uses refuses wh
 ### 7. The push
 
 By default the lead merges without asking, then asks before it pushes. You can choose **Local**, where it never asks to push, or **Auto push**. If your
-project works with pull requests, turn on **Branches**: the lead then never merges into your main branch. See [Integration](integration.md).
+project works with pull requests, turn on **Branches**: the lead then never merges into your main branch. It can also open the pull request, answer the comments and correct the work there until somebody merges it. See [Integration](integration.md#work-with-pull-requests).
 
 ## What can change the path
 
@@ -97,6 +97,7 @@ project works with pull requests, turn on **Branches**: the lead then never merg
 - **Two pieces of work touch the same files.** The lead does one after the other.
 - **You only want an answer.** Ask for an [investigation](tickets.md): the dev writes a report and changes no code.
 - **The change is tiny.** For about ten lines or fewer, the lead may do it itself, without a dev.
+- **The work comes from outside.** If you turn it on, the lead also handles [pull requests](integration.md#handle-the-requests-of-other-people) and [issues](tickets.md#github-issues) from other people. By default it asks you before it merges one or starts work.
 - **You are leaving.** [I'm away](away.md) lets the lead go on with the tickets you choose.
 
 The lead keeps its notes in the `.director/` folder of your project, so a new lead can go on from there. To add a preference, tell the lead.

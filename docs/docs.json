@@ -25,7 +25,7 @@
     "tickets": {
       "title": "Tickets",
       "summary": "Follow the work on the Board, leave a note, read what agents say to each other.",
-      "covers": ["mods/director/tickets.js", "mods/director/ticket-*.js", "mods/director/new-ticket.js", "mods/director/notes.js", "mods/director/chat.js", "mods/director/bin/director-ticket", "mods/director/bin/director-chat", "mods/director/bin/director-github", "mods/director/bin/director-watch", "mods/director/lead/ISSUES.md", "skill/director-issues/**", "mods/director/lead/CI.md", "mods/director/lead/INVESTIGATIONS.md"]
+      "covers": ["mods/director/tickets.js", "mods/director/ticket-*.js", "mods/director/new-ticket.js", "mods/director/notes.js", "mods/director/chat.js", "mods/director/bin/director-ticket", "mods/director/bin/director-chat", "mods/director/bin/director-github", "mods/director/bin/director-forge", "mods/director/bin/director-watch", "mods/director/lead/ISSUES.md", "skill/director-issues/**", "mods/director/lead/CI.md", "mods/director/lead/INVESTIGATIONS.md"]
     },
     "decisions": {
       "title": "Decisions",
@@ -75,7 +75,7 @@
     "integration": {
       "title": "Integration",
       "summary": "When work is merged, pushed or sent as a pull request.",
-      "covers": ["mods/director/settings.js", "mods/director/bin/director-dev", "mods/director/bin/director-sign", "mods/director/lead/LEAD.md", "mods/director/lead/BRANCHES.md", "mods/director/bin/director-forge", "mods/director/forge.py"]
+      "covers": ["mods/director/settings.js", "mods/director/bin/director-dev", "mods/director/bin/director-sign", "mods/director/lead/LEAD.md", "mods/director/lead/BRANCHES.md", "mods/director/lead/REQUESTS.md", "mods/director/bin/director-forge", "mods/director/forge.py"]
     },
     "safety": {
       "title": "Safety",

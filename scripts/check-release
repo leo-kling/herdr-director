@@ -31,7 +31,7 @@ def main():
         require(index.get(path) == "100755", f"missing regular executable {path}")
     for path in ("skill/director/SKILL.md", "skill/director-issues/SKILL.md",
                  *(f"mods/director/lead/{name}.md" for name in ("LEAD", "AWAY", "BRANCHES", "CI", "DEVS", "INVESTIGATIONS", "ISSUES",
-                                                                 "TEAM", "WORKFLOWS")), "mods/director/net.py",
+                                                                 "REQUESTS", "TEAM", "WORKFLOWS")), "mods/director/net.py",
                  "packaging/deb/control", "packaging/rpm/herdr-director.spec", "packaging/homebrew/README.md", "packaging/homebrew/Formula/herdr-director.rb",
                  "packaging/homebrew/.github/workflows/update.yml",
                  "mods/director/connect/postgres.py", "mods/director/connect/mcp.py", "migration/guide.py", "docs/docs.json",

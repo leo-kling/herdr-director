@@ -39,16 +39,90 @@ Some projects never push to their main branch. In **Autonomy**, turn on:
 - **Branches**: the lead puts each ticket on its own branch, such as `feat/t-12-invoice-export`. It never commits to your main branch, merges into it or pushes it.
 - **Open PR/MR**: when it pushes the branch, the lead also opens the pull request (GitHub) or the merge request (GitLab). It needs **Branches**.
 
+A pull request shows a branch to the people of a project, so that they can read it before it is merged. GitLab calls it a merge request. Here, "pull request" means both.
+
 The level still decides the push: **Local** keeps the branch on your computer, **Ask** asks before pushing it, and **Auto push** pushes it.
 The icon in the bar stays the same with these two options. Point at it to read whether they are on.
 
-To open the request, the lead uses `gh` for GitHub or `glab` for GitLab. Install the one you need and sign in yourself. Without it, the lead gives you the link to
-create the request.
-
-The ticket stays **In review** until the branch is merged. The lead does not merge the request unless you ask it to. Tickets that depend on it wait.
+To open and follow a request, the lead uses `gh` for GitHub or `glab` for GitLab. Install the one you need and sign in yourself, with `gh auth login` or `glab auth login`.
+Without it, the lead gives you the link to create the request, and nobody follows it.
 
 > [!NOTE]
-> We have not tried **Branches** and **Open PR/MR** from start to end on a real project yet, on GitHub or GitLab. Read the first branch and request yourself.
+> We have not tried this from start to end on a real project yet, on GitHub or GitLab: not **Branches** and **Open PR/MR**, and not the answers to the requests of others.
+> Read the first branch, the first request and the first answers yourself.
+
+### Choose when the request opens
+
+Under **Open PR/MR**, choose **When to open it**:
+
+| Choice | What happens | Choose it when |
+| --- | --- | --- |
+| **As a draft, from the start** (the default) | The request opens as a draft, once the lead has read a first part of the work. The rest goes to the same branch. The lead marks it as ready at the end | You want to follow the work on GitHub or GitLab, or have the project's checks run early |
+| **Once finished** | The request opens when the work is reviewed and the checks pass | People should see only finished work |
+
+A draft tells people that the work is not ready to be merged.
+
+### What the lead does with its own requests
+
+| It does alone | It asks you |
+| --- | --- |
+| It follows the checks, and corrects what fails | Before the first push of the branch, with **Ask**. Your yes covers the opening and the later pushes to that branch, and nothing else |
+| It answers the comments, and corrects on the same branch | When a comment asks for something that is not in the ticket, unless you let it decide that |
+| It marks a draft as ready, once the work is finished and the checks pass | Before each merge, always. Your yes counts for one request |
+
+The ticket stays **In review** until the request is merged. Then it is **Done**. You can merge it on the site yourself, or tell the lead: "Merge pull request 12." Tickets that depend on it wait.
+If somebody closes the request without a merge, the lead tells you. The branch and the ticket stay.
+
+To answer and correct yourself, turn off **Answer and correct on its own PR/MR** in **Settings → Pull requests and issues**.
+
+### Handle the requests of other people
+
+**This is off until you turn it on.** Go to **Settings → Pull requests and issues** and turn on **Handle PR/MR from others**. It needs **Wake on events**, and an account that can write in the repository.
+
+> [!IMPORTANT]
+> From then on, the lead writes comments **in public, from your account**, without showing them to you first. Each one says that it was automated.
+
+1. The first time, the lead tells you how many requests are already open, and asks which ones to handle.
+2. For each new one, it reads the text and all the changes. It can thank the author, or say what blocks the request.
+3. It asks you what to do, in [Decisions](decisions.md#answer-a-question), with its advice:
+
+| Your answer | What the lead does |
+| --- | --- |
+| **Accept as it is** | It merges the request on the site, with its author's name |
+| **Accept, then correct** | It merges, then corrects the rest in a ticket of its own |
+| **Ask for changes** | It writes to the author what to change |
+| **Comment and wait** | It writes a comment. Nothing else happens |
+| **Refuse** | It closes the request and says why |
+
+Your answer counts for the version you saw. If the author adds something, the lead asks again.
+
+**To let the lead choose alone,** turn on **Merge or refuse PR/MR from others**. It then merges and closes without asking you, and shows its choice under **Lead chose**. Others see it at once, and a merge stays in the history.
+
+Whoever chooses, Director refuses to merge a request with a conflict, with checks that fail, still run or do not exist, with a review that somebody still owes, or against a rule of the branch. In a project with no checks,
+merge it on the site yourself. A change to the project's CI, dependencies or keys also needs your yes, unless you turned on [those decisions](decisions.md#choose-what-the-lead-decides-alone).
+
+The lead is told never to run the code of somebody else before it has read all of it. For a person who never had a change merged in your project, it asks you first. This is an instruction, not a lock: see [Safety](safety.md).
+
+### What keeps it quiet
+
+- Director looks every 2 minutes while it is open. When something new happens, it wakes the lead, which uses your plan. When nothing changed, it does not.
+- Other bots never wake the lead. Neither do its own messages.
+- After three answers without a person in between, it writes nothing more there until somebody does.
+- Somebody who cannot write in your repository wakes it 5 times a day at most.
+
+### Stop it
+
+| To stop | Do this |
+| --- | --- |
+| The answers to other people | Turn off **Handle PR/MR from others** and **Handle new issues** |
+| The answers on its own requests | Turn off **Answer and correct on its own PR/MR** |
+| One request | **Pause** its ticket |
+| New requests | Turn off **Open PR/MR** |
+| Everything, at once | Turn off **Wake on events**, in **Settings → Automation**. The lead then waits for you to write, for all its work |
+
+What is already written stays on GitHub or GitLab: delete it there.
+
+For issues, see [Tickets](tickets.md#github-issues).
 
 ## What your team signs
 
@@ -76,13 +150,15 @@ They are instructions to the lead. Director does not block Git commands. If your
 
 An away session follows the same level. With **Ask**, the push waits for you in **Decisions**. See [I'm away](away.md).
 
-To follow the checks of a pushed commit, turn on [Follow GitHub CI](tickets.md#follow-github-ci). It works with GitHub only.
+Director follows the checks of the requests it opened by itself. For any other pushed commit, turn on [Follow GitHub CI](tickets.md#follow-github-ci). It works with GitHub only.
 
 ## If something goes wrong
 
 - **The lead merged something you wanted to read first.** Nothing has left your computer unless you use **Auto push**. Ask the lead to undo the merge.
 - **The lead does not push.** Look at the first mark in the bar, or point at it: **Local** never pushes by itself. With **Ask**, the question is in **Decisions**.
-- **You are not sure which level is on.** Run `director-dev integration` in your project. It prints `merge` for **Local**, `ask` or `push`, then `+branches` and `+pr` when they are on.
+- **You are not sure which level is on.** Run `director-dev integration` in your project. It prints `merge` for **Local**, `ask` or `push`, then `+branches`, `+pr` and `+draft` when they are on.
 - **Nothing is pushed with Auto push.** A check failed, or Git refused the push: ask the lead. With **Branches** on, look for a branch: your main branch is never pushed.
+- **The lead does not see a new comment, request or issue.** Run `director-forge list` in your project: its answer says what is wrong. If `gh` or `glab` is signed out, run `gh auth login` or `glab auth login`. Director
+  looks less often after a failure, so wait up to 30 minutes, or ask the lead to look now. Nothing is lost.
 
 Next: [Safety](safety.md)
