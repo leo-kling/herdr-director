@@ -79,6 +79,23 @@ def test_a_saved_model_never_fails_the_launch(tmp, flags, args, text, calls):
         assert len(acp.received("session/set_config_option")) == calls
 
 
+@pytest.mark.parametrize("where", ["probe", "rollback", "model"])
+def test_acp_error_secrets(where, capsys):
+    api = runpy.run_path(str(REPO / "mods/director/bin/director-acp"))
+    error = "cannot connect with DB_PASSWORD=sample-only"
+    notes = []
+    runner = SimpleNamespace(id="fake", name="Fake", code=None, failure=error, fell_back=True, spec={"version": NEW, "model": ""},
+                             start=lambda: None, note=lambda text, *_: notes.append(text), wanted={"model": "big"}, chosen=lambda: ["small"])
+    if where == "probe":
+        api["Probe"].on_dead(runner, error)
+        notes.append(capsys.readouterr().err)
+    elif where == "rollback":
+        api["Runner"].resolved(runner, 0, json.dumps({"argv": ["fake"], "version": OLD}), "")
+    else:
+        api["Terminal"].fallback(runner, "model", error)
+    assert "DB_PASSWORD=<hidden>" in notes[0] and "sample-only" not in notes[0]
+
+
 def test_input_line(tmp):
     with Acp(tmp) as acp:
         ready(acp).type("helo\x1b[Dl\x1b[F!\x7f?")

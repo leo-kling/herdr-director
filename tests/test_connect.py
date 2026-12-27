@@ -260,6 +260,27 @@ def test_a_secret_a_service_repeats_is_hidden(connect):
     assert "•••" in connect("check", "shop")["error"]
 
 
+@pytest.mark.parametrize("escape", ["/", r"\/", r"\u002f"])
+def test_repeated_secret_is_hidden_before_shortening_errors(connect, escape):
+    secret = "sample-token/" + "x" * 60
+    connect.add("http", {"url": connect.web.url}, {"value": secret})
+    raw = json.dumps({"message": "a" * 270 + secret}).replace("/", escape)
+    connect.web.pages["/"] = (401, {}, raw.encode())
+    connect("check", "shop")
+    answer = connect.ask("shop", {"path": "/"}, code=1)
+    assert "sample-token" not in str(connect.saved())
+    assert "sample-token" not in str(answer)
+    assert json.loads(answer["text"]) == answer["json"]
+
+
+def test_repeated_secret_in_mcp_stderr(connect, tmp_path):
+    program = tmp_path / "server.py"
+    program.write_text("import sys, os\nsys.stdin.readline()\nprint('x' * 220 + os.environ['TOKEN'], file=sys.stderr)\n")
+    connect.add("mcp", {"transport": "stdio", "command": [sys.executable, str(program)]}, {"env": {"TOKEN": "sample-token" + "x" * 140}})
+    error = connect("check", "shop")["error"]
+    assert "sample-token" not in error and "•••" in error
+
+
 FAKE_SECURITY = """#!{python}
 import json, os, shlex, sys
 path = {store!r}

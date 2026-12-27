@@ -771,7 +771,7 @@ class Runner:
             return
         self.spec, self.name = spec, spec["name"]
         if self.fell_back:
-            self.note(f"Version {failed['version']} did not start: {clause(self.failure)}. Using {spec['version']}, the last version that worked.", YELLOW)
+            self.note(f"Version {failed['version']} did not start: {clause(hide(self.failure))}. Using {spec['version']}, the last version that worked.", YELLOW)
         elif last:
             self.note(last)
         self.start()
@@ -977,7 +977,7 @@ class Probe(Runner):
         return self.code
 
     def on_dead(self, reason: str) -> None:
-        print(f"director-acp: {self.name}: {reason}", file=sys.stderr)
+        print(f"director-acp: {self.name}: {hide(reason)}", file=sys.stderr)
         self.code = self.code or 1
 
     def on_ready(self, sign_in: bool = False) -> None:
@@ -1588,7 +1588,7 @@ class Terminal(Runner):
         if self.spec["model"]:  # astray() ends it
             return
         current = self.chosen()[:1] if what == "model" else []
-        self.note(f"The {what} “{one_line(self.wanted[what], 100)}” is not used: {clause(why)}. "
+        self.note(f"The {what} “{one_line(self.wanted[what], 100)}” is not used: {clause(hide(why))}. "
                   f"Using {current[0] if current else 'the agent’s own choice'}.", YELLOW)
 
     def on_chosen(self, what: str, error: str | None) -> None:

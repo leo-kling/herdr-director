@@ -137,8 +137,9 @@ def load(path: str) -> SimpleNamespace:
 
 
 def clean(value: object, limit: int = 300) -> str:
-    """One line of text safe to show: no control, direction or invisible characters."""
-    text = "".join(" " if c.isspace() else c for c in str(value) if c.isspace() or unicodedata.category(c)[0] != "C")
+    """Hide secrets before shortening the line: a fragment cannot be recognized later."""
+    value = scrub(str(value))
+    text = "".join(" " if c.isspace() else c for c in value if c.isspace() or unicodedata.category(c)[0] != "C")
     return " ".join(text.split())[:limit]
 
 
@@ -657,11 +658,17 @@ def web(url: str, method: str, headers: dict, body: object, seconds: float = 30,
             if first and not error and ("jsonrpc" in parsed or graphql):  # these refuse with a 200
                 error = "it was refused"
             said = said or parsed.get("message")
-        if error and isinstance(said, str) and clean(said):
-            error = clean(said) + (f" ({error})" if answer.status >= 400 else "")
+        if error and isinstance(said, str) and (message := clean(said)):
+            error = message + (f" ({error})" if answer.status >= 400 else "")
+        text = raw.decode(errors="replace")
+        if SPOKEN and "\\" in text and parsed is not None:
+            # JSON escapes can spell the same key many ways. Only rewrite an answer that echoed it.
+            hidden = scrub(parsed)
+            if hidden != parsed:
+                text = json.dumps(hidden, ensure_ascii=False)
         return {"ok": not error, "status": answer.status, "headers": {name.lower(): value for name, value in answer.headers.items()
                                                                       if name.lower() in ("content-type", "location", "mcp-session-id", "retry-after")},
-                "text": raw.decode(errors="replace"), "json": parsed, "error": error}
+                "text": text, "json": parsed, "error": error}
 
 
 # ---------------------------------------------------------------- check and call
@@ -1069,9 +1076,9 @@ def verify(store: Store, args: argparse.Namespace) -> dict:
     try:
         values = store.values(entry)
         slow = entry["config"].get("transport") == "stdio"
-        detail = clean(scrub(attempt(entry, START_WAIT if slow else CHECK_WAIT, lambda: check(entry, values))))
+        detail = clean(attempt(entry, START_WAIT if slow else CHECK_WAIT, lambda: check(entry, values)))
     except (ValueError, OSError) as exc:
-        text = clean(scrub(str(exc))).removeprefix(f"{entry['name']}: ")
+        text = clean(exc).removeprefix(f"{entry['name']}: ")
         error = text[:1].upper() + text[1:]
     with store.edit(quiet=True) as saved:
         now = find(saved, args.id)

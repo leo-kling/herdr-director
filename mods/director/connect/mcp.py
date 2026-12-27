@@ -163,8 +163,10 @@ class Stdio(Session):
         end = self.errors.seek(0, os.SEEK_END)
         self.errors.seek(max(0, end - 4096))
         lines = self.errors.read().decode(errors="replace").split("\n")
+        if end > 4096:
+            lines = lines[1:]  # the first line could start halfway through a secret
         last = next((line.strip() for line in reversed(lines) if line.strip()), "")
-        return f": {last[:300]}" if last else ""
+        return f": {last}" if last else ""
 
     def close(self):
         """Closing its input asks it to leave. The group is ended in any case: a child may have left others behind."""
