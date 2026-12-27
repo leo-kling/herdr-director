@@ -261,8 +261,8 @@ export class ConnectionsPart {
       }
       const text = form.input[key].value().trim();
       if (kind === "secret") {
-        if (text) secrets[key] = text;
-        else if (form.forget.has(key)) secrets[key] = null;
+        if (form.forget.has(key)) secrets[key] = null; // as the page says, whatever is still in the field
+        else if (text) secrets[key] = text;
         else if (field.required && !form.saved.has(key)) return wrong(key, `${label} is missing.`);
       } else if (!text) {
         if (field.required) return wrong(key, `${label} is missing.`);

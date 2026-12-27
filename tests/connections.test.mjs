@@ -234,6 +234,21 @@ test("editing keeps a saved secret, replaces it only when a new one is typed and
   assert.deepEqual(h.secrets, [{ password: "new one" }, { password: null }]);
 });
 
+test("Forget deletes the saved secret, whatever is typed before or after it", async () => {
+  for (const order of [["type", "forget"], ["forget", "type"]]) {
+    const h = host([row("db", { name: "Shop database" })]);
+    await h.open();
+    await h.press("connection-db");
+    for (const step of order) {
+      if (step === "type") h.part.form.input.password.type("new one");
+      else await h.press("connections-forget-password");
+    }
+    assert.ok(h.said().includes("The saved one will be deleted."));
+    await h.press("connections-save");
+    assert.deepEqual(h.secrets, [{ password: null }], order.join());
+  }
+});
+
 test("a list that changed elsewhere asks only when this very connection changed", async () => {
   const h = host([row("db"), row("other")]);
   await h.open();
