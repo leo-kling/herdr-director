@@ -3344,14 +3344,14 @@ so per window the value with the latest `resets_at`, then the one received last,
   so accounts sharing a symlinked `projects` stay apart);
 - what earlier calls saw, kept per folder in `$XDG_CACHE_HOME/director/claude-limits.json`
   (`{"<folder>": {id, since, stale, windows: {"<label>": {percent, resets_at, seen, at}}}}`) and forgotten 8 days
-  after it was last seen.
+  after it was last seen. A call does not save over what another one saved since it read the file.
 
 A value is received with the session's last API response, not when the snapshot is written: an idle session rewrites
 old values. That time (`at`, epoch seconds) is the later of:
 
 - the main conversation's last response: the snapshot's `prompt_cache.expires_at` minus its `ttl`, else the last
   assistant entry of the transcript;
-- the last write of the session's subagent transcripts, whose responses the prompt cache does not count.
+- the last response in the session's subagent transcripts, which the prompt cache does not count.
 
 It is never later than the snapshot. A percent only grows inside a window, so a value received later but lower by 5
 points or less (rounding, a late session) does not count. Lower by more, the provider reset the window early: the new

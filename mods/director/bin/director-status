@@ -2318,7 +2318,7 @@ def _limits_at(snap: dict, limits: list[dict], seen: float) -> float:
     An idle session rewrites the snapshot with old limits, so the write time only caps it.
 
     The prompt cache's expiry minus its lifetime gives the main conversation's last response, else the transcript.
-    Subagents' responses update the limits too but not the prompt cache: their transcripts' last write counts."""
+    Subagents' responses update the limits too but not the prompt cache: the last one in their transcripts counts."""
     if all(l["resets_at"] and l["resets_at"] <= time.time() for l in limits):
         return 0  # every window reads 0 % by now
     cached = _dict(snap.get("prompt_cache"))
@@ -2328,8 +2328,10 @@ def _limits_at(snap: dict, limits: list[dict], seen: float) -> float:
     if isinstance(path, str) and path.endswith(".jsonl") and "\0" not in path:
         transcript = Path(os.path.expanduser(path))
         at = at or _last_response(transcript)
-        for mtime_ns, *_ in _by_mtime(transcript.with_suffix("").glob("subagents/**/*.jsonl"))[:1]:
-            at = max(at, mtime_ns / 1e9)
+        for mtime_ns, agent, *_ in _by_mtime(transcript.with_suffix("").glob("subagents/**/*.jsonl")):
+            if mtime_ns / 1e9 <= at:
+                break
+            at = max(at, _last_response(agent))  # a tool's result is written there too
     return min(at, seen)
 
 
@@ -2414,7 +2416,7 @@ def account_limits(config: Path, cache: Cache | None = None, own: dict | None = 
         for _, at, value, seen, limit in sorted((v for v in values if v[0] == reset), key=lambda v: v[:4]):
             if percent is None or value >= percent or percent - value > LIMITS_DROP:
                 percent, best[label] = value, limit
-                keep[label] = {"percent": value, "resets_at": limit["resets_at"], "seen": int(seen), "at": int(at)}
+                keep[label] = {"percent": value, "resets_at": limit["resets_at"], "seen": int(seen), "at": at}
     state = {"id": who or record.get("id"), "since": since, "stale": stale}
     state = {k: v for k, v in state.items() if v}
     if state != {k: record[k] for k in ("id", "since", "stale") if record.get(k)} or keep.keys() != known.keys() or any(
@@ -2423,7 +2425,8 @@ def account_limits(config: Path, cache: Cache | None = None, own: dict | None = 
         with _cache_lock() as held:
             if held:  # else the next refresh notices the same change
                 memory = _read_json(cache_root() / "claude-limits.json")
-                _write_cache("claude-limits.json", {**memory, account: {**state, "windows": keep}})
+                if _dict(memory.get(account)) == record:  # else a call beside this one saved first, maybe newer limits
+                    _write_cache("claude-limits.json", {**memory, account: {**state, "windows": keep}})
     order = {"5h": 0, "week": 1}
     return [best[k] for k in sorted(best, key=lambda k: (order.get(k, 2), k))] or None
 

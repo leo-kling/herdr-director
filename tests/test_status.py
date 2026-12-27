@@ -1,6 +1,7 @@
 """Tests of bin/director-status and bin/director-statusline (synthetic transcripts, rollouts and snapshots)."""
 from __future__ import annotations
 
+import contextlib
 import importlib.machinery
 import importlib.util
 import json
@@ -511,11 +512,45 @@ def test_claude_limits_response_time_from_transcripts(env):
     _limits_snapshot(env, "idle", config, seven_day=(79, later))
     assert _week(env) == [3.0]
     _limits_snapshot(env, "idle", config, response_s=900, seven_day=(20, later))  # waits for its subagent
-    agent = _jsonl(project / "idle" / "subagents" / "agent-1.jsonl", [_assistant("m3")])
-    os.utime(agent, (now - 100, now - 100))
+    tool_result = {"type": "user", "timestamp": _iso(now), "message": {"role": "user", "content": [{"type": "tool_result"}]}}
+    _jsonl(project / "idle" / "subagents" / "agent-1.jsonl", [tool_result])
+    cs._recent_limits.cache_clear()
+    assert _week(env) == [3.0]  # a tool ended: that is no response, and its limits are still the old ones
+    _jsonl(project / "idle" / "subagents" / "agent-2.jsonl", [{**_assistant("m3"), "timestamp": _iso(now - 100)}, tool_result])
+    os.utime(project / "idle" / "subagents" / "agent-2.jsonl", (now - 50, now - 50))  # agent-1 wrote last
+    cs._recent_limits.cache_clear()
     assert _week(env) == [20.0]
     _limits_snapshot(env, "live", config, response_s=200, seven_day=(12, later))  # before the subagent's
     assert _week(env) == [20.0]
+
+
+def test_claude_limits_tell_two_responses_of_the_same_second_apart(env):
+    config, second = env["home"] / ".claude", int(time.time()) - 20
+    ago, later = (lambda at: time.time() - at), second + 86400
+    _limits_snapshot(env, "live", config, response_s=ago(second + 0.8), seven_day=(3, later))
+    assert _week(env) == [3.0]
+    (env["cache"] / "director" / "claude" / "live.json").unlink()
+    _limits_snapshot(env, "idle", config, response_s=ago(second + 0.1), seven_day=(79, later))
+    assert _week(env) == [3.0]
+
+
+def test_claude_limits_of_a_slower_call_do_not_replace_newer_ones(env, monkeypatch):
+    """The batch and a profile run together: the one that read first may save last."""
+    config, later, lock = env["home"] / ".claude", int(time.time()) + 86400, cs._cache_lock
+    _limits_snapshot(env, "live", config, response_s=900, seven_day=(79, later))
+
+    @contextlib.contextmanager
+    def busy():
+        monkeypatch.setattr(cs, "_cache_lock", lock)
+        _limits_snapshot(env, "live", config, response_s=60, seven_day=(3, later))
+        assert _week(env) == [3.0]
+        with lock() as held:
+            yield held
+
+    monkeypatch.setattr(cs, "_cache_lock", busy)
+    cs.account_limits(config)
+    _limits_snapshot(env, "live", config, response_s=60, five_hour=(1, later))  # it reports the week no more
+    assert _week(env) == [3.0]
 
 
 def test_claude_limits_remember_a_window_its_only_snapshot_dropped(env):
