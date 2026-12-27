@@ -452,7 +452,7 @@ export class TeamPart {
       // The revision covers the whole file. When another teammate changed, only the revision was old: send it again.
       for (let turn = 0; ; turn++) {
         const draft = this.draft, same = untouched(() => this.draft);
-        for (const key of ["name", "role"]) draft[key] = draft[key].trim();
+        for (const key of ["name", "role", "focus", "instructions"]) draft[key] = draft[key].trim();
         const target = form.lead ? ["lead"] : form.id ? ["set", form.id] : ["add"];
         const args = memberArgs(draft, form.lead || form.id ? form.base : null);
         const revision = this.team.revision;

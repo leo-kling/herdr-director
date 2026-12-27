@@ -63,6 +63,7 @@ function host(members = [], extra = {}) {
     if (expected != null && expected !== file.revision) return out(`The team changed (now revision ${file.revision}). Read it again before saving.`, 4);
     file.revision++;
     const { avatar, ...fields } = values(args);
+    for (const key of ["name", "role", "focus", "instructions"]) if (key in fields) fields[key] = fields[key].trim();
     if (verb === "add") {
       const name = args.at(-1);
       assert.equal(args.at(-2), "--");
@@ -587,15 +588,20 @@ for (const fresh of [false, true]) test(`typing while saving a ${fresh ? "new" :
   await h.click(fresh ? "team-add" : "team-card-mia");
   if (fresh) h.part.form.input.name.type("Mia");
   h.part.form.input.role.type("Writer");
+  h.part.form.input.focus.type("Tests ");
+  h.part.form.input.instructions.type("Check at a narrow width. ");
   byId(h.draw(), "team-save").calls.on_click[0]({}, cx);
   await Promise.resolve();
   h.part.form.input.role.type("Writer and reviewer");
+  h.part.form.input.focus.type("Tests and review");
+  h.part.form.input.instructions.type("Check at a narrow width. Then in light mode.");
   await settle();
   assert.equal(h.file.members[0].role, "Writer");
   assert.equal(h.part.form?.input.role.value(), "Writer and reviewer");
   assert.equal(h.part.form.conflicts.size, 0);
   await h.click("team-save");
   assert.deepEqual(h.file.members.map(m => m.role), ["Writer and reviewer"]);
+  assert.equal(h.file.members[0].instructions, "Check at a narrow width. Then in light mode.");
 });
 
 for (const [state, words] of [["starting", "Starting"], ["error", "Error"], ["quota", "Quota reached"], ["disconnected", "Disconnected"]])

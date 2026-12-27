@@ -9,7 +9,6 @@ import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { settings } from "herdr";
 import { radius, size } from "./director.js";
 import { button, checkbox, closeMenu, createInput, createList, emptyState, focusKey, iconButton, initControls, input, keyText, line, menu, openMenu, own, releaseControls, removeInput, rowList, rowText, rowTitle, segmented, showToast, statusIcon, syncControls, text, textarea, toastLayer, typedSince, uiIcon } from "./components.js";
-import { untouched } from "./controls.js";
 import { LEAD_DECISIONS } from "./common.js";
 import { message, ticketCommand, ticketQueue } from "./ticket-model.js";
 import { answerEffect, askedRequest, openOutside, outsideIcon, outsideTip, requestFacts } from "./ticket-request.js";
@@ -347,12 +346,10 @@ export class DecisionsPart {
       : !value(form.question) ? "Write the question." : options.some(([label, cost]) => !label || !cost) ? "Give each option a name and what it costs."
       : !value(form.why) ? "Say why you recommend this option." : null;
     if (this.failed) return void cx.notify();
-    const same = untouched(() => this.draft && this.written());
     this.run("decision", async () => {
       const made = this.put(await ticketCommand(["decide", "add", "--root", this.board.root, "--json", "--by", "user", "--kind", form.external ? "external_wait" : "user_choice",
         `--recommend=${options[form.recommended][0]}`, `--why=${value(form.why)}`, ...form.wait ? ["--wait"] : [],
         ...links.length > 1 ? [`--link=${links.slice(1).join(",")}`] : [], ...options.flatMap(pair => ["--option", ...pair]), "--", links[0], value(form.question)]));
-      if (!same()) return; // it was changed meanwhile: it stays
       this.dropForm();
       if (made) this.show(made.id, cx);
     }, cx, () => showToast(this, cx, { text: "Question added" }));

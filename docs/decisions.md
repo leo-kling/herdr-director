@@ -32,7 +32,8 @@ The lead gets your answer and the work goes on. The page reminds you of the limi
 Not ready to answer?
 
 - **Later** brings the question back on the day you choose. Tickets that wait for the answer keep waiting.
-- **⋯ → Ask the lead…** adds a comment to the ticket and notifies nobody if it’s in **Backlog**.
+- **⋯ → Ask the lead…** sends it a question, as a comment on the ticket.
+  The decision stays open. If the ticket is in **Backlog**, the lead is not told.
 - **⋯ → Drop the question…** removes it. Its tickets stop waiting, and nothing is approved.
 
 ## Check what the lead chose

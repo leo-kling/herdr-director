@@ -502,23 +502,6 @@ test("two tabs send the answer visible in the tab that submits", async () => {
   assert.ok(p.commands[0].includes("--text=Wait for review"));
 });
 
-test("typing while saving a question keeps the form open", async () => {
-  const p = await page([]);
-  await p.click("decision-new");
-  const f = p.part.form;
-  f.tickets.type("T-1");
-  f.question.type("Format?");
-  f.options.forEach(({ label, cost }, i) => { label.type(options[i].label); cost.type(options[i].cost); });
-  f.why.type("Dates");
-  p.draw();
-  p.clicks["decision-create"]({}, p.cx);
-  await Promise.resolve();
-  f.why.type("Dates and headers");
-  await p.drain();
-  assert.ok(p.commands[0].includes("--why=Dates"));
-  assert.equal(p.part.form?.why.value(), "Dates and headers");
-});
-
 test("no search results leaves no decisions for the keyboard", async () => {
   const p = await page([choice(1), choice(2)]);
   p.part.search(p.cx);

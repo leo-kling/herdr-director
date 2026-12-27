@@ -57,7 +57,7 @@ You can also choose a teammate as the **Owner** of a [ticket](tickets.md).
 
 ## Good to know
 
-- The row and its tooltip show when a dev is starting, disconnected, out of quota or in error.
+- The row of a teammate says when its dev is starting, disconnected, out of quota or in error.
 - **Remove…** takes a teammate off the team. Old tickets keep the name.
 - The team belongs to one project. **Import** copies teammates from your other projects.
 - The team is stored on your computer, outside the repository. Nobody who clones the project sees it.
