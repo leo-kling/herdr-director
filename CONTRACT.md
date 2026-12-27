@@ -1874,7 +1874,8 @@ engine options of `start`. Repeat `--check` for each command.
 - `director-ticket list` and `show` end with `Next:` for such a lead: one line for each open ticket, with the command to run or what it waits for. Not with `--json`.
 
 With `+branches`, steps 4 and 5 become: make `feat/<ticket>-<slug>` on the dev's last commit, close the dev and the copy, and leave the ticket in
-`review` with a comment. The base is never touched.
+`review` with a comment. The base is never touched. When the user opens the ticket again once the main checkout has that branch, `give` with the same slug starts again, and the
+new work goes on `feat/<ticket>-<slug>-2` if the first branch still exists.
 
 It never pushes. The last line says how many commits wait and what the integration level allows. A refusal exits 2 and its last sentence says what to
 do next. Files that tests leave in a project without a `.gitignore` (`__pycache__`, `.pytest_cache`, `.DS_Store` and the like) do not count as changes.

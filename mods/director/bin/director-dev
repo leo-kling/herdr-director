@@ -5064,9 +5064,11 @@ def round_text(number: int, record: dict, goal: str, brief: Path, report: Path, 
             f"Checks: {', '.join(f'`{check}`' for check in record['checks'])}. Each must pass, run from the worktree.\n{report_text(report)}\n")
 
 
-def reopened(record: dict, status: str) -> bool:
-    """The user opened this ticket again after land merged it. A branch that waits for them is not merged."""
-    return bool(record.get("landed")) and not record.get("branch") and (bool(record.get("closed")) or status != "review")
+def reopened(root: Path | str, record: dict, status: str) -> bool:
+    """The user opened this ticket again after its merge, by land or by them. A branch that still waits for them is not merged."""
+    if record.get("branch"):
+        return bool(record.get("told")) and status != "review" and not git_run(root, "merge-base", "--is-ancestor", (record.get("tested") or [""])[0], "HEAD")[0]
+    return bool(record.get("landed")) and (bool(record.get("closed")) or status != "review")
 
 
 def give_ticket(root: Path, name: str, wanted: str, record: dict) -> dict | None:
@@ -5075,7 +5077,7 @@ def give_ticket(root: Path, name: str, wanted: str, record: dict) -> dict | None
     mine = [item for item in rows if item.get("dev") == name]
     if record.get("ticket") and record["ticket"] not in [item["id"] for item in mine]:
         record.clear()  # that task is over: its name can serve again
-    if any(item["id"] == record.get("ticket") and reopened(record, item["status"]) for item in mine):
+    if any(item["id"] == record.get("ticket") and reopened(root, record, item["status"]) for item in mine):
         kept = {key: record[key] for key in ("ticket", "title", "scope", "checks") if key in record}
         record.clear()
         record.update(kept)
@@ -5524,7 +5526,7 @@ def next_step_of(root: str, ident: str, name: str | None, status: str) -> str:
     record = _read_json(task_home(Path(root)) / f"{name}.json")
     if record.get("ticket") != ident:
         record = {}
-    if reopened(record, status):
+    if reopened(root, record, status):
         return f"The user opened {ident} again after its merge. {correct_it(name)}"
     if record.get("branch"):
         return f"{ident} is ready on the branch {record.get('branch')} and waits for the user."
@@ -5559,7 +5561,7 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
     name = ticket_api().validate_slug(a.name)
     with task_record(root, ".land", LAND_WAIT_S if short else 0), task_record(root, name) as (record, save):
         if record.get("landed"):
-            again = [row["id"] for row in ticket_rows(str(root)) if row["id"] in record["tickets"] and reopened(record, row["status"])]
+            again = [row["id"] for row in ticket_rows(str(root)) if row["id"] in record["tickets"] and reopened(root, record, row["status"])]
             if again:
                 raise NotReady(f"{name} is merged already, and the user opened {some(again)} again. Nothing was changed. {correct_it(name)}")
             return close_task(root, name, record, save, short)
@@ -5662,8 +5664,11 @@ def undo_merge(root: Path, merge: dict) -> str:
 
 def feature_branch(root: Path, name: str, ident: str, tip: str) -> str:
     """With +branches, the base is the user's alone. BRANCHES.md says what follows."""
-    branch = f"feat/{ident.lower()}-{name}"
-    old = commit_of(root, "refs/heads/" + branch)
+    branch, number = f"feat/{ident.lower()}-{name}", 1
+    # Merged already, for a ticket that was opened again: that branch is over.
+    while (old := commit_of(root, "refs/heads/" + branch)) and not git_run(root, "merge-base", "--is-ancestor", old, "HEAD")[0]:
+        number += 1
+        branch = f"feat/{ident.lower()}-{name}-{number}"
     if old and old != tip:
         raise NotReady(f"The branch {branch} already exists with other work. Read BRANCHES.md, beside LEAD.md, or tell the user.")
     if not old:

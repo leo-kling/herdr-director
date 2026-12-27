@@ -275,6 +275,29 @@ def test_with_branches_the_base_is_never_touched(w):
     assert code == 2 and "Use another name" in said
 
 
+@pytest.mark.parametrize("kept", [True, False])
+def test_with_branches_a_ticket_opened_again_after_its_merge_goes_on(w, kept):
+    w.settings(branches=True)
+    w.turns["cart"] = [w.work(), w.work(code=GOOD + "\n\ndef more():\n    return 1\n")]
+    w.give()
+    assert w.reviewed()[0] == 0
+    w.ticket("set", "T-1", "--status", "todo", "--by", "user", "--comment", "One more case")
+    assert w.give(goal="More", first=False)[0] == 2 and len(w.sent) == 1  # the user has not merged it yet
+    w.git("merge", "-q", "--ff-only", "feat/t-1-cart")
+    if not kept:
+        w.git("branch", "-qd", "feat/t-1-cart")
+    for status in ("done", "todo"):
+        w.ticket("set", "T-1", "--status", status, "--by", "user", "--comment", "One more case")
+    code, said = w.land()
+    assert code == 2 and "opened T-1 again" in said and w.tickets()["T-1"]["status"] == "todo"
+    code, said = w.give(goal="More", first=False)
+    assert code == 0 and "T-1 is with" in said and len(w.sent) == 2, said
+    branch = "feat/t-1-cart-2" if kept else "feat/t-1-cart"
+    code, said = w.reviewed()
+    assert code == 0 and f"ready on the branch {branch}." in said and w.tickets()["T-1"]["status"] == "review", said
+    assert "def more" in w.git("show", f"{branch}:shop.py") and "def more" not in (w.root / "shop.py").read_text()
+
+
 @pytest.mark.parametrize("level, said", [("merge", "Do not push."), ("ask", "Ask the user before any push."), ("push", "The user's settings let you push it, once.")])
 def test_it_never_pushes_and_says_what_waits(w, tmp_path, level, said):
     w.settings(integration=level)
