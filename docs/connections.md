@@ -48,7 +48,7 @@ What a tool answers is sent to the agent that asked, so to its provider. Do not 
 ## Turn off, change or remove
 
 - The switch turns a connection off. It says **Off · nothing can use it**.
-- Click a connection to edit it. **Check** tries it again, **Check all** tries them all.
+- Click a connection to edit it. If you change servers, enter the secrets for the new server. **Check** tries it again, **Check all** tries them all.
 - **Remove** deletes it, with its secret, after you confirm.
 
 ## What does not work yet

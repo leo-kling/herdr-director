@@ -1037,9 +1037,13 @@ def change(store: Store, args: argparse.Namespace) -> dict:
         kinds = {s["key"] for s in FIELDS[entry["provider"]] if s["kind"] in SECRET_KINDS and applies(s, entry["config"])}
         gone = {name: None for name in entry["secrets"] if name.partition(".")[0] not in kinds}
         kept = [name for name in entry["secrets"] if name not in changes and name not in gone]
-        if kept and server_of(before) and server_of(before) != server_of(entry):
+        moved = server_of(before) != server_of(entry)
+        if kept and server_of(before) and moved:
             raise Invalid(f"The server changed, so enter {', '.join(label_of(entry, name) for name in kept)} again.")
         changes = {**gone, **{k: v for k, v in changes.items() if v is not None or k in entry["secrets"]}}
+        if moved:  # an old reader must never get the new server's credentials
+            store.secrets.write(before, {name: None for name in before["secrets"]})
+            entry["key"] = secrets.token_hex(6)
         if changes:
             store.secrets.write(entry, changes)
         entry["secrets"] = sorted({*entry["secrets"], *changes} - {k for k, v in changes.items() if v is None})

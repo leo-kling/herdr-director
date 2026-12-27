@@ -1,5 +1,7 @@
 """Tests of bin/director-connect against fakes on loopback. Secrets go to files or to a fake `security`, never to the real Keychain."""
 import base64
+import errno
+import io
 import hashlib
 import hmac
 import json
@@ -323,6 +325,47 @@ else:
 json.dump(kept, open(path, "w"))
 sys.exit(code)
 """
+
+
+@pytest.mark.parametrize("keychain", [False, True])
+@pytest.mark.parametrize("disk_full", [False, True])
+def test_an_old_address_cannot_read_the_replacement_secret(tmp_path, monkeypatch, keychain, disk_full):
+    monkeypatch.setenv("DIRECTOR_SECRETS", "file")
+    monkeypatch.setitem(API.Store.values.__globals__, "SPOKEN", set())
+    store = API.Store(tmp_path)
+    if keychain:
+        tool = tmp_path / "security"
+        tool.write_text(FAKE_SECURITY.format(python=sys.executable, store=str(tmp_path / "store.json"), log=str(tmp_path / "log")))
+        tool.chmod(0o755)
+        monkeypatch.setitem(API.Keychain.run.__globals__, "SECURITY", str(tool))
+        store.secrets = API.Keychain()
+
+    def save(command, server):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"value": f"sample-{server}"})))
+        args = API.parser().parse_args([*command, "--config", json.dumps({"url": f"https://{server}.example"}), "--secrets-file", "-"])
+        (API.add if args.cmd == "add" else API.change)(store, args)
+
+    save(["add", "http", "--name", "shop"], "old")
+    old = API.find(store.read(), "shop")  # Check has read the address but not yet the key.
+    assert store.values(old)["value"] == "sample-old"
+    if disk_full:
+        folder = API.load("director-ticket").Folder
+        write = folder.write
+
+        def fail(self, path, *args, **kwargs):
+            if path == "connections.json":
+                raise OSError(errno.ENOSPC, "disk full")
+            return write(self, path, *args, **kwargs)
+
+        monkeypatch.setattr(folder, "write", fail)
+        with pytest.raises(OSError, match="disk full"):
+            save(["set", "shop"], "new")
+        assert API.find(store.read(), "shop") == old
+    else:
+        save(["set", "shop"], "new")
+        assert store.values(API.find(store.read(), "shop"))["value"] == "sample-new"
+    with pytest.raises(API.Unreachable, match="no longer saved"):
+        store.values(old)
 
 
 def test_the_keychain_gets_values_on_its_input_only(tmp_path, monkeypatch):

@@ -861,7 +861,8 @@ In text, every line of a message starts with `  | ` under a notice that it has n
   `missing` are the names still to enter. `address` is one line to display. `list` gives `{connections: [row], revision}`, `rm` gives `{id, revision}`, and the others add `revision` to the row. A check does not move the revision.
 - `check` prints the row and exits 0 also when the service refuses: `state` is `failed` and `error` one sentence. It takes at most 20 s, or 60 s for a command, which may download itself first. Keep the page's own limit above that.
 - **Saving.** `--config` holds only the fields to change, null for the default. The secrets are JSON: `{"api_key": "…"}` or `{"env": {"NAME": "…"}}`. Those left out stay, null forgets one. When `url` or `host` moves to another
-  server, `set` exits 2 unless the secrets are given again: a saved one never follows an address.
+  server, `set` exits 2 unless the secrets are given again: a saved one never follows an address. Clear the old values and change the private key before writing the replacements.
+  If saving the address fails, the old address has no access to the replacement values.
 - **Secrets** never appear in `connections.json`, output, logs, errors, arguments or exports: only their names do. An address or a command that holds one is refused. When checking an address, normalizing the scheme or dropping an empty query does not count as hiding a secret. On macOS they live in the login Keychain (service `director`),
   written through `security -i` on stdin, at most 2000 bytes each. Elsewhere, or with `DIRECTOR_SECRETS=file`, in `<data>/secrets/<id>.json` (0600, folder 0700). The page passes new ones with `--secrets-file F`, a private file
   directly under `<data>/drafts/` that the command deletes as soon as it is read. `--secrets-file -` reads them from the input instead, for commands.
