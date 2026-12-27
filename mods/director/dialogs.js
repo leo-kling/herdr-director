@@ -119,9 +119,10 @@ export async function loadAway(view) {
 
 // Start was refused: the user has not seen what changed since the dialog opened, so it is no longer chosen. The rest of the form stays.
 async function dropChanged(view) {
-  const { ready } = await awayCall(view, "show"), seen = new Map(view.awayReady.map(t => [t.id, t.snapshot]));
+  const { ready, error } = await awayCall(view, "show"), seen = new Map(view.awayReady.map(t => [t.id, t.snapshot]));
+  if (error) { view.awayError = error; return; } // its list is empty because it could not be read
   const same = ready.filter(t => view.selectedTickets.has(t.id) && seen.get(t.id) === t.snapshot);
-  const refused = same.length < view.selectedTickets.size ? "A ticket changed and is no longer selected. Check the list, then start again." : view.awayError;
+  const refused = !ready.length ? null : same.length < view.selectedTickets.size ? "A ticket changed and is no longer selected. Check the list, then start again." : view.awayError;
   view.awayReady = ready;
   view.selectedTickets = new Set(same.map(t => t.id));
   syncAwayLimit(view); // a new value in the field takes the error away

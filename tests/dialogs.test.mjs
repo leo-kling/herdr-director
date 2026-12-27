@@ -655,6 +655,28 @@ test("the notes of a dev open twice: a field left alone never erases what the ot
   assert.equal(await kept(), "");
 });
 
+test("I'm away keeps its choices when the tickets cannot be read after a refused Start, and says when none is ready", async () => {
+  const h = host();
+  await h.main();
+  const ready = ["T-1", "T-2"].map(id => ({ id, title: "Work " + id, assignee: "dev", snapshot: "old" }));
+  let answer = { ready, mandates: [] };
+  h.exec = (_, args) => args[3] !== "away" ? undefined : args[4] === "start" ? { code: 1, stdout: "", stderr: "REFUSED: A ticket changed.\n" }
+    : { code: 0, stdout: JSON.stringify(answer) };
+  const dialog = h.init({ ...space, part: "away", folder: "/project" });
+  await h.drain();
+  dialog.render();
+  dialog.awayFields.note.set_value("Keep the API");
+  const start = async () => { h.clicks["away-start"]({}, h.cx); await h.drain(); h.labels.length = 0; dialog.render(); };
+  answer = { ready: [], mandates: [], error: "Cannot read tickets" };
+  await start();
+  assert.equal(dialog.awayError, "Cannot read tickets");
+  assert.deepEqual([[...dialog.selectedTickets], dialog.awayReady.length, dialog.awayFields.note.value()], [["T-1", "T-2"], 2, "Keep the API"]);
+  answer = { ready: [], mandates: [] };
+  await start(); // possible again
+  assert.deepEqual([dialog.awayError, dialog.selectedTickets.size, dialog.awayFields.note.value()], [null, 0, "Keep the API"]);
+  assert.ok(h.labels.includes("Nothing to start: no ticket is ready."));
+});
+
 test("a ticket that changed is no longer chosen, and the rest of I'm away stays", async () => {
   const h = host();
   await h.main();
