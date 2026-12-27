@@ -9,23 +9,27 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { appHome, exec, readTextFile, settings } from "herdr";
 import { lineHeight, radius, size, type } from "./director.js";
-import { avatar, button, checkMark, closeMenu, createInput, createList, emptyState, iconButton, initControls, input, keycap, keyRouter, line, menu, menuKey, menuOpen, openMenu, own, releaseControls, row, rowList, rowText, rowTitle, smallButton, statusName, syncControls, text, textarea, uiIcon } from "./components.js";
+import { avatar, button, checkMark, closeMenu, createInput, createList, emptyState, focusKey, iconButton, initControls, input, keycap, keyRouter, keyText, line, menu, menuKey, menuOpen, openMenu, own, releaseControls, row, rowList, rowText, rowTitle, segmented, smallButton, statusName, syncControls, text, textarea, uiIcon } from "./components.js";
 import { readTeam, teamOf, teammate, teamPath } from "./team.js";
 import { viewHeader } from "./shell.js";
-import { ago, shortDate } from "./terms.js";
+import { ago } from "./terms.js";
+import { addressed, clock, dayName, doingWords, few, foldOf, gist, handlesOf, keptOf, length, listed, MARKS, mentionAt, oneLine, pieces, pollOf, rowsOf, sections, standing, statusOf, waited, waitsForUser } from "./chat-model.js";
 
 const POLL_MS = 2000, AGENTS_MS = 10000;
 const WIDE = 900, LIST = 340, ROW = 56; // under WIDE, one part at a time
-const MENTION = "chat-mention", INVITE = "chat-invite"; // the menus
-const PAGE = 150; // messages drawn at first
-const TOGETHER_MS = 5 * 60000; // messages of one speaker under one name
-const LIMITS = { title: 120, text: 8000 };
+const MENTION = "chat-mention", INVITE = "chat-invite", TO = "chat-to"; // the menus
+const PAGE = 24, OVERLAP = 4; // messages drawn at once, as Herdr stops a draw at about 50 ms, and how many stay when the page turns
+const LOG = "chat-log"; // the messages, as one stop of the keyboard
+const FLASH_MS = 1600; // how long a message stands out after a jump to it
+const STRIP = 24; // under each message, with or without marks: a new one moves nothing
+const LIMITS = { title: 120, text: 8000, why: 200, option: 80, options: 6 };
+const KINDS = [{ value: "message", label: "Message" }, { value: "question", label: "Question" }, { value: "poll", label: "Poll" }];
 const message = e => String(e?.message ?? e).slice(0, 240);
-const length = text => [...text].length;
 // What the user typed and did not send, by project and conversation. It outlives the page.
 const drafts = new Map();
+const wordsOf = left => [left.title, left.text, ...left.options || [], left.why?.text].filter(Boolean).join(" ");
 // For the question of Update, as [key, words], where key is the project and the conversation. See unsavedTexts in main.js.
-export const leftChats = () => [...drafts].map(([key, left]) => [key, typeof left === "string" ? left : left.title + left.text]);
+export const leftChats = () => [...drafts].map(([key, left]) => [key, wordsOf(left)]);
 
 const chatPath = root => teamPath(root).replace("/team/", "/chat/").replace(/\.json$/, "/index.json");
 async function chatCommand(root, args, run = exec) {
@@ -37,127 +41,12 @@ async function chatCommand(root, args, run = exec) {
     || `director-chat stopped with code ${r?.code}.`);
 }
 
-// ── Text ──
-// No control character and no hidden direction mark, which could make a line read as another one.
-export const plain = text => String(text ?? "").replace(/\r\n?/g, "\n").replace(/\t/g, "    ")
-  .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, "");
-const oneLine = text => plain(text).replace(/\s+/g, " ").trim();
-// A message is lines of text and code between ``` fences. Nothing else has a meaning.
-export function blocks(text) {
-  const out = [];
-  let code = null;
-  for (const line of plain(text).split("\n")) {
-    const fence = /^\s*(`{3,}|~{3,})\s*([\w+#.-]*)\s*$/.exec(line);
-    if (code) {
-      if (fence && !fence[2] && fence[1].startsWith(code.fence)) code = null;
-      else code.lines.push(line);
-    } else if (fence) out.push(code = { code: true, fence: fence[1], lang: fence[2], lines: [] });
-    else {
-      if (!out.length || out.at(-1).code) out.push({ lines: [] });
-      out.at(-1).lines.push(line);
-    }
-  }
-  return out.map(({ code, lang, lines }) => {
-    while (lines.length && !lines[0].trim()) lines.shift();
-    while (lines.length && !lines.at(-1).trim()) lines.pop();
-    return code ? { code, lang, lines } : { lines };
-  }).filter(block => block.lines.length);
-}
-// The words of a message in one line, without its code.
-const excerpt = text => {
-  const all = blocks(text), words = all.filter(block => !block.code).flatMap(block => block.lines).join(" ");
-  return oneLine(words || (all.length ? "Code" : "")).replace(/`/g, "").slice(0, 120);
-};
-// Mia → mia, Zoé Martin → zoe-martin, as director-chat names people.
-const handle = name => String(name || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
-  .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
-function handlesOf(chat) {
-  const known = new Set(["all", "lead", "user"]);
-  for (const p of chat.people) {
-    if (p.number) known.add("dev-" + p.number);
-    if (p.name) known.add(handle(p.name));
-    if (p.id.startsWith("dev:")) known.add(p.id.slice(4));
-  }
-  return known;
-}
-// One line as words, each made of plain, mention and code pieces. null when it is only text.
-export function pieces(line, known) {
-  if (!/[@`]/.test(line)) return null;
-  const words = [];
-  let word = null, marked = false;
-  const add = (text, kind) => {
-    for (const part of text.split(/( +)/)) {
-      if (!part) continue;
-      if (/^ +$/.test(part)) { word = null; continue; }
-      if (!word) words.push(word = []);
-      word.push(kind ? { text: part, kind } : { text: part });
-    }
-    if (kind) marked = true;
-  };
-  for (const part of line.split(/(`[^`]+`)/)) {
-    if (/^`[^`]+`$/.test(part)) { add(part.slice(1, -1), "code"); continue; }
-    let last = 0;
-    for (const found of part.matchAll(/(^|[^\p{L}\p{N}_@.])(@[\p{L}\p{N}_][\p{L}\p{N}_-]*)/gu)) {
-      const name = found[2].slice(1).toLowerCase();
-      if (!known.has(name)) continue;
-      const at = found.index + found[1].length;
-      add(part.slice(last, at));
-      name === "user" ? add("@you", "you") : add(found[2], "mention");
-      last = at + found[2].length;
-    }
-    add(part.slice(last));
-  }
-  return marked ? words : null;
-}
-
-// ── Order ──
-const day = at => { const d = new Date(at); return d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate(); };
-function dayName(at, now = Date.now()) {
-  const today = new Date(now);
-  if (day(at) === day(now)) return "Today";
-  if (day(at) === day(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1))) return "Yesterday";
-  return shortDate(at, now);
-}
-const clock = at => { const d = new Date(at); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
-
-// What the conversation shows from top to bottom. from: how many older messages stay folded. fresh: the first new one.
-function rowsOf(messages, { from = 0, fresh = 0 } = {}) {
-  const rows = from ? [{ kind: "earlier", count: from }] : [];
-  let group = null, last = null;
-  for (const m of messages.slice(from)) {
-    const { n, at, event, who, from: by } = m.metadata;
-    if (day(at) !== last) { rows.push({ kind: "day", at }); last = day(at); group = null; }
-    if (n === fresh) { rows.push({ kind: "new" }); group = null; }
-    if (event) { rows.push({ kind: "event", m, event }); group = null; continue; }
-    if (group?.by === by.id && at - group.last < TOGETHER_MS) group.items.push(m);
-    else rows.push(group = { kind: "group", by: by.id, name: by.name, at, items: [m] });
-    group.last = at;
-    if (who?.length) { rows.push({ kind: "event", m, event: "joined" }); group = null; } // brought in by a mention
-  }
-  return rows;
-}
-
-// What needs the user first. kept: the conversation on screen stays where it was clicked although it is read by now.
-const placeOf = c => c.asks ? "you" : c.unread ? "new" : "open";
-export function sections(chats, kept = null) {
-  const place = c => c.state !== "open" ? "closed" : c.held ? "you" : kept?.id === c.id ? kept.place : placeOf(c);
-  return [["you", "Needs you"], ["new", "New"], ["open", "Open"], ["closed", "Closed"]]
-    .map(([key, title]) => ({ key, title, items: chats.filter(c => place(c) === key).sort((a, b) => b.updated_at - a.updated_at) }))
-    .filter(section => section.items.length);
-}
-export const listed = names => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-
-// The word after an @ being typed, and who it can become.
-function mentionAt(text, cursor) {
-  const found = /(^|[\s(])@([^\s@]*)$/.exec(text.slice(0, cursor));
-  return found && { text, start: cursor - found[2].length - 1, end: cursor, word: found[2].toLowerCase() };
-}
-
 export class ChatPart {
   // owner: the Herdr view this page is drawn in. root: the main checkout.
   constructor(root, owner) {
     Object.assign(this, { root, owner, chats: null, error: null, failed: null, notice: null, saving: null,
-      selected: null, mode: null, logs: new Map(), agents: null, turn: 0, folds: new Map() });
+      selected: null, mode: null, logs: new Map(), agents: null, turn: 0, folds: new Map(),
+      over: null, why: null, reply: null, kind: "message", to: null, choices: 2 });
   }
 
   static loading(t) { return text(t, "Loading conversations…", "control", t.muted).p(24); }
@@ -173,8 +62,12 @@ export class ChatPart {
       field.on("submit", (e, cx) => { if (e?.secondary) this.submit(cx); else if (menuOpen(this) === MENTION) menuKey(this, "enter", cx); });
       return field;
     };
-    this.composer = area("chat-composer", "Write a message. Type @ to wake someone.", { rows: [1, 10], onChange: (text, cx) => this.typed(text, cx) });
+    this.known = new Map();
+    this.composer = area("chat-composer", "Write here. Type @ to wake someone.", { rows: [1, 10], onChange: (text, cx) => this.typed(text, cx) });
     this.summary = area("chat-summary", "What came out of it (optional)", { rows: [1, 10] });
+    this.reason = createInput(this, "chat-why", { placeholder: "Why? One sentence", onChange: () => { if (this.why) this.why.error = null; }, onSubmit: (_, cx) => this.giveWhy(cx) });
+    this.options = Array.from({ length: LIMITS.options }, (_, i) => createInput(this, "chat-option-" + i, { placeholder: "Option " + (i + 1),
+      onSubmit: () => (i + 1 < this.choices ? this.options[i + 1] : this.composer).focus() }));
     const form = drafts.get(this.root + "\nnew") || { title: "", text: "", ticket: "", picked: [] };
     const field = (key, placeholder) => createInput(this, "chat-new-" + key, { placeholder, value: form[key], onChange: () => { this.form.error = null; }, onSubmit: (_, cx) => this.start(cx) });
     this.form = { picked: new Set(form.picked), title: field("title", "What it is about"), ticket: field("ticket", "T-12"),
@@ -194,7 +87,7 @@ export class ChatPart {
   // What is in the fields now, newer than what a closed copy left.
   get texts() {
     if (!this.composer) return [];
-    return [[this.key("new"), this.form.title.value() + this.form.text.value()], ...(this.selected ? [[this.key(this.selected), this.composer.value() + this.summary.value()]] : [])];
+    return [[this.key("new"), this.form.title.value() + this.form.text.value()], ...(this.selected ? [[this.key(this.selected), wordsOf(this.draft()) + this.summary.value()]] : [])];
   }
   nameOf(id) { return this.chats?.find(chat => chat.id === id)?.title; }
   get wide() { return (this.width || 1000) >= WIDE; }
@@ -208,7 +101,7 @@ export class ChatPart {
     const now = Date.now(), minute = Math.floor(now / 60000);
     if (this.minute !== minute) { this.minute = minute; if (this.chats) cx.notify(); } // "5 min ago"
     const { log } = this;
-    if (log) log.pinned = this.atEnd(log);
+    if (log) log.pinned = log.from == null && this.atEnd(log);
     if (log?.below && log.pinned) { log.below = 0; cx.notify(); }
     if (this.reading || this.saving || (this.lastAt != null && now - this.lastAt < POLL_MS)) return;
     this.lastAt = now;
@@ -251,21 +144,21 @@ export class ChatPart {
       cx.notify();
     }
   }
-  // Only what is not here yet. Reading marks it as read: it is on screen.
+  // Only what is not here yet, or all of it once a mark, a vote or an answer changed a message that is. Reading marks it as read.
   async loadMessages(cx) {
-    const { chat, log } = this;
-    if (!chat || log.loading || (log.last >= chat.messages && !chat.unread)) return;
+    const { chat, log } = this, changes = chat?.changes || 0, changed = log?.last > 0 && log.changes !== changes;
+    if (!chat || log.loading || (log.last >= chat.messages && !chat.unread && !changed)) return;
     log.loading = true;
     try {
-      const got = await chatCommand(this.root, ["read", chat.id, "--after", String(log.last)]);
+      const got = await chatCommand(this.root, ["read", chat.id, "--after", String(changed ? 0 : log.last)]);
       const fresh = got.messages.filter(m => m.metadata.n > log.last);
-      const stay = log.last && !this.atEnd(log) && !log.follow;
-      if (!log.last) log.from = Math.max(0, fresh.length - PAGE);
-      log.items.push(...fresh);
+      const stay = log.last && (log.from != null || !this.atEnd(log)) && !log.follow;
       log.last = Math.max(log.last, got.chat.messages);
-      // Followed for hours: what is far above folds again.
-      if (!stay && log.items.length - log.from > PAGE * 2) log.from = log.items.length - PAGE;
-      log.rows = rowsOf(log.items, log);
+      log.changes = got.chat.changes || 0;
+      // Those it draws next: the last ones, or the changed ones in place.
+      await this.prepare(changed ? [...got.messages.slice(log.start, log.start + PAGE), ...got.messages.slice(-PAGE)] : got.messages.slice(-PAGE), chat, cx);
+      if (stay && log.from == null) log.from = log.start; // who reads above keeps what is on screen
+      this.take(log, got.messages);
       log.error = null;
       if (stay) log.below += fresh.filter(m => m.metadata.from.id !== "user").length;
       else this.toEnd(log, cx);
@@ -274,6 +167,39 @@ export class ChatPart {
     } catch (e) { log.error = message(e); }
     log.loading = log.follow = false;
     cx.notify();
+  }
+  // Messages by their number, new or changed.
+  take(log, messages) {
+    for (const m of messages) log.items[m.metadata.n - 1] = m;
+    this.showFrom(log, log.from);
+  }
+  // PAGE messages from this one. null: the last ones, whatever comes.
+  showFrom(log, from) {
+    const end = Math.max(0, log.items.length - PAGE);
+    log.from = from == null || from >= end ? null : Math.max(0, from);
+    log.start = log.from ?? end;
+    log.shown = log.items.slice(log.start, log.start + PAGE);
+    log.rows = rowsOf(log.items, { from: log.start, fresh: log.fresh, most: PAGE });
+  }
+  // The words of a message are read once, before it is drawn and a few at a time.
+  async prepare(messages, chat, cx) {
+    const known = handlesOf(chat), unread = messages.filter(m => m && !m.look);
+    for (const [i, m] of unread.entries()) {
+      this.look(m, known);
+      if (i % 5 === 4) await cx.sleep(0);
+    }
+  }
+  // Turns to other messages, then brings one of them into sight.
+  turnTo(from, n, cx) {
+    const { log, chat } = this;
+    cx.spawn(async cx => {
+      await this.prepare(log.items.slice(Math.max(0, from), Math.max(0, from) + PAGE), chat, cx);
+      if (this.log !== log) return;
+      this.showFrom(log, from);
+      log.pinned = false;
+      this.scrollTo(log, () => this.rowOf(log, n), cx);
+      cx.notify();
+    });
   }
   retry(cx) {
     this.error = null;
@@ -295,29 +221,43 @@ export class ChatPart {
 
   // The last row is an empty one, so its number is the way to the end.
   toEnd(log, cx) {
+    if (log.from != null) this.showFrom(log, null);
     log.below = 0;
     log.pinned = true;
-    log.scroll.scroll_to_item(log.rows.length);
-    // Herdr can drop a request made while the rows are still new to it. Look once they are drawn, and ask again.
+    this.scrollTo(log, () => log.rows.length, cx, () => this.atEnd(log, 2));
+  }
+  // Herdr can drop a request made while the rows are still new to it. Look once they are drawn, and ask again.
+  scrollTo(log, row, cx, there = () => false) {
+    log.scroll.scroll_to_item(row());
     const turn = log.asked = (log.asked || 0) + 1;
-    const again = tries => cx.timer.after(60, cx => {
+    const again = (cx, tries) => cx.timer.after(60, cx => {
       if (log.asked !== turn || !this.directorFocus || this.log !== log) return;
-      if (!this.atEnd(log, 2)) { log.scroll.scroll_to_item(log.rows.length); cx.notify(); }
-      if (tries > 1) again(tries - 1);
+      if (!there()) { log.scroll.scroll_to_item(row()); cx.notify(); }
+      if (tries > 1) again(cx, tries - 1);
     });
-    again(3);
+    again(cx, 3);
   }
   atEnd({ scroll }, near = 48) {
     return scroll.offset().y + scroll.viewport_size().height >= scroll.content_size().height - near;
   }
-  earlier(cx) {
-    const { log } = this, before = log.rows.length;
-    log.from = Math.max(0, log.from - PAGE);
-    log.rows = rowsOf(log.items, log);
-    // What was first stays in sight.
-    log.scroll.scroll_to_item(Math.min(log.rows.length - before + 1, log.rows.length));
+  turnPage(by, cx) {
+    const { start, shown } = this.log, n = by < 0 ? start + 1 : start + shown.length;
+    this.turnTo(start + by * (PAGE - OVERLAP), n, cx);
+  }
+  // To one message: the question that waits, or the one an answer is for. It is marked for a moment.
+  jump(n, cx) {
+    const { log } = this;
+    if (!log?.items[n - 1]) return;
+    log.cursor = log.flash = n;
+    if (n - 1 < log.start || n > log.start + log.shown.length) this.turnTo(n - OVERLAP, n, cx);
+    else {
+      log.pinned = false;
+      this.scrollTo(log, () => this.rowOf(log, n), cx);
+    }
+    cx.timer.after(FLASH_MS, cx => { if (log.flash === n) { log.flash = null; cx.notify(); } });
     cx.notify();
   }
+  rowOf(log, n) { return Math.max(0, log.rows.findIndex(row => row.items?.some(item => (item.m || item).metadata.n === n))); }
 
   // ── Moving around ──
   show(chat) {
@@ -325,14 +265,17 @@ export class ChatPart {
     this.selected = chat.id;
     this.mode = this.suggest = null;
     this.rows.cursor = chat.id;
-    this.kept = { id: chat.id, place: placeOf(chat) };
+    this.kept = keptOf(chat);
     let log = this.logs.get(chat.id);
-    if (!log) this.logs.set(chat.id, log = { items: [], rows: [], last: 0, from: 0, fresh: 0, below: 0, scroll: own(this, ScrollHandle.new()) });
+    if (!log) this.logs.set(chat.id, log = { items: [], rows: [], shown: [], last: 0, start: 0, from: null, fresh: 0, below: 0, cursor: null, unfolded: new Set(), scroll: own(this, ScrollHandle.new()) });
     const fresh = chat.unread && chat.unread < chat.messages ? chat.messages - chat.unread + 1 : 0;
-    if (fresh !== log.fresh) { log.fresh = fresh; log.rows = rowsOf(log.items, log); }
-    const draft = drafts.get(this.key(chat.id)) || "";
-    this.composer.set_value(draft);
-    this.composer.set_selected_range({ start: draft.length, end: draft.length });
+    if (fresh !== log.fresh) { log.fresh = fresh; this.showFrom(log, log.from); }
+    const { text = "", kind = "message", to = null, reply = null, why = null, options = [], choices = 2 } = drafts.get(this.key(chat.id)) || {};
+    Object.assign(this, { kind, to, reply, choices, why: why && { ...why }, over: null });
+    this.composer.set_value(text);
+    this.composer.set_selected_range({ start: text.length, end: text.length });
+    this.options.forEach((field, i) => field.set_value(options[i] || ""));
+    this.reason.set_value(why?.text || "");
     this.summary.set_value("");
   }
   select(chat, cx) {
@@ -344,10 +287,14 @@ export class ChatPart {
     cx.spawn(cx => this.loadMessages(cx));
   }
   key(id) { return this.root + "\n" + id; }
+  draft() {
+    return { text: this.composer.value(), kind: this.kind, to: this.to, reply: this.reply, choices: this.choices, options: this.kind === "poll" ? this.options.map(field => field.value()) : [],
+      why: this.why && { ...this.why, text: this.reason.value() } };
+  }
   keepDraft() {
     if (!this.selected) return;
-    const text = this.composer.value();
-    if (text.trim()) drafts.set(this.key(this.selected), text);
+    const draft = this.draft();
+    if (wordsOf(draft).trim()) drafts.set(this.key(this.selected), draft);
     else drafts.delete(this.key(this.selected));
   }
   setMode(mode, cx) {
@@ -362,6 +309,8 @@ export class ChatPart {
   // Escape and the arrow of a narrow page. False when there is nothing to leave.
   back(cx) {
     if (this.mode) this.mode = null;
+    else if (this.why) this.why = null;
+    else if (this.reply) this.reply = null;
     else if (!this.wide && this.selected) {
       this.keepDraft();
       this.selected = this.kept = null;
@@ -438,10 +387,10 @@ export class ChatPart {
   sent(result, log, cx) {
     this.after(result);
     log.follow = true;
+    this.kept = null; // its place in the list follows what the user just did
     if (result.message?.metadata.n !== log.last + 1) return; // others wrote meanwhile: the next read brings them all
-    log.items.push(result.message);
     log.last++;
-    log.rows = rowsOf(log.items, log);
+    this.take(log, [result.message]);
     this.toEnd(log, cx);
   }
   after(result) {
@@ -449,14 +398,88 @@ export class ChatPart {
     if (away.length) this.notice = `${listed(away)} ${away.length > 1 ? "are" : "is"} not running, so nobody will answer yet.`;
   }
   send(cx) {
-    const { chat, log } = this, text = this.composer.value();
+    const { chat, log, kind } = this, text = this.composer.value(), options = kind === "poll" ? this.options.slice(0, this.choices).map(field => field.value().trim()).filter(Boolean) : [];
     if (!chat || chat.state !== "open" || !text.trim() || this.saving) return;
-    if (length(text) > LIMITS.text) { this.failed = `Keep a message to ${LIMITS.text} characters or fewer.`; cx.notify(); return; }
+    const wrong = length(text) > LIMITS.text ? `Keep a message to ${LIMITS.text} characters or fewer.` : kind !== "poll" ? null
+      : options.length < 2 ? "Write at least two options." : options.some(words => length(words) > LIMITS.option) ? `Keep each option to ${LIMITS.option} characters or fewer.`
+        : new Set(options.map(words => words.toLowerCase())).size < options.length ? "Two options are the same." : null;
+    if (wrong) { this.failed = wrong; cx.notify(); return; }
+    const to = this.asked(chat), who = to === "anyone" ? to : to?.map(id => this.handleOf(id, chat)).join(","), reply = kind === "message" && this.replyTo(chat);
     this.write(cx, "chat-send", async cx => {
-      this.sent(await chatCommand(this.root, ["send", chat.id, "--", text]), log, cx);
+      this.sent(await chatCommand(this.root, kind === "question" ? ["ask", chat.id, "--to=" + who, "--", text]
+        : kind === "poll" ? ["poll", chat.id, ...options.map(words => "--option=" + words), ...(who ? ["--to=" + who] : []), "--", text]
+          : ["send", chat.id, ...(reply ? ["--reply-to=" + reply] : []), "--", text]), log, cx);
       drafts.delete(this.key(chat.id));
       if (this.selected !== chat.id || this.composer.value().trim() !== text.trim()) return;
       this.composer.set_value("");
+      for (const field of this.options) field.set_value("");
+      Object.assign(this, { kind: "message", to: null, reply: null, choices: 2 });
+    });
+  }
+  setKind(kind, cx) {
+    Object.assign(this, { kind, to: null, failed: null });
+    this.composer.focus();
+    if (kind !== "message") cx.spawn(cx => this.loadAgents(cx));
+    cx.notify();
+  }
+  answer(n, cx) {
+    Object.assign(this, { reply: n, kind: "message", mode: null });
+    this.composer.focus();
+    cx.notify();
+  }
+  // The message that the one being written answers: the one the user chose, else the question that waits for them.
+  replyTo(chat) {
+    const status = statusOf(chat);
+    return this.reply || (waitsForUser(status) && !status.mention && this.log?.items[status.n - 1]?.metadata.ask?.kind === "question" ? status.n : null);
+  }
+  // Who a question or a poll is for: the choice of the user, else the only other person, else anyone. null: everyone here.
+  asked(chat) {
+    if (this.kind === "message") return null;
+    if (this.to?.length) return this.to;
+    if (this.kind === "poll") return null;
+    const others = chat.people.filter(p => !p.left && p.id !== "user");
+    return this.to || others.length !== 1 ? "anyone" : [others[0].id];
+  }
+  handleOf(id, chat) {
+    const agent = this.agents?.find(a => a.id === id), person = chat.people.find(p => p.id === id);
+    return agent ? agent.number_handle || agent.handle : person?.number ? "dev-" + person.number : id.replace(/^dev:/, "");
+  }
+
+  // ── Marks and votes ──
+  mineOn(m) { return m.metadata.marks?.find(mark => mark.id === "user")?.mark; }
+  // The same mark again takes it away. Disagree asks why first.
+  mark(m, mark, cx) {
+    const { chat } = this, off = this.mineOn(m) === mark, { n } = m.metadata;
+    if (mark === "disagree" && !off) return this.askWhy({ n, mark }, "", cx);
+    this.change(cx, `chat-mark-${n}-${mark}`, ["react", chat.id, String(n), mark, ...(off ? ["--off"] : [])]);
+  }
+  vote(m, option, cx) {
+    if (m.metadata.ask.options[option - 1]?.votes?.some(vote => vote.id === "user")) return;
+    this.change(cx, `chat-vote-${m.metadata.n}-${option}`, ["vote", this.chat.id, String(m.metadata.n), String(option)]);
+  }
+  askWhy(why, text, cx) {
+    this.why = why;
+    this.reason.set_value(text);
+    this.reason.focus();
+    cx.notify();
+  }
+  giveWhy(cx) {
+    const { why, chat } = this, text = oneLine(this.reason.value());
+    if (!why || this.saving) return;
+    why.error = !text && why.mark ? "Say why in one sentence." : length(text) > LIMITS.why ? `Keep it to ${LIMITS.why} characters or fewer.` : null;
+    if (why.error) { cx.notify(); return; }
+    this.change(cx, "chat-why-send", [...(why.mark ? ["react", chat.id, String(why.n), why.mark] : ["vote", chat.id, String(why.n), String(why.option)]), ...(text ? ["--why=" + text] : [])],
+      () => { if (this.why === why) { this.why = null; this.reason.set_value(""); } });
+  }
+  end(n, cx) { this.change(cx, "chat-end-" + n, ["end", this.chat.id, String(n)]); }
+  // The command answers with the message as it is now.
+  change(cx, button, args, done) {
+    const { log } = this;
+    this.write(cx, button, async () => {
+      const { message } = await chatCommand(this.root, args);
+      if (message && log.items[message.metadata.n - 1]) this.take(log, [message]);
+      this.kept = null;
+      done?.();
     });
   }
   // Any message of the user starts the count again. The mention wakes the ones who were stopped.
@@ -504,22 +527,35 @@ export class ChatPart {
   }
 
   // ── People ──
-  // Who an id is: a name, what to add in small, and what avatar() draws.
+  // Who an id is: a name, what to add in small, what they work on, and what avatar() draws.
+  // Read once a draw: a name stands in many places of it.
   who(id, chat) {
+    const key = `${chat?.id} ${id}`;
+    if (!this.known.has(key)) this.known.set(key, this.nameAndFace(id, chat));
+    return this.known.get(key);
+  }
+  nameAndFace(id, chat) {
     if (id === "user") return { id, name: "You", note: "", face: { id, name: "You" } };
+    if (id === "director") return { id, name: "Director", note: "", face: { id, name: "Director" } };
     if (id === "lead") {
       const lead = teamOf(this.root)?.lead, name = lead?.name;
       return { id, name: name || "Lead", note: name ? "Lead" : "", face: { id, name: name || "Lead", avatar: lead?.avatar } };
     }
     const p = chat?.people?.find(p => p.id === id) || {}, number = p.number ? `Dev #${p.number}` : "";
-    const name = oneLine(p.name) || number || oneLine(id.slice(4));
+    const name = oneLine(p.name) || number || oneLine(id.replace(/^dev:/, ""));
     const face = p.member && teammate(this.root, p.member);
-    return { id, name, note: name === number ? "" : number, face: face && !face.unknown ? face : { id, name: p.name ? name : String(p.number || name) } };
+    return { id, name, note: name === number ? "" : number, task: oneLine(p.task), face: face && !face.unknown ? face : { id, name: p.name ? name : String(p.number || name) } };
   }
   // The user last: "Mia, Dev #2 and you".
   names(chat, ids = chat.people.filter(p => !p.left).map(p => p.id)) {
     const you = ids.includes("user");
     return listed([...ids.filter(id => id !== "user").map(id => this.who(id, chat).name), ...(you ? ["you"] : [])]);
+  }
+  // The same, short enough for one line: "Mia, Dev #2, Dev #4 and 3 others".
+  few(chat, ids = chat.people.filter(p => !p.left).map(p => p.id)) {
+    if (ids.length <= 4) return this.names(chat, ids);
+    const first = [...ids.filter(id => id !== "user"), ...ids.filter(id => id === "user")];
+    return `${first.slice(0, 3).map(id => this.who(id, chat).name).join(", ")} and ${ids.length - 3} others`;
   }
   faces(t, chat, high, bg) {
     const people = chat.people.filter(p => !p.left).sort((a, b) => (a.id === "user") - (b.id === "user"));
@@ -532,6 +568,7 @@ export class ChatPart {
 
   // ── Drawing ──
   render(t, cx) {
+    this.known.clear();
     const root = v_flex().id("chat-page").relative().size_full().min_h(0).min_w(0).overflow_hidden()
       .bg(t.panel).text_color(t.text).font_family(t.type.ui).text_size(type.control).line_height(lineHeight.control)
       .on_size_change(({ width }, cx) => {
@@ -558,7 +595,7 @@ export class ChatPart {
   problem(t, title, words) {
     return this.middle(emptyState(t, { title, text: words, action: button(t, this, "chat-retry", "Try again", (_, cx) => this.retry(cx)) }));
   }
-  strip(t, id, words, color, clear) {
+  notes(t, id, words, color, clear) {
     return line().id(id).flex_none().w_full().max_w(size.readMax).pl(12).pr(6).py(6).rounded(radius.card).bg(color + "18")
       .child(text(t, oneLine(words), "control", color).flex_1().min_w(0).whitespace_normal())
       .child(iconButton(t, this, id + "-close", uiIcon(t, "close", 14), "Dismiss", (_, cx) => { clear(); cx.notify(); }, { small: true }));
@@ -573,7 +610,7 @@ export class ChatPart {
     const box = v_flex().id("chat-list").min_h(0).min_w(0).bg(t.panel).when(wide, el => el.flex_none().w(LIST).border_r_1().border_color(t.divider))
       .when(!wide, el => el.flex_1())
       .child(this.head(t));
-    if (this.error) box.child(div().p(8).child(this.strip(t, "chat-error", `Showing what was read last. ${this.error}`, t.attention, () => { this.error = null; })));
+    if (this.error) box.child(div().p(8).child(this.notes(t, "chat-error", `Showing what was read last. ${this.error}`, t.attention, () => { this.error = null; })));
     const all = sections(this.chats, this.kept), find = id => this.chats.find(c => c.id === id);
     const items = all.flatMap(({ key, title, items }) => {
       const open = this.unfolded(key), head = { group: key, label: title, count: items.length, open };
@@ -585,17 +622,16 @@ export class ChatPart {
       onMove: (id, cx) => { if (this.wide) this.select(find(id), cx); },
       onToggle: (key, cx) => { this.folds.set(key, !this.unfolded(key)); cx.notify(); } }));
   }
+  // What it is about, then where it stands in words. An icon and a word always come with the color.
   listRow(t, chat) {
     const on = this.selected === chat.id && this.mode !== "new", closed = chat.state !== "open", fresh = on ? 0 : chat.unread;
-    // The words always come with the color.
-    const state = closed ? "" : chat.held ? "Paused" : !on && chat.asks ? "Asks you" : fresh ? `${fresh} new` : "", color = chat.held ? t.attention : t.doing;
+    const { icon, ink, words } = standing(chat, ids => this.few(chat, ids));
     return [v_flex().flex_1().min_w(0).gap(4)
       .child(line().child(rowTitle(t, oneLine(chat.title), closed && !on ? t.secondary : t.text).when(fresh > 0, el => el.font_semibold()))
         .child(rowText(t, ago(chat.updated_at) || "").flex_none()))
-      .child(line(6).child(this.faces(t, chat, 16, on ? t.selected : t.panel))
-        .child(rowText(t, this.names(chat)).flex_1().min_w(0))
-        .when(chat.ticket, el => el.child(rowText(t, oneLine(chat.ticket)).flex_none()))
-        .when(state, el => el.child(line(4).flex_none().child(div().size(6).rounded_full().bg(color)).child(rowText(t, state, color).font_medium()))))];
+      .child(line(6).child(uiIcon(t, icon, 14, t[ink])).child(rowText(t, words, ink === "action" || ink === "attention" ? t[ink] : t.secondary).flex_1().min_w(0))
+        .when(fresh > 0, el => el.child(rowText(t, fresh + " new", t.doing).flex_none().font_medium()))
+        .when(chat.ticket, el => el.child(rowText(t, oneLine(chat.ticket)).flex_none())))];
   }
 
   // The bar of the right part. On a narrow page an arrow goes back to the list.
@@ -611,55 +647,238 @@ export class ChatPart {
         right: [this.faces(t, chat, 20, t.panel).id("chat-members").tooltip(this.names(chat)), open && line(4).flex_none().child(this.inviter(t, chat, free))
           .child(iconButton(t, this, "chat-close", uiIcon(t, "check"), "Close this conversation",
             free ? (_, cx) => this.setMode(this.mode === "close" ? null : "close", cx) : null, { active: this.mode === "close" }))] }))
-      .child(div().relative().flex_1().min_h(0).min_w(0).child(this.messages(t, chat, log))
-        .when(log.below > 0 && menuOpen(this) !== MENTION, el => el.child(line(0).absolute().left(0).right(0).bottom(8).justify_center()
-          .child(smallButton(t, this, "chat-below", `${log.below} new ${log.below > 1 ? "messages" : "message"} ↓`,
+      .child(this.band(t, chat, log, free))
+      .child(div().relative().flex_1().min_h(0).min_w(0).child(this.messages(t, chat, log)).child(this.logKeys(t, chat, log))
+        .when((log.below > 0 || log.from != null) && menuOpen(this) !== MENTION, el => el.child(line(0).absolute().left(0).right(0).bottom(8).justify_center()
+          .child(smallButton(t, this, "chat-below", log.below ? `${log.below} new ${log.below > 1 ? "messages" : "message"} ↓` : "Last messages ↓",
             (_, cx) => { this.toEnd(log, cx); cx.notify(); })))))
       .child(this.foot(t, chat, open));
   }
+  // At the top: who waits for whom and what they do now, or how it ended. It keeps its height while people answer.
+  band(t, chat, log, free) {
+    const status = statusOf(chat), { on, since, n, state } = status, asked = log.items[n - 1]?.metadata, words = (said, color = t.text) => text(t, said, "control", color);
+    const roomy = (this.width || 1000) >= 640; // else the second line needs the place, and each message says the task
+    const person = id => {
+      const { name, task } = this.who(id, chat);
+      return [words(name).font_medium().flex_none(), ...(task && roomy ? [words("· " + few(task, 32), t.muted).min_w(0).truncate()] : [])];
+    };
+    const row = (icon, ink, first, second, end) => line(0).flex_none().w_full().px(16).py(8).justify_center().child(line(12).id("chat-band").role("status").w_full().max_w(size.readMax).min_h(56).pl(12).pr(8).py(8)
+      .rounded(radius.card).bg(t.tile).child(uiIcon(t, icon, 16, t[ink])).child(v_flex().flex_1().min_w(0).gap(2).child(first).when(second, el => el.child(text(t, second, "small", t.secondary).min_w(0).when(roomy, el => el.truncate()).when(!roomy, el => el.whitespace_normal()).tooltip(second))))
+      .children(end ? [end] : []));
+    if (state === "held") {
+      const { reason, limit, ids } = chat.held;
+      return row("pause", "attention", words(reason === "conversation" ? `Paused after ${limit} messages without you.`
+        : `Paused: ${this.names(chat, ids)} sent ${limit} messages${ids.length > 1 ? " each" : ""} without you or the lead.`).whitespace_normal(), null,
+      this.action(t, "chat-go-on", "Let them go on", free, cx => this.goOn(cx)));
+    }
+    if (state === "settled") {
+      // Before the command knew the outcome, it was the first lines of the summary.
+      const last = status.outcome || oneLine(foldOf(log.items.findLast(m => m.metadata.event === "closed")?.parts[0]?.text).start.flatMap(block => block.lines).join(" "));
+      return row("check", "working", words(last || "This conversation is closed.").font_medium().whitespace_normal(), `Settled by ${this.names(chat, [chat.closed_by || "lead"])} · ${ago(chat.closed_at) || ""}`);
+    }
+    if (state === "waiting") {
+      const you = waitsForUser(status), by = status.by || asked?.from.id || (status.mention && log.items.findLast(m => m.metadata.mentions?.includes("user"))?.metadata.from.id);
+      const ids = on === "anyone" ? [] : on.map(p => p.id), poll = asked?.ask?.kind === "poll", long = waited(since), short = ["just now", ""].includes(long) ? "Asked just now." : long.startsWith("since") ? `Waiting ${long}.` : `Waiting for ${long}.`;
+      const first = line(4).children(by ? person(by) : []).child(words(by ? by === "user" ? "wait for" : "waits for" : "Waits for", t.secondary).flex_none())
+        .children(on === "anyone" ? [words("anyone who knows").font_medium().min_w(0).truncate()] : ids.length === 1 && ids[0] !== "user" ? person(ids[0]) : [words(this.few(chat, ids)).font_medium().min_w(0).truncate()]);
+      const now = on === "anyone" ? ["The first answer is enough."] : you ? [poll ? "Choose an option below." : "Answer below."] : on.slice(0, 2).map(p => doingWords(p, this.who(p.id, chat).name));
+      return row(you ? "ask" : "clock", you ? "action" : "attention", first, [short, ...now].filter(Boolean).join(" "),
+        asked && smallButton(t, this, "chat-to-question", poll ? "See the poll" : "See the question", (_, cx) => this.jump(n, cx), "ghost"));
+    }
+    const here = chat.people.filter(p => !p.left).map(p => this.who(p.id, chat)).filter(who => who.task).map(who => `${who.name}: ${few(who.task)}`);
+    return row("chat", "secondary", words("Nobody waits for an answer.").font_medium().whitespace_normal(), here.join(" · ") || `Last message ${ago(chat.updated_at) || "just now"}`);
+  }
+
+  // ── Messages ──
   messages(t, chat, log) {
+    if (log.error) return this.problem(t, "This conversation cannot be read", log.error);
     const known = handlesOf(chat);
-    const list = v_flex().id("chat-messages-" + chat.id).size_full().min_h(0).min_w(0).track_scroll(log.scroll).overflow_y_scrollbar()
+    // Tab reaches the messages as one stop. The keys then go from one to the next and act on it.
+    return v_flex().id("chat-messages-" + chat.id).size_full().min_h(0).min_w(0).track_scroll(log.scroll).overflow_y_scrollbar()
       // The part under it grows while the user writes. Who was at the end stays there.
       .on_size_change((_size, cx) => { if (log.pinned) { this.toEnd(log, cx); cx.notify(); } })
-      .items_center().px(16).pt(8).gap(16)
+      .items_center().px(16).gap(8)
       .children(log.rows.map(row => div().flex_none().w_full().max_w(size.readMax).min_w(0).child(this.part(t, chat, row, known))))
       .child(div().flex_none().h(1).w_full());
-    return log.error ? this.problem(t, "This conversation cannot be read", log.error) : list;
   }
+  // Drawn beside the scrolled part, so that it is no row of it.
+  logKeys(t, chat, log) {
+    return focusKey(t, this, LOG, () => {}, "Messages", { role: "list_box", keys: (e, cx) => this.logKey(e, chat, log, cx) }).focus(s => s.border_0());
+  }
+  logKey(e, chat, log, cx) {
+    const { modifiers: mods = {} } = e, shown = log.shown.filter(m => !m.metadata.event), at = shown.findIndex(m => m.metadata.n === log.cursor);
+    if (mods.control || mods.alt || mods.platform || mods.shift || !shown.length) return;
+    const go = to => { log.cursor = shown[Math.max(0, Math.min(to, shown.length - 1))].metadata.n; log.pinned = false; this.scrollTo(log, () => this.rowOf(log, log.cursor), cx); };
+    const m = shown[at] || shown.at(-1), { n, ask, reply_to: reply } = m.metadata, open = chat.state === "open", votes = open && ask?.state === "waiting" && ask.options;
+    const mark = Object.keys(MARKS).find(name => MARKS[name].key === e.key);
+    const run = { up: () => go(at < 0 ? shown.length - 1 : at - 1), down: () => go(at < 0 ? shown.length - 1 : at + 1), home: () => go(0), end: () => go(shown.length - 1),
+      enter: () => this.unfold(log, m, cx), left: reply && (() => this.jump(reply, cx)), r: open && m.metadata.from.id !== "user" && (() => this.answer(n, cx)) }[e.key]
+      || (mark && open && m.metadata.from.id !== "user" && (() => this.mark(m, mark, cx))) || (votes?.[Number(e.key) - 1] && (() => this.vote(m, Number(e.key), cx)));
+    if (!run) return;
+    cx.stop_propagation();
+    if (!e.is_held || ["up", "down"].includes(e.key)) run();
+    cx.notify();
+  }
+  // The message under the pointer or the keyboard: it shows the marks to put.
+  near(log, n) {
+    const on = id => Boolean(this.directorFocus.get(id)?.is_focused?.());
+    return this.over === n || (log.cursor === n && (on(LOG) || on("chat-answer-" + n) || Object.keys(MARKS).some(mark => on(`chat-mark-${n}-${mark}`))));
+  }
+  unfold(log, { metadata: { n } }, cx) {
+    if (!log.unfolded.delete(n)) log.unfolded.add(n);
+    cx.notify();
+  }
+  // Something to click inside the messages. The keyboard gets there through the keys of the message, not one Tab after another.
+  tap(t, el, id, click, name) { return el.id(id).relative().cursor_pointer().on_click(click).child(focusKey(t, this, id, click, name).tab_index(-1)); }
+
   part(t, chat, row, known) {
-    const rule = (words, color) => line().w_full().child(div().flex_1().h(1).bg(t.divider)).child(text(t, words, "small", color)).child(div().flex_1().h(1).bg(t.divider));
+    const rule = (words, color) => line().w_full().py(4).child(div().flex_1().h(1).bg(t.divider)).child(text(t, words, "small", color)).child(div().flex_1().h(1).bg(t.divider));
     if (row.kind === "earlier") return line(0).justify_center().child(smallButton(t, this, "chat-earlier",
-      `Show earlier messages (${row.count})`, (_, cx) => this.earlier(cx), "ghost"));
+      `Show earlier messages (${row.count})`, (_, cx) => this.turnPage(-1, cx), "ghost"));
+    if (row.kind === "later") return line(0).justify_center().child(smallButton(t, this, "chat-later",
+      `Show later messages (${row.count})`, (_, cx) => this.turnPage(1, cx), "ghost"));
     if (row.kind === "day") return rule(dayName(row.at), t.muted);
     if (row.kind === "new") return rule("New", t.doing);
     if (row.kind === "event") return this.event(t, chat, row, known);
-    const who = this.who(row.by, chat), mine = row.by === "user";
-    const said = row.items.map(m => this.said(t, chat, m, known, mine)), small = words => text(t, words, "small", t.muted).flex_none();
-    if (mine) return v_flex().w_full().items_end().gap(4).child(line().child(small("You")).child(small(clock(row.at))))
-      .children(said.map(el => div().max_w("85%").min_w(0).px(12).py(8).rounded(radius.card).bg(t.selected).child(el)));
+    const who = this.who(row.by, chat), mine = row.by === "user", about = [who.note, few(who.task || "", 60)].filter(Boolean).join(" · ");
+    const said = row.items.map(m => this.item(t, chat, m, known, mine)), small = words => text(t, words, "small", t.muted);
+    if (mine) return v_flex().w_full().items_end().gap(4).child(line().child(small("You")).child(small(clock(row.at)))).children(said);
     return h_flex().w_full().min_w(0).gap(12).items_start()
       .child(avatar(t, who.face, 28))
       .child(v_flex().flex_1().min_w(0).gap(4)
-        .child(line().child(text(t, who.name, "control", t.text).font_semibold().min_w(0).truncate()).when(who.note, el => el.child(small(who.note))).child(small(clock(row.at))))
+        .child(line().child(text(t, who.name, "control", t.text).font_semibold().flex_none().max_w("50%").truncate())
+          .when(about, el => el.child(small(about).min_w(0).truncate())).child(small(clock(row.at)).flex_none()))
         .children(said));
   }
-  event(t, chat, { m, event }, known) {
-    const { from, who = [], at } = m.metadata, by = this.who(from.id, chat).name, others = this.names(chat, who);
-    const words = { opened: `${by} started this with ${others}`, invited: `${by} invited ${others}`, joined: `${by} added ${others}`,
-      left: `${by} left`, closed: `${by} closed this`, reopened: `${by} opened this again` }[event] || `${by}: ${oneLine(event)}`;
-    return v_flex().w_full().items_center().gap(8)
-      .child(text(t, `${words} · ${clock(at)}`, "small", t.muted).max_w("100%").text_center().whitespace_normal())
-      .when(event === "closed" && m.parts[0].text, el => el.child(v_flex().w_full().gap(4).px(12).py(8).rounded(radius.card).bg(t.tile)
-        .child(text(t, "Summary", "small", t.muted)).child(this.said(t, chat, m, known))));
+  // Who came and went, in one quiet line. The end has the summary under it.
+  event(t, chat, { items }, known) {
+    const acts = [];
+    for (const { m, event } of items) {
+      const { from, who = [] } = m.metadata, verb = { opened: "started this", invited: "added", joined: "added", left: "left", closed: "closed this", reopened: "opened this again" }[event] || oneLine(event);
+      if (acts.at(-1)?.by !== from.id) acts.push({ by: from.id, did: [] });
+      const { did } = acts.at(-1);
+      if (verb === "added" && did.at(-1)?.verb === verb) did.at(-1).who.push(...who.filter(id => !did.at(-1).who.includes(id)));
+      else did.push({ verb, who: [...who] });
+    }
+    const words = acts.map(({ by, did }) => `${this.who(by, chat).name} ${listed(did.map(({ verb, who }) => who.length ? `${verb === "added" ? verb : verb + " with"} ${this.names(chat, who)}` : verb))}`).join(" · ");
+    const { m, event } = items.at(-1), said = `${words} · ${clock(m.metadata.at)}`;
+    const told = chat.state !== "open" && oneLine(m.parts[0]?.text) === oneLine(statusOf(chat).outcome); // the band says all of it already
+    return v_flex().w_full().items_center().gap(8).py(4)
+      .child(text(t, said, "small", t.muted).id("chat-event-" + m.metadata.n).max_w("100%").truncate().tooltip(said))
+      .when(event === "closed" && m.parts[0]?.text && !told, el => el.child(v_flex().w_full().px(12).pt(8).rounded(radius.card).bg(t.tile)
+        .child(text(t, "How it ended", "small", t.muted)).child(this.item(t, chat, m, known))));
+  }
+  // One message and what people did with it. Its last line is always there, so that a new mark moves nothing.
+  item(t, chat, m, known, mine) {
+    const { n, ask } = m.metadata, { log } = this, lit = log.flash === n, ring = log.cursor === n && this.directorFocus.get(LOG)?.is_focused?.();
+    const said = ask?.kind === "poll" ? this.pollCard(t, chat, m, known) : ask ? this.questionCard(t, chat, m, known) : this.said(t, chat, m, known, mine);
+    return v_flex().id("chat-say-" + n).relative().w_full().min_w(0).when(mine, el => el.items_end())
+      .on_hover((over, cx) => { if (over ? this.over !== n : this.over === n) { this.over = over ? n : null; cx.notify(); } })
+      .when(lit || ring, el => el.child(div().absolute().top(-4).bottom(0).left(-8).right(-8).rounded(radius.card).when(lit, el => el.bg(t.hover)).when(ring, el => el.border_2().border_color(t.action))))
+      .child(mine && !ask ? div().relative().max_w("85%").min_w(0).px(12).py(8).rounded(radius.card).bg(t.selected).child(said) : div().relative().w_full().min_w(0).child(said))
+      .child(this.strip(t, chat, m, mine))
+      .when(this.why?.n === n, el => el.child(this.whyField(t)));
+  }
+  gist(m) { return m.gist ??= gist(m.parts[0]?.text); }
+  look(m, known) {
+    if (m.look) return m.look;
+    const { to, rest } = addressed(m.parts[0]?.text, known), { start, more, whole } = foldOf(rest);
+    const ready = all => all?.map(block => block.code ? block : { lines: block.lines.map(words => ({ text: words, words: pieces(words, known) })) });
+    return m.look = { to, whole, start: ready(start), more: ready(more) };
   }
   said(t, chat, m, known, mine) {
-    const { n, reply_to: reply } = m.metadata, answered = reply && this.log.items[reply - 1];
-    m.blocks ??= blocks(m.parts[0]?.text).map(block => block.code ? block : { lines: block.lines.map(words => ({ text: words, words: pieces(words, known) })) });
-    const box = v_flex().min_w(0).gap(8).text_size(type.body).line_height(lineHeight.body);
-    if (answered) box.child(text(t, `↩ ${this.who(answered.metadata.from.id, chat).name}: ${excerpt(answered.parts[0]?.text)}`, "small", t.muted).min_w(0).truncate());
-    return box.children(m.blocks.map((block, i) => block.code ? this.code(t, block, `chat-copy-${n}-${i}`, mine)
-      : v_flex().min_w(0).children(block.lines.map(words => this.words(t, words)))));
+    const { n, reply_to: reply } = m.metadata, answered = reply && this.log.items[reply - 1], { to, start, more, whole } = this.look(m, known), open = more && this.log.unfolded.has(n);
+    const box = v_flex().min_w(0).gap(8).text_size(type.body).line_height(lineHeight.body).text_color(t.text), first = open && whole ? more : start;
+    const draw = (list, from) => list.map((block, i) => block.code ? this.code(t, block, `chat-copy-${n}-${from + i}`, mine) : v_flex().min_w(0).children(block.lines.map(words => this.words(t, words))));
+    if (answered) {
+      const words = `${this.who(answered.metadata.from.id, chat).name}: ${this.gist(answered)}`;
+      box.child(this.tap(t, line(6).max_w("100%"), "chat-quote-" + n, (_, cx) => this.jump(reply, cx), "Go to the message it answers: " + words)
+        .child(uiIcon(t, "reply", 14, t.muted)).child(text(t, words, "small", t.muted).flex_1().min_w(0).truncate()).hover(s => s.bg(t.hover)));
+    }
+    if (to.length) box.child(text(t, `To ${to.includes("all") ? "everyone here" : this.few(chat, to)}`, "small", t.muted).min_w(0).truncate());
+    return box.children(draw(first, 0)).when(open && !whole, el => el.child(v_flex().min_w(0).gap(8).text_color(t.secondary).children(draw(more, start.length))));
+  }
+  // Under a message: its details, the marks people put, why someone disagrees, and the marks to put.
+  strip(t, chat, m, mine) {
+    const { n, marks = [], ask, event } = m.metadata, { log } = this, { more } = m.look || {}, open = chat.state === "open" && !event, free = !this.saving;
+    const el = line(4).relative().w_full().h(STRIP).flex_none().when(mine, el => el.justify_end());
+    if (more) {
+      const shown = log.unfolded.has(n), words = shown ? "Hide details" : "Show details";
+      el.child(this.tap(t, line(4).flex_none().h(STRIP).pr(6).rounded(radius.mark), "chat-details-" + n, (_, cx) => this.unfold(log, m, cx), words).hover(s => s.bg(t.hover))
+        .child(uiIcon(t, shown ? "chevron-down" : "chevron-right", 12, t.muted)).child(text(t, words, "small", t.secondary)));
+    }
+    for (const [mark, { icon, word, ink }] of Object.entries(MARKS)) {
+      const by = marks.filter(item => item.mark === mark), own = by.some(item => item.id === "user");
+      if (!by.length) continue;
+      const names = this.names(chat, by.map(item => item.id)), chip = line(4).flex_none().h(20).px(6).rounded(10).border_1().border_color(own ? t.control : t.tile).bg(own ? t.selected : t.tile)
+        .tooltip(`${word}: ${names}${own ? ". Click to take yours away." : ""}`).child(uiIcon(t, icon, 14, t[ink])).child(text(t, `${word} ${by.length}`, "small", own ? t.text : t.secondary));
+      el.child(open && !mine && free ? this.tap(t, chip, `chat-chip-${n}-${mark}`, (_, cx) => this.mark(m, mark, cx), `${word}: ${names}`) : chip.id(`chat-chip-${n}-${mark}`));
+    }
+    const why = marks.filter(item => item.why).map(item => `${this.who(item.id, chat).name}: ${oneLine(item.why)}`).join(" · ");
+    el.child(why ? text(t, why, "small", t.secondary).id("chat-reasons-" + n).flex_1().min_w(0).truncate().tooltip(why) : div().when(!mine, el => el.flex_1()));
+    // No mark on one's own message.
+    if (!open || mine || !this.near(log, n)) return el;
+    return el.child(line(2).flex_none().children(Object.entries(MARKS).map(([mark, { icon, word, key, ink }]) => iconButton(t, this, `chat-mark-${n}-${mark}`, uiIcon(t, icon, 14, t[ink]),
+      `${word} (${keyText(key)})`, free ? (_, cx) => this.mark(m, mark, cx) : null, { small: true, active: this.mineOn(m) === mark })))
+      .child(iconButton(t, this, "chat-answer-" + n, uiIcon(t, "reply", 14), `Answer this message (${keyText("r")})`, (_, cx) => this.answer(n, cx), { small: true })));
+  }
+  whyField(t) {
+    const { why } = this;
+    return v_flex().w_full().gap(4).pb(8).child(line().w_full().child(div().flex_1().min_w(0).child(input(t, this, "chat-why", { label: why.mark ? "Why you disagree" : "Why you chose this", error: why.error })))
+      .child(this.action(t, "chat-why-send", why.mark ? "Disagree" : "Save", !this.saving, cx => this.giveWhy(cx)))
+      .child(iconButton(t, this, "chat-why-cancel", uiIcon(t, "close", 14), "Cancel", (_, cx) => { this.why = null; cx.notify(); })))
+      .when(why.error, el => el.child(text(t, why.error, "small", t.danger)));
+  }
+  // ── Questions and polls ──
+  askCard(t, icon, ink, title, state, stateInk) {
+    return v_flex().w_full().min_w(0).gap(8).px(12).py(10).rounded(radius.card).bg(t.tile)
+      .child(line().child(uiIcon(t, icon, 14, t[ink])).child(text(t, title, "small", t.secondary).font_medium().flex_1().min_w(0).truncate())
+        .child(text(t, state, "small", t[stateInk]).font_medium().flex_none()));
+  }
+  questionCard(t, chat, m, known) {
+    const { ask, marks = [], at, from, n } = m.metadata, waits = ask.state === "waiting" && chat.state === "open", free = !this.saving, answer = ask.answer && this.log.items[ask.answer - 1];
+    const everyone = ask.to === "anyone", asked = everyone ? [] : ask.to, you = asked.includes("user"), names = everyone ? "anyone who knows" : this.few(chat, asked);
+    const box = this.askCard(t, "ask", waits ? you ? "action" : "attention" : "muted", `${from.id === "user" ? "Your question" : "Question"} for ${names}`,
+      ask.state === "answered" ? "Answered" : waits ? `Waiting · ${waited(at)}` : "Ended without an answer", ask.state === "answered" ? "working" : waits ? you ? "action" : "attention" : "muted")
+      .child(this.said(t, chat, m, known));
+    const foot = line().min_h(28);
+    if (waits && you) return box.child(foot.flex_wrap().child(this.action(t, `chat-yes-${n}`, "Yes", free, cx => this.mark(m, "agree", cx)))
+      .child(this.action(t, `chat-no-${n}`, "No…", free, cx => this.mark(m, "disagree", cx)))
+      .child(button(t, this, `chat-write-${n}`, "Write an answer", (_, cx) => this.answer(n, cx), "ghost")).child(text(t, "This is only an answer. It approves no command and no merge.", "small", t.muted).min_w(0).whitespace_normal()));
+    if (waits) {
+      const on = statusOf(chat), people = asked.map(id => ({ id, ...(on.n === n && Array.isArray(on.on) ? on.on.find(p => p.id === id) : null) }));
+      return box.child(foot.child(line(12).flex_1().min_w(0).overflow_hidden().children(everyone ? [text(t, "The first answer is enough.", "small", t.muted)] : people.map(({ id, doing, paused, read }) => line(6).flex_none().child(avatar(t, this.who(id, chat).face, 16))
+        .child(text(t, [this.who(id, chat).name, paused ? "paused" : { working: read ? "has read it, working" : "working", idle: read ? "has read it" : "being woken", stopped: "stopped" }[doing]].filter(Boolean).join(" · "), "small", t.secondary)))))
+        .child(from.id === "user" ? this.action(t, "chat-end-" + n, "End question", free, cx => this.end(n, cx), "ghost")
+          : smallButton(t, this, `chat-write-${n}`, "Answer", (_, cx) => this.answer(n, cx), "ghost")));
+    }
+    const marked = marks.find(mark => ask.answered_by?.includes(mark.id) && ["agree", "disagree"].includes(mark.mark)), by = this.names(chat, ask.answered_by || []);
+    const words = answer ? `${this.who(answer.metadata.from.id, chat).name}: ${this.gist(answer)}` : marked ? `${by}: ${marked.mark === "agree" ? "yes" : "no"}${marked.why ? `. ${oneLine(marked.why)}` : ""}` : by && `Answered by ${by}`;
+    return words ? box.child(foot.child(text(t, words, "small", t.text).flex_1().min_w(0).truncate())
+      .when(answer, el => el.child(smallButton(t, this, `chat-see-${n}`, "See the answer", (_, cx) => this.jump(ask.answer, cx), "ghost")))) : box;
+  }
+  pollCard(t, chat, m, known) {
+    const { ask, at, from, n } = m.metadata, { options, most, voted, best, left } = pollOf(ask), waits = ask.state === "waiting" && chat.state === "open", free = !this.saving;
+    const you = Array.isArray(ask.to) && ask.to.includes("user"), own = options.findIndex(option => option.votes.some(vote => vote.id === "user")) + 1, count = (many, word) => `${many} ${word}${many === 1 ? "" : "s"}`;
+    const box = this.askCard(t, "poll", waits ? "text" : "muted", `${from.id === "user" ? "Your poll" : "Poll"} for ${Array.isArray(ask.to) ? this.few(chat, ask.to) : "everyone here"}`,
+      waits ? `Open · ${waited(at)}` : "Ended", waits ? you && !own ? "action" : "attention" : "muted").child(this.said(t, chat, m, known));
+    box.child(v_flex().w_full().gap(4).children(options.map((option, i) => {
+      const many = option.votes.length, mine = own === i + 1, won = !waits && best.length === 1 && best[0] === option, id = `chat-vote-${n}-${i + 1}`;
+      const names = option.votes.map(vote => this.who(vote.id, chat).name + (vote.why ? `: ${oneLine(vote.why)}` : "")).join(" · ");
+      const el = v_flex().w_full().min_w(0).gap(4).px(8).py(6).rounded(radius.action).when(mine, el => el.bg(t.selected))
+        .child(line().child(div().flex_none().size(14).rounded_full().border_1().border_color(mine ? t.text : t.control).when(mine, el => el.border_4()))
+          .child(text(t, option.text, "control", t.text).flex_1().min_w(0).whitespace_normal().when(mine || won, el => el.font_medium()))
+          .when(won, el => el.child(uiIcon(t, "check", 14, t.working))).child(text(t, count(many, "vote"), "small", t.secondary).flex_none()))
+        .child(div().ml(22).h(6).rounded(3).bg(t.stroke).overflow_hidden().child(div().h_full().rounded(3).w(`${voted.size ? Math.round(many / voted.size * 100) : 0}%`).bg(won ? t.working : t.secondary)))
+        // Its line is there before the first vote, so that a vote moves nothing.
+        .child(text(t, names || (waits ? "Nobody yet" : "Nobody"), "small", t.muted).id(id + "-names").pl(22).truncate().when(names, el => el.tooltip(names)));
+      return waits && free ? this.tap(t, el, id, (_, cx) => this.vote(m, i + 1, cx), `${option.text}, ${count(many, "vote")}${mine ? ", your vote" : ""}`).tab_index(0).hover(s => s.bg(mine ? t.selected : t.hover)) : el.id(id);
+    })));
+    const result = !most ? "Nobody voted." : best.length > 1 ? `A tie: ${listed(best.map(option => option.text))}, ${count(most, "vote")} each.` : `Most votes: ${best[0].text}, ${most} of ${voted.size}.`;
+    return box.child(line().min_h(28).child(text(t, waits ? left.length ? `Still to vote: ${this.few(chat, left)}.` : "Everyone asked has voted." : result, "small", waits ? t.secondary : t.text).flex_none().max_w("60%").truncate())
+      .child(text(t, "A poll is an opinion. It approves nothing.", "small", t.muted).flex_1().min_w(0).truncate())
+      .when(waits && own > 0, el => el.child(smallButton(t, this, `chat-reason-${n}`, "Say why", (_, cx) => this.askWhy({ n, option: own }, options[own - 1].votes.find(vote => vote.id === "user").why || "", cx), "ghost")))
+      .when(waits, el => el.child(this.action(t, "chat-end-" + n, "End poll", free, cx => this.end(n, cx), "ghost"))));
   }
   words(t, { text, words }) {
     if (!text.trim()) return div().h(10);
@@ -691,11 +910,11 @@ export class ChatPart {
   // ── Under the messages ──
   foot(t, chat, open) {
     const box = v_flex().id("chat-foot").flex_none().w_full().min_w(0).items_center().gap(8).px(16).pt(8).pb(16);
-    if (this.failed) box.child(this.strip(t, "chat-failed", this.failed, t.danger, () => { this.failed = null; }));
-    if (this.notice) box.child(this.strip(t, "chat-notice", this.notice, t.attention, () => { this.notice = null; }));
+    if (this.failed) box.child(this.notes(t, "chat-failed", this.failed, t.danger, () => { this.failed = null; }));
+    if (this.notice) box.child(this.notes(t, "chat-notice", this.notice, t.attention, () => { this.notice = null; }));
     const inside = el => el.flex_none().w_full().max_w(size.readMax), free = !this.saving;
-    if (!open) return box.child(inside(line(12)).pl(12).pr(8).py(8).rounded(radius.card).bg(t.panel)
-      .child(text(t, `Closed by ${this.names(chat, [chat.closed_by || "lead"])} · ${ago(chat.closed_at) || ""}`, "control", t.secondary).flex_1().min_w(0).whitespace_normal())
+    if (!open) return box.child(inside(line(12)).pl(12)
+      .child(text(t, "This conversation is closed. Open it again to add something.", "control", t.secondary).flex_1().min_w(0).whitespace_normal())
       .child(this.action(t, "chat-reopen", "Reopen", free, cx => this.reopen(cx))));
     if (this.mode === "close") return box.child(inside(v_flex()).min_w(0).gap(8)
       .child(text(t, "Close this conversation", "control", t.text).font_medium())
@@ -703,27 +922,37 @@ export class ChatPart {
       .child(line().child(div().flex_1())
         .child(button(t, this, "chat-close-cancel", "Cancel", (_, cx) => this.setMode(null, cx), "ghost"))
         .child(this.action(t, "chat-close-confirm", "Close conversation", free, cx => this.finish(cx)))));
-    if (chat.held) box.child(this.heldStrip(t, chat, free));
+    const { kind } = this, reply = kind === "message" && this.replyTo(chat), answered = reply && this.log.items[reply - 1], ready = free && this.composer.value().trim();
+    const poll = kind === "poll", fields = this.options.slice(0, this.choices);
     return box.child(inside(v_flex()).min_w(0).gap(8)
+      .when(answered, el => el.child(line(6).id("chat-reply").child(uiIcon(t, "reply", 14, t.muted))
+        .child(text(t, `Your answer to ${this.who(answered.metadata.from.id, chat).name}: ${this.gist(answered)}`, "small", t.secondary).flex_1().min_w(0).truncate())
+        .when(this.reply, el => el.child(iconButton(t, this, "chat-reply-cancel", uiIcon(t, "close", 14), "Not an answer", (_, cx) => { this.reply = null; cx.notify(); }, { small: true })))))
+      .when(kind !== "message", el => el.child(line().child(text(t, poll ? "Your poll, for" : "Your question, for", "small", t.secondary)).child(this.recipients(t, chat))))
       .child(div().relative().w_full().min_w(0).child(div().absolute().top(0).left(0).child(this.mentions(t)))
         .on_key_down((e, cx) => {
           // The arrows, Tab and Escape belong to the names offered while there are some. Enter comes with the field's own event.
           if (menuOpen(this) === MENTION && ["up", "down", "tab", "escape"].includes(e.keystroke) && menuKey(this, e.keystroke, cx)) cx.stop_propagation();
-        }).child(textarea(t, this, "chat-composer", { label: "Message" })))
-      .child(line().child(line(6).flex_1().child(keycap(t, "mod-enter")).child(text(t, "sends", "small", t.muted)))
-        .child(this.action(t, "chat-send", "Send", free && this.composer.value().trim(), cx => this.send(cx), "primary"))));
+        }).child(textarea(t, this, "chat-composer", { label: { message: "Message", question: "Question", poll: "Question of the poll" }[kind] })))
+      .when(poll, el => el.child(v_flex().w_full().gap(4).children(fields.map((_, i) => input(t, this, "chat-option-" + i, { label: "Option " + (i + 1) })))
+        .when(fields.length < LIMITS.options, el => el.child(line(0).child(smallButton(t, this, "chat-option-add", "Add an option", (_, cx) => { this.options[this.choices++].focus(); cx.notify(); }, "ghost", uiIcon(t, "plus", 12)))))))
+      .child(line().child(segmented(t, this, "chat-kind", { label: "What you send", value: kind, options: KINDS, onChange: (value, cx) => this.setKind(value, cx) })).child(div().flex_1())
+        .when((this.width || 1000) >= 480, el => el.child(line(6).flex_none().child(keycap(t, "mod-enter")).child(text(t, "sends", "small", t.muted))))
+        .child(this.action(t, "chat-send", { message: "Send", question: "Ask", poll: "Start poll" }[kind], ready, cx => this.send(cx), "primary"))));
+  }
+  // Who a question or a poll is for. Someone who is not here yet comes in with it.
+  recipients(t, chat) {
+    const asked = this.asked(chat), some = Array.isArray(asked) ? asked : [], all = this.kind === "poll" ? "Everyone here" : "Anyone who knows";
+    const people = [...new Set([...chat.people.filter(p => !p.left).map(p => p.id), ...(this.agents || []).map(a => a.id)])].filter(id => id !== "user" && id !== "director");
+    const pick = id => { this.to = some.includes(id) ? some.filter(other => other !== id) : [...some, id]; };
+    const name = id => this.who(id, this.agents?.some(a => a.id === id) && !chat.people.some(p => p.id === id) ? { people: this.agents } : chat).name;
+    return menu(t, this, TO, { label: "Who is asked", multi: true, search: false, width: 280, above: true, items: () => [{ id: "anyone", label: all, icon: "team", checked: !some.length, run: () => { this.to = []; } }, "-",
+      ...people.map(id => ({ id, label: name(id), hint: chat.people.some(p => p.id === id && !p.left) ? "" : "joins", checked: some.includes(id), run: () => pick(id) }))],
+    trigger: toggle => smallButton(t, this, TO, some.length ? listed(some.map(name)) : all, toggle, "secondary", uiIcon(t, "chevron-down", 12)) });
   }
   // A button that writes: it turns while its own write runs, and rests while another one does.
   action(t, id, words, ready, run, variant) {
     return button(t, this, id, words, ready ? (_, cx) => run(cx) : null, variant, null, { loading: this.saving === id });
-  }
-  heldStrip(t, chat, free) {
-    const { reason, limit, ids } = chat.held;
-    const words = reason === "conversation" ? `Paused after ${limit} messages without you.`
-      : `Paused: ${this.names(chat, ids)} sent ${limit} messages${ids.length > 1 ? " each" : ""} without you or the lead.`;
-    return line(12).id("chat-held").flex_none().w_full().max_w(size.readMax).pl(12).pr(8).py(8).rounded(radius.card).bg(t.attention + "18")
-      .child(text(t, words, "control", t.attention).flex_1().min_w(0).whitespace_normal())
-      .child(this.action(t, "chat-go-on", "Let them go on", free, cx => this.goOn(cx)));
   }
   // Someone who can be reached, for the menus and the form.
   person(agent) {

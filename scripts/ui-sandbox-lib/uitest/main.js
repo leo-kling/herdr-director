@@ -334,7 +334,17 @@ export default class UiTest extends Director {
         const chat = u.chat && this.chat.chats.find(c => c.id === u.chat);
         if (chat) this.chat.select(chat, cx);
         if (u.mode === "invite") { openMenu(this.chat, "chat-invite", cx); cx.spawn(cx => this.chat.loadAgents(cx)); }
-        else if (u.mode) this.chat.setMode(u.mode, cx);
+        else if (u.mode === "question" || u.mode === "poll") this.chat.setKind(u.mode, cx);
+        else if (u.mode && !["why", "keys"].includes(u.mode)) this.chat.setMode(u.mode, cx);
+        if (u.on) cx.spawn(async cx => {
+          // A covered window is drawn for a picture only, and a message can take the keyboard once it is drawn.
+          for (let i = 0; i < 100 && !this.chat.directorFocus.get("chat-log"); i++) await cx.sleep(100);
+          if (u.mode === "keys") { this.chat.log.cursor = u.on; this.chat.directorFocus.get("chat-log")?.focus(); }
+          else this.chat.over = u.on;
+          if (u.mode === "why") this.chat.mark(this.chat.log.items[u.on - 1], "disagree", cx);
+          if (u.details) this.chat.log.unfolded.add(u.on);
+          cx.notify();
+        });
         if (u.type) { this.chat.composer.focus(); this.chat.composer.set_value(u.type); this.chat.composer.set_selected_range({ start: u.type.length, end: u.type.length }); this.chat.typed(u.type, cx); if (u.send) this.chat.send(cx); }
         return;
       }
@@ -481,7 +491,7 @@ class Gallery {
       .child(this.part(t, "Large", this.wrap(...["decision", "backlog", "todo", "doing", "blocked", "review", "done", "canceled", "disconnected", "error"].map(big)),
         this.wrap(...["now", "high", "medium", "low", null].map(id => priorityIcon(t, id, 32)))))
       .child(this.part(t, "Interface", this.wrap(...["overview", "board", "list", "chat", "team", "workflow", "settings", "search", "filter", "display", "comment", "invite", "link", "chevron-right", "chevron-down",
-        "check", "more", "label", "back", "external", "play", "pause", "note", "plus", "close", "clock", "branch", "folder", "file", "lead", "fast-forward", "shield", "moon", "panel"].map(name => named(uiIcon(t, name), name)))));
+        "check", "more", "label", "back", "external", "play", "pause", "note", "plus", "close", "clock", "branch", "folder", "file", "lead", "fast-forward", "shield", "moon", "panel", "ask", "thumb-up", "thumb-down", "eye", "reply", "poll"].map(name => named(uiIcon(t, name), name)))));
   }
   controls(t) {
     const go = (_, cx) => cx.notify(), field = el => div().w(200).child(el);

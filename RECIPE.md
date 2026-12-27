@@ -177,8 +177,14 @@ slots in use and the wake status. Filters in use add a second line. Each project
   header. Under 900 px it shows one part at a time, with an arrow to go back. Text is at most 720 px wide.
   - Its entry in the bar has a dot while a conversation waits for the user. `director-chat` writes which ones in `wake.json`, which the
     app already reads for its reminders.
-  - The list has **Needs you** (paused, or someone asks you), **New**, **Open** and **Closed**, which starts folded. It is a `rowList` with rows of 56 px. The open
-    conversation keeps its place although it is read by now. A color always comes with a word: **Paused**, **Asks you**, **3 new**.
+  - The list has **Needs you**, **Waiting for an answer**, **Talking** and **Settled**, which starts folded. It is a `rowList` with rows of 56 px: the title, then an icon
+    and words for where it stands (**Asks you**, **Waiting for Dev #2 · 4 min**, how it ended). `chat-model.js` has these rules, without any drawing.
+  - A band at the top says who waits for whom, since when and what they do now, or how it ended. A question and a poll are filled cards: who is asked, the answer or
+    the bars with their names. Yes and No are marks, so they are quiet buttons.
+  - A message shows its first paragraph and folds the rest. A strip of 24 px under it holds **Show details**, the marks with word and count, and on hover or keyboard focus
+    the ones to put. It is always there, so a mark that arrives moves nothing.
+  - The messages are one Tab stop: arrows, `Enter` for the details, a letter for a mark, a number for a vote.
+  - At most 24 messages are drawn at once, with **Show earlier messages** and **Show later messages**: Herdr stops a draw at about 50 ms.
   - Messages of one person within 5 minutes share one name and time. The user's own sit on the right on a filled surface. A line marks
     each day and the first new message. Code between fences keeps its lines, scrolls sideways and has **Copy**.
   - Beside the list, the conversation follows the arrows. On a narrow page they only move, and Enter opens. `Esc` leaves the form or the

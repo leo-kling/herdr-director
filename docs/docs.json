@@ -25,7 +25,7 @@
     "tickets": {
       "title": "Tickets",
       "summary": "Follow the work on the Board, leave a note, read what agents say to each other.",
-      "covers": ["mods/director/tickets.js", "mods/director/ticket-*.js", "mods/director/new-ticket.js", "mods/director/notes.js", "mods/director/chat.js", "mods/director/bin/director-ticket", "mods/director/bin/director-chat", "mods/director/bin/director-github", "mods/director/bin/director-forge", "mods/director/bin/director-watch", "mods/director/lead/ISSUES.md", "skill/director-issues/**", "mods/director/lead/CI.md", "mods/director/lead/INVESTIGATIONS.md"]
+      "covers": ["mods/director/tickets.js", "mods/director/ticket-*.js", "mods/director/new-ticket.js", "mods/director/notes.js", "mods/director/chat.js", "mods/director/chat-model.js", "mods/director/bin/director-ticket", "mods/director/bin/director-chat", "mods/director/bin/director-github", "mods/director/bin/director-forge", "mods/director/bin/director-watch", "mods/director/lead/ISSUES.md", "skill/director-issues/**", "mods/director/lead/CI.md", "mods/director/lead/INVESTIGATIONS.md"]
     },
     "decisions": {
       "title": "Decisions",
@@ -109,7 +109,7 @@
     "docs/screenshots/overview.png": ["mods/director/overview.js", "mods/director/shell.js", "mods/director/files.js"],
     "docs/screenshots/board.png": ["mods/director/ticket-board.js", "mods/director/ticket-model.js", "mods/director/ticket-toolbar.js"],
     "docs/screenshots/list.png": ["mods/director/ticket-board.js", "mods/director/ticket-model.js", "mods/director/ticket-toolbar.js", "mods/director/ticket-page.js"],
-    "docs/screenshots/chat.png": ["mods/director/chat.js"],
+    "docs/screenshots/chat.png": ["mods/director/chat.js", "mods/director/chat-model.js"],
     "docs/screenshots/decision.png": ["mods/director/decisions.js"],
     "docs/screenshots/team.png": ["mods/director/team.js"],
     "docs/screenshots/workflows.png": ["mods/director/workflows.js", "mods/director/canvas.js"],

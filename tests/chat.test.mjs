@@ -105,6 +105,32 @@ function host(logs = {}, chats = {}) {
       return done({ chat: shape(made), woken: ["lead"], asleep: [] });
     }
     if (verb === "send") { logs[id].push(said(logs[id].length + 1, "user", argv.at(-1))); chat.held = null; }
+    const person = id === undefined ? null : { id: "user", name: "You" }, on = n => logs[id].find(m => m.metadata.n === Number(n)), flag = name => rest.find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
+    const changed = message => { chat.changes = (chat.changes || 0) + 1; return done({ chat: shape(chat), message, woken: [], asleep: [] }); };
+    if (verb === "ask" || verb === "poll") {
+      const to = flag("to"), options = rest.filter(arg => arg.startsWith("--option=")).map(arg => ({ text: arg.slice(9), votes: [] }));
+      const ask = { kind: verb === "ask" ? "question" : "poll", to: to === "anyone" ? to : ["dev:auth", "dev:docs"], state: "waiting", answered_by: [], answer: null, ...(options.length ? { options } : {}) };
+      logs[id].push(said(logs[id].length + 1, "user", argv.at(-1), { ask }));
+      return changed(logs[id].at(-1));
+    }
+    if (verb === "react") {
+      const m = on(rest[0]), marks = (m.metadata.marks || []).filter(mark => mark.id !== "user");
+      if (!rest.includes("--off")) marks.push({ ...person, mark: rest[1], why: flag("why") ?? null, at: T0 });
+      const next = { ...m, metadata: { ...m.metadata, marks } };
+      logs[id][m.metadata.n - 1] = next;
+      return changed(next);
+    }
+    if (verb === "vote") {
+      const m = on(rest[0]), options = m.metadata.ask.options.map((option, i) => ({ ...option, votes: [...option.votes.filter(vote => vote.id !== "user"), ...(i + 1 === Number(rest[1]) ? [{ id: "user", why: flag("why") ?? null }] : [])] }));
+      const next = { ...m, metadata: { ...m.metadata, ask: { ...m.metadata.ask, options } } };
+      logs[id][m.metadata.n - 1] = next;
+      return changed(next);
+    }
+    if (verb === "end") {
+      const m = on(rest[0]);
+      logs[id][m.metadata.n - 1] = { ...m, metadata: { ...m.metadata, ask: { ...m.metadata.ask, state: "ended" } } };
+      return changed(logs[id][m.metadata.n - 1]);
+    }
     if (verb === "close") Object.assign(chat, { state: "closed", closed_at: T0, closed_by: "user" });
     if (verb === "reopen") chat.state = "open";
     return done({ chat: shape(chat), message: logs[id].at(-1), woken: [], asleep: h.asleep || [] });
@@ -194,17 +220,17 @@ test("what waits for the user comes first, then what is new, and closed ones sta
   h.part.selected = "C-1";
   h.part.width = 1200;
   const { sections } = h, keys = (kept = null) => sections(h.chats, kept).map(s => [s.key, ...s.items.map(c => c.id)]);
-  assert.deepEqual(keys(), [["you", "C-5", "C-4"], ["new", "C-2"], ["open", "C-1"], ["closed", "C-3"]]);
+  assert.deepEqual(keys(), [["you", "C-5", "C-4"], ["open", "C-1", "C-2"], ["closed", "C-3"]]);
   h.part.selected = null;
   let root = await h.tick();
   assert.equal(h.part.selected, "C-5", "the first one that waits is opened");
   assert.deepEqual(keys(h.part.kept)[0], ["you", "C-5", "C-4"], "reading it does not move it under the pointer");
-  assert.ok(texts(root).includes("Paused") && texts(root).includes("2 new"));
+  assert.ok(texts(root).some(words => words.startsWith("Paused")) && texts(root).includes("2 new"));
   assert.ok(!byId(root, "chat-rows-r-C-3"));
   root = await h.pick("gclosed");
   root = await h.pick("rC-3");
   assert.ok(byId(root, "chat-reopen") && !byId(root, "chat-send"));
-  assert.deepEqual(keys(h.part.kept), [["you", "C-4"], ["new", "C-2"], ["open", "C-1", "C-5"], ["closed", "C-3"]]);
+  assert.deepEqual(keys(h.part.kept), [["you", "C-4"], ["open", "C-1", "C-5", "C-2"], ["closed", "C-3"]]);
 });
 
 test("messages are grouped by speaker and time, with days, news and events between them", () => {
@@ -214,8 +240,10 @@ test("messages are grouped by speaker and time, with days, news and events betwe
   next.metadata.at = T0 + 26 * 3600000;
   const rows = h.rowsOf([said(1, "mia", "", { event: "opened" }), said(2, "mia", "a"), said(3, "mia", "b"), said(4, "two", "@user c", { who: ["user"] }), late, next], { fresh: 4 });
   assert.deepEqual(rows.map(row => row.kind + (row.items ? row.items.length : "")),
-    ["day", "event", "group2", "new", "group1", "event", "group1", "day", "group1"]);
-  assert.equal(rows[5].event, "joined");
+    ["day", "event1", "group2", "new", "event1", "group1", "group1", "day", "group1"], "who comes in with a message is there before it");
+  assert.equal(rows[4].items[0].event, "joined");
+  const many = h.rowsOf([said(1, "mia", "", { event: "opened", who: ["dev:docs"] }), said(2, "mia", "", { event: "invited", who: ["lead"] }), said(3, "mia", "@user a", { who: ["user"] })]);
+  assert.deepEqual(many.map(row => row.kind + (row.items?.length ?? "")), ["day", "event3", "group1"], "coming and going takes one line");
   assert.deepEqual(h.rowsOf([said(1, "mia", "a"), said(2, "mia", "b")], { from: 1 }).map(row => row.kind), ["earlier", "day", "group"]);
   assert.equal(h.dayName(T0, T0 + 1000), "Today");
   assert.equal(h.dayName(T0, T0 + 86400000), "Yesterday");
@@ -248,6 +276,8 @@ test("code stays as written, can be copied, and mentions stand out", async () =>
   assert.equal(h.pieces("no mention", new Set()), null);
   assert.equal(h.excerpt("```\nx\n```"), "Code");
   await h.tick();
+  assert.ok(!texts(h.draw()).includes("const a = 1;"), "the code is one of the details");
+  await h.click("chat-details-1");
   const root = await h.click("chat-copy-1-1");
   assert.equal(copied, "const a = 1;\n\n  @mia <b>");
   assert.ok(texts(root).includes("Copied"));
@@ -413,13 +443,24 @@ test("new messages leave a reader in place and follow one who is at the end", as
   assert.equal(notified, before, "nothing is drawn again when nothing changed");
 });
 
-test("a long conversation starts with its last messages", async () => {
+test("a long conversation draws a part of itself, the last messages first", async () => {
   const h = host({ "C-1": Array.from({ length: 200 }, (_, i) => said(i + 1, i % 2 ? "mia" : "two", "Line " + (i + 1))) });
-  let shown = texts(await h.tick());
-  assert.ok(shown.includes("Show earlier messages (50)") && shown.includes("Line 51") && !shown.includes("Line 50"));
-  shown = texts(await h.click("chat-earlier"));
-  assert.ok(shown.includes("Line 1") && shown.includes("Line 200"));
-  assert.equal(h.ran("read").length, 1);
+  const lines = root => texts(root).filter(words => words.startsWith("Line ")).map(words => Number(words.slice(5)));
+  let root = await h.tick();
+  assert.ok(texts(root).includes("Show earlier messages (176)") && !byId(root, "chat-later"));
+  assert.deepEqual([lines(root)[0], lines(root).length], [177, 24]);
+  root = await h.click("chat-earlier");
+  assert.deepEqual([lines(root)[0], lines(root).length], [157, 24], "some of what was there stays");
+  assert.ok(texts(root).includes("Show later messages (20)"));
+  for (let i = 0; i < 8; i++) root = await h.click("chat-earlier");
+  assert.equal(lines(root)[0], 1);
+  assert.ok(!byId(root, "chat-earlier"));
+  h.say("C-1", "mia", "Line 201");
+  root = await h.tick();
+  assert.equal(lines(root)[0], 1, "who reads far above stays there");
+  root = await h.click("chat-below");
+  assert.equal(lines(root).at(-1), 201);
+  assert.equal(h.ran("read").length, 2);
 });
 
 test("a conversation followed for hours does not draw all of itself", async () => {
@@ -429,15 +470,16 @@ test("a conversation followed for hours does not draw all of itself", async () =
     h.say("C-1", i % 2 ? "mia" : "two", "Line " + i);
     if (i % 100 === 99) await h.tick();
   }
-  const lines = root => texts(root).filter(words => words.startsWith("Line ")).length;
-  assert.ok(lines(h.draw()) <= 300, `${lines(h.draw())} messages drawn`);
+  const lines = root => texts(root).filter(words => words.startsWith("Line "));
+  assert.equal(lines(h.draw()).length, 24);
   assert.ok(texts(h.draw()).includes("Line 999"));
   // Who reads above the end keeps what is on screen.
   h.part.log.scroll.end = false;
   const before = lines(h.draw());
   h.say("C-1", "mia", "Line 1000");
-  await h.tick();
-  assert.equal(lines(h.draw()), before + 1);
+  const root = await h.tick();
+  assert.deepEqual(lines(root), before);
+  assert.ok(texts(root).includes("1 new message ↓"));
 });
 
 test("a conversation closed while it is read stays the one shown in the list", async () => {
@@ -499,7 +541,7 @@ test("start, invite, close with a summary and reopen", async () => {
   h.part.summary.type("-- All good");
   root = await h.click("chat-close-confirm");
   assert.deepEqual(h.ran("close"), [["close", "C-1", "--summary=-- All good"]]);
-  assert.ok(texts(root).some(text => text.startsWith("Closed by you")));
+  assert.ok(texts(root).some(text => text.startsWith("Settled by you")));
   root = await h.click("chat-reopen");
   assert.ok(byId(root, "chat-send"));
 });
@@ -534,7 +576,7 @@ test("every control of the page has a focus handle, a tab stop and a name", asyn
   const check = async name => {
     h.draw();
     await settle(); // handles are created right after a draw, never during it
-    for (const el of walk(h.draw()).filter(el => el?.calls?.on_click && el.calls.role?.[0] !== "menu_item")) {
+    for (const el of walk(h.draw()).filter(el => el?.calls?.on_click && !["menu_item", "radio_button"].includes(el.calls.role?.[0]))) {
       const id = el.calls.id[0], key = byId(el, id + "-key") || el, where = `${name}: ${id}`;
       seen.add(id);
       assert.equal(key.calls.track_focus?.[0], h.part.directorFocus.get(id), where);
@@ -558,4 +600,274 @@ test("every control of the page has a focus handle, a tab stop and a name", asyn
   const { part } = h, log = part.log;
   part.close();
   assert.ok(part.form.title.released && log.scroll.released && !part.directorFocus);
+});
+
+// ── Who waits for whom, marks, questions and polls ──
+const NOW = T0 + 60 * 60000;
+const names = ids => ids.map(id => ({ user: "you", lead: "Lead", "dev:auth": "Mia", "dev:docs": "Dev #2" })[id]).join(" and ");
+const waiting = (on, extra = {}) => ({ state: "waiting", on, by: "dev:auth", since: NOW - 4 * 60000, n: 2, outcome: null, ...extra });
+const two = { id: "dev:docs", name: "Dev #2", doing: "working" }, you = { id: "user", name: "You", doing: "user" };
+
+test("a row says in words where a conversation stands", () => {
+  const h = host(), chat = extra => ({ state: "open", people: [PEOPLE.mia, PEOPLE.two], held: null, asks: false, updated_at: NOW, ...extra });
+  const words = extra => h.standing(chat(extra), names, NOW).words;
+  assert.equal(words({ status: waiting([two]) }), "Waiting for Dev #2 · 4 min");
+  assert.equal(words({ status: waiting([you]) }), "Asks you · 4 min");
+  assert.equal(words({ status: waiting([you, two]) }), "Asks you and Dev #2 · 4 min");
+  assert.equal(words({ status: waiting("anyone") }), "Waiting for anyone who knows · 4 min");
+  assert.equal(words({ status: waiting([{ ...two, doing: "stopped" }]) }), "No answer: Dev #2 stopped");
+  assert.equal(words({ state: "closed", closed_by: "lead", status: { state: "settled", outcome: "One line for\neach tool." } }), "Settled: One line for each tool.");
+  assert.equal(words({ state: "closed", closed_by: "lead" }), "Closed by Lead", "written before the outcome was known");
+  assert.equal(words({ asks: true }), "Asks you · just now");
+  assert.equal(words({}), "Mia and Dev #2 are talking");
+  assert.equal(words({ updated_at: NOW - 3600000 }), "Nobody waits for an answer", "a silent conversation is not a lively one");
+  assert.deepEqual([30, 240, 7200, 4 * 86400].map(s => h.waited(NOW - s * 1000, NOW)), ["just now", "4 min", "2 h", "since Dec 4"]);
+});
+
+test("what waits comes before what moves, and before what is settled", () => {
+  const h = host(), chat = (id, extra) => ({ id, state: "open", people: [], held: null, asks: false, updated_at: T0, ...extra });
+  const all = [chat("C-1"), chat("C-2", { state: "closed" }), chat("C-3", { status: waiting([two]) }), chat("C-4", { status: waiting([you]) }), chat("C-5", { status: waiting("anyone") })];
+  assert.deepEqual(h.sections(all).map(s => [s.key, ...s.items.map(c => c.id)]), [["you", "C-4"], ["waiting", "C-3", "C-5"], ["open", "C-1"], ["closed", "C-2"]]);
+});
+
+test("the band says who waits for whom, on what they work, and how it ended", async () => {
+  const people = [{ ...PEOPLE.mia, task: "Sign in" }, { ...PEOPLE.two, task: "Install packages" }];
+  const h = host(talk(), { "C-1": { people, status: waiting([two], { since: Date.now() - 4 * 60000 }) } });
+  let band = texts(byId(await h.tick(), "chat-band"));
+  assert.deepEqual(band.slice(0, 5), ["Mia", "· Sign in", "waits for", "Dev #2", "· Install packages"]);
+  assert.equal(band[5], "Waiting for 4 min. Dev #2 is working and reads this at its next step.");
+  await h.click("chat-to-question");
+  assert.equal(h.part.log.flash, 2);
+  h.chats[0].status = { state: "talking", on: [], n: 3 };
+  h.rev++;
+  band = texts(byId(await h.tick(), "chat-band"));
+  assert.deepEqual(band, ["Nobody waits for an answer.", "Mia: Sign in · Dev #2: Install packages"]);
+  Object.assign(h.chats[0], { state: "closed", closed_by: "director", closed_at: Date.now(), status: { state: "settled", outcome: "Sessions last 30 minutes." } });
+  h.rev++;
+  band = texts(byId(await h.tick(), "chat-band"));
+  assert.deepEqual(band, ["Sessions last 30 minutes.", "Settled by Director · just now"]);
+});
+
+test("a message shows its first paragraph, and the rest on a click", async () => {
+  const long = "word ".repeat(120).trim(), h = host({ "C-1": [said(1, "mia", "The packages are ready.\n\nFirst detail, which is long enough to be folded away from a person who only passes by, with `a/path/to/a/file.js` and more words after it, so that it is over the limit."),
+    said(2, "two", `This is the first sentence of an old message that has no start of its own. ${long}`), said(3, "mia", "Short.\n\nAnd this."), said(4, "two", "a\n".repeat(12))] });
+  const { foldOf } = h, first = text => foldOf(text).start.flatMap(block => block.lines);
+  assert.deepEqual(first("One.\n\n" + long), ["One."]);
+  assert.equal(foldOf("Short.\n\nAnd this.").more, null, "too little to fold");
+  assert.equal(foldOf("Fine as it is.").more, null);
+  assert.deepEqual(first(`This is the first sentence of an old message that has no start of its own. ${long}`), ["This is the first sentence of an old message that has no start of its own."]);
+  assert.ok(first(long)[0].endsWith("word…"));
+  assert.equal(first("a\n".repeat(12)).length, 3);
+  assert.deepEqual(first("```js\n" + "x\n".repeat(30) + "```"), ["js, 30 lines"]);
+  let root = await h.tick();
+  assert.ok(texts(root).includes("The packages are ready.") && !texts(root).includes("First"));
+  assert.ok(byId(root, "chat-details-2") && !byId(root, "chat-details-3"));
+  root = await h.click("chat-details-1");
+  assert.ok(texts(root).includes("Hide details") && texts(root).includes("First") && texts(root).includes("a/path/to/a/file.js"));
+  root = await h.click("chat-details-2");
+  assert.equal(texts(root).filter(words => words.startsWith("This is the first sentence")).length, 1, "the start is not written twice");
+});
+
+test("names at the start of a message, and people who come in, take one quiet line", async () => {
+  const people = [PEOPLE.mia, PEOPLE.two, { id: "lead" }], h = host({ "C-1": [said(1, "mia", "", { event: "opened", who: ["dev:docs"] }), said(2, "mia", "@dev-2 @lead: which name do you use?", { who: ["lead"] }), said(3, "two", "@mia this one")] }, { "C-1": { people } });
+  const shown = texts(await h.tick());
+  assert.ok(shown.includes("To Dev #2 and Lead") && shown.includes("which name do you use?"));
+  assert.ok(shown.some(words => words.startsWith("Mia started this with Dev #2 and added Lead · ")));
+  assert.ok(shown.includes("@mia"), "one name stays in the sentence");
+  assert.deepEqual(h.addressed("@nobody @dev-2 x", h.handlesOf({ people })), { to: [], rest: "@nobody @dev-2 x" });
+});
+
+test("an answer quotes its message, and a click goes there", async () => {
+  const h = host({ "C-1": [...Array.from({ length: 90 }, (_, i) => said(i + 1, i % 2 ? "mia" : "two", "Line " + (i + 1))), said(91, "two", "Yes", { reply_to: 3 })] });
+  await h.tick();
+  assert.equal(h.part.log.start, 67);
+  assert.ok(texts(byId(h.draw(), "chat-quote-91")).includes("Dev #2: Line 3"));
+  const root = await h.click("chat-quote-91");
+  assert.ok(texts(root).includes("Line 3"), "what was folded above is there");
+  assert.equal(h.part.log.flash, 3);
+  assert.ok(h.part.log.rows[h.part.log.scroll.to].items.some(m => m.metadata.n === 3));
+  assert.ok(texts(await h.click("chat-below")).includes("Line 90"), "and one click comes back");
+});
+
+const over = (h, n) => { byId(h.draw(), "chat-say-" + n).calls.on_hover[0](true, cx); return h.draw(); };
+test("a mark takes one click, shows who, and the same one again takes it away", async () => {
+  const marks = [{ id: "dev:docs", name: "Dev #2", mark: "agree", why: null, at: T0 }, { id: "lead", name: "Lead", mark: "disagree", why: "Too long.", at: T0 }];
+  const h = host({ "C-1": [said(1, "mia", "Shall we?", { marks }), said(2, "user", "Mine", { marks: [marks[0]] })] });
+  let root = await h.tick();
+  assert.ok(!byId(root, "chat-mark-1-agree"), "the marks to put wait for the pointer");
+  assert.equal(byId(root, "chat-chip-1-agree").calls.tooltip[0], "Agree: Dev #2");
+  assert.ok(texts(root).includes("Lead: Too long."), "the reason is there without a click");
+  root = over(h, 1);
+  for (const mark of ["agree", "disagree", "done", "seen"]) assert.ok(byId(root, "chat-mark-1-" + mark), mark);
+  root = await h.click("chat-mark-1-agree");
+  assert.deepEqual(h.ran("react"), [["react", "C-1", "1", "agree"]]);
+  assert.equal(byId(root, "chat-chip-1-agree").calls.tooltip[0], "Agree: Dev #2 and you. Click to take yours away.");
+  await h.click("chat-chip-1-agree");
+  assert.deepEqual(h.ran("react")[1], ["react", "C-1", "1", "agree", "--off"]);
+  root = over(h, 2);
+  assert.ok(!byId(root, "chat-mark-2-agree") && !byId(root, "chat-chip-2-agree").calls.on_click, "no mark on one's own message");
+});
+
+test("disagree asks for the reason first, and what is typed there is never lost", async () => {
+  const h = host({ ...talk(), "C-2": talk()["C-1"] }, { "C-1": { updated_at: T0 + 1 } });
+  await h.tick();
+  over(h, 2);
+  let root = await h.click("chat-mark-2-disagree");
+  assert.equal(State.focused, h.part.reason);
+  assert.equal(h.ran("react").length, 0);
+  root = await h.click("chat-why-send");
+  assert.ok(texts(root).includes("Say why in one sentence."));
+  h.part.reason.type("Too long");
+  h.say("C-1", "two", "Something new");
+  await h.tick();
+  assert.equal(h.part.reason.value(), "Too long", "a new message leaves it alone");
+  await h.pick("rC-2");
+  assert.ok(!byId(h.draw(), "chat-why"));
+  await h.pick("rC-1");
+  assert.equal(h.part.reason.value(), "Too long");
+  h.part.reason.type("x".repeat(201));
+  root = await h.click("chat-why-send");
+  assert.ok(texts(root).includes("Keep it to 200 characters or fewer."));
+  h.part.reason.type("Too long");
+  root = await h.click("chat-why-send");
+  assert.deepEqual(h.ran("react"), [["react", "C-1", "2", "disagree", "--why=Too long"]]);
+  assert.ok(!byId(root, "chat-why") && texts(root).includes("You: Too long"));
+});
+
+const question = (extra = {}) => ({ kind: "question", to: ["user"], state: "waiting", answered_by: [], answer: null, ...extra });
+test("a question for the user is answered with yes, no, or words", async () => {
+  const h = host({ "C-1": [said(1, "mia", "", { event: "opened" }), said(2, "mia", "Does a coupon pay for shipping?", { ask: question() })] }, { "C-1": { status: waiting([you]), people: [PEOPLE.user, PEOPLE.mia] } });
+  let root = await h.tick();
+  assert.ok(texts(root).includes("Question for you"));
+  assert.ok(texts(byId(root, "chat-reply")).includes("Your answer to Mia: Does a coupon pay for shipping?"));
+  h.part.composer.type("Only the items");
+  h.part.composer.submit({ secondary: true });
+  await settle();
+  assert.deepEqual(h.ran("send"), [["send", "C-1", "--reply-to=2", "--", "Only the items"]]);
+  await h.click("chat-yes-2");
+  assert.deepEqual(h.ran("react"), [["react", "C-1", "2", "agree"]]);
+  await h.click("chat-no-2");
+  assert.equal(h.part.why.mark, "disagree");
+  h.logs["C-1"][1] = said(2, "mia", "Does a coupon pay for shipping?", { ask: question({ state: "answered", answered_by: ["user"], answer: 3 }) });
+  h.chats[0].changes++;
+  h.rev++;
+  root = await h.tick();
+  assert.ok(texts(root).includes("Answered") && texts(root).includes("You: Only the items") && !byId(root, "chat-yes-2"));
+  await h.click("chat-see-2");
+  assert.equal(h.part.log.flash, 3);
+});
+
+test("a vote takes one click, can change, and shows who chose what", async () => {
+  const ask = { kind: "poll", to: ["dev:docs", "lead"], state: "waiting", answered_by: ["dev:docs"], answer: null, options: [{ text: "Grams", votes: [{ id: "dev:docs", why: "The API uses them" }] }, { text: "Kilograms", votes: [] }] };
+  const h = host({ "C-1": [said(1, "mia", "Which unit?", { ask })] }, { "C-1": { people: [PEOPLE.mia, PEOPLE.two, PEOPLE.lead] } });
+  let root = await h.tick();
+  assert.ok(texts(root).includes("Poll for Dev #2 and Lead") && texts(root).includes("Still to vote: Lead.") && texts(root).includes("Dev #2: The API uses them"));
+  root = await h.click("chat-vote-1-2");
+  assert.ok(texts(byId(root, "chat-vote-1-2")).includes("You"));
+  await h.click("chat-vote-1-2");
+  root = await h.click("chat-vote-1-1");
+  assert.deepEqual(h.ran("vote"), [["vote", "C-1", "1", "2"], ["vote", "C-1", "1", "1"]], "the same choice again asks nothing");
+  assert.ok(texts(root).includes("Dev #2: The API uses them · You"));
+  await h.click("chat-reason-1");
+  h.part.reason.type("Same as the API");
+  await h.click("chat-why-send");
+  assert.deepEqual(h.ran("vote")[2], ["vote", "C-1", "1", "1", "--why=Same as the API"]);
+  root = await h.click("chat-end-1");
+  assert.deepEqual(h.ran("end"), [["end", "C-1", "1"]]);
+  assert.ok(texts(root).includes("Most votes: Grams, 2 of 2.") && !byId(root, "chat-vote-1-1").calls.on_click);
+  assert.deepEqual(h.pollOf({ options: [{ text: "a", votes: [{ id: "x" }] }, { text: "b", votes: [{ id: "y" }] }] }).best.length, 2, "a tie is a tie");
+});
+
+test("the user asks a question or starts a poll from the message field, to some or to anyone", async () => {
+  const h = host(talk());
+  await h.tick();
+  h.part.setKind("question", cx);
+  await settle();
+  h.part.composer.type("Who knows the port?");
+  await h.click("chat-send");
+  assert.deepEqual(h.ran("ask")[0], ["ask", "C-1", "--to=anyone", "--", "Who knows the port?"]);
+  assert.equal(h.part.kind, "message", "the next one is a message again");
+  h.part.setKind("question", cx);
+  await h.click("chat-to");
+  const item = name => walk(h.draw()).find(el => el?.calls?.role?.[0] === "menu_item" && texts(el).includes(name)).calls.on_click[0]({}, cx);
+  item("Mia");
+  item("Lead");
+  h.closeMenu(h.part, cx);
+  h.part.composer.type("Is it ready?");
+  await h.click("chat-send");
+  assert.deepEqual(h.ran("ask")[1], ["ask", "C-1", "--to=dev-1,lead", "--", "Is it ready?"]);
+  h.part.setKind("poll", cx);
+  h.part.composer.type("Which unit?");
+  h.part.options[0].type("Grams");
+  let root = await h.click("chat-send");
+  assert.ok(texts(root).includes("Write at least two options."));
+  h.part.options[1].type("grams");
+  root = await h.click("chat-send");
+  assert.ok(texts(root).includes("Two options are the same."));
+  h.part.options[1].type("Kilograms");
+  await h.pick("rC-1");
+  h.part.close(); // the draft of a poll outlives the page
+  h.part = new h.ChatPart("/work/acme-shop", {});
+  await h.tick();
+  assert.deepEqual([h.part.kind, h.part.options[1].value(), h.part.composer.value()], ["poll", "Kilograms", "Which unit?"]);
+  await h.click("chat-send");
+  assert.deepEqual(h.ran("poll"), [["poll", "C-1", "--option=Grams", "--option=Kilograms", "--", "Which unit?"]]);
+  assert.equal(h.part.options[0].value(), "");
+});
+
+test("one's own question can be ended, not answered, and a paused dev is said to be paused", async () => {
+  const ask = { kind: "question", to: ["dev:docs"], state: "waiting" }, on = [{ id: "dev:docs", name: "Mia", doing: "stopped", paused: true }];
+  const h = host({ "C-1": [said(1, "user", "Is it ready?", { ask })] });
+  h.chats[0].status = { state: "waiting", on, by: "user", since: T0, n: 1, outcome: null };
+  const root = await h.tick();
+  assert.ok(texts(byId(root, "chat-band")).some(words => words.includes("is paused and answers when you resume the ticket.")));
+  assert.ok(!byId(root, "chat-write-1"));
+  Object.assign(h.part.chat.status.on[0], { doing: "idle", paused: undefined, read: true });
+  assert.ok(texts(byId(h.draw(), "chat-band")).some(words => words.includes("has read it and is not working now.")));
+  await h.click("chat-end-1");
+  assert.deepEqual(h.ran("end"), [["end", "C-1", "1"]]);
+});
+
+test("a new mark arrives by itself, without a jump and without touching what is typed", async () => {
+  const h = host(talk());
+  await h.tick();
+  const { log, composer } = h.part;
+  composer.type("Half a thought");
+  log.scroll.end = false;
+  log.scroll.to = null;
+  h.logs["C-1"][1] = said(2, "mia", "Hi", { marks: [{ id: "dev:docs", name: "Dev #2", mark: "seen", why: null, at: T0 }] });
+  h.chats[0].changes = 1;
+  h.rev++;
+  const before = walk(byId(h.draw(), "chat-say-2")).filter(el => el?.calls?.h?.[0] === 24).length;
+  const root = await h.tick();
+  assert.equal(byId(root, "chat-chip-2-seen").calls.tooltip[0], "Seen: Dev #2");
+  assert.equal(walk(byId(root, "chat-say-2")).filter(el => el?.calls?.h?.[0] === 24).length, before, "its line was already there");
+  assert.equal(log.scroll.to, null);
+  assert.equal(composer.value(), "Half a thought");
+  assert.ok(!byId(root, "chat-below"), "a mark is not a message");
+  const calls = h.calls.length;
+  await h.tick();
+  assert.equal(h.calls.length, calls, "nothing is read again when nothing changed");
+  composer.type("");
+});
+
+test("the keyboard goes from message to message, marks, votes, unfolds and answers", async () => {
+  const ask = { kind: "poll", to: ["user"], state: "waiting", answered_by: [], answer: null, options: [{ text: "Grams", votes: [] }, { text: "Kilograms", votes: [] }] };
+  const h = host({ "C-1": [said(1, "mia", "Which unit?", { ask }), said(2, "two", "Start.\n\n" + "detail ".repeat(60))] });
+  await h.tick();
+  const key = (name, held = false) => byId(h.draw(), "chat-log-key").calls.on_key_down[0]({ key: name, modifiers: {}, is_held: held }, cx);
+  key("up");
+  assert.equal(h.part.log.cursor, 2, "it starts from the last one");
+  key("enter");
+  assert.ok(h.part.log.unfolded.has(2));
+  key("x");
+  await settle();
+  assert.deepEqual(h.ran("react"), [["react", "C-1", "2", "done"]]);
+  key("r");
+  assert.equal(h.part.reply, 2);
+  assert.ok(byId(h.draw(), "chat-reply-cancel"));
+  key("up");
+  key("2");
+  await settle();
+  assert.deepEqual(h.ran("vote"), [["vote", "C-1", "1", "2"]]);
 });

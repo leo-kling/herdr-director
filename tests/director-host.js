@@ -10,6 +10,7 @@ import * as terms from "../mods/director/terms.js";
 // A screen's code is spread over several files that import each other. The tests run them as one script.
 const PARTS = {
   tickets: ["ticket-request", "ticket-model", "ticket-filters", "ticket-page", "new-ticket", "ticket-actions", "ticket-toolbar", "ticket-board", "tickets"],
+  chat: ["chat-model", "chat"],
   notes: ["common", "notes"], // for a side panel loaded on its own
   main: ["common", "notes", "dialogs", "settings", "pins", "overview", "commands", "proposal", "startup", "offer", "shell", "cover", "ticket-request", "decisions", "main"],
 };
@@ -95,7 +96,7 @@ export function directorHost(element, shared = () => null, viewport = { height: 
   const connections = load("connections", "({ ConnectionsPart, connectCommand, connectionState })", {
     ...tokens, ...components, ...agents, ...terms, div: element, h_flex: element, v_flex: element, Input: { new: element }, ScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) },
     InputState: {}, writeTextFile: async () => null, settings: () => ({ zoom: viewport.zoom }), exec: async () => ({ code: 1 }), appHome: () => "/app", ...host });
-  const chat = load("chat", "({ ChatPart, leftChats, chatPath, blocks, excerpt, plain, pieces, handlesOf, rowsOf, dayName, sections, mentionAt, listed })", {
+  const chat = load("chat", "({ ChatPart, leftChats, chatPath, blocks, excerpt, plain, pieces, handlesOf, rowsOf, dayName, sections, mentionAt, listed, addressed, foldOf, standing, statusOf, waited, pollOf, keptOf, MARKS })", {
     ...tokens, ...components, ...page, ...team, ...terms, div: element, h_flex: element, v_flex: element, settings: () => ({ zoom: viewport.zoom }),
     ScrollHandle: { new: element }, exec: async () => ({ code: 1 }), readTextFile: async () => null, appHome: () => "/app", ...host });
   // The header and the frame of a page, without the rest of the shell.

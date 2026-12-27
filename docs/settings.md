@@ -241,6 +241,8 @@ Outside macOS, use Ctrl in place of ⌘.
 | Editor | `F3` | Next match |
 | Editor | `Shift F3` | Previous match |
 
+The messages in **Chat** have [keys of their own](tickets.md#see-what-the-agents-say-to-each-other), to answer, vote or put a mark.
+
 ## If something goes wrong
 
 - **A change has no effect.** Changes for the lead need **Restart lead**, in the project menu. Changes for devs apply to the next one.

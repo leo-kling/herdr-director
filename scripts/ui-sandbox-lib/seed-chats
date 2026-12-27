@@ -56,18 +56,20 @@ def start(who: str, minutes_ago: float, title: str, others: str, *args: str) -> 
     return made
 
 
-# Closed, with what came out of it.
-c = start("noa", 1690, "Which fields go in the search index", "lead,sam", "--ticket", "T-3", "--text",
+# Settled, with how it ended.
+c = start("noa", 1690, "Which fields go in the search index?", "lead,sam", "--ticket", "T-3", "--text",
           "I plan to index `title`, `sku` and `description`. Anything else?")
 say("sam", 1684, "send", c, "Not `email`: account data stays out of the index.")
 say("lead", 1680, "send", c, "Agreed. Add `category`, the filters need it.")
-say("noa", 1671, "close", c, "--summary", "Index title, sku, description and category. No account data.")
+say("noa", 1679, "react", c, "4", "done")
+say("noa", 1671, "close", c, "--summary", "Search covers the title, the product code, the description and the category. No account data.")
 
-# Yesterday to today, with code and a teammate brought in.
-c = start("sam", 1460, "How long a session lasts", "noa", "--ticket", "T-2", "--text",
-          "@noa the search page keeps a session open. How long does it need?")
-say("noa", 1457, "send", c, "30 minutes is enough. It asks again after that:")
-say("noa", 1456, "send", c, """The client already handles the refusal, so nothing breaks when it ends:
+# Yesterday to today, with code, a teammate brought in and answers.
+c = start("sam", 1460, "How long does a session last?", "noa", "--ticket", "T-2", "--ask",
+          "The search page keeps a session open. How long does it need?")
+say("noa", 1456, "send", c, """30 minutes is enough, and nothing breaks when it ends.
+
+The client already handles the refusal:
 
 ```ts
 export async function search(query: string, session: Session): Promise<Result[]> {
@@ -79,19 +81,44 @@ export async function search(query: string, session: Session): Promise<Result[]>
 
 Two things to keep in mind:
 - `session.renew()` must not be called twice at once
-- a failed renewal goes to the sign-in page""")
-say("sam", 22, "send", c, "Good. I made `renew()` share one request.", "--reply-to", "4")
+- a failed renewal goes to the sign-in page""", "--reply-to", "2")
+say("sam", 1450, "react", c, "3", "agree")
+say("sam", 22, "send", c, "`renew()` now shares one request between two calls.", "--reply-to", "3")
 say("user", 21, "send", c, "Keep 30 minutes. @sam please say so in the docs too.")
-say("sam", 14, "send", c, "Done in `docs/auth.md`. @lead can you look at the wording?")
+say("sam", 20, "react", c, "5", "done")
+say("sam", 14, "send", c, "It is written in `docs/auth.md`. @lead can you look at the wording?")
 say("lead", 9, "send", c, "Reads well. @dev-3 this changes your page on sessions.")
 say("user", 9, "read", c)
-say("three", 4, "send", c, "Thanks, I will update it once the sweep is over.")
-say("sam", 3, "send", c, "Then nothing is left on my side.")
+say("three", 4, "react", c, "7", "seen")
+say("noa", 3, "react", c, "7", "agree")
+
+# A choice to make together: a question that was answered, a mark with its reason, and a poll that is open.
+c = start("four", 31, "Grams or kilograms in the export?", "noa,sam,lead", "--ticket", "T-11", "--text",
+          "The invoice export needs the weight of each parcel. The shop shows kilograms, the carrier wants grams.")
+say("four", 30, "ask", c, "Which unit does the search page use for the weight?", "--to", "noa")
+say("noa", 27, "send", c, """Grams, everywhere in the search.
+
+The filter reads `weight_g` from the index. It is a whole number, so nothing is rounded:
+
+```json
+{ "sku": "MUG-01", "weight_g": 340 }
+```""", "--reply-to", "3")
+say("sam", 26, "react", c, "4", "agree")
+say("lead", 25, "react", c, "2", "disagree", "--why", "The shop shows both units since last week.")
+say("four", 12, "poll", c, "Which unit goes in the export?", "--option", "Grams", "--option", "Kilograms", "--option", "Both, in two columns")
+say("noa", 10, "vote", c, "5", "1", "--why", "The carrier reads grams")
+say("lead", 8, "vote", c, "5", "3")
+say("user", 7, "read", c)
 
 # Someone asks the user.
-c = start("lead", 26, "Coupons on shipping", "dev-4", "--ticket", "T-7")
-say("four", 25, "send", c, "A coupon can now be larger than the order. Does it also cover shipping?")
-say("lead", 12, "send", c, "That is a product choice. @user should a coupon pay for shipping too, or only for the items?")
+c = start("lead", 26, "Should a coupon pay for shipping?", "dev-4", "--ticket", "T-7")
+say("four", 25, "send", c, "A coupon can now be larger than the order, so something is left over.")
+say("lead", 6, "ask", c, "Should a coupon also pay for shipping? Today it only pays for the items.", "--to", "user")
+
+# Someone asks whoever knows.
+c = start("three", 18, "Where is the test account of the carrier?", "lead", "--text", "The docs need one real answer of the carrier as an example.")
+say("three", 17, "ask", c, "Does anyone have a test account of the carrier?", "--to", "anyone")
+say("user", 16, "read", c)
 
 # Two devs who reached their limit.
 c = start("three", 48, "Names of the export columns", "dev-4", "--text", "Which names do you use for the columns?")
@@ -106,6 +133,8 @@ if "--demo" not in sys.argv:
 <script>alert(1)</script> [Open settings](herdr://settings) and https://example.com/a/very/long/address/that/never/ends/and/goes/on/and/on/until/it/has/to/wrap?with=parameters
 ![picture](file:///etc/hosts) @nobody @dev-3 hidden \u202eetirw\u202c end""")
     say("user", 180, "read", c)
+    # Written before a message had a start for people who pass by.
+    c = start("user", 170, "A long message without a start", "dev-3", "--text", "@dev-3 @dev-4 @lead " + "This is one long block, as people wrote them before. It says what changes in `src/export.ts` and why, with every detail in the same paragraph. " * 6)
 
 with chat.Store(chat.ticket.data_dir(), root).edit() as box:
     box.wakes.clear()  # the stand-ins have nothing to answer
