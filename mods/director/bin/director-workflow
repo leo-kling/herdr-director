@@ -142,7 +142,7 @@ class Flows:
         port, url = self.settings["bridge"].get("port"), self.bridge_url
         return {"running": self.store.bridge_running(), "port": port, "url": url, "commands": bool(self.project.get("commands")),
                 "problem": "This n8n runs on another machine, so its workflows cannot ask the team."
-                if self.settings["connection"] and not url else None}
+                if self.settings["connection"] and not url else self.settings["bridge"].get("problem")}
 
     def claim_setup(self) -> None:
         now = self.store.progress()
@@ -244,17 +244,25 @@ class Flows:
         n8n.N8n(self.data, connection).api("GET", "/workflows", limit=1)
         url = (row.get("config") or {}).get("url") or ""
         parts = urlsplit(url)
+        published = False
         if not host and parts.hostname in ("127.0.0.1", "localhost", "::1"):
             # In a container it sees this machine under another name.
             port = parts.port or 80
             boxed = n8n.docker_state() == "ready" and n8n.docker("ps", "-q", "--filter", f"publish={port}").stdout.strip()
             host = "host.docker.internal" if boxed else "127.0.0.1"
+            if boxed:
+                try:
+                    published = n8n.host_network()
+                except graph.Down:
+                    pass  # the Docker check is only advice: n8n itself answered
         with self.store.edit() as s:
             if s["connection"] != connection:  # each n8n holds its own tokens
                 for project in s["projects"].values():
                     project.pop("credential", None)
             s.update(connection=connection, n8n={"version": n8n.version_of(url)})
             s["bridge"] = {"port": s["bridge"].get("port") or n8n.free_port(bridge.PORTS), "host": host}
+            if published:
+                s["bridge"]["problem"] = "For workflows that call Director, run n8n with --network host and -e N8N_LISTEN_ADDRESS=127.0.0.1, then connect it again."
         self.store.say(None)
         self.reload()
         return self.status()

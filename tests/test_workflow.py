@@ -779,6 +779,45 @@ def test_a_webhook_workflow_gets_its_input(team):
 # ---------------------------------------------------------------- the local copy
 
 
+@pytest.mark.parametrize("fail", ["inspect", "pull"])
+def test_failed_image_update_keeps_the_old_container(tmp_path, monkeypatch, fail):
+    calls = []
+
+    def docker(*args, **_):
+        step = args[0]
+        if step == "container":
+            step = "state" if "Labels" in args[3] else "inspect"
+        calls.append(step)
+        return subprocess.CompletedProcess(args, int(step in ("image", fail)), "running 1" if step == "state" else "previous", "offline")
+
+    monkeypatch.setattr(n8n, "docker", docker)
+    with pytest.raises(graph.Failure, match="offline"):
+        n8n.Local(tmp_path, n8n.CONTAINER, lambda _: None).ensure_container(5678)
+    assert calls == (["state", "inspect"] if fail == "inspect" else ["state", "inspect", "image", "pull"])
+
+
+def test_published_port_warns_only_for_automatic_linux_bridge(tmp_path, monkeypatch):
+    monkeypatch.setattr(n8n.N8n, "api", lambda *a, **kw: {})
+    monkeypatch.setattr(n8n, "connection_row", lambda *_: {"config": {"url": "http://127.0.0.1:5678"}})
+    monkeypatch.setattr(n8n, "version_of", lambda _: "test")
+    monkeypatch.setattr(n8n, "docker_state", lambda: "ready")
+    monkeypatch.setattr(n8n, "docker", lambda *a: subprocess.CompletedProcess(a, 0, "abcd"))
+    monkeypatch.setattr(n8n, "free_port", lambda *_: 5710)
+    monkeypatch.setattr(n8n, "host_network", lambda: True)
+    flows = cli.Flows(tmp_path, str(tmp_path / "acme-shop"))
+    status = flows.use("mine", None)
+    assert status["state"] == "ready" and "--network host" in cli.lines_of("use", status)
+    assert flows.bridge_status()["problem"] and not flows.use("mine", "127.0.0.1")["bridge"]["problem"]
+    monkeypatch.setattr(n8n, "host_network", lambda: False)
+    assert not flows.use("mine", None)["bridge"]["problem"]
+
+    def not_answering():
+        raise graph.Down("Docker does not answer.")
+
+    monkeypatch.setattr(n8n, "host_network", not_answering)
+    assert flows.use("mine", None)["state"] == "ready"
+
+
 def test_setup_is_one_command_and_can_run_again(bare):
     setup = ("setup", "--local", "--container", "director-n8n-test-1", "--port", bare.n8n.port)
     done = bare.raw("director-workflow", *setup, "--json")

@@ -311,32 +311,35 @@ class Local:
         """Create, replace or start it. The data stays in its volume whatever happens to the container."""
         state = container_state(self.name)
         if state is not None:
-            image = docker("container", "inspect", "--format", "{{.Config.Image}}", self.name).stdout.strip()
-            if image != IMAGE or port is None:
-                state = self.drop()
-            elif state != "running":
+            image = docker("container", "inspect", "--format", "{{.Config.Image}}", self.name)
+            self.check(image)
+            if image.stdout.strip() == IMAGE and port is not None:
+                if state == "running":
+                    return port
                 done = docker("start", self.name, timeout=60)
-                if port_taken(done):
-                    state, port = self.drop(), free_port(range(port + 1, PORTS[-1] + 20))
-                else:
-                    self.check(done)
-        if state is None:
-            if docker("image", "inspect", IMAGE).returncode:
-                self.say("Downloading n8n (about 310 MB)")
-                self.check(docker("pull", "--quiet", IMAGE, timeout=1800))
-            self.say("Creating n8n")
-            shared = host_network()
-            for _ in range(5):
-                port = port or free_port()
-                done = docker(*run_command(self.name, port, shared), timeout=120)
-                if done.returncode == 0:
-                    break
-                self.drop()
                 if not port_taken(done):
                     self.check(done)
-                port = free_port(range(port + 1, PORTS[-1] + 20))  # taken between the look and the start
-            else:
+                    return port
+                port = free_port(range(port + 1, PORTS[-1] + 20))
+        # Keep the existing container until its replacement is available.
+        if docker("image", "inspect", IMAGE).returncode:
+            self.say("Downloading n8n (about 310 MB)")
+            self.check(docker("pull", "--quiet", IMAGE, timeout=1800))
+        if state is not None:
+            self.drop()
+        self.say("Creating n8n")
+        shared = host_network()
+        for _ in range(5):
+            port = port or free_port()
+            done = docker(*run_command(self.name, port, shared), timeout=120)
+            if done.returncode == 0:
+                break
+            self.drop()
+            if not port_taken(done):
                 self.check(done)
+            port = free_port(range(port + 1, PORTS[-1] + 20))  # taken between the look and the start
+        else:
+            self.check(done)
         return port
 
     def drop(self) -> None:

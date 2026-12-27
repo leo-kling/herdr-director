@@ -675,8 +675,8 @@ one they already have. Say it in one line on the setup screen, with a link to th
 | Command | Effect |
 |---|---|
 | `status` | `{state, connection, url, version, local, bridge, docker, progress, problem}`. `state` is `none` (nothing set up), `stopped`, `starting`, `ready` or `failed` |
-| `setup --local` · `start` · `stop` · `remove` | the local copy: container `director-n8n` from the official image at a pinned version, on 127.0.0.1 only, data in the Docker volume `director-n8n`. `setup` creates the owner, the API key and the connection by itself, and keeps the password as a secret (`open --password` copies it). It takes a minute or more the first time: `--background` returns at once with `status`, to follow with `progress`. `start` makes the container again when it is gone, and moves it to a free port when another program took its own. `remove` keeps the volume unless `--data-too` |
-| `use CONNECTION [--bridge-host HOST]` | an n8n the user already has |
+| `setup --local` · `start` · `stop` · `remove` | the local copy: container `director-n8n` from the official image at a pinned version, on 127.0.0.1 only, data in the Docker volume `director-n8n`. Fetch a new image before removing the old container. `setup` creates the owner, the API key and the connection by itself, and keeps the password as a secret (`open --password` copies it). It takes a minute or more the first time: `--background` returns at once with `status`, to follow with `progress`. `start` makes the container again when it is gone, and moves it to a free port when another program took its own. `remove` keeps the volume unless `--data-too` |
+| `use CONNECTION [--bridge-host HOST]` | an n8n the user already has. With a published port on Docker Engine for Linux, `bridge.problem` explains how to let workflows call Director. An explicit host takes precedence. Failure to identify the Docker engine does not block the connection |
 | `list` | `[{id, name, active, mine, project, trigger, updated_at, last_run, live}]`. `trigger` is a sentence ("Every day at 02:00"). Workflows of this project carry one n8n tag (below). `--all` lists the others too |
 | `show ID` | the normalized graph below |
 | `save --file F [--id ID] [--if-revision R]` | uploads an n8n workflow (its own JSON format, as exported by n8n or found online), new or in place. Always inactive when new. Prints `{id, name, revision, missing: [{node, type, name}], unknown: [{node, type}], dropped}` |
@@ -727,7 +727,7 @@ Credentials show by name only. `problem` is one sentence: an unknown node or a c
 - An unknown node and a missing credential can be saved. n8n refuses them on publish, in a sentence that is shown as is.
 
 **The Director bridge** lets a workflow use the team. It is a small HTTP server on loopback, one per machine, started when Director opens a project (only once a workflow engine is set up), with the page, a run or a workflow turned on, and stopped when unused: no call for 30 minutes, nothing unfinished and no workflow that uses it turned on.
-Every call needs the token of one project, `Authorization: Bearer`, passed to n8n as a credential limited to the bridge's host. Director keeps only its SHA-256. A local container reaches the bridge through the host gateway.
+Every call needs the token of one project, `Authorization: Bearer`, passed to n8n as a credential limited to the bridge's host. Director keeps only its SHA-256. Director's container uses the host gateway on Docker Desktop and the host network on Linux with Docker Engine.
 In a file, `http://director.bridge/v1/…` stands for its address and the credential `Director bridge` for the project's token: `save` puts the real ones in, only on a node that calls exactly that address, and `export` takes them out.
 
 | Call | Effect |
