@@ -88,7 +88,9 @@ export class NotesPart {
   // Not before the list is read: it says later whether the note arrived.
   add(cx) {
     const words = this.input.value();
-    if (this.current() && !this.saving && this.notes && words.trim()) this.refresh(cx, ["note", "--", words.trim()], words);
+    if (!this.current() || this.saving || !this.notes || !words.trim()) return;
+    this.refresh(cx, ["note", "--", words.trim()], words);
+    this.input.focus(); // the next note can be typed at once
   }
 
   row(t, { id, state, text: words, at }) {

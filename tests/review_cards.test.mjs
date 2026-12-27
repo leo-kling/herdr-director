@@ -433,13 +433,14 @@ test("the inbox count opens a private list, separate from the terminal click, an
   h.dialogProps = h.overlay.props;
   h.main.live.folder = "/another-project";
   let value = "--a note\nwith two lines";
-  const dialog = h.dialog({ value: () => value, set_value: v => { value = v; } });
+  let typing = 0;
+  const dialog = h.dialog({ value: () => value, set_value: v => { value = v; }, focus: () => { typing++; } });
   assert.ok(h.labels.includes("instruction 4"));
   assert.equal(h.commands.length, 0);
   h.click("director-note-add");
   h.click("director-note-add");
   await h.drain();
-  assert.equal(value, "");
+  assert.deepEqual([value, typing], ["", 1], "the cursor is back in the empty field");
   h.click("director-note-cancel-4");
   await h.drain();
   h.click("director-note-read-5");
