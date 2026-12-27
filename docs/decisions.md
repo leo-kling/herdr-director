@@ -18,7 +18,7 @@ Only **Needs you** counts in the orange number of the bar.
 1. Open **Decisions** and read the question. Under it, the lead says what it recommends and why.
 2. Compare the options. Each one says what it costs or changes.
 3. Click one, or press its number. You can add a note, or write your own answer and choose no option.
-4. Press **Send answer** (⌘Enter). If you have the question open twice, Director sends the words in the tab you use.
+4. Press **Send answer** (⌘Enter).
 
 [![A question on the Decisions page: its options, the recommended one, then the choice and Send answer](screenshots/decision.png)](https://leok.dev/director/media/decisions.mp4)
 
@@ -32,14 +32,14 @@ The lead gets your answer and the work goes on. The page reminds you of the limi
 Not ready to answer?
 
 - **Later** brings the question back on the day you choose. Tickets that wait for the answer keep waiting.
-- **⋯ → Ask the lead…** adds a comment to the ticket. The decision stays open. If the ticket is in **Backlog**, the lead gets no notification.
+- **⋯ → Ask the lead…** adds a comment to the ticket and notifies nobody if it’s in **Backlog**.
 - **⋯ → Drop the question…** removes it. Its tickets stop waiting, and nothing is approved.
 
 ## Check what the lead chose
 
 You allowed the lead to decide some things without you. Each choice it makes that way is listed under **Lead chose**, with the options it had and its reason. **The work does not wait for you.**
 
-- **OK** keeps the choice. It moves to **Done**. **OK to all** keeps every one. If a choice changed in the meantime, Director tells you which one to review.
+- **OK** keeps the choice. It moves to **Done**. **OK to all** keeps every one.
 - **Revert…** takes it back.
 
 If you do nothing, the choice stands.
@@ -90,7 +90,7 @@ These settings are instructions that the lead follows. They are not a lock: what
 
 ## Add a question yourself
 
-You have a choice to make and want it kept with its ticket. Press **+** on the Decisions page. Fill in the question, its ticket, the options and why you recommend one. **Its tickets wait for the answer** is on by default: turn it off if the work can go on meanwhile. If you keep typing while the question is added, the form stays open with your edits.
+You have a choice to make and want it kept with its ticket. Press **+** on the Decisions page. Fill in the question, its ticket, the options and why you recommend one. **Its tickets wait for the answer** is on by default: turn it off if the work can go on meanwhile.
 
 ## If something goes wrong
 

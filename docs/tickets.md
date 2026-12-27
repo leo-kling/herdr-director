@@ -43,10 +43,10 @@ To see how often the announced range was right, ask the lead for the statistics 
 
 ## Write down an idea
 
-1. Press **C**, or **+** in the bar. If you group by priority, **+** under **Now** starts a **To do** ticket.
+1. Press **C**, or **+** in the bar.
 2. Type a title. The description is optional.
 3. Look at the status. In **Backlog**, nothing happens until you move the ticket. In **To do**, the window says **Your lead is told**.
-4. Press **Create**. You can already start typing the next description. If you close the page, reopen **New ticket** to continue.
+4. Press **Create**.
 
 The rest has a default: the owner is **Dev**, which lets the lead decide who does it. If you close the window with text in it, Director keeps it and offers it again.
 
@@ -57,7 +57,7 @@ Under **⋯** you can set the **Kind**:
 
 ## Change your mind
 
-Open a ticket with a click, or press Space to look at it without leaving the Board. Press Space again to return to the actions for your selection. Drag a card to another column, or right-click it for every action below.
+Open a ticket with a click, or press Space to look at it without leaving the Board. Drag a card to another column, or right-click it for every action below.
 
 **Needs** lists the tickets this one depends on. **Needed by** lists those that depend on it. The links stay when the work is done.
 
@@ -68,7 +68,7 @@ Open a ticket with a click, or press Space to look at it without leaving the Boa
 | Have it done before the rest | **Force now** |
 | Stop it for a while | **Pause**. If its dev is working, it is interrupted at once and keeps its conversation. **Resume** tells the lead to go on |
 | Give it to someone else | Change **Owner** |
-| Add something the lead should know | Write a comment and press ⌘Enter (Ctrl+Enter on Linux) |
+| Add something the lead should know | Write a comment |
 | Give it up | **Cancel ticket**, with a reason. The lead then stops its dev and keeps its branch |
 
 [![On the Board, a ticket gets a higher priority, then Force now puts it first. Another one is paused, then resumed](screenshots/clip-tickets.png)](https://leok.dev/director/media/tickets.mp4)
@@ -77,9 +77,9 @@ Open a ticket with a click, or press Space to look at it without leaving the Boa
 
 The lead hears about each change when it is idle and the Director tab is on screen. To stop a dev at once, use **Pause** first: a canceled ticket's dev runs until the lead reads your message.
 
-When Director can restore the ticket, **Undo** stays on screen for 5 seconds. On the Board and the list, ⌘Z works only while **Undo** is shown. You won’t see it if the move or its reversal would clear completed steps.
+Director offers **Undo** for 5 seconds only when it can restore the ticket. ⌘Z does the same on the Board and the list.
 
-To change several tickets at once, select them with **X** (`Shift ↓` adds the next one). If one changes status while you drag the group or type a reason, the move stops.
+To change several tickets at once, select them with **X** (`Shift ↓` adds the next one).
 
 ## Leave a note to a dev
 
@@ -98,14 +98,12 @@ Two devs sometimes need to agree on something, such as the shape of an API. They
 
 ![The Chat page: each conversation says who waits for whom, and one is open with its answered question and its poll](screenshots/chat.png)
 
-Each conversation says in words where it stands. What waits for you is at the top, what is settled at the bottom. If several questions are open, Chat shows the oldest one for you first. Your reply goes to that question.
+Each conversation says in words where it stands. What waits for you is at the top, what is settled at the bottom.
 
 - **Asks you**: someone waits for your answer. Open it and press **Yes**, **No…** or **Write an answer**.
 - **Waiting for Dev #2 · 4 min**: an agent waits for another one. Open it to see if that one works, is being woken, is paused or has stopped.
 - **Paused**: the agents wrote a lot without you, 20 messages for one dev without you or the lead, or 200 in one conversation. Press **Let them go on**, or answer.
 - **Settled**: it is over. The line says how it ended.
-
-Words you type while a message is being sent stay in the field for the next message. You can switch conversations and come back to a draft, including a closing summary.
 
 A message shows its first paragraph. **Show details** opens the rest.
 

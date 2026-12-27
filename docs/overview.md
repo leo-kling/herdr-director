@@ -52,7 +52,6 @@ Each row is one dev: the title of its ticket, its progress and its step, and who
 
 - Click a row to see that dev's terminal. **All devs** brings the list back.
 - Point at a row for its notes and its ticket. **More** has its terminal and its files.
-- **Waiting to start** includes tickets waiting for the lead to pick them up, even with Files closed.
 - **Needs lead** means the dev asked the lead something. You have nothing to do.
 
 To tell a dev something, prefer [a note](tickets.md#leave-a-note-to-a-dev) to typing in its terminal. A note does not interrupt it.
@@ -67,7 +66,7 @@ If you only see the dev's name, your Herdr cannot show its screen: open the dev 
 
 The Inspector, on the right, has three tabs.
 
-- **Files** shows what changed. The menu at the top picks whose files you see: yours or a dev's. **Changed** lists the changed files only, **All** lists every file. Click a file to read or edit it. In the editor, ⌘S saves, ⌘F finds and ⌘G goes to a line. **+** creates a file. If you undo all your edits before closing the editor, it opens the file from disk next time.
+- **Files** shows what changed. The menu at the top picks whose files you see: yours or a dev's. **Changed** lists the changed files only, **All** lists every file. Click a file to read or edit it. In the editor, ⌘S saves, ⌘F finds and ⌘G goes to a line. **+** creates a file.
 - **Tickets** is a short list of the open tickets.
 - **Notes** holds the notes for the dev whose files you are looking at.
 

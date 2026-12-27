@@ -57,8 +57,6 @@ You can also choose a teammate as the **Owner** of a [ticket](tickets.md).
 
 ## Good to know
 
-- If you keep typing while you save, the form stays open. Save again to include the new words.
-- If someone edits the same field, check the warning before you save again to keep your version. Each new conflict gets its own warning.
 - The row and its tooltip show when a dev is starting, disconnected, out of quota or in error.
 - **Remove…** takes a teammate off the team. Old tickets keep the name.
 - The team belongs to one project. **Import** copies teammates from your other projects.

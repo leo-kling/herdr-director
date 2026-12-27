@@ -932,6 +932,34 @@ test("closing one conversation leaves the next summary alone", async () => {
   assert.equal(p.mode, "close");
 });
 
+test("switching chats during close keeps the unsent message and clears the sent summary", async () => {
+  const h = await twoChats(), p = h.part;
+  p.composer.type("Still writing");
+  await h.click("chat-close");
+  p.summary.type("Agreed on the format");
+  p.finish(cx);
+  await h.pick("rC-2");
+  assert.deepEqual(h.ran("close"), [["close", "C-1", "--summary=Agreed on the format"]]);
+  await h.pick("gclosed");
+  await h.pick("rC-1");
+  await h.click("chat-reopen");
+  assert.equal(p.composer.value(), "Still writing");
+  await h.click("chat-close");
+  assert.equal(p.summary.value(), "");
+});
+
+test("closing removes only the summary words that were sent", async () => {
+  const h = await twoChats(), p = h.part;
+  await h.click("chat-close");
+  p.summary.type("Agreed");
+  p.finish(cx);
+  p.summary.type("Agreed on the format");
+  await settle();
+  await h.click("chat-reopen");
+  await h.click("chat-close");
+  assert.equal(p.summary.value(), " on the format");
+});
+
 test("a mark added during a read of new messages appears on the next poll", async () => {
   const h = host(talk(), { "C-1": { changes: 0 } });
   await h.tick();

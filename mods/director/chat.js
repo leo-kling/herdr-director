@@ -504,14 +504,18 @@ export class ChatPart {
     this.write(cx, INVITE, async () => { this.after(await chatCommand(this.root, ["invite", chat.id, agent.number_handle || agent.handle])); });
   }
   finish(cx) {
-    const { chat } = this, text = this.summary.value().trim();
+    const { chat } = this, sent = this.summary.value(), text = sent.trim();
     if (this.mode !== "close" || !chat) return;
     this.write(cx, "chat-close-confirm", async () => {
       await chatCommand(this.root, ["close", chat.id, ...(text ? ["--summary=" + text] : [])]);
-      drafts.delete(this.key(chat.id));
-      if (this.selected !== chat.id) return;
+      const key = this.key(chat.id), draft = drafts.get(key);
+      if (draft) {
+        draft.summary = typedSince(draft.summary, sent);
+        if (!wordsOf(draft).trim()) drafts.delete(key);
+      }
+      if (this.selected !== chat.id || !this.composer) return;
       this.mode = null;
-      this.summary.set_value("");
+      this.summary.set_value(typedSince(this.summary.value(), sent));
       if (this.log) this.log.follow = true;
     });
   }
