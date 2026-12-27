@@ -610,7 +610,8 @@ def test_a_conversation_is_reopened_without_a_file(tmp):
 
 
 @pytest.mark.parametrize("data,why", [(None, "No such file or directory"), ("folder", "it is not a file"), (b" \n", "it is empty"),
-                                      (b"\xff\xfe", "it is not UTF-8 text"), ("é".encode() * 500_001, "it is over 1 MB")])
+                                      (b"\xff\xfe", "it is not UTF-8 text"), ("é".encode() * 500_001, "it is over 1 MB")],
+                         ids=["missing", "folder", "empty", "binary", "large"])  # not the megabyte itself
 def test_a_start_file_that_cannot_be_used(tmp, data, why):
     path = tmp / "lead.md"
     if data == "folder":
