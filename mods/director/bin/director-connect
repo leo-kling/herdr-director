@@ -456,7 +456,7 @@ class Store:
                 raise Unreachable(f"{entry['name']}: {label_of(entry, name)} is no longer saved. Enter it again.")
             found[name] = value
             if entry["provider"] != "postgres":  # a password can be an everyday word, and the server never sends it back
-                SPOKEN.update(part for part in (value, value.rpartition(" ")[2]) if len(part) >= 6)
+                SPOKEN.update(s for part in (value, value.rpartition(" ")[2]) if len(part) >= 6 for s in (part, part.replace("/", r"\/")))
         if absent := missing(entry):
             raise Unreachable(f"{entry['name']}: {', '.join(label_of(entry, name) for name in absent)} missing. Enter it in Settings → Connections.")
         return found

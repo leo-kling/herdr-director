@@ -290,6 +290,14 @@ def test_repeated_secret_is_hidden_before_shortening_errors(connect, escape):
     assert json.loads(answer["text"]) == answer["json"]
 
 
+@pytest.mark.parametrize("body", [b'{"k":"key\\/abc123"}\n{}\n', json.dumps(r"key\/abc123").encode()])
+def test_escaped_slash_in_repeated_key(connect, body):
+    connect.add("http", {"url": connect.web.url}, {"value": "key/abc123"})
+    connect.web.pages["/"] = (200, {}, body)
+    answer = connect.ask("shop", {"path": "/"})
+    assert "abc123" not in str(answer) and "•••" in answer["text"]
+
+
 def test_repeated_secret_in_mcp_stderr(connect, tmp_path):
     program = tmp_path / "server.py"
     program.write_text("import sys, os\nsys.stdin.readline()\nprint('x' * 220 + os.environ['TOKEN'], file=sys.stderr)\n")

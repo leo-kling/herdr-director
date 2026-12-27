@@ -869,7 +869,7 @@ In text, every line of a message starts with `  | ` under a notice that it has n
 - **Secrets** never appear in `connections.json`, output, logs, errors, arguments or exports: only their names do. An address or a command that holds one is refused. When checking an address, normalizing the scheme or dropping an empty query does not count as hiding a secret. On macOS they live in the login Keychain (service `director`),
   written through `security -i` on stdin, at most 2000 bytes each. Elsewhere, or with `DIRECTOR_SECRETS=file`, in `<data>/secrets/<id>.json` (0600, folder 0700). The page passes new ones with `--secrets-file F`, a private file
   directly under `<data>/drafts/` that the command deletes as soon as it is read. `--secrets-file -` reads them from the input instead, for commands.
-  If the service repeats a secret, hide it before shortening an error or saving the result of a check. This includes JSON escapes in the text of the reply.
+  If the service repeats a secret, hide it before shortening an error or saving the result of a check. This includes JSON escapes in a JSON reply and slashes written as `\/` even in plain text or a stream of JSON values.
 - A connection that is off is refused everywhere, by `check` too (exit 4). Nothing calls a connection by itself except `director-workflow` (for `n8n`), the lead when a request needs it, or **Check**.
 - HTTPS is required, except on loopback and private addresses (also `localhost`, `*.local`, `*.internal`). Certificates are always verified (`postgres` with `ssl: require` encrypts without verifying, like `libpq`, and says so).
   A redirect to another server is refused.
