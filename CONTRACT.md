@@ -1549,13 +1549,16 @@ mode flags. For **agy devs**, known launchers count as agy itself: `mise x -- ag
 `mise x agy@latest -- agy`, `mise -- agy` get the yolo flag, model and effort, changed among agy's own arguments
 only (the launcher's words stay). For the **lead** (first start, restart and its fresh-session fallback alike), known launchers count as the
 engine and get the mode flags too: `mise claude|codex`, `mise exec|x … -- claude|codex`, `npx`/`bunx` with
-`@anthropic-ai/claude-code` / `@openai/codex`; any other program (a custom script) stays opaque. Claude and Codex
+`@anthropic-ai/claude-code` / `@openai/codex`, also with `-p`, `--package X` or `--package=X` before the command, and `env` or `NAME=value` in front of the engine; any other program (a custom script) stays opaque. Claude and Codex
 devs (`director-dev`) keep the wrapper rule, except for what `safe` removes. `--no-daemon` and the inline TUI are required inside Herdr (a shared Codex daemon mixes identities; the alternate
 screen hides the scrollback the feed and `hc read` need).
 
 For direct and recognized commands, of the lead and of devs, `safe` removes explicit bypass flags, including Codex `--yolo`, `--full-auto`,
-approval policy `never` and sandbox `danger-full-access`, and Claude `--permission-mode bypassPermissions`.
-This applies equally to first start, resume and fallback. In safe mode, a bypass default in inline Claude `--settings` JSON goes too.
+approval policy `never` and sandbox `danger-full-access`, and Claude `--permission-mode bypassPermissions`. So do the options that let the engine's own reviewer
+answer in place of the user: Codex `--approve-for-me` and `approvals_reviewer`, and Claude `--permission-mode auto`. `auto`, chosen in Settings, keeps them.
+A command that Director cannot read for certain, such as `env -S` or an unknown option of a launcher, stays as it is. `tests/ask_first.json` has the cases, for `ask_first` in
+`director-dev` and `askFirst` in `main.js`. What follows the engine's own `--` is text: it stays as written, and Director's options go before it.
+This applies equally to first start, resume and fallback. In safe mode, a default mode `bypassPermissions` or `auto` in inline Claude `--settings` JSON goes too.
 Other values, such as the sandbox `read-only`, stay. For the lead, the mod merges its status line into that JSON. A supplied settings file stays in effect.
 The mod splits base commands into shell words without evaluating shell code. It rejects `env --chdir` and
 `env --split-string` because they can change the working directory or the command after validation.

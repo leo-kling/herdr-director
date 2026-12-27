@@ -233,6 +233,26 @@ test("recognized launchers preserve unrelated options, opaque commands own mode"
     [...launcher, "--settings", "data.json"]);
 });
 
+test("Ask first gives the lead what it gives a dev", (t) => {
+  const v = fixture(t).view();
+  const cases = JSON.parse(readFileSync(new URL("ask_first.json", import.meta.url), "utf8")); // test_director_dev.py reads it too
+  for (const [engine, command, asks] of cases) {
+    const offset = v.engineOffset(engine, command);
+    assert.deepEqual(offset ? [...command.slice(0, offset), ...v.askFirst(engine, command.slice(offset))] : command, asks, command.join(" "));
+  }
+});
+
+test("Director's options go before the agent's own separator", (t) => {
+  const v = fixture(t).view(), tui = ["-c", 'tui.alternate_screen="never"'];
+  for (const [mode, more] of [["safe", []], ["yolo", ["--dangerously-bypass-approvals-and-sandbox"]]])
+    assert.deepEqual(v.leadEngineFlags({ engine: "codex", mode, model: "m" }, ["codex", "--search", "--", "--yolo"]),
+      ["codex", "--search", ...more, "--no-daemon", ...tui, "-m", "m", "--", "--yolo"]);
+  assert.deepEqual(v.leadEngineFlags({ engine: "codex", mode: "safe", model: "m" }, ["my-agent", "--", "codex"]), ["my-agent", "--", "codex", "-m", "m"]);
+  const said = ["--append-system-prompt", "--dangerously-skip-permissions"];
+  for (const mode of ["safe", "yolo"])
+    assert.deepEqual(v.leadEngineFlags({ engine: "claude", mode }, ["claude", ...said]).slice(0, 3), ["claude", ...said]);
+});
+
 test("missing settings are optional, malformed and unreadable settings stop auto-start and restart", async (t) => {
   const f = fixture(t), v = f.view();
   assert.ok(await v.loadSettings());

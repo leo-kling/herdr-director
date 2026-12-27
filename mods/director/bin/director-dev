@@ -153,7 +153,7 @@ Full engines run the base command plus Director's flags:
       the daemon, the TUI and the settings. For agy, known launchers count as agy itself (`mise x -- agy`,
       `mise exec agy@latest -- agy`, `mise -- agy`): yolo, model and effort apply to agy's own arguments.
     - mode safe removes what lets the agent act without asking when it is visible in the base, also after a known launcher
-      (`mise x -- codex`, `npx @openai/codex`), but not inside a wrapper (see ask_first), and adds nothing: the dev then
+      (`mise x -- codex`, `npx @openai/codex`), and what lets the engine's own reviewer answer, but not inside a wrapper (see ask_first), and adds nothing: the dev then
       asks before acting, and every approval is an exit 3 for the lead to answer.
 
     - mode auto requires a direct Claude Code (--permission-mode auto) or Codex (--approve-for-me,
@@ -194,7 +194,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext, redirect_stdout, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -234,6 +234,7 @@ YOLO_FLAGS = {"codex": [CODEX_YOLO], "claude": [CLAUDE_YOLO], "agy": [AGY_YOLO],
 PACKAGES = {"claude": ("@anthropic-ai/claude-code",), "codex": ("@openai/codex",)}
 # What lets an agent act without asking, beside its values in ask_first.
 UNASKED = {CODEX_YOLO, CLAUDE_YOLO, "--yolo", "--full-auto", "--allow-dangerously-skip-permissions", "--dangerously-bypass-hook-trust"}
+TEXT_OPTION = re.compile("--(append-)?system-prompt")  # the next argument is text, whatever it looks like
 ACCOUNT_ENV = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 ACP = "acp:"  # the engine key of an added ACP agent is acp:<id>
 LOCAL = ACP + "local-model"  # the model on this computer: one dev at a time, and only when it is named
@@ -925,8 +926,12 @@ def _engine_offset(argv: list[str], programs: tuple[str, ...] | dict, packages: 
     while i < len(argv):
         start = _program_index(argv, i)
         if start != i:
+            if any(re.match("-S|--split-string", word) for word in argv[i:start]):
+                return 0  # the program is inside that text
             i = start
             continue
+        if argv[i].startswith("-"):
+            return 0
         program = Path(argv[i]).name
         i += 1
         if program in programs:
@@ -940,17 +945,18 @@ def _engine_offset(argv: list[str], programs: tuple[str, ...] | dict, packages: 
             elif i < len(argv) and argv[i] == "--":
                 i += 1
         elif program in ("npx", "bunx"):
-            while i < len(argv) and argv[i] in ("-y", "--yes", "--bun"):
+            named = False  # with -p X, the next word is a command, no longer a package
+            while i < len(argv) and re.fullmatch(r"-y|--yes|--bun|-p|--package(=.*)?", argv[i], re.S):
+                named = named or argv[i].startswith(("-p", "--package"))
+                i += 2 if argv[i] in ("-p", "--package") else 1
+            if argv[i:i + 1] == ["--"]:
                 i += 1
-            if i < len(argv) and argv[i] == "--":
-                i += 1
-            if i < len(argv):
-                package = argv[i]
-                if package.startswith("@"):
-                    hit = any(package == name or package.startswith(name + "@") for name in packages)
-                    return i + 1 if hit else 0
-                if package.partition("@")[0] in programs:
-                    return i + 1
+            package = argv[i] if i < len(argv) else ""
+            if package.startswith("@"):
+                hit = not named and any(package == name or package.startswith(name + "@") for name in packages)
+                return i + 1 if hit else 0
+            if not named and package.partition("@")[0] in programs:
+                return i + 1
         else:
             return 0
     return 0
@@ -1053,46 +1059,54 @@ def _drop_option(argv: list[str], names: tuple[str, ...], value: str | None = No
     return out
 
 
-def ask_first(engine: str, args: list[str]) -> list[str]:
-    """The agent's own arguments without those that let it act without asking, as leadEngineFlags in main.js. The rest stays as written."""
+def ask_first(engine: str, args: list[str], reviewer: bool = True) -> list[str]:
+    """The agent's own arguments without those that let it act without the user, as askFirst in main.js: tests/ask_first.json has the cases.
+    reviewer: also those that let the engine's own reviewer answer. The rest stays as written, and all that follows its `--`."""
+    modes = ("bypassPermissions", "auto") if reviewer else ("bypassPermissions",)
+
     def unasked(name: str, value: str) -> bool:
         if engine == "claude":
-            return name == "--permission-mode" and value == "bypassPermissions"
+            return name == "--permission-mode" and value in modes
         if engine != "codex":
             return False
         if name in ("-c", "--config"):
-            key, _, value = (re.sub("[\"']", "", part).strip() for part in value.partition("="))
-            name = {"approval_policy": "-a", "sandbox_mode": "-s"}.get(key, "")
-        return name in ("-a", "--ask-for-approval") and value == "never" or name in ("-s", "--sandbox") and value == "danger-full-access"
+            key, _, value = value.partition("=")
+            value = re.sub("(?<=[\"'])\\s*#.*", "", value)  # a TOML comment
+            key, value = (re.sub("[\"']", "", part).strip() for part in (key, value))
+            name = {"approval_policy": "-a", "sandbox_mode": "-s"}.get(key, key)
+        return (name in ("-a", "--ask-for-approval") and value == "never" or name in ("-s", "--sandbox") and value == "danger-full-access"
+                or reviewer and name == "approvals_reviewer" and value in ("auto_review", "guardian_subagent"))
     out, i = [], 0
-    while i < len(args):
+    while i < len(args) and args[i] != "--":
         arg, i = args[i], i + 1
         found = re.fullmatch(r"(--[\w-]+|-[acs])(?:=(.*))?", arg, re.S) or re.fullmatch(r"(-[acs])(.+)", arg, re.S)
-        if not found or found[1] in UNASKED:
-            out += [] if found else [arg]
+        name, inline = found.groups() if found else ("", None)
+        if name in UNASKED or reviewer and name == "--approve-for-me":
             continue
-        name, inline = found.groups()
         value = args[i] if inline is None and i < len(args) else inline or ""
         if unasked(name, value):
             i += inline is None
-        elif engine == "claude" and name == "--settings" and (asks := settings_that_ask(value)) != value:
+        elif engine == "claude" and name == "--settings" and (asks := settings_that_ask(value, modes)) != value:
             out += [name, asks] if inline is None else [f"{name}={asks}"]
             i += inline is None
+        elif TEXT_OPTION.fullmatch(arg):
+            out += args[i - 1:i + 1]
+            i += 1
         else:
             out.append(arg)
-    return out
+    return out + args[i:]
 
 
-def settings_that_ask(text: str) -> str:
-    """Claude's --settings written in the command, without a default mode that never asks. A file is the user's own."""
+def settings_that_ask(text: str, modes: tuple[str, ...]) -> str:
+    """Claude's --settings written in the command, without these default modes. A file is the user's own."""
     try:
         data = json.loads(text)
-        if data["permissions"]["defaultMode"] != "bypassPermissions":
+        if data["permissions"]["defaultMode"] not in modes:
             return text
     except (ValueError, KeyError, TypeError, RecursionError):
         return text
     del data["permissions"]["defaultMode"]
-    return json.dumps(data, ensure_ascii=False)
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
 def _codex_configs(argv: list[str]) -> list[str]:
@@ -1219,10 +1233,13 @@ def build_argv(spec: DevSpec) -> list[str]:
     # flags apply as for a plain agy. Claude and Codex keep the wrapper rule.
     # Except in Ask first: what lets them act without asking goes, also behind a known launcher.
     offset = _engine_offset(argv, AGY_PROGRAMS if spec.engine == "agy" else (spec.engine,), PACKAGES.get(spec.engine, ()))
+    if offset and "--" in argv[offset:]:  # what follows it is text for the agent: Director's options go before
+        end = argv.index("--", offset)
+        return build_argv(replace(spec, base=list(spec.base)[:end])) + argv[end:len(spec.base)]
     plain = offset > 0 if spec.engine == "agy" else _program(argv) == spec.engine
     yolo = spec.mode == "yolo"
     if offset and not yolo:
-        argv = argv[:offset] + ask_first(spec.engine, argv[offset:])
+        argv = argv[:offset] + ask_first(spec.engine, argv[offset:], spec.mode == "safe")
     elif not plain and not yolo:
         log.warning("mode safe: %s is a wrapper, its own flags may still skip approvals", _program(spec.base))
     if spec.engine == "codex":

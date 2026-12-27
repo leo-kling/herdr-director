@@ -331,6 +331,10 @@ function followUpdate(view, cx) {
     if (done) await loadChangelog(view);
   });
 }
+// What lets an engine act without the user, and the options whose next argument is text, whatever it looks like. As in director-dev.
+const UNASKED = ["--dangerously-bypass-approvals-and-sandbox", "--dangerously-skip-permissions", "--yolo", "--full-auto",
+  "--allow-dangerously-skip-permissions", "--dangerously-bypass-hook-trust", "--approve-for-me"];
+const TEXT_OPTION = /^--(append-)?system-prompt$/;
 const ACCOUNT_ENV = { claude: "CLAUDE_CONFIG_DIR", codex: "CODEX_HOME" }; // how a role's account (a config folder) is applied
 
 // The overview lives in the header. Keep the feed's own terminal blank at minimum height (exiting closes its pane).
@@ -984,7 +988,7 @@ export default class Director extends View {
       const { name, run, installed, icon, tint, tile } = entry || {}, key = engineKey(entry?.key);
       if (!validKey(key) || next.has(key) || !Array.isArray(run) || !validText(run[0])
           || !run.every((arg) => typeof arg === "string" && !arg.includes("\0"))) continue;
-      if (!fullEngine(key) && FULL_ENGINES.some((e) => this.engineOffset(e, run, true))) continue;
+      if (!fullEngine(key) && FULL_ENGINES.some((e) => this.engineOffset(e, run))) continue;
       const label = validText(name) ? name : key;
       next.set(key, { name: label, icon, tint, tile, installed: typeof installed === "boolean" ? installed : undefined });
       agents.push({ key, name: label, run: fullEngine(key) ? [key] : run, installed: installed === true });
@@ -1514,19 +1518,18 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     });
   }
   // withAccount has removed the env prefix. Follow known launchers only in command position:
-  // an opaque script can take "claude" or "codex" as data and owns its own permission flags.
-  engineOffset(engine, argv, catalog = false) {
+  // an opaque script can take "claude" or "codex" as data and owns its own permission flags. As _engine_offset in director-dev.
+  engineOffset(engine, argv) {
     let i = 0;
     while (i < argv.length) {
-      if (catalog) {
-        // Herdr entries may have env prefixes even inside launchers. Mirror director-dev's command positions.
-        if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(argv[i])) { i++; continue; }
-        if (base(argv[i]) === "env") {
-          i++;
-          while (argv[i]?.startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(argv[i]))
-            i += ["-u", "--unset", "-C", "--chdir", "-S", "--split-string", "-P"].includes(argv[i]) ? 2 : 1;
-          continue;
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(argv[i])) { i++; continue; }
+      if (base(argv[i]) === "env") { // also inside a launcher
+        i++;
+        while (argv[i]?.startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(argv[i])) {
+          if (/^(-S|--split-string)/.test(argv[i])) return 0; // the program is inside that text
+          i += ["-u", "--unset", "-C", "--chdir", "-P"].includes(argv[i]) ? 2 : 1;
         }
+        continue;
       }
       if (argv[i].startsWith("-")) return 0;
       const program = base(argv[i++]);
@@ -1538,22 +1541,57 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
           i = separator + 1;
         } else if (argv[i] === "--") i++;
       } else if (program === "npx" || program === "bunx") {
-        while (["-y", "--yes", "--bun"].includes(argv[i])) i++;
+        let named = false; // with -p X, the next word is a command, no longer a package
+        for (; /^(-y|--yes|--bun|-p|--package(=.*)?)$/s.test(argv[i]); i++) {
+          if (/^(-p|--package)/.test(argv[i])) named = true;
+          if (["-p", "--package"].includes(argv[i])) i++;
+        }
         if (argv[i] === "--") i++;
         const pkg = { claude: "@anthropic-ai/claude-code", codex: "@openai/codex" }[engine];
-        if (argv[i]?.startsWith("@")) return pkg && (argv[i] === pkg || argv[i].startsWith(pkg + "@")) ? i + 1 : 0;
-        if (argv[i]?.startsWith(engine + "@")) return i + 1;
+        if (argv[i]?.startsWith("@")) return !named && pkg && (argv[i] === pkg || argv[i].startsWith(pkg + "@")) ? i + 1 : 0;
+        if (!named && argv[i]?.startsWith(engine + "@")) return i + 1;
       } else return 0;
     }
     return 0;
   }
+  // The engine's own arguments without those that let it act without the user. As ask_first in director-dev: tests/ask_first.json has the cases.
+  askFirst(engine, args) {
+    const out = [], modes = ["bypassPermissions", "auto"]; // auto: the engine's own reviewer answers
+    const unasked = (name, value) => {
+      if (engine === "claude") return name === "--permission-mode" && modes.includes(value);
+      if (["-c", "--config"].includes(name)) {
+        const [, key, text] = value.match(/^([^=]*)=?(.*)$/s), plain = (s) => s.replace(/["']/g, "").trim();
+        name = { approval_policy: "-a", sandbox_mode: "-s" }[plain(key)] ?? plain(key);
+        value = plain(text.replace(/(?<=["'])\s*#.*/, "")); // a TOML comment
+      }
+      return (["-a", "--ask-for-approval"].includes(name) && value === "never") || (["-s", "--sandbox"].includes(name) && value === "danger-full-access")
+        || (name === "approvals_reviewer" && ["auto_review", "guardian_subagent"].includes(value));
+    };
+    let i = 0;
+    while (i < args.length && args[i] !== "--") {
+      const arg = args[i++], [, name, inline] = arg.match(/^(--[\w-]+|-[acs])(?:=(.*))?$/s) || arg.match(/^(-[acs])(.+)$/s) || [];
+      if (UNASKED.includes(name)) continue;
+      const value = inline ?? args[i] ?? "", next = inline === undefined ? 1 : 0;
+      let data;
+      if (engine === "claude" && name === "--settings") try { data = JSON.parse(value); } catch {} // a file is the user's own
+      if (name && unasked(name, value)) i += next;
+      else if (modes.includes(data?.permissions?.defaultMode)) {
+        delete data.permissions.defaultMode;
+        out.push(...(next ? [name, JSON.stringify(data)] : [`${name}=${JSON.stringify(data)}`]));
+        i += next;
+      } else out.push(arg, ...(TEXT_OPTION.test(arg) ? args.slice(i, ++i) : []));
+    }
+    return [...out, ...args.slice(i)];
+  }
   // Normalize only the engine's options, leaving launcher arguments and opaque wrappers alone.
-  leadEngineFlags({ engine, mode, model, effort }, argv) {
-    const offset = this.engineOffset(engine, argv), claude = engine === "claude";
-    const out = argv.slice(0, offset || 1), safe = mode !== "yolo";
+  leadEngineFlags({ engine, mode, model, effort }, command) {
+    const offset = this.engineOffset(engine, command), claude = engine === "claude", safe = mode !== "yolo";
+    const out = command.slice(0, offset || 1), own = command.slice(out.length), argv = offset && safe ? this.askFirst(engine, own) : own;
+    const tail = offset && argv.includes("--") ? argv.splice(argv.indexOf("--")) : []; // text for the agent: Director's options go before
     let settings, screen = false, bypass = false;
-    for (let i = out.length; i < argv.length; i++) {
+    for (let i = 0; i < argv.length; i++) {
       const arg = argv[i];
+      if (offset && TEXT_OPTION.test(arg)) { out.push(...argv.slice(i, ++i + 1)); continue; }
       const option = arg.match(/^(--[\w-]+|-[acms])(?:=(.*))?$/s) || arg.match(/^(-[acms])(.+)$/s);
       if (!option) { out.push(arg); continue; }
       const [, name, inline] = option;
@@ -1562,23 +1600,12 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       if ((model && ["-m", "--model"].includes(name)) || (effort && name === "--effort")) { dropValue(); continue; }
       if (!claude && ["-c", "--config"].includes(name)) {
         const key = value?.split("=")[0].trim().replace(/['"]/g, "");
-        const setting = value?.slice(value.indexOf("=") + 1).trim().replace(/['"]/g, "");
-        const unsafe = (key === "approval_policy" && setting === "never") || (key === "sandbox_mode" && setting === "danger-full-access");
-        if ((effort && key === "model_reasoning_effort") || (model && key === "model")
-            || (offset && safe && unsafe)) {
-          dropValue(); continue;
-        }
+        if ((effort && key === "model_reasoning_effort") || (model && key === "model")) { dropValue(); continue; }
         if (key === "tui.alternate_screen") screen = true;
       }
       if (offset) {
         if (name === "--yolo" || name === "--dangerously-skip-permissions" || name === "--dangerously-bypass-approvals-and-sandbox") continue;
-        if (safe && (name.startsWith("--dangerously-") || name === "--allow-dangerously-skip-permissions" || name === "--full-auto")) continue;
-        if (safe && !claude && ((["-a", "--ask-for-approval"].includes(name) && value === "never")
-            || (["-s", "--sandbox"].includes(name) && value === "danger-full-access"))) { dropValue(); continue; }
-        if (claude && name === "--permission-mode" && value === "bypassPermissions") {
-          if (safe) { dropValue(); continue; }
-          bypass = true;
-        }
+        if (claude && name === "--permission-mode" && value === "bypassPermissions") bypass = true;
         if (claude && name === "--settings") {
           if (!value) throw new Error("Missing Claude --settings value");
           settings = value;
@@ -1597,7 +1624,6 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       if (!settings || settings.trimStart().startsWith("{")) {
         let data;
         try { data = JSON.parse(settings || "{}"); } catch { throw new Error("Invalid Claude --settings JSON"); }
-        if (safe && data.permissions?.defaultMode === "bypassPermissions") delete data.permissions.defaultMode;
         data.statusLine = { type: "command", command: `python3 ${quote(toolPath("director-statusline"))}`, padding: 0, refreshInterval: 10 };
         settings = JSON.stringify(data);
       }
@@ -1605,7 +1631,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     }
     if (model) out.push(claude ? "--model" : "-m", model);
     if (effort) out.push(...(claude ? ["--effort", effort] : ["-c", `model_reasoning_effort=${JSON.stringify(effort)}`]));
-    return out;
+    return [...out, ...tail];
   }
   // inline rebuilds the command of earlier versions, which carried the whole playbook. For comparison only.
   leadCommand({ lead }, resume, stamp = true, inline = !stamp) {

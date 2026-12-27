@@ -749,6 +749,28 @@ def test_an_entry_that_only_says_open_does_not_hide_the_settings_under_a_link(se
     assert seen({root: {"open": False}, str(link): {"open": True}}) == ("yolo", "ask", False, False)
 
 
+@pytest.mark.parametrize("engine, command, asks", json.loads((Path(__file__).parent / "ask_first.json").read_text(encoding="utf-8")))
+def test_ask_first_gives_what_the_lead_gets(engine, command, asks):
+    """lead_command.test.mjs reads the same cases."""
+    offset = cd._engine_offset(command, (engine,), cd.PACKAGES[engine])
+    assert (command[:offset] + cd.ask_first(engine, command[offset:]) if offset else command) == asks
+
+
+def test_what_follows_the_agents_own_separator_stays_last(settings):
+    for mode, more in (("safe", []), ("yolo", [cd.CODEX_YOLO])):
+        assert cd.build_argv(_spec("codex", ["codex", "--search", "--", "--yolo"], model="m", mode=mode))[3:] == [
+            "codex", "--search", *more, "--no-daemon", "-c", cd.CODEX_ALT_SCREEN, "-m", "m", "--", "--yolo"]
+    script = ["my-agent", "--", "codex"]  # its own separator means what it wants
+    assert cd.build_argv(_spec("codex", script, model="m"))[3:] == [*script, "-m", "m"]
+
+
+def test_the_engines_own_reviewer_stays_when_it_is_chosen(settings):
+    for engine, chosen in (("claude", ["--permission-mode", "auto"]), ("codex", ["--approve-for-me"])):
+        argv = cd.build_argv(_spec(engine, [engine, *chosen, "--dangerously-skip-permissions"], mode="auto"))
+        at = argv.index(engine) + 1
+        assert argv[at:at + 2 * len(chosen)] == chosen * 2 and "--dangerously-skip-permissions" not in argv
+
+
 @pytest.mark.parametrize("launcher", ["codex", "/opt/bin/codex", "env LANG=C codex", "mise codex", "mise x node -- codex", "npx -y @openai/codex@latest"])
 @pytest.mark.parametrize("unsafe", [
     "--yolo", "--full-auto", "--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust",
