@@ -241,6 +241,9 @@ To look at the archive and the .deb yourself, run `scripts/package 0.1.83 OUT --
 
 - **If only the files failed,** the version is out and does not change. The run is red and says so. On GitHub, open **Actions → Release → Run workflow** and give the version.
   It takes the files from the tag and the scripts from `main`, so you can correct a script first. A release that has all its files is left as it is.
+- **The version is announced on Discord,** in one message that wakes nobody, once its files are published. `scripts/announce 0.1.86 --show` prints the message of a version and sends nothing.
+  It goes to the webhook in the repository secret `DISCORD_WEBHOOK`. Without this secret, as in a fork, the job says so and passes. Its address is a password: never write it in a file or a ticket.
+  If only this job failed, the version is out: correct the secret if the answer was 401 or 404, then **Re-run failed jobs**. A version repaired with **Run workflow** is not announced.
 - **The Homebrew formula follows by itself,** once a day, in `leo-kling/homebrew-tap`. **Actions → Update → Run workflow** there does it now. When you change `packaging/homebrew/`, copy
   the change to that repository. Do not copy the `url` and `sha256` of the formula: ours are placeholders, and the workflow writes the real ones.
 - After a push to `main`, wait for the workflow, then run `git pull` to get the release commit.

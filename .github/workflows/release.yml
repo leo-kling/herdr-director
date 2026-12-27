@@ -168,3 +168,24 @@ jobs:
         run: |
           echo "::error::The files of $VERSION for mise, Homebrew, apt and dnf are not published. The version itself does not change. To try again: Run workflow, with the version $VERSION."
           exit 1
+
+  # One message in the Discord server. The version and its files are out before it: if this fails, only the message is missing.
+  # Not for a version repaired with "Run workflow", which was announced already or is old.
+  announce:
+    needs: [release, publish]
+    if: "${{ !cancelled() && needs.release.outputs.version != '' && needs.publish.result == 'success' }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
+    steps:
+      # The tag, because its CHANGELOG.md has the section of this version.
+      - uses: actions/checkout@v5
+        with:
+          ref: v${{ needs.release.outputs.version }}
+          persist-credentials: false
+
+      - name: Say on Discord that the version is out
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        run: scripts/announce "$VERSION"

@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Say on Discord that a version is out: one message, from its section of CHANGELOG.md. The Release workflow runs it.
+
+  scripts/announce 0.1.86 --show     print the message, send nothing
+  scripts/announce 0.1.86            send it to the webhook in DISCORD_WEBHOOK. Without this variable, send nothing
+
+The address of the webhook is a secret: whoever has it can write in the room, and mention everyone. It is never printed.
+"""
+import http.client
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+REPO = "https://github.com/leo-kling/herdr-director"
+GUIDE = "https://leok.dev/director/docs/updating/"
+WEBHOOK = r"https://discord\.com/api/webhooks/\d+/[\w-]+"
+MOST, LONGEST = 5, 200  # changes in the message, characters of each
+ROOM = 4096  # characters Discord takes in the text of an embed
+
+
+def stop(message):
+    sys.exit(f"scripts/announce: {message}")
+
+
+def section(text, version):
+    found = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    if not found or not found[1].strip():
+        stop(f"CHANGELOG.md has no section for {version}")
+    return found[1].strip()
+
+
+def message(text, version):
+    """The sentence at the top, if somebody wrote one, then the changes without the commits."""
+    body = section(text, version)
+    body = re.sub(r"\[([^\]\n]+)\]\([^)\n]+\)", r"\1", body)  # a link to a file of the repository leads nowhere in Discord
+    top = " ".join(re.split(r"^(?:###|- )", body, maxsplit=1, flags=re.M)[0].split())
+    changes = []
+    for line in re.findall(r"^- (.+(?:\n +(?!- )\S.*)*)", body, re.M):  # a change can go on under its first line
+        line = re.sub(r"\s*\([0-9a-f]{7,40}(?:, [0-9a-f]{7,40})*\)$", "", " ".join(line.split()))
+        line = re.split(r"(?<=[.!?]) (?=[A-Z*`])", line, maxsplit=1)[0].rstrip(".")  # its first sentence
+        if len(line) > LONGEST:
+            line = re.sub(r"[*`]", "", line)[:LONGEST].rsplit(" ", 1)[0] + "…"  # without marks that would stay open
+        changes.append("- " + line)
+    more = len(changes) - MOST
+    lines = ([top, ""] if top else []) + changes[:MOST] + ([f"- and {more} more"] if more > 0 else [])
+    page = f"{REPO}/releases/tag/v{version}"
+    end = f"\n\n[All the changes]({page}) · [How to update]({GUIDE})"
+    return {
+        "embeds": [{"title": f"Director {version} is out", "url": page, "color": 0xFF7952,
+                    "description": "\n".join(lines).strip()[:ROOM - len(end)] + end}],
+        "allowed_mentions": {"parse": []},  # a changelog that says @everyone wakes nobody
+        "flags": 1 << 12,  # SUPPRESS_NOTIFICATIONS
+    }
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Another address would get a GET without the message, and its answer would look like a success."""
+
+    def redirect_request(self, *_):
+        return None
+
+
+def send(address, payload, version):
+    """Send the message, or stop. Nothing here may print the address, so no error is shown as it comes."""
+    request = urllib.request.Request(f"{address}?wait=true", json.dumps(payload).encode(), method="POST", headers={
+        "Content-Type": "application/json", "User-Agent": f"DiscordBot ({REPO}, {version})"})
+    try:
+        # With wait=true, a 2xx means that the message is in the room. Its text does not matter.
+        urllib.request.build_opener(NoRedirect).open(request, timeout=20).close()
+    except urllib.error.HTTPError as error:
+        stop(f"Discord answered {error.code}. {version} is not announced")
+    except (OSError, http.client.HTTPException):
+        stop(f"Discord cannot be reached, or its answer cannot be read. Look in the room before you send {version} again")
+
+
+def main():
+    args = [arg for arg in sys.argv[1:] if arg != "--show"]
+    if len(args) != 1 or not re.fullmatch(r"\d+\.\d+\.\d+", args[0], re.ASCII):
+        stop("give the version, such as 0.1.86")
+    version = args[0]
+    payload = message((Path(__file__).resolve().parents[1] / "CHANGELOG.md").read_text(encoding="utf-8"), version)
+    if "--show" in sys.argv:
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return
+    address = os.environ.get("DISCORD_WEBHOOK", "").strip()
+    if not address:  # a fork, or a repository that does not use Discord
+        print(f"::notice::DISCORD_WEBHOOK is not set, so {version} is not announced on Discord.")
+        return
+    if not re.fullmatch(WEBHOOK, address, re.ASCII):
+        stop("DISCORD_WEBHOOK is not the address of a webhook of Discord")
+    send(address, payload, version)
+    print(f"{version} is announced on Discord.")
+
+
+if __name__ == "__main__":
+    main()
