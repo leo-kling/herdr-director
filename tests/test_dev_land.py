@@ -404,6 +404,39 @@ def test_commits_that_only_the_copy_has_in_a_submodule_are_kept(w, lib, branches
     assert w.reviewed()[0] == 0 and not w.copy().exists()
 
 
+def test_a_tag_made_by_the_dev_does_not_replace_a_push(w, lib):
+    w.give()
+    w.git("tag", "v2", cwd=w.copy() / "lib")
+    assert "commits or a stash that no remote has: lib" in refused(w, "Ask the user to push them")
+    lib()
+    assert w.reviewed()[0] == 0 and not w.copy().exists()
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_a_stash_made_in_a_submodule_during_the_last_tests_keeps_the_copy(w, lib, monkeypatch, interrupted):
+    w.give()
+    lib()
+    _, said = w.land()
+    real = dd.failed_check
+
+    def tests(folder, checks):
+        w.write("data", "unfinished", w.copy() / "lib")
+        w.git("stash", "-q", cwd=w.copy() / "lib")
+        if interrupted:
+            raise KeyboardInterrupt
+        return real(folder, checks)
+    monkeypatch.setattr(dd, "failed_check", tests)
+    if interrupted:
+        with pytest.raises(KeyboardInterrupt):
+            w.land("cart", "--reviewed", re.search(r"--reviewed (\w+)", said)[1])
+        monkeypatch.setattr(dd, "failed_check", real)
+        code, text = w.land()
+    else:
+        code, text = w.land("cart", "--reviewed", re.search(r"--reviewed (\w+)", said)[1])
+    assert code == 0 and "T-1 is done" in text and "Its copy stays" in text and "Tell the user" in text, text
+    assert "unfinished" in w.git("stash", "show", "-p", cwd=w.copy() / "lib")
+
+
 def test_a_submodule_that_the_merge_moved_is_named_with_what_helps(w, lib):
     w.turns["other"] = [w.work(name="b.py", test="test_b.py", code="x = 1\n", check=CHECK.replace("from shop import discount\n", "").replace("discount(1000, 10)", "900"))]
     w.give()

@@ -1766,7 +1766,7 @@ reason on stderr, 2 for a wrong option. Outside Git and beside a bare repository
 
 - Always refuses while a live dev has this slug or its terminal is in the copy.
 - Without `--force`, also refuses if Herdr cannot say so, with a merge or the like in progress, with uncommitted or untracked files, with
-  submodule commits or a stash there on no remote, and with commits that are neither in the base of `worktree.json` (else the main
+  submodule commits or a stash there on no remote (a tag is not enough for a commit made in the copy), and with commits that are neither in the base of `worktree.json` (else the main
   checkout's branch) nor in `--into`. A commit counts as there when the ref has it or has the same change (`git cherry`).
 - Then removes the copy and its branch. `--into` naming that same branch keeps it. Another branch checked out in the copy is
   kept too. Never removes the run folder.
@@ -1850,7 +1850,8 @@ engine options of `start`. Repeat `--check` for each command.
    (`git reset --keep`), but only when it is still the last thing on the branch. Otherwise it stays, and the lead is told to tell the user. A conflict
    undoes the merge and follows **Merge conflicts** in Decisions.
 5. It closes the dev, the copy and the ticket. Called again after an interruption, it goes on from the last step done. A ticket that the user opened
-   again after that is refused, and stays open: `give` with the same slug makes a new copy for it.
+   again after that is refused, and stays open: `give` with the same slug makes a new copy for it. A copy that changed after the merge stays, as with a new stash in a
+   submodule, and the lead is told to tell the user.
 
 **A lead on a short playbook merges only after the user's yes on the Board**, for each version of the code. The other leads merge at step 4 as above.
 

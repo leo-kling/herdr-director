@@ -3129,9 +3129,13 @@ def changed_files(work: Path) -> list[str]:
 
 
 def submodule_commits(work: Path) -> list[str]:
-    """Submodules with commits or a stash their remote does not have. Git keeps them in the copy, and removes them with it."""
+    """Submodules with commits or a stash their remote does not have. Git keeps them in the copy, and removes them with it.
+
+    A tag usually comes from the remote, so what it holds is there too, except for a commit made in this copy."""
     return git_out(work, "submodule", "foreach", "--quiet", "--recursive",
-                   'test -z "$(git rev-list -n 1 --all --not --remotes --tags)" || echo "$displaypath"').splitlines()
+                   'made=$(git log -g -E --format=%H --grep-reflog="^(commit|cherry-pick|revert|am|rebase [(]pick|merge .*: Merge made)" 2>/dev/null); '
+                   'test -z "$(git rev-list -n 1 --all --not --remotes --tags; git rev-list --all --not --remotes | grep -Fx "$made")" '
+                   '|| echo "$displaypath"').splitlines()
 
 
 def devs_by_copy(root: Path) -> dict[str, dict]:
@@ -5657,7 +5661,8 @@ def close_task(root: Path, name: str, record: dict, save: Callable[[], None], sh
         stop(name)
     left, copy = "", copies(root).get(name)
     if copy:
-        if copy["HEAD"] != tip or Path(copy["worktree"]).is_dir() and dirty(Path(copy["worktree"])):
+        work = Path(copy["worktree"])
+        if copy["HEAD"] != tip or work.is_dir() and (dirty(work) or submodule_commits(work)):
             left = f"\nIts copy stays, because it changed after the merge: {copy['worktree']}. Tell the user."
         else:
             worktree_remove(root, name, branch, force=True)
