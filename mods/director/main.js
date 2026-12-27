@@ -682,7 +682,7 @@ export default class Director extends View {
         this.activityRevision = revision;
         if (saved?.reopen === true && saved.folder === this.folder()) this.afterExit = saved;
       }
-      if (this.part === "main") await this.loadPrompts();
+      if (this.part === "main") await this.loadPrompts(late);
       if (late()) return;
       this.ready = true;
       this.restarts = 0;
@@ -1114,20 +1114,22 @@ export default class Director extends View {
     if (!verified?.root?.startsWith("/") || typeof verified.git !== "boolean") throw new Error("Unverified project");
     return verified;
   }
-  async projectRoot(cx) {
+  // late: true once a newer load has taken over. An older answer then changes nothing.
+  async projectRoot(cx, late = () => false) {
     const folder = this.folder();
     if (this.project && this.projectFolder === folder) return this.project;
     let verified;
     try { verified = await this.checkProject(folder, cx); }
     catch (error) {
       // A folder left behind while waiting must not block the pane: its new one is checked next.
-      if (this.closed || folder === this.folder()) {
+      if (!late() && (this.closed || folder === this.folder())) {
         this.projectBlocked = true;
         this.unavailable = error.message;
         this.retryProjectAt = Date.now() + PROJECT_RECHECK_MS;
       }
       throw error;
     }
+    if (late()) throw new Error("A newer load has taken over");
     if (verified) {
       if (folder !== this.folder()) throw new Error("Project changed. Reopen Settings.");
       this.nonGit = !verified.git;
@@ -1135,6 +1137,7 @@ export default class Director extends View {
       return this.project = verified.root;
     }
     const git = await exec("env", ["LC_ALL=C", "git", "-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    if (late()) throw new Error("A newer load has taken over");
     const common = git.stdout.replace(/\n$/, "");
     if (folder !== this.folder()) throw new Error("Project changed. Reopen Settings.");
     if (git.code !== 0 && !/not a git repository/i.test(git.stderr)) throw new Error("Cannot resolve the Git project");
@@ -1158,9 +1161,9 @@ export default class Director extends View {
     this.retryProjectAt = Date.now() + PROJECT_RECHECK_MS;
     cx.spawn(this.projectBlocked ? this.openProject : async cx => { if (await this.loadSettings(cx)) cx.notify(); });
   }
-  async readSettings(root, cx) {
+  async readSettings(root, cx, late) {
     if (root == null) {
-      root = await this.projectRoot(cx);
+      root = await this.projectRoot(cx, late);
       if (this.projectBlocked) this.projectBlocked = this.unavailable = null;
     }
     const read = async (name) => {
@@ -1224,12 +1227,12 @@ export default class Director extends View {
   }
   async publishSettings(cx) {
     // A restart and a settings notification can overlap. Publish only one complete snapshot.
-    const request = this.loadingSettings = {};
+    const request = this.loadingSettings = {}, late = () => request !== this.loadingSettings;
     try {
-      const snapshot = await this.readSettings(undefined, cx);
+      const snapshot = await this.readSettings(undefined, cx, late);
       if (this.part === "main" || this.part === "settings") await refreshInstall();
       if (this.part === "main") await this.prepareLead(snapshot);
-      if (request !== this.loadingSettings) return;
+      if (late()) return;
       Object.assign(this, snapshot);
       if (this.live) {
         this.live.engines = snapshot.config.engines;
@@ -1237,15 +1240,15 @@ export default class Director extends View {
         this.live.reducedMotion = snapshot.config.reduced_motion === true;
       }
       this.settingsError = null;
-      if (this.prompts && acpEngine(this.leadAccount?.engine) && !this.prompts.eventFile) await this.loadPrompts();
+      if (this.prompts && acpEngine(this.leadAccount?.engine) && !this.prompts.eventFile) await this.loadPrompts(late);
       return true;
     } catch (e) {
-      if (request !== this.loadingSettings) return;
+      if (late()) return;
       modFault(this.project, "settings", e);
       this.settingsError = `Lead paused. ${e.message}`;
       this.restartPending = null;
       return false;
-    } finally { if (request === this.loadingSettings) this.loadingSettings = null; }
+    } finally { if (!late()) this.loadingSettings = null; }
   }
   agentSettings(key, dev, resolved) {
     const saved = Object.hasOwn(dev.agents || {}, key) ? dev.agents[key] : null;
@@ -1658,13 +1661,13 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
   echo 'Director: Claude Code did not start with the prompt file. Trying again with a short prompt.'
   ${launch(text, build(text))}\nfi\n${register("end")}`;
   }
-  async loadPrompts() {
+  async loadPrompts(late = () => false) {
     const dir = `${modDir()}/lead`, legacy = `${settingsDir()}/lead`;
     try {
       const current = await readTextFile(`${dir}/LEAD.md`);
       const book = current ?? await readTextFile(`${legacy}/LEAD.md`);
       const path = `${current == null ? legacy : dir}/LEAD.md`;
-      if (!book) this.notice = `Missing lead playbook in ${dir}`;
+      if (!book && !late()) this.notice = `Missing lead playbook in ${dir}`;
       const fill = text => text.replace(/{{(PROJECT|LEAD_MD)}}/g, (_, key) => key === "PROJECT" ? this.folder() : path).trim();
       const read = async (engine) => {
         const name = `${engine}-lead-prompt.md`;
@@ -1673,9 +1676,10 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       const core = await read("claude"), claude = book ? core + "\n\n" + book : core;
       const [codex, event] = (await Promise.all([read("codex"), read("event")])).map(text => text.replace("{{CORE}}", () => core));
       const added = acpEngine(this.leadAccount?.engine);
-      this.prompts = { codex, claude, event, short: fill(shortLeadPrompt), file: await this.saveLeadPrompt(claude),
-        eventFile: added ? await this.saveLeadPrompt(await this.shortPlaybook(dir) ?? event, ".event") : null };
-    } catch { this.notice = `Cannot read lead prompts in ${dir}`; }
+      const file = await this.saveLeadPrompt(claude, "", late);
+      const eventFile = added ? await this.saveLeadPrompt(await this.shortPlaybook(dir) ?? event, ".event", late) : null;
+      if (!late()) this.prompts = { codex, claude, event, short: fill(shortLeadPrompt), file, eventFile };
+    } catch { if (!late()) this.notice = `Cannot read lead prompts in ${dir}`; }
   }
   // An added agent starts with the playbook of its row in lead/engines.json, whole, inside its start message. Null without it: it reads LEAD.md.
   async shortPlaybook(dir) {
@@ -1687,18 +1691,18 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
   // Claude reads its role and the playbook from this file: in its command line, another project's `pkill -f` could match them.
   // One per space, like the saved session, since each space has one lead. Returns null when it cannot be written.
   // kind: ".event" for the lead that director-acp runs.
-  async saveLeadPrompt(text, kind = "") {
+  async saveLeadPrompt(text, kind = "", late = () => false) {
     const dir = `${settingsDir()}/lead-prompts`, path = `${dir}/${encodeURIComponent(this.spaceId)}${kind}.md`;
     const stage = `${path}.${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
     try {
       if (await readTextFile(path).catch(() => null) === text) return path;
       if ((await exec("mkdir", ["-p", "-m", "700", dir])).code !== 0) throw new Error();
       await writeTextFile(stage, text, null);
-      if ((await exec("bash", ["-c", 'chmod 600 "$1" && mv -f -- "$1" "$2"', "--", stage, path])).code !== 0) throw new Error();
+      if (late() || (await exec("bash", ["-c", 'chmod 600 "$1" && mv -f -- "$1" "$2"', "--", stage, path])).code !== 0) throw new Error();
       return path;
     } catch {
       await exec("rm", ["-f", "--", stage]).catch(() => {});
-      if (!kind && this.roles().lead.engine === "claude")
+      if (!kind && !late() && this.roles().lead.engine === "claude")
         this.notice = `Could not write the lead's prompt file in ${dir}. The lead will read the playbook itself.`;
       return null;
     }

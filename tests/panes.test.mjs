@@ -2696,6 +2696,41 @@ test("a first load that was only slow changes nothing once another one has ended
   assert.equal(asked, 2);
 });
 
+test("a late answer of a first load that was given up changes neither the project nor the playbook", async () => {
+  const git = { code: 0, stdout: "/main/.git\n" }, broken = { code: 128, stdout: "", stderr: "fatal: unable to read" };
+  for (const [late, then, consent] of [[git, noGit, true], [noGit, git, false], [broken, git, false]]) {
+    const h = host();
+    let answer, asked = 0;
+    h.git = args => args.includes("rev-parse") ? asked++ ? then : new Promise(done => { answer = done; }) : undefined;
+    const view = h.init(space), seen = () => [view.ready, view.project, view.needsConsent(), view.leadArgv()[2].includes("cd --"), view.projectBlocked, view.settingsError];
+    await settle(h);
+    h.now += 15000;
+    h.tick(200);
+    await settle(h);
+    const before = seen();
+    assert.deepEqual(before.slice(0, 4), [true, consent ? "/project" : "/main", consent, !consent]);
+    answer(late);
+    await settle(h);
+    assert.deepEqual(seen(), before);
+  }
+  for (const late of ["The old playbook", null]) {
+    const h = host();
+    let answer;
+    h.files["/app/mods/director/lead/LEAD.md"] = "The new playbook";
+    h.read = path => path.endsWith("/mods/director/lead/LEAD.md") && !answer ? new Promise(done => { answer = done; }) : undefined;
+    const view = h.init(space);
+    await settle(h);
+    h.now += 15000;
+    h.tick(200);
+    await settle(h);
+    const { prompts, notice } = view, saved = h.writes.length;
+    assert.match(prompts.claude, /The new playbook$/);
+    answer(late);
+    await settle(h);
+    assert.ok(view.prompts === prompts && view.notice === notice && h.writes.length === saved, String(late));
+  }
+});
+
 test("Settings closed while it looks up the agents never leaves the next one loading", async () => {
   const h = host();
   await h.main();
