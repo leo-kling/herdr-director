@@ -335,6 +335,14 @@ def test_remove_counts_a_merge_the_base_does_not_have(lab):
     assert "Merge with a repair" in lab.cli("worktree", "remove", "one", code=1)
 
 
+def test_remove_sees_a_commit_made_while_it_asks_herdr(lab):
+    lab.add("one")
+    hc = lab.bins / "hc"
+    put(hc, hc.read_text().replace("import", f"import subprocess\nsubprocess.run(['git', '-C', {str(lab.copies / 'one')!r}, 'commit', '-q', '--allow-empty', '-m', 'Late'])\nimport", 1), 0o755)
+    assert "Late" in lab.cli("worktree", "remove", "one", code=1)
+    assert (lab.copies / "one").exists() and lab.git("branch", "--list", "director/one")
+
+
 def test_remove_after_the_base_is_gone(lab):
     lab.git("branch", "step")
     lab.add("one", "--base", "step")
@@ -404,6 +412,13 @@ def test_submodules(lab):
     assert "exist only in this copy: libs/pay" in lab.cli("worktree", "remove", "one", code=1)
     lab.git("push", "-q", "origin", "HEAD:refs/heads/newer", cwd=work / "libs/pay")
     lab.cli("worktree", "remove", "one")
+    lab.add("draft")
+    lab.git("submodule", "update", "-q", "--init", cwd=lab.copies / "draft")
+    put(lab.copies / "draft/libs/pay/lib", "draft\n")
+    lab.git("stash", "-q", cwd=lab.copies / "draft/libs/pay")
+    assert "exist only in this copy: libs/pay" in lab.cli("worktree", "remove", "draft", code=1)
+    lab.git("stash", "drop", "-q", cwd=lab.copies / "draft/libs/pay")
+    lab.cli("worktree", "remove", "draft")
     # From inside a submodule, the project is the submodule.
     inside = lab.add("two", cwd=lab.root / "libs/pay")
     assert inside["path"] == str(lab.root / "libs/pay/.director/worktrees/two")

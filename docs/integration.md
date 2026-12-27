@@ -163,6 +163,8 @@ Director follows the checks of the requests it opened by itself. For any other p
 
 - **The lead merged something you wanted to read first.** Nothing has left your computer unless you use **Auto push**. Ask the lead to undo the merge.
 - **The lead does not push.** Look at the first mark in the bar, or point at it: **Local** never pushes by itself. With **Ask**, the question is in **Decisions**.
+- **The lead asks you to move a file first.** Your project's folder has a file that is not in Git, and the work adds one with the same name. The merge would replace yours, so nothing is merged until you move it.
+- **The lead asks you to push a submodule first.** The dev made commits in a Git repository inside your project, and only its copy has them. They would be lost when the copy is removed.
 - **You are not sure which level is on.** Run `director-dev integration` in your project. It prints `merge` for **Local**, `ask` or `push`, then `+branches`, `+pr` and `+draft` when they are on.
 - **Nothing is pushed with Auto push.** A check failed, or Git refused the push: ask the lead. With **Branches** on, look for a branch: your main branch is never pushed.
 - **The lead does not see a new comment, request or issue.** Run `director-forge list` in your project: its answer says what is wrong. If `gh` or `glab` is missing or signed out, the bar and **Settings → Pull requests and issues** say it too, with the

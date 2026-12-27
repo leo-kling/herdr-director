@@ -328,3 +328,128 @@ def test_the_record_does_not_trust_the_project(w):
     w.git("commit", "-qam", "x", cwd=w.copy())
     w.finish()
     refused(w, "This fails in the copy of cart")
+
+
+# ---- work that nothing else keeps
+
+
+@pytest.mark.parametrize("main_moved", [False, True])
+@pytest.mark.parametrize("mine, theirs", [("config.local", "config.local"), ("config.local", "config.local/sample"), ("config.local/mine", "config.local")])
+def test_a_file_that_git_ignores_in_the_main_folder_is_never_replaced(w, main_moved, mine, theirs):
+    w.write(".gitignore", "config.local\n")
+    w.git("commit", "-qam", "Ignore")
+
+    def turn(slug):
+        (w.copy() / theirs).parent.mkdir(exist_ok=True)
+        w.write(theirs, "sample", w.copy())
+        w.git("add", "-f", theirs, cwd=w.copy())
+        return w.work()(slug)
+    w.turns["cart"] = [turn]
+    w.give()
+    (w.root / mine).parent.mkdir(exist_ok=True)
+    w.write(mine, "only here")
+    if main_moved:
+        w.write("other", "x")
+        w.git("add", "other")
+        w.git("commit", "-qm", "Other")
+    assert f"The main folder has {mine}, which is not in Git there" in refused(w, "the merge would replace it")
+    assert (w.root / mine).read_text() == "only here"
+    (w.root / mine).rename(w.data / "mine")
+    if "/" in mine:
+        (w.root / mine).parent.rmdir()
+    assert w.reviewed()[0] == 0 and (w.root / theirs).read_text() == "sample"
+
+
+def test_a_file_that_main_stopped_following_does_not_stop_a_merge(w):
+    """The branch still has it from before, and changes nothing in it: Git leaves the one of the main folder alone."""
+    w.write("config.local", "sample")
+    w.git("add", "-A")
+    w.git("commit", "-qm", "Sample")
+    w.give()
+    w.git("rm", "-q", "--cached", "config.local")
+    w.write(".gitignore", "config.local\n")
+    w.git("commit", "-qam", "Ignore it")
+    w.write("config.local", "only here")
+    assert w.reviewed()[0] == 0 and (w.root / "config.local").read_text() == "only here"
+
+
+@pytest.fixture
+def lib(w, monkeypatch):
+    """The project uses a submodule, and the dev of cart commits in it."""
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+    source = w.root.parent / "lib"
+    source.mkdir()
+    w.git("init", "-qb", "main", cwd=source)
+    w.write("data", "one", source)
+    w.git("add", "-A", cwd=source)
+    w.git("commit", "-qm", "Library", cwd=source)
+    w.git("submodule", "add", "-q", source, "lib")
+    w.git("commit", "-qm", "Use the library")
+
+    def turn(slug):
+        w.git("submodule", "update", "-q", "--init", cwd=w.copy())
+        w.write("data", "two", w.copy() / "lib")
+        w.git("commit", "-qam", "Work in the library", cwd=w.copy() / "lib")
+        return w.work()(slug)
+    w.turns["cart"] = [turn]
+    return lambda: w.git("push", "-q", "origin", "HEAD:refs/heads/next", cwd=w.copy() / "lib")
+
+
+@pytest.mark.parametrize("branches", [False, True])
+def test_commits_that_only_the_copy_has_in_a_submodule_are_kept(w, lib, branches):
+    w.settings(branches=branches)
+    w.give()
+    assert "commits or a stash that no remote has: lib" in refused(w, "Ask the user to push them")
+    lib()
+    assert w.reviewed()[0] == 0 and not w.copy().exists()
+
+
+def test_a_submodule_that_the_merge_moved_is_named_with_what_helps(w, lib):
+    w.turns["other"] = [w.work(name="b.py", test="test_b.py", code="x = 1\n", check=CHECK.replace("from shop import discount\n", "").replace("discount(1000, 10)", "900"))]
+    w.give()
+    w.give("other")
+    lib()
+    assert w.reviewed()[0] == 0
+    code, said = w.land("other")
+    command = re.search(r"Ask the user to run: git -C \S+ (submodule update --recursive -- lib)", said)
+    assert code == 2 and command and "If you made them" not in said, said
+    w.write("README.md", "mine\n")
+    assert "not committed: README.md, lib. If you made them, undo them" in w.land("other")[1]
+    w.git("checkout", "-q", "README.md")
+    w.git(*command[1].split())
+    assert w.land("other")[0] == 0
+
+
+def test_a_commit_made_during_the_merge_is_not_merged(w, monkeypatch):
+    w.write("before.txt", "x")
+    w.give()
+    w.git("add", "before.txt")
+    w.git("commit", "-qm", "Main moved on")
+    _, said = w.land()
+    real = dd.merge_task
+
+    def late(*args):
+        w.write("late.txt", "not read", w.copy())
+        w.git("add", "-A", cwd=w.copy())
+        w.git("commit", "-qm", "Late", cwd=w.copy())
+        return real(*args)
+    monkeypatch.setattr(dd, "merge_task", late)
+    code, said = w.land("cart", "--reviewed", re.search(r"--reviewed (\w+)", said)[1])
+    assert code == 0 and "Its copy stays" in said and (w.copy() / "late.txt").exists()
+    assert (w.root / "shop.py").exists() and not (w.root / "late.txt").exists()
+    assert w.git("log", "-1", "--format=%s") == "Merge branch 'director/cart'"
+
+
+def test_branches_turned_on_during_the_tests_stop_the_merge(w, monkeypatch):
+    w.give()
+    _, said = w.land()
+    real = dd.failed_check
+
+    def tests(folder, checks):
+        w.settings(branches=True)
+        return real(folder, checks)
+    monkeypatch.setattr(dd, "failed_check", tests)
+    seen = re.search(r"--reviewed (\w+)", said)[1]
+    refused(w, "The settings changed in the meantime. Nothing was merged.", "--reviewed", seen, "--check", "true")
+    code, said = w.land("cart", "--reviewed", seen, "--check", "true")
+    assert code == 0 and "ready on the branch feat/t-1-cart" in said

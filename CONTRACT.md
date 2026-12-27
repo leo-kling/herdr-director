@@ -1760,7 +1760,7 @@ reason on stderr, 2 for a wrong option. Outside Git and beside a bare repository
 
 - Always refuses while a live dev has this slug or its terminal is in the copy.
 - Without `--force`, also refuses if Herdr cannot say so, with a merge or the like in progress, with uncommitted or untracked files, with
-  submodule commits on no remote, and with commits that are neither in the base of `worktree.json` (else the main
+  submodule commits or a stash there on no remote, and with commits that are neither in the base of `worktree.json` (else the main
   checkout's branch) nor in `--into`. A commit counts as there when the ref has it or has the same change (`git cherry`).
 - Then removes the copy and its branch. `--into` naming that same branch keeps it. Another branch checked out in the copy is
   kept too. Never removes the run folder.
@@ -1825,6 +1825,7 @@ engine options of `start`. Repeat `--check` for each command.
 - **Called again, nothing is made or sent twice.** It goes on where it stopped. With the same goal it says where the dev is. With another goal, once
   the dev has finished, it sends the next round (`round-N.md`) to the same dev, or to a new one if that dev is closed. `--title`, `--scope` and
   `--check` are kept.
+- A dev that is already open outside the copy, as in the main folder, is refused: its commits would go to the user's branch.
 - It keeps every rule of `run`: assignment, waits, pauses, mandates, the rule of the team and the limit of devs. These refusals come before
   anything is made. With no free slot the ticket and its copy are made, the ticket stays in `todo` with one comment, and the same command starts
   it later.
@@ -1833,12 +1834,13 @@ engine options of `start`. Repeat `--check` for each command.
 `director-dev land <slug> [--check CMD] [--reviewed HASH] [--mandate M-N]`
 
 1. It refuses when a ticket of the slug is not a dev's, is paused, waits or is closed, when the dev works, asks or has an open note, when the copy
-   has changes that are not committed, when a commit is not the dev's, and when the main folder has changes or is not on the branch that the copy
-   started from.
+   has changes that are not committed, or commits or a stash in a submodule that no remote has, when a commit is not the dev's, and when the main
+   folder has changes, is not on the branch that the copy started from, or has a file outside Git, ignored or not, where the work adds one. When all
+   that changed there is the commit of a submodule, as after a merge that moved it, it names the `git submodule update` for the user to run.
 2. It runs the checks given to `give`, and those of `--check`, in the copy (30 minutes at most each). A failure is a refusal, whatever the report says.
 3. Without the right `--reviewed`, it prints the task, what the dev says, the files outside the scope, the diff (250 lines, then the command that
    shows the rest) and a hash of what would be merged. Nothing is merged. Exit 0, or 2 when a wrong hash was given. The hash changes with the code.
-4. With it, it merges into the current branch, without a merge commit when it can, and runs the checks there. If they fail, the merge is undone
+4. With it, it merges the commit that was shown into the current branch, without a merge commit when it can, and runs the checks there. If they fail, the merge is undone
    (`git reset --keep`), but only when it is still the last thing on the branch. Otherwise it stays, and the lead is told to tell the user. A conflict
    undoes the merge and follows **Merge conflicts** in Decisions.
 5. It closes the dev, the copy and the ticket. Called again after an interruption, it goes on from the last step done.

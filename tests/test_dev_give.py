@@ -389,3 +389,13 @@ def test_no_dev_starts_in_the_main_folder_beside_its_copy(w):
     assert w.dev(*steps(w)["run"][:3], w.root, *steps(w)["run"][4:])[0] == 2 and len(w.terminals) == 1
     assert w.dev("start", "other", "--cwd", w.root)[0] == 0  # it has no copy
     assert w.dev("start", "cart", "--cwd", w.copy())[0] == 0
+
+
+def test_nothing_is_given_to_a_dev_that_is_not_in_its_copy(w):
+    """Its commits would go to the user's branch."""
+    w.dev("start", "cart", "--cwd", w.root)
+    code, said = w.give()
+    assert code == 2 and f"works in {w.root}, not in its own copy" in said and "director-dev stop cart" in said
+    assert not w.sent and not w.tickets() and not w.copy().exists()
+    w.dev("stop", "cart")
+    assert w.give()[0] == 0 and len(w.sent) == 1

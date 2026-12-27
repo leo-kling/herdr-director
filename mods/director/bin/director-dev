@@ -3085,9 +3085,9 @@ def changed_files(work: Path) -> list[str]:
 
 
 def submodule_commits(work: Path) -> list[str]:
-    """Submodules with commits their remote does not have. Git keeps them in the copy, and removes them with it."""
+    """Submodules with commits or a stash their remote does not have. Git keeps them in the copy, and removes them with it."""
     return git_out(work, "submodule", "foreach", "--quiet", "--recursive",
-                   'test -z "$(git rev-list -n 1 HEAD --branches --not --remotes --tags)" || echo "$displaypath"').splitlines()
+                   'test -z "$(git rev-list -n 1 --all --not --remotes --tags)" || echo "$displaypath"').splitlines()
 
 
 def devs_by_copy(root: Path) -> dict[str, dict]:
@@ -3141,6 +3141,7 @@ def refuse_lost_work(root: Path, work: Path, tips: list[str], refs: list[str]) -
 def worktree_remove(root: Path, name: str, into: str = "", force: bool = False) -> dict:
     slug = ticket_api().validate_slug(name)
     work = root / ".director/worktrees" / slug
+    refuse_running_dev(root, slug, force)  # slow, so what the copy holds is read after it
     listed, record = copies(root).get(slug), copy_record(root, slug)
     ref = "refs/heads/" + record["branch"]
     tip = commit_of(root, ref)
@@ -3153,7 +3154,6 @@ def worktree_remove(root: Path, name: str, into: str = "", force: bool = False) 
     target = full_ref(root, into) if into else ""
     if into and not target:
         raise ValueError(f"--into needs a branch: {into} is not one.")
-    refuse_running_dev(root, slug, force)
     keep = target == ref or not tip
     if not force:
         tips = [] if keep else [tip]
@@ -4893,6 +4893,27 @@ def dirty(folder: Path) -> list[str]:
     return [line[3:] for line in changed_files(folder) if not (line.startswith("??") and LEFTOVERS.search(line[3:].strip('"')))]
 
 
+def moved_submodules(root: Path) -> list[str]:
+    """Submodules open at another commit than the project asks for, as after a merge that changed it."""
+    raw = git_out(root, "diff-files", "--raw", "-z", "--ignore-submodules=dirty").split("\0")
+    return [path for change, path in zip(raw[::2], raw[1::2]) if change.startswith(":160000 160000 ")]
+
+
+def in_the_way(root: Path, tip: str) -> list[str]:
+    """What the main folder has outside Git where this work adds a file. Git does not ask before it replaces a file that it ignores."""
+    def names(*args):
+        return git_out(root, "diff", "--name-only", "--no-renames", "-z", *args, "--").split("\0")[:-1]
+    changed = set(names("HEAD..." + tip))
+    added = [path for path in names("--diff-filter=A", "HEAD", tip) if path in changed]
+    # A file or a link can also stand where the work needs a folder.
+    folders = {str(up) for path in added for up in Path(path).parents if (root / up).is_symlink() or (root / up).is_file()}
+    there = [path for path in (*folders, *added) if os.path.lexists(root / path)]
+    found = []
+    for at in range(0, len(there), 500):  # a command line has a limit
+        found += git_out(root, "ls-files", "--others", "-z", "--", *(f":(literal){path}" for path in there[at:at + 500])).split("\0")[:-1]
+    return found
+
+
 def called(dev: DevTerminal) -> str:
     return f"Dev #{dev.number} ({dev.name})" if dev.number else dev.name
 
@@ -5042,6 +5063,9 @@ def give(a: argparse.Namespace) -> int:
                 save()
             print(f"{called(dev)} has finished this task. Nothing was sent again. Next: director-dev land {name}")
             return 0
+        if info and info.get("cwd") and not Path(info["cwd"]).resolve().is_relative_to(work):
+            raise NotReady(f"{called(dev)} works in {info['cwd']}, not in its own copy. Nothing was sent. Stop it, then run this again: "
+                           f"director-dev stop {name}")
         copy = copies(root).get(name)
         if sent and copy and (info or record.get("left")):
             refuse_foreign(dev, info, copy, copy_ref(root, name), record)
@@ -5208,6 +5232,9 @@ def landable(root: Path, name: str, record: dict, branches: bool, mandate: str) 
     if changes := dirty(work):
         raise NotReady(f"The copy of {name} has changes that are not committed: {some(changes)}. Its dev must commit them, or put files that the "
                        f"tests make in .gitignore. {correct_it(name)}")
+    if nested := submodule_commits(work):
+        raise NotReady(f"Submodules of the copy of {name} have commits or a stash that no remote has: {some(nested)}. They would be lost with the "
+                       "copy. Ask the user to push them, or to drop what they do not need.")
     refuse_foreign(dev, info, copy, ref, record)
     base = commit_of(root, saved["base"])
     code, start_, _ = git_run(root, "merge-base", base, copy["HEAD"]) if base else (1, "", "")
@@ -5222,8 +5249,15 @@ def landable(root: Path, name: str, record: dict, branches: bool, mandate: str) 
         if step := unfinished_step(root):
             raise NotReady(f"The main folder is in the middle of a {step}. Ask the user to finish it or to stop it.")
         if changes := dirty(root):
+            if set(changes) <= set(moved := moved_submodules(root)):
+                raise NotReady(f"The main folder has submodules at another commit than {short_ref(into)} asks for: {some(moved)}. A merge that changed "
+                               "them does that. Ask the user to run: "
+                               f"git -C {shlex.quote(str(root))} submodule update --recursive -- {shlex.join(moved)}")
             raise NotReady(f"The main folder has changes that are not committed: {some(changes)}. If you made them, undo them: devs write the code. "
                            "If the user did, ask them to commit them.")
+        if there := in_the_way(root, copy["HEAD"]):
+            raise NotReady(f"The main folder has {some(there)}, which is not in Git there. {name} adds a file at that place, and the merge would replace it. "
+                           "Ask the user to move it.")
     return SimpleNamespace(tip=copy["HEAD"], start=start_.strip(), work=work, ref=ref, items=items, dev=dev)
 
 
@@ -5475,6 +5509,8 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
             elif not a.reviewed:
                 show_review(root, name, found, record, checks, seen)
                 return 0
+            if integration(str(root))["branches"] != branches:
+                raise NotReady(f"The settings changed in the meantime. Nothing was merged. Run director-dev land {name} again.")
             if landable(root, name, record, branches, a.mandate).tip != found.tip:
                 raise NotReady(f"The code changed in the meantime. Nothing was merged. Run director-dev land {name} again.")
             record["tickets"] = [item["id"] for item in found.items]
@@ -5506,7 +5542,10 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
 
 
 def merge_task(root: Path, name: str, record: dict, save: Callable[[], None], ref: str) -> None:
-    code, out, err = git_run(root, "merge", "--ff", "--no-edit", ref)
+    """Merge the commit that was read and tested, under the title that its branch would give."""
+    tip = record["merge"]["tip"]
+    title = git_out(root, "fmt-merge-msg", "--no-log", stdin=f"{tip}\t\tbranch '{short_ref(ref)}' of .\n").strip()
+    code, out, err = git_run(root, "merge", "--ff", "-m", title, tip)
     if not code:
         return
     files = git_out(root, "diff", "--name-only", "--diff-filter=U").splitlines()
