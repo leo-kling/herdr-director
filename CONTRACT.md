@@ -2672,6 +2672,60 @@ current folder). Outside Git, that folder is the root.
   ticket's state (forcing or pausing a closed ticket or one staying in backlog or blocked, an empty user
   title, or `enqueue` of a replaced notification).
 
+### Size, steps and time of a ticket
+
+A ticket has a size before it starts, its percent comes from steps that can be checked, and its time is calculated again as it goes. No model is asked. All these
+fields are optional: a ticket without them stays valid and is not rewritten for them. An older Director reads `estimate_min` and `progress` as before and keeps the rest.
+
+```json
+{
+  "size": "medium",
+  "estimate_min": 25,
+  "first_estimate": {"min": 20, "low": 5, "high": 45},
+  "estimate_why": {"at": "2026-12-27T10:40:00Z", "by": "dev", "text": "The tests need a real database"},
+  "steps": [
+    {"text": "Format of the export", "done_at": "2026-12-27T10:12:00Z", "spent_min": 6},
+    {"text": "Tests", "done_at": null, "spent_min": null}
+  ]
+}
+```
+
+| Field | What it holds |
+| --- | --- |
+| `size` | `small`, `medium` or `large`. Without it, the size comes from the first estimate: up to 12 minutes, up to 40, more |
+| `estimate_min` | the present estimate of the lead or the user, in minutes in `doing` |
+| `first_estimate` | the first one, with the range announced then. Written once and never replaced. Without it, the first is the oldest value of `estimate_min` in the history |
+| `estimate_why` | the last reason given for the time: by the dev with `step why`, or with a new estimate and its `--comment` |
+| `steps` | 3 to 7 steps in the order of the work, 1 to 80 characters each. `spent_min` is the time in `doing` of the ticket when the step ended |
+
+- `add|set --size small|medium|large` takes the time from the last 30 finished tickets of that size in the project: the median, and the range from the 10th to the 90th
+  percentile, where 8 of 10 fell. With fewer than 5 of them: 10, 25 or 45 minutes, and a range from a third to the double. `--estimate N` still works, alone or with `--size`:
+  the range of the size is then scaled to N. Above 90 minutes, stderr says to split the ticket.
+- `steps ID "Step" "Step" …` writes the list, and `steps ID none` removes it. A step that keeps its words keeps its end.
+- `step done [N] [--ticket ID]` ends step N, or the first one that is open. Without `--ticket`, it is for the `doing` ticket of the current `director/<slug>` branch. It also
+  writes `progress` and its attribution, as `progress PCT` does. Over the estimate and without a reason, it prints one line that asks for `step why "TEXT"`.
+- **Percent.** The steps are 80 % of a ticket, the review 10 and the integration 10. `progress` counts for 80 at most before the review. In `review`, a ticket is at 80, then at 90 while
+  its activity is `integrating`. Only `done` is 100. `progress PCT` is refused (exit 4) for a ticket with steps.
+- **Rounds.** A ticket that leaves `review`, `done` or `canceled` for `todo` or `doing` starts another round: a list with an ended step is removed, and the time of the round starts at zero.
+  Another dev, owner or kind opens every step again. Later rounds are planned as a small ticket, unless an estimate is given during the round.
+- **Time that counts.** `spent_min` leaves out pauses and the time while the ticket waits: for a decision with `wait`, or for a dependency that is not done.
+
+`list`, `show` and `board` add a computed `pace` to a ticket in `doing` or `blocked` with steps or an estimate, and null to the others. It is never stored:
+
+```json
+{"round": 1, "step": 2, "steps": 5, "text": "Tests", "left_min": [10, 20], "total_min": 30, "late": 1}
+```
+
+- `step` is the first open step, `steps` + 1 when all have ended. `steps` is 0 without a list.
+- `left_min` is the range of the time left, in round numbers, or null without an estimate. The pace of a step starts as the estimate divided by the steps, and the ticket's own pace
+  replaces it by one share for each step that ends. The range narrows in the same way.
+- `total_min` is the time in `doing` so far plus the time left. From `late` 1 the screens show it with the first estimate.
+- `late` is 0, or the highest threshold that is passed: 1 the estimate, 2 one and a half times the estimate or no step for as long as two were planned to take (10 minutes at least),
+  3 two and a half times.
+
+**What the thresholds have said** is not in the ticket: `watch.late` of the private event file holds `{"T-12": {"round": 1, "said": 2}}`, so that a ticket from a clone can neither wake a
+lead nor silence Director. See [`director-watch`](#private-project-events-and-director-watch).
+
 ### Decisions on the Board
 
 Each ticket may own a `decisions` array. The owning ticket comes first in `linked_tickets`.
