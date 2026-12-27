@@ -3038,7 +3038,18 @@ def test_inbox_never_adds_to_a_draft(inbox_dev, monkeypatch, st):
     with box.edit() as data:
         assert not data["notes"][0].get("reminded") and not data["notes"][0].get("attempts")
     assert not hc.sent("send")
+    pet = " " * 60 + "z"  # Claude Code draws it at the end of the row
+    hc.screen = hc.screen.replace("keep this", "keep this" + pet)
+    monkeypatch.setattr(cd, "painted", lambda term: paint.format("keep this" + pet))
+    assert not box.deliver(target)
     monkeypatch.setattr(cd, "painted", lambda term: paint.format("\x1b[2mkeep this\x1b[0m"))
+    assert box.deliver(target)
+
+
+def test_the_pet_of_claude_code_is_not_a_draft(inbox_dev, monkeypatch):
+    box, target, hc = inbox_dev
+    hc.screen = "❯ old message\n● Done\n────\n❯\xa0" + " " * 60 + "z\n────\n  auto mode on"
+    monkeypatch.setattr(cd, "painted", lambda term: "❯\xa0" + " " * 60 + "z")
     assert box.deliver(target)
 
 

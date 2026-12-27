@@ -1619,7 +1619,8 @@ def holds_draft(term: str) -> bool:
     if res.returncode:
         return True  # when in doubt, the reminder waits
     rows = [m[1] for m in map(PROMPT_ROW.match, res.stdout.splitlines()) if m]
-    if not rows or not rows[-1].strip(" \xa0│┃|"):
+    # What is typed starts beside the prompt. Claude Code's pet sits at the end of the same row.
+    if not rows or not re.split(r"[ \xa0]{20}", rows[-1], maxsplit=1)[0].strip(" \xa0│┃|"):
         return False
     paint = painted(term)
     return typed_text(paint) if paint else True
