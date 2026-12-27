@@ -683,7 +683,8 @@ case ${DIRECTOR_SIGN_TRIED-} in "$$:"*) skip=${DIRECTOR_SIGN_TRIED#*:} ;; esac
 old=$IFS; IFS=:; set -f
 for dir in $PATH; do
   [ -n "$dir" ] || dir=.
-  if [ -f "$dir/$name" ] && [ -x "$dir/$name" ] && [ ! -e "$dir/.director-sign" ]; then
+  # A link to this file can be in a folder that has no marker.
+  if [ -f "$dir/$name" ] && [ -x "$dir/$name" ] && [ ! -e "$dir/.director-sign" ] && [ ! "$dir/$name" -ef "$0" ]; then
     case ":$skip:" in *":$dir/$name:"*) continue ;; esac
     real=$dir/$name
     break
@@ -691,8 +692,9 @@ for dir in $PATH; do
 done
 set +f; IFS=$old
 if [ -z "$real" ]; then echo "$name: command not found" >&2; exit 127; fi
-# A shim of mise or asdf looks for the program in PATH too, and could find this file again.
-case $real in */shims/*) DIRECTOR_SIGN_TRIED="$$:$skip:$real"; export DIRECTOR_SIGN_TRIED ;; esac
+# A shim of mise or asdf looks for the program in PATH too, and could find this file again. So does a link to another Director's one.
+case $real in */shims/*) shim=1 ;; *) shim= ;; esac
+if [ -n "$shim" ] || [ -L "$real" ]; then DIRECTOR_SIGN_TRIED="$$:$skip:$real"; export DIRECTOR_SIGN_TRIED; fi
 sign() {
   python=@PYTHON@
   [ -x "$python" ] || python=$(command -v python3)

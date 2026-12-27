@@ -1927,7 +1927,7 @@ programs in `<data>/sign/` at each start: `bin/gh`, `bin/glab`, `bin/git`, `hook
 | `GIT_CONFIG_PARAMETERS` | The two hooks, as `git -c` passes them. `GIT_CONFIG_COUNT` stays free for others, and Codex can hold back variables with `KEY` in their name, which stops Git |
 | `DIRECTOR_BASH_ENV`, `DIRECTOR_ZDOTDIR`, `DIRECTOR_CLAUDE_ENV_FILE` | What the user had there |
 
-`bin/gh`, `bin/glab` and `bin/git` are small `sh` programs. They find the next program of that name in `PATH`. A read starts it at once: same input, output and exit code, a few milliseconds more. What writes goes through
+`bin/gh`, `bin/glab` and `bin/git` are small `sh` programs. They find the next program of that name in `PATH`, past every link to themselves and past a link that already led back to them. A read starts it at once: same input, output and exit code, a few milliseconds more. What writes goes through
 `director-sign`, which then becomes the real program. If `director-sign` is missing, a read passes and a write is refused.
 
 ### Git

@@ -384,6 +384,34 @@ def test_a_shim_that_looks_in_the_path_again(terminal):
     assert [c["argv"] for c in t.calls()] == [["pr", "view", "1"], ["pr", "comment", f"--body=x\n\n{LINE}", "1"]]
 
 
+@pytest.mark.parametrize("name", ["git", "gh", "glab"])
+@pytest.mark.parametrize("place", ["before", "after", "alone", "two links", "a relative entry", "two Directors"])
+def test_a_link_to_directors_program_finds_the_real_one_and_ends(terminal, name, place):
+    """The link is in a folder without Director's marker: it once passed for the real program and started itself without end."""
+    t = terminal
+    own, one, two, other = t.data / "sign/bin", t.repo / "one", t.repo / "two", t.real.parent / "other"
+    if place == "two Directors":
+        sign.signed_env(t.plain, other)
+    for folder, target in ((one, own), (two, other / "sign/bin" if place == "two Directors" else own)):
+        folder.mkdir()
+        (folder / name).symlink_to(target / name)
+    rest = [str(t.real), *t.plain["PATH"].split(os.pathsep)]
+    path = {"before": [one, own], "after": [own, one], "alone": [one], "two links": [two, one, own], "a relative entry": ["one", own], "two Directors": [one, two]}[place]
+    env, started = {**t.env, "PATH": os.pathsep.join(map(str, [*path, *rest]))}, []
+    calls = {"git": ("rev-parse", "--show-toplevel"), "gh": ("pr", "view", "1"), "glab": ("mr", "view", "1")}[name]
+    for cwd, command in ((t.repo, name), (t.repo, str(one / name)), (t.home, str(one / name))):
+        # Never without a limit: a program that starts itself again does not end.
+        done = subprocess.run([command, *(["-C", str(t.repo)] if name == "git" else []), *calls], env=env, cwd=cwd, capture_output=True, text=True, timeout=10)
+        started.append(done.returncode)
+        if name == "git":
+            assert Path(done.stdout.strip()).resolve() == t.repo.resolve()
+    assert started == [0, 0, 0]
+    if name != "git":
+        assert [c["argv"] for c in t.calls()] == [list(calls)] * 3
+        subprocess.run([name, calls[0], "comment", "1", "--body" if name == "gh" else "--message", "x"], env=env, cwd=t.repo, check=True, capture_output=True, timeout=20)
+        assert str(t.calls()).count("Automated with") == 1
+
+
 # ---------------------------------------------------------------- gh and glab
 
 S = f"\n\n{LINE}"
