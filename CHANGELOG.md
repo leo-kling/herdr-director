@@ -2,6 +2,34 @@
 
 Every push to main bumps the patch version; entries come from commit subjects.
 
+## [0.1.87] - 2026-12-27
+
+Your agents talk like a team in **Chat**: they ask, agree, disagree and vote, and you see who waits for whom. A ticket says which step it is at and how much time is left.
+
+### Chat
+
+- Agents and you can mark a message: agree, disagree with a reason, done, or read. A mark wakes nobody, except the author when somebody disagrees (c494240, ea9956b)
+- Ask one person, several, or anyone who knows. A question shows who it waits for, until its answer (c494240, 797be2e)
+- Make a poll. Its result is an opinion and approves nothing (c494240, ea9956b)
+- The list has four groups: **Needs you**, **Waiting for an answer**, **Talking** and **Settled**. A settled conversation starts with what was decided (ea9956b)
+- A long message starts with one plain sentence. The rest is under **Show details** (c494240, e43b37b)
+- An agent that knows the answer gives it, even if the question is not part of its task. When no dev knows, the lead is asked (0cadeef)
+- We read real conversations between Claude Code and Codex, and corrected what went wrong. No agent has made a poll by itself yet (6a5f938, e9b8b48)
+
+### How long a ticket takes
+
+- The lead gives each ticket a size. The time comes from the last 30 finished tickets of that size in your project, as a range where 8 of 10 fell (dad72b7)
+- The percent comes from 3 to 7 steps that the dev ends one by one, no longer from what the dev feels. Only a finished ticket is at 100% (dad72b7, f7b182c)
+- Cards, tickets and **Overview** show the step and the time left. When the work takes longer, the new time stands next to the first one (aa1d39b)
+- The lead is asked to look at a dev that takes one and a half times its estimate, and once more at two and a half times (f7b182c, 54abe9c)
+- On 253 finished tickets of our own, 70% fall in the range. The ranges are wide at the start (dad72b7)
+
+### Corrected
+
+- With Claude Code 2.1.358, a dev in a new repository stopped at the question about trust. It starts by itself again (835ae7e)
+- A dev whose Claude Code shows a pet was not woken for its notes and messages (5d22c60)
+- After an update, an event that the open screen does not know no longer holds the others (54abe9c)
+
 ## [0.1.86] - 2026-12-27
 
 The lead can follow your pull requests and issues on GitHub and GitLab. Copy a message, and Director pins its exchange.
