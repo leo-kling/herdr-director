@@ -533,15 +533,18 @@ class Flows:
             pass
         raise graph.Unknown(f"Unknown run: {graph.one_line(run, 40)}")
 
+    def run_calls(self, run: str) -> list[dict]:
+        return [c for c in self.store.open_calls() if c.get("run") == run and bridge.on_connection(c, self.settings["connection"])]
+
     def run_show(self, run: str) -> dict:
         found = self.execution(run)
-        waits = [bridge.waiting(c) for c in self.store.open_calls() if c.get("run") == run and c.get("resume")]
+        waits = [bridge.waiting(c) for c in self.run_calls(run) if c.get("resume")]
         return graph.run_view(found, waits)
 
     def cancel(self, run: str) -> dict:
         self.execution(run, data=False)
         self.api.api("POST", f"/executions/{run}/stop")
-        calls = [c for c in self.store.open_calls() if c.get("run") == run]
+        calls = self.run_calls(run)
         for call in calls:
             self.store.cancel(call["id"], store.CANCELED)
         if calls:

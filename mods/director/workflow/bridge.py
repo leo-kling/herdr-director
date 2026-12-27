@@ -57,6 +57,11 @@ def digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def on_connection(call: dict, connection: str | None) -> bool:
+    """Calls from earlier versions belong to the selected n8n."""
+    return call.get("connection", connection) == connection
+
+
 def waiting(call: dict) -> dict:
     """What run-show says about a step that waits for this call."""
     return {"for": WAITING.get(call["kind"], "call"), "ticket": call.get("ticket"), "dev": call.get("slug"), "decision": call.get("decision"),
@@ -487,7 +492,7 @@ class Bridge:
         while True:
             try:
                 connection = self.store.read()["connection"]
-                if not connection or call.get("connection", connection) != connection:
+                if not connection or not on_connection(call, connection):
                     break
                 api = n8n.N8n(self.store.data, connection)
                 if call["id"] in self.past(api, call["run"]):  # it got this answer already, or it did not wait that long
@@ -531,13 +536,13 @@ class Bridge:
         A run can also be canceled in n8n: what it asked is then withdrawn."""
         looks: dict[tuple, tuple[float, float]] = {}
         while not self.stop.wait(self.poll):
-            runs: dict[str, list[dict]] = {}
+            runs: dict[tuple, list[dict]] = {}
             for call in list(self.left.values()):
-                runs.setdefault(call["run"], []).append(call)
-            busy: dict[str, list[dict]] = {}
+                runs.setdefault((call["run"], call.get("connection")), []).append(call)
+            busy: dict[tuple, list[dict]] = {}
             for call in list(self.carried.values()):
                 if call.get("run") and call.get("result") is None:
-                    busy.setdefault(call["run"], []).append(call)
+                    busy.setdefault((call["run"], call.get("connection")), []).append(call)
             looks = {k: v for k, v in looks.items() if k[0] in (busy if k[1] else runs)}
             for run in {**runs, **busy}:
                 key = run, run in busy
@@ -546,15 +551,15 @@ class Bridge:
                     looks[key] = time.monotonic() + pause, min(pause * 1.5, 60)
                     try:
                         if run in busy:
-                            self.withdraw(run, busy[run])
+                            self.withdraw(run[0], busy[run])
                         else:
-                            self.end_run(run, runs[run])
+                            self.end_run(run[0], runs[run])
                     except Exception:  # pylint: disable=broad-exception-caught
-                        log.exception("run %s: cannot tell whether it is over", run)
+                        log.exception("run %s: cannot tell whether it is over", run[0])
 
     def withdraw(self, run: str, calls: list[dict]) -> None:
         connection = self.store.read()["connection"]
-        calls = [c for c in calls if c.get("connection", connection) == connection]
+        calls = [c for c in calls if on_connection(c, connection)]
         if not connection or not calls:
             return
         api = n8n.N8n(self.store.data, connection)
@@ -571,6 +576,12 @@ class Bridge:
 
     def end_run(self, run: str, calls: list[dict]) -> None:
         connection, name = self.store.read()["connection"], ""
+        for call in calls:
+            if not on_connection(call, connection) and time.time() - call["ended"] >= KEEP:
+                self.unfollow(call)
+        calls = [c for c in calls if on_connection(c, connection)]
+        if not calls:
+            return
         if connection:
             api = n8n.N8n(self.store.data, connection)
             try:
@@ -591,9 +602,12 @@ class Bridge:
             if review:
                 self.tell_lead(root, {"id": mine[0]["id"], "run": run, "name": graph.one_line(name, 120), "tickets": review, "at": time.time()})
         for call in calls:  # said first: a crash in between says it again under the same id
-            call.pop("follow", None)
-            self.store.save_call(call)
-            self.left.pop(call["id"], None)
+            self.unfollow(call)
+
+    def unfollow(self, call: dict) -> None:
+        call.pop("follow", None)
+        self.store.save_call(call)
+        self.left.pop(call["id"], None)
 
     def pause(self, call: dict, seconds: float | None = None) -> str:
         """Sleep between two looks. Why the run no longer wants an answer, else empty."""

@@ -1004,7 +1004,7 @@ def test_a_run_canceled_in_n8n_withdraws_what_it_asked(team):
     team.until(lambda: team.tickets()["T-1"]["status"] == "canceled")
 
 
-@pytest.mark.parametrize("operation", ["answer", "withdraw"])
+@pytest.mark.parametrize("operation", ["answer", "withdraw", "run_show", "cancel", "end_run", "expire"])
 def test_two_connections_can_have_the_same_run_number(tmp_path, monkeypatch, operation):
     carrier, sent = bridge.Bridge(store.Store(tmp_path)), []
     monkeypatch.setattr(carrier, "carry", lambda _: None)
@@ -1026,6 +1026,43 @@ def test_two_connections_can_have_the_same_run_number(tmp_path, monkeypatch, ope
         call["result"] = {"summary": "private"}
         carrier.answer(call)
         assert not sent
+    elif operation in ("run_show", "cancel"):
+        flows = cli.Flows(tmp_path, str(tmp_path))
+        monkeypatch.setattr(flows, "wake_bridge", lambda: None)
+        if operation == "run_show":
+            monkeypatch.setattr(n8n.N8n, "api", lambda *a, **k: {**steps(("Wait A", None)), "id": "31"})
+            assert flows.run_show("31")["nodes"][1]["waiting"]["for"] == "call"
+            flows.settings["connection"] = "original"
+            assert flows.run_show("31")["nodes"][1]["waiting"]["for"] == "lead"
+        else:
+            flows.cancel("31")
+            assert not carrier.store.canceled(call["id"])
+            flows.settings["connection"] = "original"
+            flows.cancel("31")
+            assert carrier.store.canceled(call["id"])
+    elif operation in ("end_run", "expire"):
+        monkeypatch.setattr(carrier, "tickets", lambda root: [{"id": "T-1", "status": "review"}])
+        monkeypatch.setattr(carrier, "tell_lead", lambda root, ended: sent.append(ended["name"]))
+        monkeypatch.setattr(n8n.N8n, "workflow", lambda api, ident: {"name": api.connection})
+        call.update(kind="dev", ticket="T-1")
+        carrier.finish(call, {"summary": "done"})
+        carrier.end_run("31", [call])
+        assert not sent and carrier.store.left_calls()
+        if operation == "expire":
+            call["ended"] -= store.KEEP + 1
+            carrier.last -= bridge.IDLE + 1
+            carrier.carried["busy"] = {"run": "31", "connection": "replacement"}
+            stop = iter([False, True])
+            monkeypatch.setattr(carrier.stop, "wait", lambda _: next(stop))
+            carrier.follow_runs()
+            carrier.carried.clear()
+            assert carrier.unused() and not sent
+        else:
+            with carrier.store.edit() as saved:
+                saved["connection"] = "original"
+            carrier.end_run("31", [call])
+            assert sent == ["original"]
+        assert not carrier.store.left_calls()
     else:
         carrier.withdraw("31", [call])
         assert not carrier.store.canceled(call["id"])
