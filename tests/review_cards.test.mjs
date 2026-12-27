@@ -86,7 +86,7 @@ function host() {
       return { code: 1, stderr: "unreadable" };
     },
   };
-  const tickets = load("tickets", "({ TicketsPart, ticketCommand, readBoard, listTickets })", imports);
+  const tickets = load("tickets", "({ TicketsPart, ticketCommand, ticketQueue, readBoard, listTickets })", imports);
   const notes = load("notes", "({ NotesPart, notesDialog })", { ...imports, ...tickets, READ: git.READ, parseWorktrees: git.parseWorktrees });
   const FilesPart = load("files", "FilesPart", { ...imports, ...tickets, ...git, ...notes });
   const { Director, live, devCounts, ticketMessage, pageState } = load("main", "({ Director, live, devCounts, ticketMessage, pageState })",
@@ -201,7 +201,7 @@ test("hidden Files opens on the Git path, even if Tickets was saved and the feed
   h.storage.set("director.files.tab.s", "tickets");
   await h.tick(2000);
   assert.ok(h.shows("In review"));
-  assert.deepEqual(h.commands[0].slice(2), ["board", "--root", "/repo/sub", "--done", "0"]);
+  assert.deepEqual(h.commands[0].slice(2), ["board", "--root", "/repo/sub", "--queue", "/app/data/director/ticket-queue.json", "--done", "0"]);
   h.click();
   assert.equal(h.main.chosen([]), undefined);
   assert.ok(h.main.filesWanted());
