@@ -191,11 +191,11 @@ def started(pid: int, *, legacy: bool = False) -> str | None:
 
 
 def alive(process: dict | None) -> bool:
-    """{pid, started} as Director recorded it. Only such a process may be stopped."""
-    stamp = process and process.get("started")
+    """Use the stable mark when present. Earlier watchers only know the local start time."""
+    stamp = process and process.get("mark", process.get("started"))
     if not isinstance(stamp, str) or not stamp:
         return False
-    return started(process.get("pid"), legacy=not stamp.startswith(("proc:", "utc:"))) == stamp
+    return started(process.get("pid"), legacy="mark" not in process) == stamp
 
 
 # ---------------------------------------------------------------- the list

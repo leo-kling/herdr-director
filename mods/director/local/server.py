@@ -39,7 +39,7 @@ def end(process: dict | None, grace: float = GRACE) -> None:
 
 
 def record(pid: int) -> dict:
-    return {"pid": pid, "started": local.started(pid)}
+    return {"pid": pid, "started": local.started(pid, legacy=True), "mark": local.started(pid)}
 
 
 def said(data: Path) -> str:
@@ -156,7 +156,7 @@ def joined(data: Path, user: dict | None) -> None:
     there = [u for u in (local.read_note(data, USERS) or {}).get("users", []) if local.alive(u)]
     if user:
         new = {"name": user["name"], **record(user["pid"])}
-        if new["started"] is None:
+        if new["started"] is None or new["mark"] is None:
             raise local.Invalid(f"There is no process {user['pid']}.")
         there = [u for u in there if u["pid"] != user["pid"]] + [new]
     local.write_note(data, USERS, {"users": there})

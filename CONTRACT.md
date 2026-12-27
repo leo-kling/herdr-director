@@ -922,7 +922,7 @@ llama.cpp itself is an entry of `runtimes.json`, `llama.cpp`, installed by `runt
 - **What belongs to the user is only read.** Director never starts, stops, updates or changes their Ollama, LM Studio or Llama app, never looks into their folders of models, and never copies, changes or deletes a file given with `--file`.
 - **Nothing is sent about the computer.** The choice is made here, from a list that comes with Director. The only requests outside are those for the files the user accepted, with `Director` as the user agent, without a cookie or an account.
 - **Only its own processes.** Director stops a process only when its pid **and** its start time are those it recorded. Never by name or by port.
-  New records use the Linux boot ID and process start ticks when available, otherwise the start time in UTC. Older records still use the local start time.
+  New records keep the local start time in `started` for watchers still running after an update. Director checks `mark` when present. It holds the Linux boot ID and process start ticks when available, otherwise the start time in UTC.
 - **Nothing is downloaded before the user has seen it**: what, from whom, how big. `plan` says it, `setup` takes its hash.
 - **"The model runs here", not "nothing leaves your computer".** The agent that uses it can still reach the network.
 
@@ -939,9 +939,9 @@ Private folder `<appHome>/data/director/local/` (0700, files 0600). Writers hold
 | `setup.log` | what the setup wrote when it failed | `director-local` |
 | `key` | the key of the server | `local.key()` |
 | `models/<id>-<revision>/` | the files of one model, with the first 12 characters of its revision. `<name>.part` while a file comes | `download.py` |
-| `server.json` | `{watcher: {pid, started}, server: {pid, started}, port, model, context, ready, problem}`. `model` is the path of its file | `server.py` |
+| `server.json` | `{watcher: {pid, started, mark}, server: {pid, started, mark}, port, model, context, ready, problem}`. `model` is the path of its file | `server.py` |
 | `server.lock` | locked while the server is being started or stopped | `server.py` |
-| `users.json` | `{users: [{name, pid, started}]}` | `server.py` |
+| `users.json` | `{users: [{name, pid, started, mark}]}` | `server.py` |
 | `server.log` | what llama-server writes, replaced at each start. It holds no text of the conversations | `server.py` |
 | `try/`, `try.lock` | the example, deleted at the end, and the lock of the one try at a time | `trial.py` |
 
@@ -1006,7 +1006,7 @@ In `local/__init__.py`, ready to use. `data` is `<appHome>/data/director`, `mode
 | `local.key(data)` | the key, made the first time |
 | `local.weights(data, model)` / `local.model_folder(data, model)` | the file for the server / the folder of a download |
 | `local.size(model)` / `local.address(model, name)` | its bytes / where a file comes from |
-| `local.started(pid, legacy)` / `local.alive(process)` | process start identifier (optional keyword `legacy=True` for an old local-time record) / whether `{pid, started}` still names that process |
+| `local.started(pid, legacy)` / `local.alive(process)` | process start identifier (optional keyword `legacy=True` for an old local-time record) / whether `{pid, started, mark?}` still names that process |
 | `local.listed(path)` | the list, checked, with `source` on each row |
 
 Errors: `Invalid` (exit 2), `Unknown` (3), `Refused` (4), `CannotRun` (5), `NotAccepted` (6), and `ValueError` or `OSError` for the rest (1). `Stopped` is what a `show` raises when the user paused: clean up, then let it through.

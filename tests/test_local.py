@@ -211,6 +211,7 @@ def test_process_clock_uses_linux_start_ticks_and_boot_id(tmp_path, monkeypatch)
     clock = ["Sun Dec 27 10:00:00 2026"]
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, clock[0]))
     person = server.record(pid)
+    assert person["started"] == clock[0]  # a watcher still running the previous version
     clock[0] = "Sun Dec 27 09:59:59 2026"
     assert local.alive(person)
     stat_path.write_text(stat_path.read_text().replace("1234", "1235"))
@@ -226,15 +227,18 @@ def test_changing_time_zone_keeps_a_process_and_old_notes_still_work(tmp_path, m
     pid = os.getpid()
     old = subprocess.check_output(["ps", "-o", "lstart=", "-p", str(pid)], env={**os.environ, "LC_ALL": "C"}, text=True)
     assert local.alive({"pid": pid, "started": " ".join(old.split())})
-    person = server.record(pid)
+    server.joined(tmp_path, {"name": "Dev #2", "pid": pid})
+    person, = local.read_note(tmp_path, server.USERS)["users"]
+    assert person["started"] == " ".join(old.split())
     monkeypatch.setenv("TZ", "UTC-4")
     assert local.alive(person)
 
 
 def test_only_the_process_recorded_is_alive():
-    me = {"pid": os.getpid(), "started": local.started(os.getpid())}
+    me = server.record(os.getpid())
     assert me["started"] and local.alive(me)
-    for other in (None, {}, {"pid": os.getpid()}, {**me, "started": "Thu Jan 1 00:00:00 1970"}, {**me, "pid": 1}, {**me, "pid": "1"}):
+    assert not local.alive({**me, "mark": "other process"})
+    for other in (None, {}, {"pid": os.getpid()}, {"pid": me["pid"], "started": "Thu Jan 1 00:00:00 1970"}, {**me, "pid": 1}, {**me, "pid": "1"}):
         assert not local.alive(other)
 
 

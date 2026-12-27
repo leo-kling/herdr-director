@@ -57,7 +57,7 @@ The agent cannot run `git push`: that is for your lead. It does not read your ow
 
 Open **Local model** in **Settings → Agents**:
 
-- **Running** shows the memory it uses. After 5 minutes without work it gives most of it back, and it wakes by itself. It then reads the conversation again: in our try, the next answer took a little more than a minute. **Stop now** gives back everything.
+- **Running** shows the memory it uses. After 5 minutes without work it gives most of it back, and it wakes by itself. It then reads the conversation again: in our try, the next answer took a little more than a minute. Director stops the server after 15 minutes without a user. **Stop now** gives back everything.
 - **Change model** shows the others. The one you have keeps working until the new one is downloaded. If Director says a dev is using the model, wait for the dev to finish before you resume.
 - **Remove** deletes the model and the program that ran it, and says how much disk comes back. If a dev is using it, stop the dev first.
 
