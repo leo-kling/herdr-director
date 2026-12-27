@@ -52,6 +52,7 @@ Each row is one dev: the title of its ticket, its progress and its step, and who
 
 - Click a row to see that dev's terminal. **All devs** brings the list back.
 - Point at a row for its notes and its ticket. **More** has its terminal and its files.
+- Point at the second line or use Tab to focus the row to see when the dev started and how full its context is. From 85%, the percentage stays on the row when there is room.
 - **Needs lead** means the dev asked the lead something. You have nothing to do.
 
 To tell a dev something, prefer [a note](tickets.md#leave-a-note-to-a-dev) to typing in its terminal. A note does not interrupt it.

@@ -1,11 +1,11 @@
 // Overview: the headers of the lead and of the Dev Team, the row of each dev, and the notes dialog.
 // view is the main class's instance. Never import main.js.
 import { div } from "gpui-kit";
-import { v_flex } from "gpui-base";
+import { Popup, v_flex } from "gpui-base";
 import { ago, tok, usageLimits, usageLine, usageTone, usageVerdict, dateTime } from "./terms.js";
 import { panes, terminals, props, readTextFile, settings, setShared, openOverlay, closeOverlay, notify } from "herdr";
 import { acpAgents, avatar, cell, emptyState, engineIcon, gaugeIcon, groupHeader, iconButton, line, menu, menuOpen, row, rowTitle, segmented, smallButton, statusIcon, statusName, text, uiIcon } from "./components.js";
-import { buttonSize, devEngine, size, validDevSlug } from "./director.js";
+import { buttonSize, devEngine, radius, size, validDevSlug } from "./director.js";
 import { renderBrief } from "./brief.js";
 import { FilesPart } from "./files.js";
 import { NotesPart, notesDialog } from "./notes.js";
@@ -231,16 +231,16 @@ function whoLine(words, room, least) {
   return said.join(" · ");
 }
 // Two lines: the title and its figures, then who and where. The actions take the place of the figures under the pointer.
-function devRow(view, t, { key, icon, face, title, titleTip, state, words, wordsTip, figures = [], marks = [], marksWidth = 0, actions = [], back, below, onOpen, label, selected }) {
-  const own = actions.map(action => key + action.name), on = view.devOver === key || own.includes(menuOpen(view))
-    || [key, ...own].some(id => view.directorFocus?.get(id)?.is_focused?.());
+function devRow(view, t, { key, icon, face, title, titleTip, state, words, wordsTip, focusTip, figures = [], marks = [], marksWidth = 0, actions = [], back, below, onOpen, label, selected }) {
+  const own = actions.map(action => key + action.name), focused = [key, ...own].some(id => view.directorFocus?.get(id)?.is_focused?.());
+  const on = view.devOver === key || own.includes(menuOpen(view)) || focused;
   // A narrow row makes room for its actions only under the pointer.
   const keep = on || wideRow(view) ? actions.length * (ACTION + 2) : 0, sides = [line(8).h(20).children(figures), line(6).h(16).children(marks)]
     .map(el => el.flex_none().justify_end().min_w(keep).opacity(on && keep ? 0 : 1));
   const room = (view.headW ?? Infinity) - (back ? 120 : 88) - (state ? state.name.length * 6 + 8 : 0) - Math.max(keep, marksWidth);
   const two = line(8).w_full().h(16).when(state, el => el.child(text(t, state.name, "small", state.color).flex_none().max_w("60%").truncate()))
     .child(text(t, whoLine(words, room, state ? 0 : 2), "small", t.muted).flex_1().min_w(0).truncate().when(wordsTip, el => el.tooltip(wordsTip))).child(sides[1]);
-  const el = row(t, view, key, { height: size.devRow, onOpen, label, selected })
+  const el = row(t, view, key, { height: size.devRow, onOpen, label: focusTip ? label + ". " + focusTip : label, selected })
     .when(back, el => el.child(back)).child(cell(16, "center").child(icon)).child(cell(20, "center").child(face))
     .child(v_flex().flex_1().min_w(0).gap(2).child(line(8).w_full().child(rowTitle(t, title).tooltip(titleTip || title)).child(sides[0])).child(two));
   if (actions.length) {
@@ -251,6 +251,9 @@ function devRow(view, t, { key, icon, face, title, titleTip, state, words, words
     });
   }
   el.when(actions.length, el => el.child(line(2).absolute().top(0).bottom(0).right(12).opacity(on ? 1 : 0).children(actions.map(action => action.draw(key + action.name)))));
+  if (focused && focusTip && !menuOpen(view)) el.child(div().absolute().bottom(0).left(12)
+    .child(Popup.new(key + "-tip", div().size(0)).anchor("top_left").content(text(t, focusTip, "small", t.text)
+      .px(8).py(4).rounded(radius.action).bg(t.raised).border_1().border_color(t.stroke))));
   return below ? v_flex().w_full().flex_none().child(el).child(line(0).w_full().pl(64).pr(16).pb(8).child(below)) : el;
 }
 const inside = click => (e, cx) => { cx.stop_propagation(); click(e, cx); }; // a button in a row that opens something else
@@ -330,16 +333,16 @@ export function devBanner(view, t, dev, st, roles, opened, { ticket, progress, r
   const key = `director-dev-${dev.address}`, branch = slug && "director/" + slug, age = devAge(dev), share = contextShare(st?.context);
   const show = () => pickDev(view, dev.address), title = ticket?.title || dev.labels?.[TASK] || dev.name || dev.address;
   const model = hasModel(engine) ? modelTag(engine, st?.model_label || st?.model || "Default", st?.effort, true) : engine && paneEngine(view, engine, st?.engine_name);
-  const wide = wideRow(view);
-  const tip = [sessionTip(view, engine, st, st?.place ?? { cwd: dev.cwd }), age && `Started ${age} ago`].filter(Boolean).join("\n");
+  const contextWords = share != null && `context ${Math.round(share)}%`;
+  const focusTip = [age && `Started ${age} ago`, contextWords].filter(Boolean).join(" · ");
+  const tip = [sessionTip(view, engine, st, st?.place ?? { cwd: dev.cwd }), focusTip].filter(Boolean).join("\n");
   const icons = [notesMark(view, t, root, slug), ...warnings(view, t, engine, st, { quiet: true })].filter(Boolean);
-  const context = share != null && wide && text(t, `context ${Math.round(share)}%`, "small", t.muted);
+  const context = share >= 85 && wideRow(view) && text(t, contextWords, "small", t.attention);
   const element = devRow(view, t, { key, title, titleTip: ticket ? `${ticket.id} · ${title}` : title, selected: !opened && Boolean(branch && cards?.selectedBranch === branch),
     icon: statusIcon(t, state === "paused" ? "doing" : ICONS[state] ?? state, { pct: progress?.pct, paused: state === "paused" }), face: faceOf(t, member, engine),
     state: said(t, state, state === "external" ? ticket.waiting : state === "paused" ? "Paused" : undefined),
     words: [taken && "Terminal open", devName(member, number), ticket?.id, ...stepWords(ticket || {}).split(" · "), slug, model], wordsTip: [stepWords(ticket || {}), leftWords(ticket || {}), tip].filter(Boolean).join("\n"),
-    figures: [progress && text(t, progress.pct + "%", "small", t.secondary).when(progress.at, el => el.tooltip(`Reported ${ago(progress.at)}`)),
-      age && wide && cell(44, "right").child(text(t, age, "small", t.muted))].filter(Boolean),
+    focusTip, figures: [progress && text(t, progress.pct + "%", "small", t.secondary).when(progress.at, el => el.tooltip(`Reported ${ago(progress.at)}`))].filter(Boolean),
     marks: [...icons, context].filter(Boolean), marksWidth: icons.length * 20 + (context ? 74 : 0),
     actions: rowActions(view, t, { root, slug, ticket: ticket?.id, label: devName(member, number) || slug, items: [
       !opened && !taken && { id: "show", label: "Show terminal", icon: "play", run: show },

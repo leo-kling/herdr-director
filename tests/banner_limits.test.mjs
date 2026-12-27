@@ -33,7 +33,7 @@ function tree(el) {
   return [el, ...el.kids.filter(child => typeof child !== "string").flatMap(tree)];
 }
 
-function render(slot, width, { theme: t = theme, zoom = 1, opened = false, status = lead, program, multi = false, session = dev, state = "working", progress, tickets,
+function render(slot, width, { theme: t = theme, zoom = 1, opened = false, focused, status = lead, program, multi = false, session = dev, state = "working", progress, tickets,
   created_ms, engines = ["codex"], agents = null, profiles = { codex: { profile: dev, account: "default" } }, devRole = {}, devLabels = {} } = {}) {
   const TicketsPart = { devNumber: (n) => /^[1-9]\d*$/.test(String(n ?? "")) ? Number(n) : null, liveDevs: () => new Map(), matchDev: () => ({ address: "t2" }) };
   const Popup = { new: (_, trigger) => element().child(trigger) };
@@ -51,6 +51,7 @@ function render(slot, width, { theme: t = theme, zoom = 1, opened = false, statu
   h.initControls(view, { focus_handle: () => ({ focus() {}, release() {}, is_focused: () => false }) }, [], true);
   const header = tree(view.renderHead(t)).find(el => el.attrs.id === "director-head-" + slot);
   header.attrs.on_size_change({ width: width * zoom, height: 36 * zoom }, { notify() {} });
+  if (focused) view.directorFocus.set(focused, { is_focused: () => true });
   const nodes = tree(view.renderHead(t));
   return Object.assign(id => tree(nodes.find(el => el.attrs.id === id)), { view });
 }
@@ -181,11 +182,24 @@ test("a dev is known by its number or name, its slug and its model, with its eng
   }
 });
 
-test("a row shows its progress and its age in fixed places, before and after the first report", () => {
+test("a row keeps progress visible and puts the time since launch in its tooltip", () => {
   for (const opened of [true, false]) for (const [minutes, expected, progress] of [[0, "<1 min"], [12, "12 min"], [65, "1 h", { pct: 42 }], [3000, "2 d"]]) {
     const row = devRow(320, { opened, created_ms: Date.now() - minutes * 60000, progress });
-    assert.ok(labels(row).includes(expected), labels(row).join("|"));
+    assert.ok(!labels(row).includes(expected));
+    assert.ok(tips(row).some(tip => tip.includes(`Started ${expected} ago`)));
     assert.equal(labels(row).includes("42%"), Boolean(progress));
+  }
+});
+
+test("only high context stays on the row, and keyboard focus reveals both hidden figures", () => {
+  const created_ms = Date.now() - 13 * 60000;
+  for (const context of [{ percent: 22 }, { used: 22, window: 100 }, { percent: 85 }]) {
+    const options = { session: { ...dev, context }, created_ms }, row = devRow(440, options);
+    const words = `context ${context.percent ?? 22}%`;
+    assert.equal(labels(row).includes(words), context.percent === 85);
+    assert.ok(tips(row).some(tip => tip.includes(words) && tip.includes("Started 13 min ago")));
+    const focused = devRow(440, { ...options, focused: "director-dev-t2" });
+    assert.ok(labels(focused).some(text => text.includes(words) && text.includes("Started 13 min ago")));
   }
 });
 
