@@ -44,7 +44,7 @@ A pull request shows a branch to the people of a project, so that they can read 
 The level still decides the push: **Local** keeps the branch on your computer, **Ask** asks before pushing it, and **Auto push** pushes it.
 The icon in the bar stays the same with these two options. Point at it to read whether they are on.
 
-To open and follow a request, the lead uses `gh` for GitHub or `glab` for GitLab. Install the one you need and sign in yourself, with `gh auth login` or `glab auth login`.
+To open and follow a request, the lead uses `gh` for GitHub or `glab` for GitLab. Install the one you need and sign in yourself, with `gh auth login` or `glab auth login`. If a setting needs it and it does not work, **Settings → Pull requests and issues** says so.
 Without it, the lead gives you the link to create the request, and nobody follows it.
 
 > [!NOTE]
@@ -162,7 +162,7 @@ Director follows the checks of the requests it opened by itself. For any other p
 - **The lead does not push.** Look at the first mark in the bar, or point at it: **Local** never pushes by itself. With **Ask**, the question is in **Decisions**.
 - **You are not sure which level is on.** Run `director-dev integration` in your project. It prints `merge` for **Local**, `ask` or `push`, then `+branches`, `+pr` and `+draft` when they are on.
 - **Nothing is pushed with Auto push.** A check failed, or Git refused the push: ask the lead. With **Branches** on, look for a branch: your main branch is never pushed.
-- **The lead does not see a new comment, request or issue.** Run `director-forge list` in your project: its answer says what is wrong. If `gh` or `glab` is signed out, run `gh auth login` or `glab auth login`. Director
-  looks less often after a failure, so wait up to 30 minutes, or ask the lead to look now. Nothing is lost.
+- **The lead does not see a new comment, request or issue.** Run `director-forge list` in your project: its answer says what is wrong. If `gh` or `glab` is missing or signed out, the bar and **Settings → Pull requests and issues** say it too, with the
+  command to run. Director looks again within 5 minutes. After another failure it looks less often, so wait up to 30 minutes, or ask the lead to look now. Nothing is lost.
 
 Next: [Safety](safety.md)

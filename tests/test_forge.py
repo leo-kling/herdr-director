@@ -966,6 +966,46 @@ def test_a_comment_to_somebody_else_says_the_same(hub, settings, wakes):
     assert ("Director wakes you when" in hub.run("comment", 12, "--file", hub.body).stdout) is wakes
 
 
+@pytest.mark.parametrize("lead, needed", [
+    ({"pr_incoming": True}, True), ({"issues_incoming": True}, True), ({"branches": True, "merge_requests": True}, True),
+    ({}, False), ({"merge_requests": True}, False), ({"pr_incoming": True, "watch": False}, False),
+])
+@pytest.mark.parametrize("why", ["missing", "signed-out"])
+def test_a_missing_tool_is_said_when_a_setting_needs_it(site, lead, needed, why):
+    tool = {"github": "gh", "gitlab": "glab"}[site.host]
+    site.settings(**lead)
+    site.put(say=f"To get started, please run: {tool} auth login")
+    if why == "missing":
+        (site.tmp / "tools" / tool).unlink()
+    assert "forge_trouble" not in site.watch("scan")
+    site.watch()
+    found = site.watch("scan").get("forge_trouble")
+    assert found == (dict(tool=tool, why=why) if needed else None)
+    if needed:
+        assert site.state()["next_at"] - time.time() <= 245
+        site.settings()  # turned off: nothing needs it any more
+        assert "forge_trouble" not in site.watch("scan")
+
+
+def test_a_ticket_with_directors_request_needs_the_tool_unless_it_is_left_alone(hub):
+    hub.settings()
+    hub.put(hub.mine(), say=None)
+    hub.add(status="review", detail=hub.url(12))
+    hub.run("show", 12)
+    (hub.tmp / "tools/gh").unlink()
+    hub.watch()
+    assert hub.watch("scan")["forge_trouble"] == dict(tool="gh", why="missing")
+    hub.settings(pr_follow=False)
+    assert "forge_trouble" not in hub.watch("scan")
+
+
+def test_a_network_failure_is_not_a_missing_tool(hub):
+    hub.settings(pr_incoming=True)
+    hub.put(say="dial tcp")
+    hub.watch()
+    assert "forge_trouble" not in hub.watch("scan")
+
+
 def test_a_review_that_asks_for_changes_blocks_the_merge(hub):
     hub.settings(decisions={"pull_requests": True})
     hub.put(hub.request())

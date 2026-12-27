@@ -63,6 +63,7 @@ CLAIM = 130
 CLOCK_SLACK = 60  # a clock set back by less than this keeps the reservation in use
 CI_BACKOFF = 1800
 KINDS = {"chat", "ci-failed", "dev-ended", "dev-asking", "dev-gone", "run-ended", "unblocked", "ready"}
+FORGE_LOCAL = ("missing", "signed-out")  # what the user corrects on this computer
 FORGE_KINDS = {"request-new", "request-update", "request-merged", "request-closed", "issue-new", "issue-update"}
 FORGE_EVERY = 120
 FORGE_HOLD = 3600  # a project that is not open leaves the requests of others to another one on the same repository
@@ -548,13 +549,27 @@ def forge_boxes(settings):
     return dict(own=settings.get("pr_follow") is not False, request=settings.get("pr_incoming") is True, issue=settings.get("issues_incoming") is True)
 
 
+def forge_opens(settings):
+    return settings.get("branches") is True and settings.get("merge_requests") is True
+
+
 def forge_wants(settings, items):
     """What this project follows: its own requests, those of others, the issues. None when nothing asks for a look."""
     links = [link for item in items for kind in ("request", "issue") if (link := ticket.forge_of(item, kind)) and link["state"] in ("draft", "open", "closed")
              and item.get("status") not in ticket.CLOSED]
     wants = forge_boxes(settings)
     # A ticket shows where its request is, also when nothing wakes the lead for it.
-    return wants if wants["request"] or wants["issue"] or links else None
+    # A lead that opens requests needs the tool before it has one: that look only asks who is signed in.
+    return wants if wants["request"] or wants["issue"] or links or forge_opens(settings) else None
+
+
+def forge_trouble(data, settings, items):
+    """The tool that is missing or signed out, for the settings page and the bar. None when no setting needs it."""
+    state, wants = data["watch"].get("forge", {}), forge_boxes(settings)
+    own = wants["own"] and any((ticket.forge_of(item, "request") or {}).get("own") for item in items if item.get("status") not in ticket.CLOSED)
+    if state.get("trouble") in FORGE_LOCAL and state.get("tool") and (wants["request"] or wants["issue"] or own or forge_opens(settings)):
+        return {"tool": state["tool"], "why": state["trouble"]}
+    return None
 
 
 def forge_due(data, now):
@@ -645,8 +660,6 @@ def read_forge(root, directory, wants, items, state, now):
     open_ = {id_ for id_ in (t["id"] for t in items if t.get("status") not in ticket.CLOSED)}
     picked = {kind: [n for (k, n), id_ in links.items() if k == kind and id_ in open_] for kind in ("request", "issue")}
     lists = {kind: wants[kind] for kind in ("request", "issue")}
-    if not any(lists.values()) and not any(picked.values()):
-        return SimpleNamespace(host=host, wants=wants, seen=None)
     seen = host.look(lists, picked, state.get("latest", ""))
     known, on = state.get("items", {}), state.get("on", {})
     changed = [at for at, row in seen["items"].items() if (at in links or on.get(at[0]) is True) and forge.differs(known.get(forge.key_of(*at)), row)]
@@ -684,26 +697,28 @@ def poll_forge(args, root):
         before = json.loads(json.dumps(state))
 
     # No event or ticket lock during network I/O, as for the checks of a commit.
-    found, trouble = None, ""
+    found, trouble, tool = None, "", ""
     try:
         found = read_forge(root, args.data, wants, items, before, now)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
-        trouble = getattr(exc, "why", "error")
+        trouble, tool = getattr(exc, "why", "error"), getattr(exc, "tool", "")
 
     with project_events(args, root) as (data, save):
         state = data["watch"].setdefault("forge", {})
         if trouble:
-            delay = CI_BACKOFF if trouble in ("rate", "none") else min(CI_BACKOFF, delay * 2)
-            state.update(next_at=now + delay, delay=delay, trouble=trouble)
+            # The user is told, and corrects it at once: what they did must show soon.
+            delay = CI_BACKOFF if trouble in ("rate", "none") else min(2 * FORGE_EVERY if trouble in FORGE_LOCAL else CI_BACKOFF, delay * 2)
+            state.update(next_at=now + delay, delay=delay, trouble=trouble, tool=tool)
             return {"pending": len(data["events"]), "trouble": trouble}
         state.pop("trouble", None)
+        state.pop("tool", None)
         meta = ticket.Folder.metadata(Path(root), create=False)
         try:
             if meta:
                 meta.lock()
             store = tickets(meta)
             wants = wanted(store["tickets"])
-            if not wants or not found.seen:
+            if not wants:
                 return {"pending": len(data["events"])}
             apply_forge(data, state, store["tickets"], found, wants, ticket.watch_settings(args.data, root), save, meta, store)
         finally:
@@ -786,6 +801,8 @@ def update(args):
                 result["ci_due"] = True
             if wants and forge_due(data, now):
                 result["forge_due"] = True
+            if wants and (trouble := forge_trouble(data, settings, items)):
+                result["forge_trouble"] = trouble
         else:
             finish(data, now, args.token, args.cmd == "ack")
         result = dict(result, pending=len(data["events"]), last_woken=data["last_woken"])

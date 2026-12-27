@@ -142,6 +142,12 @@ export const tool = (name, args, timeout) => {
   return REPEATED.includes(name) ? start(`${modDir()}/cached.py`).then(r => r.code === 2 && /can't open file .*cached\.py/.test(r.stderr) ? start() : r) : start();
 };
 
+// The program that a setting needs for GitHub or GitLab and that does not answer: one line for Settings and the bar.
+export function forgeTrouble(found) {
+  const site = { gh: "GitHub", glab: "GitLab" }[found?.tool], why = { missing: "is not installed", "signed-out": "is not signed in" }[found?.why];
+  return site && why ? `${found.tool} ${why}, so Director cannot follow ${site}. ${found.why === "missing" ? "Install it, then run" : "Run"} ${found.tool} auth login in a terminal.` : null;
+}
+
 export const issueTool = (...args) => exec("env", [`HERDR_APP_HOME=${appHome()}`, "python3", "-I",
   toolPath("director-issue"), ...args], { timeout: args[0] === "_check" ? 90000 : 4000 });
 export async function issuePrefs(root) {

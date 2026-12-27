@@ -75,6 +75,8 @@ What the lead does on GitHub or GitLab. [Work with pull requests](integration.md
 | **Handle new issues** | The lead reads each new one and answers. It asks you before it starts any work |
 | **Start work on issues** | It starts without asking you |
 
+If one of these settings needs `gh` or `glab` and it is missing or signed out, the page says so at the top, with the command to run.
+
 The two that let it choose alone are also in **Autonomy**, with the other [decisions](decisions.md#choose-what-the-lead-decides-alone).
 
 - With **Ask** in **Integration**, your yes to the first push of a branch covers the later pushes to that branch, and nothing else.

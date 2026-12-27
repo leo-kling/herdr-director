@@ -12,7 +12,7 @@ import { accentPicker } from "./picker.js";
 import { layoutAction } from "./layout.js";
 import { answerOffer } from "./offer.js";
 import { acpCatalog, asksModel, hostedModel } from "./agents.js";
-import { BASIC_MODES, CHANGELOG_LINKS, DECISION_PRESETS, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, PR_OPEN, accountDefaults, acpEngine, base, catalogKey, concrete, decisionEnabled, decisionLevel, defaultChoice, fullEngine, integrationOf, integrationTip, issuePrefs, issueTool, launcherWarning, leadEngine, leadRow, live, loadChangelog, modelNote, openOf, programs, projectTag, projectTags, settingsDir, tilde, updates, validDevLimit, validText } from "./common.js";
+import { BASIC_MODES, CHANGELOG_LINKS, DECISION_PRESETS, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, PR_OPEN, accountDefaults, acpEngine, base, catalogKey, concrete, decisionEnabled, decisionLevel, defaultChoice, forgeTrouble, fullEngine, integrationOf, integrationTip, issuePrefs, issueTool, launcherWarning, leadEngine, leadRow, live, loadChangelog, modelNote, openOf, programs, projectTag, projectTags, settingsDir, tilde, updates, validDevLimit, validText } from "./common.js";
 
 let nextIssueCheck = 0;
 const SAVED_MS = 1500;        // how long "Saved" stays
@@ -658,7 +658,9 @@ function requests(view, t) {
   const { lead } = view.draft, watch = lead.watch !== false, alone = key => decisionEnabled(lead, key), decision = key => LEAD_DECISIONS.find(d => d.key === key);
   const box = (id, label, hint, on, edit) => field(view, t, id, label, watch ? hint : "Turn on Wake on events first, in Automation.",
     toggle(t, id, label, watch && on, (value, cx) => saveLeadField(view, cx, id, edit(value)), !watch, true));
+  const found = live.get(view.spaceId)?.forge, trouble = found?.root === view.project && forgeTrouble(found);
   return { about: "The lead writes in public, from your GitHub or GitLab account. Each message says that it was automated. Each wake-up uses your plan.", parts: [
+    ...trouble ? [caution(t, trouble)] : [],
     group(t, "Opened by Director", [
       openRow(view, t, ", in Autonomy"),
       box("s-pr-follow", "Answer and correct on its own PR/MR", "Until it is merged or closed, the lead follows its checks, answers comments and corrects on the same branch.", lead.pr_follow !== false, on => ({ pr_follow: on ? undefined : false })),

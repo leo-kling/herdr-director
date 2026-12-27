@@ -3034,13 +3034,14 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
 ### Follow pull requests, merge requests and issues
 
 When `scan` returns `forge_due: true`, the main tab runs `director-watch forge --root ROOT --data DIR`, apart from local scans. It is due every 120 seconds when `pr_incoming` or `issues_incoming` is
-on, or when an open ticket has a `request` or an `issue`. Without any of them it calls nothing.
+on, or when an open ticket has a `request` or an `issue`. With only `branches` and `merge_requests` on, the look asks who is signed in and nothing else. Without any of them it calls nothing.
 
 - One GraphQL query reads the open requests and issues that are followed, without their texts. When nothing changed it is the only call: 30 an hour for a project. A second one reads the texts of
   what changed (20 in a call). A list of more than 50 is read further only while its page is newer than the last look, 5 pages at most.
-- `watch.forge` in the private event file keeps `{next_at, delay, remote, repo, on, items, handled, people, latest, complete, trouble}`: numbers, states, SHAs, addresses, logins and IDs, never a title or a text.
-  Reserve the look under the lock and release it before `gh` or `glab` runs. After a failure wait twice as long, up to 30 minutes, and 30 minutes at once after a rate limit. `trouble` is
-  `missing`, `signed-out`, `rate`, `network`, `none` or `error`, also in `board` as `watch.forge`. What happened meanwhile is found at the next look.
+- `watch.forge` in the private event file keeps `{next_at, delay, remote, repo, on, items, handled, people, latest, complete, trouble, tool}`: numbers, states, SHAs, addresses, logins and IDs, never a title or a text.
+  Reserve the look under the lock and release it before `gh` or `glab` runs. After a failure wait twice as long, up to 30 minutes, and 30 minutes at once after a rate limit. For `missing` and `signed-out`, 4 minutes at most. `trouble` is
+  `missing`, `signed-out`, `rate`, `network`, `none` or `error`, also in `board` as `watch.forge`. For the first two `tool` is `gh` or `glab`, and `scan` returns `forge_trouble: {tool, why}` while a setting needs it: `pr_incoming`, `issues_incoming`,
+  `branches` with `merge_requests`, or `pr_follow` with an open ticket that has Director's request. **Settings → Pull requests and issues** shows it in Director's own words, and the bar once. What happened meanwhile is found at the next look.
 - Kinds: `request-new`, `request-update`, `request-merged`, `request-closed`, `issue-new`, `issue-update`. Fields: `host`, `number`, `url`, `own`, `ticket` when one is linked, `why` (`checks`, `closed`, `comment`,
   `commits`, `conflict`, `reopened`, `review`, `text`), `count` for the one hint after a box is ticked, `limit` (`person`, `thread`, `rights`). `id` is empty and `instance` is `host:request:12`. The lead receives
   a fixed hint with the numbers only.

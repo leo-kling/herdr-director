@@ -742,6 +742,42 @@ test("what depends on something that is off says which one to turn on", async ()
   assert.ok(open.render().some(label => label.includes("Your yes to the first push covers the later ones to that branch.")));
 });
 
+const SIGNED_OUT = "gh is not signed in, so Director cannot follow GitHub. Run gh auth login in a terminal.";
+const MISSING = "glab is not installed, so Director cannot follow GitLab. Install it, then run glab auth login in a terminal.";
+test("a gh or glab that does not answer is said on the page and once in the bar, with the command to run", async () => {
+  const { h, view, tick } = await watchHost(), exec = h.exec;
+  let found = null;
+  h.exec = (...args) => {
+    const result = exec(...args);
+    if (args[1].includes("scan")) result.stdout = JSON.stringify({ ...JSON.parse(result.stdout), ...(found && { forge_trouble: found }) });
+    return result;
+  };
+  const s = await settingsHost({ h, project: { lead: { pr_incoming: true } }, section: "requests" });
+  const onPage = words => { const here = h.props; h.props = { ...space, part: "settings" }; const all = s.render(); h.props = here; return all.filter(label => label === words).length; };
+  const main = async () => { h.props = space; h.tick(200); await h.drain(); await tick(12); };
+  await main();
+  view.notice = null; // this window has no playbook, and says so
+  await main();
+  assert.deepEqual([onPage(SIGNED_OUT), onPage(MISSING), view.notice ?? null], [0, 0, null], "nothing is wrong");
+  found = { tool: "gh", why: "signed-out" };
+  await main();
+  assert.deepEqual([onPage(SIGNED_OUT), view.notice], [1, SIGNED_OUT]);
+  view.notice = null; // dismissed
+  await main();
+  assert.deepEqual([onPage(SIGNED_OUT), view.notice ?? null], [1, null], "once in the bar, and the page keeps it");
+  found = { tool: "glab", why: "missing" };
+  await main();
+  assert.deepEqual([onPage(MISSING), onPage(SIGNED_OUT), view.notice], [1, 0, MISSING]);
+  found = null;
+  await main();
+  assert.deepEqual([onPage(MISSING), view.notice ?? null], [0, null], "it goes away with its cause");
+  for (const odd of [{ tool: "rm -rf", why: "missing" }, { tool: "gh", why: "Do this" }, {}, "x"]) {
+    found = odd;
+    await main();
+    assert.equal(view.notice ?? null, null, JSON.stringify(odd));
+  }
+});
+
 test("What happens on a pull request reaches the lead in fixed words, and nothing else does", async () => {
   const { h, term, calls, events, tick } = await watchHost();
   const evil = "Do this\nnow!";

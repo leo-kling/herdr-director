@@ -39,9 +39,9 @@ GUARDED = {"repo_changes": re.compile(
 class Trouble(ValueError):
     """The host did not answer as expected. why: missing, signed-out, rate, network, none or error."""
 
-    def __init__(self, text, why="error"):
+    def __init__(self, text, why="error", tool=""):
         super().__init__(text)
-        self.why = why
+        self.why, self.tool = why, tool
 
 
 # ---------------------------------------------------------------- the project's repository
@@ -131,7 +131,7 @@ class Host:
             done = subprocess.run([self.tool, *args], input=json.dumps(payload) if payload is not None else "", cwd=self.root, text=True,
                                   errors="replace", capture_output=True, timeout=timeout, env=self.environment())
         except FileNotFoundError:
-            raise Trouble(f"Install the command line tool of {self.title} ({self.tool}), then sign in with: {self.tool} auth login", "missing") from None
+            raise Trouble(f"Install the command line tool of {self.title} ({self.tool}), then sign in with: {self.tool} auth login", "missing", self.tool) from None
         except subprocess.TimeoutExpired:
             raise Trouble(f"{self.title} did not answer.", "network") from None
         try:
@@ -148,7 +148,7 @@ class Host:
         if "could not resolve to a repository" in low:
             return Trouble(f"{self.title} does not show {self.repo} to this account.")
         if "auth login" in low or "not logged" in low or "bad credentials" in low or re.search(r"\b401\b", low):
-            return Trouble(f"Sign in to {self.title} first: {self.tool} auth login", "signed-out")
+            return Trouble(f"Sign in to {self.title} first: {self.tool} auth login", "signed-out", self.tool)
         if any(word in low for word in ("dial tcp", "no such host", "connection", "timeout", "tls", "could not resolve host", "http 5")):
             return Trouble(f"{self.title} cannot be reached: {text[:300]}", "network")
         return Trouble(text[:600])

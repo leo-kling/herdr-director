@@ -59,7 +59,7 @@ import { DecisionsPart, leftAnswers } from "./decisions.js";
 import { TeamPart, teamPath } from "./team.js";
 import { WorkflowsPart, wakeBridge } from "./workflows.js";
 import { EditorPart } from "./editor.js";
-import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, LOCAL_MODEL, MOD, MODULE, PASS_ON, PROJECT, PR_OPEN, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectTag, readLeads, readNotes, redraw, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
+import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, LOCAL_MODEL, MOD, MODULE, PASS_ON, PROJECT, PR_OPEN, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, forgeTrouble, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectTag, readLeads, readNotes, redraw, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
 import { exitCurrent, exitDevs, exitProject, initExit, leadRunning, leaveSignIn, loadAway, needsSignIn, openExit, renderAway, renderExit, initAway } from "./dialogs.js";
 import { applyAccent, refreshIssues, renderSettings, finishSettings, initSettings, modelControls, refreshStartup, reloadSettings, showAgent, showSettings, takeSettings } from "./settings.js";
 import { devBanner, initInbox, initNewTicket, leadAccountDir, pollDevCards, renderHead, renderInbox, shownDev, teamAccount, teamEngines } from "./overview.js";
@@ -841,6 +841,7 @@ export default class Director extends View {
       this.followAcpLead(cx);
       this.nameLead();
       this.sayLeadTrouble(cx);
+      this.sayForgeTrouble(cx);
       this.followDisk(cx);
       this.deliverMessage(cx);
       this.deliverTickets(cx);
@@ -2671,13 +2672,15 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       ? `${name} needs Wake on events to lead: without it, nothing tells it that a dev has finished. Turn it on in Settings → Automation.` : null;
   }
   // Said once: a notice the user dismissed comes back only after its cause went away.
-  sayLeadTrouble(cx) {
-    const said = this.leadTrouble(), old = this.saidTrouble ?? null;
+  sayOnce(cx, about, said) {
+    const all = this.said ??= {}, old = all[about] ?? null;
     if (said === old || (said && this.notice && this.notice !== old)) return;
     if (said || this.notice === old) this.notice = said;
-    this.saidTrouble = said;
+    all[about] = said;
     cx.notify();
   }
+  sayLeadTrouble(cx) { this.sayOnce(cx, "lead", this.leadTrouble()); }
+  sayForgeTrouble(cx) { this.sayOnce(cx, "forge", this.project && this.live?.forge?.root === this.project ? forgeTrouble(this.live.forge) : null); }
 
   // director-dev writes it when a dev starts on a disk that is still short of room. `at` is when that began: one notice for all of it.
   followDisk(cx) {
@@ -2730,6 +2733,9 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       try {
         const batch = await call("scan", "--devs", JSON.stringify(devs), ...(idle ? ["--claim"] : []));
         if (this.notice && this.notice === this.watchNotice) { this.notice = null; cx.notify(); }
+        const forge = this.project === root && batch.forge_trouble ? { root, ...batch.forge_trouble } : null, was = this.live?.forge;
+        if (this.live) this.live.forge = forge; // Settings shows it too
+        if (forge?.why !== was?.why || forge?.tool !== was?.tool) redraw();
         if (batch.ci_due && this.ready && !this.closed && !this.pollingCI && this.project === root && this.roles().lead.follow_ci === true) {
           this.pollingCI = true;
           cx.spawn(async cx => {
