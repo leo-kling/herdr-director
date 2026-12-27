@@ -4,6 +4,7 @@ import { boardPages, palette } from "../mods/director/director.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { directorHost } from "./director-host.js";
 import { host, ui, space, noGit, oldBoard, openPage, turnPage, unreadableBoard, shell, updateHost, assertRelease, drawBar, state, decisionsBar, decisionLabels, statusHost, settledTab, elapse } from "./helpers/panes.mjs";
 
 test("a page opens in the same tab, over the terminals, and Overview gives the keyboard back", async () => {
@@ -464,6 +465,11 @@ test("the first frame after a click on a page shows that page, from every page a
     await n.settle();
     assert.deepEqual(n.frame(), { on: page, drawn: page }, "and it stays");
   }
+});
+
+test("Chat finds its files when the home folder has the name team", () => {
+  const { chatPath } = directorHost(() => null, undefined, undefined, { appHome: () => "/home/team/.config/herdr-app" });
+  assert.match(chatPath("/project"), /^\/home\/team\/\.config\/herdr-app\/data\/director\/chat\/[0-9a-f]{64}\/index\.json$/);
 });
 
 test("Chat has a dot while a conversation waits for the user, from the file the app already reads", async () => {

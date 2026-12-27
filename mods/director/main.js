@@ -54,9 +54,9 @@ import { leftNotes } from "./notes.js";
 import { ticketCommand } from "./ticket-model.js";
 import { AgentsPart, acpCatalog } from "./agents.js";
 import { ConnectionsPart } from "./connections.js";
-import { ChatPart, leftChats } from "./chat.js";
+import { ChatPart, chatPath, leftChats } from "./chat.js";
 import { DecisionsPart, leftAnswers } from "./decisions.js";
-import { TeamPart, teamPath } from "./team.js";
+import { TeamPart } from "./team.js";
 import { WorkflowsPart, wakeBridge } from "./workflows.js";
 import { EditorPart } from "./editor.js";
 import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, LOCAL_MODEL, MOD, MODULE, PASS_ON, PROJECT, PR_OPEN, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, forgeTrouble, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectKeys, projectTag, readLeads, readNotes, redraw, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
@@ -370,7 +370,7 @@ const oneLine = (s) => String(s).replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]+/g, "
 // Who still has an unread mention. director-chat writes it, and the file holds no message.
 // What the chat waits for: turns to wake, and the conversations that wait for the user.
 async function chatBox(root) {
-  const text = await readTextFile(teamPath(root).replace("/team/", "/chat/").replace(/\.json$/, "/wake.json"));
+  const text = await readTextFile(chatPath(root).replace(/index\.json$/, "wake.json"));
   const box = text === null ? null : JSON.parse(text);
   const ok = box?.root === root && box.version === 1;
   return { wakes: ok && Array.isArray(box.wakes) ? box.wakes : [], waits: ok && Array.isArray(box.waiting) ? box.waiting.length : 0 };

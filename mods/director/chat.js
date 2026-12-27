@@ -31,7 +31,7 @@ const wordsOf = left => [left.title, left.text, ...left.options || [], left.why?
 // For the question of Update, as [key, words], where key is the project and the conversation. See unsavedTexts in main.js.
 export const leftChats = () => [...drafts].map(([key, left]) => [key, wordsOf(left)]);
 
-const chatPath = root => teamPath(root).replace("/team/", "/chat/").replace(/\.json$/, "/index.json");
+export const chatPath = root => teamPath(root).replace("/director/team/", "/director/chat/").replace(/\.json$/, "/index.json");
 async function chatCommand(root, args, run = exec) {
   const r = await run("env", [`HERDR_APP_HOME=${appHome()}`, "python3", `${appHome()}/mods/director/bin/director-chat`,
     "--root", root, "--json", ...args], { timeout: 20000 });
