@@ -619,9 +619,10 @@ for the user.
 - **Requests.** Numbered choices, answered by the number then Enter, or arrows then Enter, so `director-dev reply --keys` works as with other devs.
   Choice 1 is highlighted from the start, arrows move from there and Enter takes the highlighted one, in permissions, forms and sign-in alike.
   Permission choices are always listed as allow once, allow always, reject once, reject always, then unknown kinds. When choice 1 is not a one-time
-  allow or a refusal, Enter alone does not take it. An optional field has a Skip choice. Enter alone in the first second of a question is ignored: it
-  belonged to a message. A text being typed or pasted when the question came waits in the message line. A lone choice number sent within 5 s of a
-  question that went away is not sent to the agent, and the transcript says so. `yolo` picks the agent's one-time allow choice and prints it, `safe`
+  allow or a refusal, Enter alone does not take it. Use a valid choice or move with Up or Down. Editing text does not select a choice. An optional field has a Skip choice. Enter alone in the first second of a question is ignored: it
+  belonged to a message. A text being typed or pasted when the question came waits in the message line.
+  Withdrawing a question discards its unfinished answer, including a paste in progress. A lone choice number sent within 5 s of a
+  question that went away is not sent to the agent, and the transcript says so. `yolo` picks the agent's one-time allow choice and prints it unless cancellation is pending, `safe`
   passes the question on. Neither is a sandbox: the agent decides what it asks, and some never ask. Forms (`elicitation`) ask one field at a time.
 - **A lead on a short playbook** (the row of this terminal in `leads.json`, when `director-acp` starts) does not merge or push with Git: `git merge`, `pull`, `rebase`,
   `cherry-pick`, `am` and `push`, also after `git -C DIR`, and `gh pr merge`. With `push` in Integration, `git push` is open. With `+branches`, only the merges are refused.

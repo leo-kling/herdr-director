@@ -1187,8 +1187,9 @@ class Terminal(Runner):
         self.hint = ""
         self.leave_until = 0.0
         self.pick, self.picked = 0, None  # the highlighted choice, and the ticked ones once there are any
+        self.aimed = False  # moved through choices with up or down
         self.touched, self.changed_at = True, 0.0  # typed since the question on the screen came or went, and when that was
-        self.paste_at = 0.0
+        self.paste_for: Ask | None = None
         self.gone_until, self.gone_count = 0.0, 0  # a question that went away unanswered, and its choices
 
     # ---- loop
@@ -1720,9 +1721,12 @@ class Terminal(Runner):
                 self.asked_at = now
             else:
                 self.waited += now - self.asked_at
+        elif first is not last:  # an answer to a withdrawn question never belongs to the next one
+            self.text, self.at = "", 0
         self.asks, self.dirty = asks, True
         if first is not last:
-            self.touched, self.changed_at, self.hint = False, now, ""
+            self.touched = self.aimed = False
+            self.changed_at, self.hint = now, ""
             if last and not answered:
                 self.gone_until, self.gone_count = now + GONE_S, len(self.rows(last.steps[len(last.answers)]))
         self.show_ask()
@@ -1741,7 +1745,7 @@ class Terminal(Runner):
                 self.acp.answer(ask, {"": ask.reject} if ask.reject is not None else None)
                 self.point_to_land(verb)
                 return
-            if self.yolo and ask.allow is not None:
+            if self.yolo and ask.allow is not None and not self.cancelled_at:
                 self.note(f"Allowed once: {ask.title}")
                 self.acp.answer(ask, {"": ask.allow})
                 return
@@ -1797,6 +1801,9 @@ class Terminal(Runner):
         typed = HC.fullmatch(text)
         text = typed[2].strip() if typed else text
         self.text, self.at, self.hint, self.dirty = "", 0, "", True
+        if ask.explicit and not self.aimed and not text:
+            self.hint = "Type the number of your choice, then Enter."
+            return
         names = [name for name, _ in rows]
         if step.kind in ("choice", "many"):
             words = re.split(r"[\s,]+", text) if step.kind == "many" and text else [text]
@@ -1869,7 +1876,8 @@ class Terminal(Runner):
                 del self.keys[:end + len(PASTE_END)]
                 self.paste(text)
             elif self.keys.startswith(PASTE):
-                self.pasting, self.paste_at, searched = True, time.monotonic(), 0
+                self.pasting, searched = True, 0
+                self.paste_for = self.asks[0] if self.asks else None
                 del self.keys[:len(PASTE)]
             elif self.keys[0] < 32 or self.keys[0] == 127:
                 if PARTIAL_KEY.match(self.keys):
@@ -1892,8 +1900,11 @@ class Terminal(Runner):
                 self.insert(clean(text))
 
     def paste(self, data: bytes) -> None:
+        question, self.paste_for = self.paste_for, None
+        if question and (not self.asks or self.asks[0] is not question):
+            return  # the question went away during the paste
         text = clean(data.decode("utf-8", "replace"), "\t")
-        if self.asks and self.paste_at < self.changed_at:  # it began before the question
+        if self.asks and not question:  # it began before the question
             self.draft = (self.draft + text)[:PROMPT_CHARS]
         else:
             self.insert(text)
@@ -1902,7 +1913,7 @@ class Terminal(Runner):
         if len(self.text) + len(text) > PROMPT_CHARS:
             self.hint = f"Not added: a message takes at most {PROMPT_CHARS:,} characters."
             return
-        self.touched = True
+        self.touched, self.aimed = True, False
         step = self.asks[0].steps[len(self.asks[0].answers)] if self.asks else None
         if text == " " and step and step.kind == "many" and not self.text:
             self.picked = (self.picked or set()) ^ {self.pick}
@@ -1917,8 +1928,8 @@ class Terminal(Runner):
             self.leave_until = 0.0
         if name == "enter":
             early = time.monotonic() - self.changed_at < EARLY_S
-            if not self.touched and (early and (self.asks or self.text or self.queue) or self.asks and self.asks[0].explicit):
-                self.hint = "Press Enter again to confirm." if early else "Type the number of your choice, then Enter."
+            if not self.touched and early and (self.asks or self.text or self.queue):
+                self.hint = "Press Enter again to confirm."
                 return
             self.submit_answer() if self.asks else self.submit()
             return
@@ -1947,7 +1958,7 @@ class Terminal(Runner):
             ask = self.asks[0]
             count = len(self.rows(ask.steps[len(ask.answers)]))
             if count:
-                self.pick = (self.pick + by) % count
+                self.pick, self.aimed = (self.pick + by) % count, True
         elif self.history:
             self.past = min(len(self.history), max(0, self.past + by))
             self.text = self.history[self.past] if self.past < len(self.history) else ""

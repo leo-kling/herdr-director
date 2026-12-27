@@ -134,6 +134,88 @@ def test_a_message_typed_during_a_turn_waits(tmp):
 # ---------------------------------------------------------------- questions
 
 
+@pytest.fixture
+def asking(tmp, monkeypatch):
+    """Drive the input line and the agent's requests independently, without a real terminal."""
+    api = runpy.run_path(str(REPO / "mods/director/bin/director-acp"))
+    monkeypatch.setitem(api["Runner"].__init__.__globals__, "guard", lambda _: None)
+    terminal = api["Terminal"]("fake")
+    terminal.acp = api["Acp"](str(tmp), 60)
+    terminal.acp.sid = "s"
+    terminal.turn = terminal.is_ready = True
+
+    def send(method, params, number=None):
+        packet = {"jsonrpc": "2.0", "method": method, "params": params}
+        if number is not None:
+            packet["id"] = number
+        for event, *args in terminal.acp.feed(json.dumps(packet).encode() + b"\n"):
+            getattr(terminal, "on_" + event)(*args)
+
+    yield terminal, send
+    terminal.selector.close()
+
+
+@pytest.mark.parametrize("next_form", [True, False])
+@pytest.mark.parametrize("pasting", [False, True])
+def test_withdrawn_input_does_not_move_to_another_question_or_message(asking, monkeypatch, next_form, pasting):
+    terminal, send = asking
+    terminal.insert("my draft")
+    for number, name in enumerate(["password", "city"] if next_form else ["password"], 1):
+        send("elicitation/create", {"mode": "form", "message": name, "requestedSchema": {
+            "type": "object", "properties": {name: {"type": "string"}}}}, number)
+    if pasting:
+        parts = iter([b"\x1b[200~sam", b"ple\x1b[201~"])
+        monkeypatch.setitem(terminal.read_keys.__globals__, "os", SimpleNamespace(read=lambda *_: next(parts)))
+        terminal.read_keys()
+    else:
+        terminal.insert("sample")
+    send("$/cancel_request", {"requestId": 1})
+    if pasting:
+        terminal.read_keys()
+    if next_form:
+        assert (terminal.text, terminal.at) == ("", 0)
+        terminal.insert("Paris")
+        terminal.key("enter")
+        assert json.loads(terminal.acp.out.splitlines()[-1])["result"]["content"] == {"city": "Paris"}
+    assert terminal.text == "my draft"
+
+
+def request_choice(send, kind):
+    send("session/request_permission", {"sessionId": "s", "toolCall": {"title": "Format", "toolCallId": "a"},
+                                        "options": [{"kind": kind, "optionId": kind, "name": kind}]}, 1)
+
+
+@pytest.mark.parametrize("edit", ["invalid", "erase", "left"])
+def test_edit_is_not_a_choice_of_permanent_permission(asking, edit):
+    terminal, send = asking
+    request_choice(send, "allow_always")
+    terminal.changed_at -= 5
+    if edit == "invalid":
+        terminal.insert("9")
+        terminal.key("enter")
+        assert "not one of the choices" in terminal.hint
+    elif edit == "erase":
+        terminal.insert("1")
+        terminal.key("backspace")
+    else:
+        terminal.key("left")
+    terminal.key("enter")
+    assert not terminal.acp.out
+    terminal.key("down")
+    terminal.key("enter")
+    assert json.loads(terminal.acp.out)["result"]["outcome"]["optionId"] == "allow_always"
+
+
+def test_cancel_precedes_an_automatic_one_time_permission(asking):
+    terminal, send = asking
+    terminal.yolo = True
+    terminal.key("escape")
+    request_choice(send, "allow_once")
+    cancel, answer = map(json.loads, terminal.acp.out.splitlines())
+    assert cancel["method"] == "session/cancel"
+    assert answer["result"]["outcome"] == {"outcome": "cancelled"}
+
+
 def test_permission_by_number_and_by_arrows(tmp):
     with Acp(tmp, args=["--mode", "safe"]) as acp:
         ready(acp).turn("permission")

@@ -84,7 +84,7 @@ This setting decides whether an agent stops to ask before it runs a command.
 **Ask first** depends on each agent:
 
 - On Antigravity, it uses Antigravity's own mode, which runs edits and safe commands without asking.
-- On an agent you added, this choice is named **Pass on its questions**. The agent decides itself what it asks about, and some never ask. This is not a sandbox.
+- On an agent you added, this choice is named **Pass on its questions**. The agent decides itself what it asks about, and some never ask. This is not a sandbox. To choose a permanent permission, type its number or use the up or down arrow, then press Enter.
 - OpenClaw, in its own "ask" mode, refuses to run Python tests by itself, without asking you. That mode is one of OpenClaw's settings, not of Director's.
 
 The settings of [Decisions](decisions.md#choose-what-the-lead-decides-alone) are something else. They say what the lead should bring to you. Permissions say what an agent can run.
