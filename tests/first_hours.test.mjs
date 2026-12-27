@@ -78,6 +78,21 @@ test("a message that cannot leave says why", async () => {
   assert.equal(said("hello"), "Queued");
 });
 
+test("a look at the project that fails leaves the message already in the bar", async () => {
+  const { h, view, tick } = await watchHost(), answer = h.exec, said = "Restart cancelled. The lead quit. Use Start lead.";
+  let fails = true, gone = false;
+  h.exec = (cmd, args) => cmd === "test" ? { code: gone ? 1 : 0 } : fails && args[0].endsWith("/director-watch") ? { code: 1, stderr: "timed out" } : answer(cmd, args);
+  view.notice = said;
+  await tick(12);
+  assert.equal(view.notice, said);
+  fails = false;
+  await tick(12);
+  assert.equal(view.notice, said);
+  fails = gone = true;
+  await tick(12);
+  assert.match(view.notice, /^Folder not found/, "nothing works without it");
+});
+
 test("a project folder that is gone is named in the bar until it is back", async () => {
   const { h, view, tick } = await watchHost(), answer = h.exec;
   const seen = [];

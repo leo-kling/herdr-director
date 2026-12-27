@@ -24,7 +24,7 @@ Two views share the same space:
 - **Terminal** is the lead's real session.
 - **Brief** is the short version: what needs you, the latest exchange, results, who is working and what waits. You can write to the lead from there. Press Enter or **Send**.
 
-The **⋯** menu has **Pin last exchange**, **Pin copied message**, **Lead settings** and **Restart lead**. The restart waits until the lead is idle.
+The **⋯** menu has **Pin last exchange**, **Pin copied message**, **Lead settings** and **Restart lead**. The restart waits until the lead is idle, up to a minute: stay on this tab until then.
 
 ### Pin an exchange
 

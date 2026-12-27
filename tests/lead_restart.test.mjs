@@ -130,3 +130,45 @@ test("Start lead fails closed on missing, stale or non-interactive foreground da
     assert.equal(existsSync(probe.dirs.at(-1)), false);
   }
 });
+
+test("another tab on screen does not stop a restart that has interrupted the lead", async (t) => {
+  const f = fixture(t), v = f.view();
+  let shown = true;
+  v.onScreen = () => shown;
+  f.pane.program = { key: "claude" };
+  f.probe.afterKeys = () => { shown = false; };
+  await f.restart(v);
+  assert.deepEqual(f.sent.map(a => a[0]), ["keys", "send"]);
+  assert.equal(f.records().length, 1);
+  assert.equal(v.notice, null);
+});
+
+test("a queued restart waits 60 seconds, and never calls busy a lead that was out of sight", async (t) => {
+  const f = fixture(t), v = f.view(), { pane, term, cx } = f;
+  let shown = true;
+  v.onScreen = () => shown;
+  const wait = async (seconds) => { for (let i = 0; i < seconds * 2; i++) { await cx.sleep(500); v.checkRestart(cx); } };
+  pane.program = { key: "claude" };
+  term.status = "working";
+  assert.ok(v.restartLead(cx, "test"));
+  await wait(61);
+  assert.match(v.notice, /The lead did not become idle/);
+  assert.ok(v.restartLead(cx, "test"));
+  await wait(1);
+  shown = false;
+  term.status = "idle";
+  await wait(58);
+  assert.ok(v.restartPending);
+  await wait(3);
+  assert.equal(v.restartPending, null);
+  assert.match(v.notice, /^Restart cancelled\. The tab was hidden/);
+  assert.deepEqual(f.sent, []);
+  // Back in time, the lead is seen idle and restarts.
+  assert.equal((shown = true, v.restartLead(cx, "test")), true);
+  shown = false;
+  await wait(30);
+  shown = true;
+  await wait(3);
+  await cx.task;
+  assert.deepEqual(f.sent.map(a => a[0]), ["keys", "send"]);
+});

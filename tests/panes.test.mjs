@@ -2981,6 +2981,8 @@ test("Update lists the texts it would drop, and discards them only after a yes",
   view.chat.chats = [{ id: "C-1", title: "Export columns", state: "open" }];
   view.chat.selected = "C-1";
   const field = (part, id) => part.directorInputs.get(id), files = view.reviewState();
+  const head = h.init({ ...space, part: "head", slot: "lead" });
+  await h.drain();
   const kept = (id, value) => () => { view.board.kept = value && new Map([[id, value]]); };
   const panel = part => () => { files.files = part; };
   const texts = [
@@ -2993,6 +2995,7 @@ test("Update lists the texts it would drop, and discards them only after a yes",
     ["Team · New teammate", words => { view.team.startForm({}, cx); field(view.team, "team-name").set_value(words); }, () => view.team.closeForm()],
     ["Workflows · New request", words => view.workflows.ask.set_value(words), () => view.workflows.ask.set_value("")],
     ["Inspector · search", words => panel({ notesPart: { texts: [["/project\nsearch", words]] } })(), panel(null)],
+    ["Brief · Message", words => head.composer.set_value(words), () => head.composer.set_value("  ")],
   ];
   const question = "Discard unsaved text and update?", asks = () => drawBar(h, view, null).includes(question);
   for (const [place, type, drop] of texts) {
@@ -3015,6 +3018,18 @@ test("Update lists the texts it would drop, and discards them only after a yes",
   await h.drain();
   assert.equal(h.updates.filter(cmd => cmd === "apply").length, 1);
   assert.ok(!asks());
+});
+
+test("a message left in a Brief that has closed is not asked for", async () => {
+  const h = await updateHost(), { view } = h;
+  await h.poll(4000);
+  const head = h.init({ ...space, part: "head", slot: "lead" });
+  await h.drain();
+  head.composer.set_value("Not sent");
+  await head.close(h.cx);
+  h.command(view, "update");
+  await h.drain();
+  assert.equal(h.updates.filter(cmd => cmd === "apply").length, 1);
 });
 
 test("Update asks for a text of another project, and never for spaces", async () => {

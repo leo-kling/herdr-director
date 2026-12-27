@@ -248,12 +248,14 @@ function checkNow(view, cx) {
 
 /* What the user typed and did not save, in every space and project still in memory: "Chat · Names of the columns". A closed page
  * leaves its texts in its module (left). An open one also has them in its fields (texts), which are newer. */
+const composers = new Set(); // the open views where a message to the lead can be typed: they leave nothing when they close
 function unsavedTexts(home) {
   const bars = [...live.values()].map(({ view }) => view).filter(Boolean), of = pick => bars.map(pick).filter(Boolean), panel = bar => bar.reviewState()?.files;
   return [["Decisions", "New question", leftAnswers(), of(bar => bar.decisions)], ["Board", "New ticket", leftTicketTexts(), of(bar => bar.board)],
     ["Chat", "New conversation", leftChats(), of(bar => bar.chat)], ["Team", "New teammate", [], of(bar => bar.team)],
     ["Workflows", "New request", [], of(bar => bar.workflows)], ["Inspector", "New ticket", [], of(bar => panel(bar)?.tickets)],
-    ["Inspector", "Note", leftNotes(), of(bar => panel(bar)?.notesPart)]].flatMap(([page, fresh, left, parts]) => {
+    ["Inspector", "Note", leftNotes(), of(bar => panel(bar)?.notesPart)],
+    ["Brief", "Message", [], [...composers].map(view => ({ texts: [[(view.project || view.composerFolder) + "\nnew", view.composer.value()]] }))]].flatMap(([page, fresh, left, parts]) => {
     const found = new Map(left), open = parts.flatMap(part => part.texts);
     for (const [key] of open) found.delete(key);
     for (const [key, words] of open) if (words.trim()) found.set(key, words);
@@ -761,6 +763,7 @@ export default class Director extends View {
       else {
         this.composerFolder = this.folder();
         this.composer = InputState.new({ placeholder: "Message your lead…", value: "" });
+        composers.add(this);
         this.composer.on("change", (_, cx) => cx.notify());
         this.composer.on("submit", (_, cx) => this.submitMessage(cx));
       }
@@ -936,6 +939,7 @@ export default class Director extends View {
     if (this.composer) {
       const current = live.get(this.spaceId);
       if (current?.viewRequest?.composer === this.composer) current.viewRequest = null;
+      composers.delete(this);
       this.composer.release();
     }
     if (this.live && live.get(this.spaceId) === this.live) {
@@ -2703,7 +2707,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
         || Date.now() < this.nextWatch) return;
     const warn = async cx => {
       const gone = (await exec("test", ["-d", root], { timeout: 1000 })).code === 1;
-      if (this.project !== root) return;
+      if (this.project !== root || (!gone && this.notice && this.notice !== this.watchNotice)) return; // it tries again: what is said there matters more
       this.notice = this.watchNotice = gone ? `Folder not found: ${root}. Put it back, or open another folder.` : "Cannot check project events. Retrying…";
       cx.notify();
     };
@@ -3069,8 +3073,9 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       return live.session;
     } catch { return false; }
   }
+  // Once it has interrupted the lead, a restart goes on whatever tab is on screen: nothing else would start the lead again.
   currentLead(target) {
-    if (!target || target !== this.owned.lead || this.building || !this.onScreen()) return;
+    if (!target || target !== this.owned.lead || this.building || !(this.restarting?.stopping || this.onScreen())) return;
     return this.leadOf(this.inTab());
   }
   restartLead(cx, why) {
@@ -3111,12 +3116,14 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
   }
   cancelIfStale(req, cx) {
     if (req.cancelled) return true;
+    if (!this.onScreen()) req.hidden = true; // no sample was taken then
     const shell = this.paneShell(this.leadOf(this.inTab()));
     if (!shell && Date.now() < req.deadline) return false;
     req.cancelled = true;
     if (req === this.restartPending) this.restartPending = null;
     if (!this.restartPending) this.notice = shell
       ? "Restart cancelled. The lead quit. Use Start lead."
+      : req.hidden ? "Restart cancelled. The tab was hidden, so Director could not see if the lead was idle. Keep it open and choose Restart lead again."
       : "Restart cancelled. The lead did not become idle. Quit it, then use Start lead.";
     cx.notify();
     return true;
