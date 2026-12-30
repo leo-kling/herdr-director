@@ -5668,14 +5668,17 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
             return close_task(root, name, record, save, short)
         if short:
             replace_checks(root, record, a.check)
-        checks = list(dict.fromkeys([*record.get("checks", []), *a.check]))
+        merge, tested = record.get("merge"), record.get("tested") or ["", []]
+        merged = bool(merge) and not git_run(root, "merge-base", "--is-ancestor", merge["tip"], "HEAD")[0]
+        # What this very code passed stays required: the command that land prints does not repeat it. A short lead replaces its command instead.
+        passed = tested[1] if not short and tested[0] == (merge["tip"] if merged else commit_of(root, copy_ref(root, name))) else []
+        checks = list(dict.fromkeys([*record.get("checks", []), *passed, *a.check]))
         if not checks:
             raise NotReady(f"Which command runs the tests? director-dev land {name} --check \"TEST COMMAND\"")
         if _load_json(STATE) is None:
             raise NotReady("Director cannot read its settings, so nothing is merged. Tell the user.")
         branches = integration(str(root))["branches"]
-        merge = record.get("merge")
-        if not merge or git_run(root, "merge-base", "--is-ancestor", merge["tip"], "HEAD")[0]:
+        if not merged:
             found = landable(root, name, record, branches, a.mandate)
             save()
             if not short:
@@ -5720,7 +5723,7 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
         if failure:
             stays = undo_merge(root, merge)
             if not stays:
-                for old in ("merge", "tested"):
+                for old in ("merge", *(["tested"] if short else [])):  # the next look at the same code asks for the same checks
                     record.pop(old, None)
                 save()
             into = short_ref(merge["into"])

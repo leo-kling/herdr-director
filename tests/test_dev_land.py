@@ -624,6 +624,47 @@ def test_a_copy_stays_when_herdr_cannot_say_who_works_there(w, monkeypatch):
     assert code == 0 and "Its copy stays" in said and "Cannot check whether a dev runs there" in said and w.copy().exists(), said
 
 
+# ---- a check added to land holds for this code
+
+
+NO_OFFER = "! grep -q 'Discounts disabled' README.md"
+
+
+def test_the_command_that_land_prints_keeps_an_added_check(w):
+    w.turns["cart"].append(w.work(code=GOOD + "\n\ndef more():\n    return 1\n"))
+    w.give()
+    w.write("README.md", "Acme shop. Discounts disabled.\n")
+    w.git("commit", "-qam", "Another rule on main")
+    seen = shown(w, "--check", NO_OFFER)
+    for _ in range(2):  # and once more, for a lead that runs the same command again
+        text = refused(w, "This fails once cart is merged. The merge was undone.", "--reviewed", seen)
+        assert f"`{NO_OFFER}` failed (exit 1)" in text and w.copy().exists()
+        assert NO_OFFER in w.land()[1]
+    w.give(goal="Add more", first=False)  # new work: the lead chooses again
+    assert NO_OFFER not in w.land()[1]
+    assert w.reviewed()[0] == 0
+
+
+def test_an_added_check_is_kept_after_an_interruption(w, monkeypatch):
+    w.give()
+    seen = shown(w, "--check", "true")
+
+    def dies(*_):
+        raise SystemExit(143)
+    with monkeypatch.context() as patch:
+        patch.setattr(dd, "failed_check", dies)
+        assert w.land("cart", "--reviewed", seen)[0] == 143
+    real, ran = dd.failed_check, []
+    monkeypatch.setattr(dd, "failed_check", lambda folder, checks: ran.append((folder, checks)) or real(folder, checks))
+    assert w.land()[0] == 0 and ran == [(w.root, [TEST, "true"])]
+
+
+def test_an_added_check_that_failed_is_not_kept(w):
+    w.give()
+    refused(w, "`false` failed", "--check", "false")
+    assert w.reviewed()[0] == 0
+
+
 # ---- the tests count only on the branch that has the merge
 
 

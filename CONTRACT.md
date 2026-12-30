@@ -2092,6 +2092,8 @@ engine options of `start`. Repeat `--check` for each command.
    capitals on a disk that does not tell them apart. When all
    that changed there is the commit of a submodule, as after a merge that moved it, it names the `git submodule update` for the user to run.
 2. It runs the checks given to `give`, and those of `--check`, in the copy (30 minutes at most each). A failure is a refusal, whatever the report says.
+   A check of `--check` that passed stays required for this commit: in the call with `--reviewed`, after the merge and after an interruption, without typing it again. A new commit or a new
+   round of `give` forgets it. A lead on a short playbook replaces its test command instead, as said below.
 3. Without the right `--reviewed`, it prints the task, what the dev says, the files outside the scope, the diff (250 lines, then the command that
    shows the rest) and a hash of what would be merged. Nothing is merged. Exit 0, or 2 when a wrong hash was given. The hash changes with the code.
 4. With it, it merges the commit that was shown into the current branch, without a merge commit when it can, and runs the checks there. If they fail, the merge is undone
