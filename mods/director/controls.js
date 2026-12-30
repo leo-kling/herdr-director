@@ -310,11 +310,30 @@ export function settingRow(t, { label, icon, hint, control: right, narrow = fals
   return (narrow ? v_flex().gap(8) : line(24)).w_full().min_h(44).py(8).justify_center().when(!narrow, el => el.justify_between())
     .child(words).child(side);
 }
-// Rows of settings under a title, with one line between two rows.
-export function settingGroup(t, title, rows) {
-  const shown = rows.filter(Boolean);
-  return v_flex().w_full().when(title, el => el.child(text(t, title, "section", t.text).font_semibold().pb(4)))
-    .children(shown.map((el, i) => i < shown.length - 1 ? el.border_b_1().border_color(t.divider) : el));
+// Rows of settings under a title, with one line between two rows: a list for scrollPage, or one element.
+export function settingRows(t, title, rows) {
+  const shown = rows.filter(Boolean).map((el, i, all) => i < all.length - 1 ? el.border_b_1().border_color(t.divider) : el);
+  return title ? [text(t, title, "section", t.text).font_semibold().pb(4), ...shown] : shown;
+}
+export const settingGroup = (t, title, rows) => v_flex().w_full().children(settingRows(t, title, rows));
+// A bordered box as a list for scrollPage, for a box that can be higher than the window. rows: what it holds, one under the other.
+export const boxRows = (t, rows) => rows.map((el, i) => v_flex().w_full().flex_none().overflow_hidden().border_x_1().border_color(t.divider)
+  .when(i === 0, el => el.border_t_1().rounded_t(radius.card)).when(i === rows.length - 1, el => el.border_b_1().rounded_b(radius.card)).child(el));
+
+/* The part of a page that scrolls, in one column. scroll: a ScrollHandle of the view. parts: elements, with gap between two of them. A part
+ * that is a list of rows (settingRows, boxRows) has none between its rows. max: the width of the column, without pad on each side.
+ * Tab brings the row of the control it reaches into view. Herdr scrolls to a direct child only, and does not say where a control is: so
+ * each row is a direct child here, and a part with several controls that can be higher than the window has to be a list. Herdr keeps the
+ * press of Tab for itself. The control that has just got the keyboard hears the key come up. */
+export function scrollPage(id, scroll, parts, { max, pad, top = 24, bottom = 32, gap = 24 }) {
+  const rows = parts.map(part => [part].flat(2).filter(Boolean)).filter(part => part.length).flatMap((part, i) => part.map((el, j) => [el, j ? 0 : i ? gap : top]));
+  return v_flex().id(id).flex_1().w_full().min_h(0).track_scroll(scroll).overflow_y_scrollbar().items_center()
+    .children(rows.map(([el, above], i) => v_flex().w_full().max_w(max + 2 * pad).flex_none().px(pad).pt(above).when(i === rows.length - 1, el => el.pb(bottom)).child(el)
+      .on_key_up((e, cx) => {
+        if (e.key !== "tab") return;
+        scroll.scroll_to_item(i);
+        cx.notify();
+      })));
 }
 
 // label: { name, color }. The color stays in the dot, so any #RRGGBB is readable.

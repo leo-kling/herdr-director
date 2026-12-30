@@ -372,3 +372,13 @@ test("a list that cannot be read says why and offers to try again", async () => 
   await h.press("connections-again");
   assert.ok(h.said().includes("db"));
 });
+
+test("Tab brings each connection into view: its row is a direct child of what scrolls", async () => {
+  const h = host([row("one"), row("two"), row("three")], [server("files")]), went = [];
+  await h.open();
+  h.part.scroll.scroll_to_item = i => went.push(i);
+  const area = byId(h.draw(), "connections-scroll"), found = ["connection-one", "connection-two", "connection-three", "connections-copy-files"].map(id => area.kids.findIndex(row => byId(row, id)));
+  assert.ok(found.every((row, i) => row > (found[i - 1] ?? 0)), `one row each: ${found}`);
+  for (const row of found) area.kids[row].calls.on_key_up[0]({ key: "tab" }, cx);
+  assert.deepEqual(went, found);
+});

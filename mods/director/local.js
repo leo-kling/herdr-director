@@ -7,7 +7,7 @@ import { v_flex } from "gpui-base";
 import { appHome, exec, pickFiles } from "herdr";
 import { cachedPython } from "./director.js";
 import { shortDate } from "./terms.js";
-import { button, groupHeader, line, progressBar, settingGroup, settingRow, smallButton } from "./components.js";
+import { button, groupHeader, line, progressBar, settingRow, settingRows, smallButton } from "./components.js";
 
 export const LOCAL = "acp:local-model", LOCAL_ID = "local-model";
 export const localCli = { path: null }; // the UI sandbox puts its stand-in here
@@ -237,8 +237,8 @@ export class LocalPart {
   }
   fold(t, key, label, count, rows) {
     const { page } = this;
-    return v_flex().w_full().gap(4).child(groupHeader(t, page, "local-" + key, { label, count, open: Boolean(this[key]), onToggle: (_e, cx) => { this[key] = !this[key]; cx.notify(); } }))
-      .when(this[key], el => el.child(v_flex().w_full().px(12).children(rows())));
+    return [groupHeader(t, page, "local-" + key, { label, count, open: Boolean(this[key]), onToggle: (_e, cx) => { this[key] = !this[key]; cx.notify(); } }),
+      ...this[key] ? rows().map((el, i) => v_flex().w_full().px(12).pt(i ? 0 : 4).child(el)) : []];
   }
   choice(t, id, label, hint, action, pick) {
     return settingRow(t, { label, hint, narrow: this.page.owner.pageNarrow, control: pick && this.small(t, id, action, cx => cx.spawn(cx => this.select(cx, pick))) });
@@ -247,12 +247,12 @@ export class LocalPart {
     const { offer, pick } = this, models = offer.models.filter(model => model.id !== pick?.id && !(this.change && model.id === this.now?.model?.id));
     return this.fold(t, "others", "Other models", models.length, () => [
       ...offer.old ? [this.page.note(t, `We last checked this list on ${shortDate(Date.parse(offer.checked))}.`)] : [],
-      settingGroup(t, null, models.map(model => this.choice(t, "model-" + model.id, model.title, ["yes", "try"].includes(model.fit)
+      ...settingRows(t, null, models.map(model => this.choice(t, "model-" + model.id, model.title, ["yes", "try"].includes(model.fit)
         ? `${megabytes(weight(model))} to download, ${memoryOf(needed(model))} of memory. ${tested(model)}.`.replace("..", ".") : model.why, "Choose", ["yes", "try"].includes(model.fit) && { id: model.id })))]);
   }
   ownModels(t) {
     const found = (this.offer.found || []).flatMap(server => server.models.map(model => ({ ...model, url: server.url, title: server.title })));
-    return this.fold(t, "mine", "I already have a model", found.length || null, () => [settingGroup(t, null, [
+    return this.fold(t, "mine", "I already have a model", found.length || null, () => settingRows(t, null, [
       ...found.map((model, i) => this.choice(t, "found-" + i, model.name, `${model.title}, on this computer. ${model.problem || ""}`.trim(), "Use this one", { url: model.url, name: model.name, title: model.title, problem: model.problem })),
       !found.length && settingRow(t, { label: "Ollama, LM Studio, Llama app", hint: "None answers on this computer. Start it, then open this page again." }),
       settingRow(t, { label: "A model file", hint: "A .gguf file on this computer. Director uses it where it is and never changes it.", narrow: this.page.owner.pageNarrow,
@@ -261,7 +261,7 @@ export class LocalPart {
             const [file] = await pickFiles({ prompt: "Use this model" }) || [];
             if (file) await this.select(cx, { file });
           } catch (e) { this.error = { text: `Could not open the file picker: ${message(e)}` }; cx.notify(); }
-        })) })])]);
+        })) })]));
   }
 
   // What the setup installs, with a mark on what is done. at: between two rows while the model is being tried.

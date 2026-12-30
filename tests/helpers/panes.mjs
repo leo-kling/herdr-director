@@ -108,6 +108,7 @@ export function host({ startup } = {}) {
       if (["border_1", "flex_none", "flex_wrap", "truncate", "h_auto", "whitespace_normal"].includes(method)) (controls[id] ??= {})[method] = true;
       // Measured in a real window: an element without an id never hears an action.
       if (method === "on_action" && !ids.has(el)) assert.fail("on_action needs an id on the element");
+      if (method === "on_key_up") (h.keyUps ??= []).push(args[0]);
       if (method === "on_action" && args[0] === "overlay.close") (controls[id] ??= {}).on_action = args[1];
       if (method === "id") {
         id = args[0];
