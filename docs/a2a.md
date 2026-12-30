@@ -21,7 +21,7 @@ You make a bot, give its token to Director, then choose which channels it reads,
 
 **Looking costs nothing.** No model runs until a message is accepted. Then the lead works on its ticket, and that uses your plan.
 
-**When Director is closed, nobody looks.** When you open it again, it reads what came in the meantime, up to 100 messages per channel, and says how many it skipped.
+**When Director is closed, nobody looks.** The same if you turn off **Wake on events** in [Settings](settings.md#automation). When you open it again, it reads what came in the meantime, up to 100 messages per channel, and says how many it skipped.
 Telegram keeps messages for 24 hours only. Messages from before you added the channel, or from while the connection was off, are never read.
 
 ## Discord
@@ -163,7 +163,7 @@ director-a2a log --limit 20      # what was received, refused and why, and sent
 4. Run `list`, then `check ID`. Give them each problem in one sentence, with the step that corrects it.
 5. Ask them to mention the bot from a listed account. After a minute, `log` shows the message, or why it was refused.
 
-It works when `check` gives `"state": "ok"` with an empty `problems`, and `log` shows the message as received. Read the answer of `check`, not its exit code: a connection that fails still ends with 0. The exit codes and the file formats are in [CONTRACT.md](../CONTRACT.md).
+It works when `check` gives `"state": "ok"` with an empty `problems`, and `log` shows the message as received. Read the answer of `check`, not its exit code: a connection that fails still ends with 0. The exit codes are 0 done, 1 refused by the service, 2 wrong value, 3 unknown ID, 4 off or not allowed, 5 no token or no network, 75 a limit. The file formats are in [CONTRACT.md](../CONTRACT.md).
 
 If you are the lead, a message reaches you as a ticket. Read the chapter `A2A.md` of your playbook before you answer it.
 
@@ -177,7 +177,7 @@ Who has the token can read and write as your bot. You choose one of two places:
   ignore the file, tick **Ignore .env**: this works on this computer only, and changes nothing for the others who work on the project.
 - **In Director**: in your login Keychain on macOS, in a private file on other systems. It is never in the project.
 
-Director never writes the token in a ticket, a log or an error. It leaves it out when it copies `.env` for a dev. A copy made before you added the bot can still hold it: **Check** names it. It also refuses to send a reply that contains it.
+Director never writes the token in a ticket, a log or an error. It leaves it out when it copies `.env` for a dev. A copy made before you added the bot can still hold it: **Check** names it. It also refuses to send a reply that contains it, or another password of the project's `.env`.
 
 **This does not hide it from your agents.** Without a sandbox, they run with your rights, so one could open the `.env` of your project. See [what agents may do](safety.md#what-agents-may-do).
 
@@ -222,6 +222,11 @@ Press **Check** first. Then find the words you see:
 | **… is also in the .env of …** | A dev's copy still holds the token. Remove that line there |
 | **The bot can read none of the channels** | Look at the reason of each channel, just below |
 
-- **Nothing arrives.** Is Director open on this project, and the connection on? Look at **What happened**: **Not taken** gives the reason.
+- **Nothing arrives.** Is Director open on this project, and the connection on? Is **Wake on events** on, in **Settings → Automation**? Then look at **What happened**.
+- **Not taken** says why: the person or the bot is **not in the list**, the message had **no text**, or two agents gave **6 answers in a row without a person**.
+  Only messages that mention the bot are written there. If yours is not, the bot does not see the channel, or the mention was not a real one.
+- **A reply does not leave.** Its connection is off, replies are set to **No**, the person is no longer in the list, the ticket is closed or paused, or the limit of the hour is reached. The message says which.
+- **Director does not know whether the last answer left.** The network stopped at the wrong moment. Look at the channel before you send it again.
+- **This text holds a secret of the project, or what looks like one.** Nothing was sent. Edit the reply.
 
 Next: [One toolbox per project](mise.md), to give each project its own tools.
