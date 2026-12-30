@@ -291,6 +291,7 @@ what the brief allows, and never a switch to bypass. An added agent's sign-in an
 | 0 | turn over, report written | Review (§7). After `blocked` or `partial`, `run` leaves the dev open: `reply` or stop it |
 | 1 | turn over, no report | Read the screen, then `ask` again with a short follow-up: "write the report" |
 | 2 | refused: engine, account or teammate | Read the message. Retry without `--engine` and `--account`, or follow the team's rule |
+| 2 | refused: the agent is signed out | Give the user the command it prints. Go on with another agent |
 | 2 | refused: the ticket is not assigned to `dev` | Nothing was sent. Respect the assignee, or set it back if you changed it |
 | 2 | timeout | It may still work: `hc read dr-<slug>`, then `wait` again or stop it |
 | 3 | the dev asks something | The question is on stderr. **Answer it yourself** with `reply`, after `director-dev decisions` (§1) |

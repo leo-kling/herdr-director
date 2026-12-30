@@ -58,6 +58,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(cs, "_proc_env", lambda pid, key: str(home) if key == "HOME" else "")
     starts: dict = {}
     monkeypatch.setattr(cs, "_proc_start", lambda pid: starts.get(pid))
+    monkeypatch.setattr(cs, "_ask_agent", lambda *args: None)  # never the real agents; the sign-in tests answer
     parents: dict = {}
     monkeypatch.setattr(cs, "_proc_ppid", lambda pid: parents.get(pid))
     return {"starts": starts, "parents": parents, "home": home, "cache": tmp_path / "cache", "terms": terms, "procs": procs, "tmp": tmp_path}
@@ -698,6 +699,10 @@ def _rollout(home: Path, name: str, cwd: str, start_iso: str, entries, mtime: fl
     _jsonl(path, [meta] + entries)
     if mtime:
         os.utime(path, (mtime, mtime))
+    auth = home / ".codex" / "auth.json"  # signed in, long before
+    if not auth.exists():
+        auth.write_text("{}")
+        os.utime(auth, (1, 1))
     return path
 
 
@@ -1560,6 +1565,7 @@ def test_macos_ps(tmp_path, monkeypatch, engine, key):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     monkeypatch.setattr(cs, "HAS_PROC", False)
     monkeypatch.setattr(cs, "hc_get", lambda addr: {"pid": 20, "cwd": "/work"})
+    monkeypatch.setattr(cs, "_ask_agent", lambda *args: None)
     start = "Thu Dec 17 10:11:12 2026"
     command = f"/opt/bin/{engine} --model custom"
     account = tmp_path / "my account"
@@ -1580,6 +1586,7 @@ def test_macos_ps(tmp_path, monkeypatch, engine, key):
     assert st["model"] == "custom" and st["account"]["dir"] == str(account)
     assert cs._proc_start(21) == time.mktime(time.strptime(start, "%a %b %d %H:%M:%S %Y"))
     assert cs._proc_env(123, key) is None
+    assert cs._proc_env(21, cs.OWN_SIGN_IN) == ""
     # Another environment means another process: a running one keeps its own.
     rows, environ = rows.replace("10:11:12", "10:11:13"), f"HOME={tmp_path} PATH=/bin"
     assert _run_status("t")["t"]["account"]["default"]
@@ -2352,3 +2359,311 @@ def test_claude_catalog_disables_unsupported_options(env):
     assert alias["auto_unavailable"] and lite["auto_unavailable"]
     assert alias["efforts"] == lite["efforts"] == []
     assert plus["efforts"] == ["new-level"] and "auto_unavailable" not in plus
+
+
+# ---------------------------------------------------------------- signed out
+
+NOW_S = NOW_MS / 1000
+REFUSED = "Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again."
+
+
+def _said(monkeypatch, code, out="", err=""):
+    """What the agent's own status command answers. Every call is recorded."""
+    calls = []
+
+    def ask(*args):
+        calls.append(args)
+        return None if code is None else subprocess.CompletedProcess([], code, out, err)
+    monkeypatch.setattr(cs, "_ask_agent", ask)
+    return calls
+
+
+def _profile(engine, *args):
+    out = _run_status("--profile", engine, *args)
+    return out["account"].get("signed_out"), out["limits"]
+
+
+def _codex_end(at, error=None):
+    error = error and {"message": error, "codex_error_info": "unauthorized"}
+    return {"timestamp": _iso(at), "type": "event_msg", "payload": {"type": "task_complete", "error": error}}
+
+
+def _codex_answer(at, percent=40):
+    return {**_token_count(1, 0, 1, 1, primary={"used_percent": percent, "window_minutes": 300, "resets_at": RESET_5H}),
+            "timestamp": _iso(at)}
+
+
+def test_codex_without_its_sign_in_file_is_signed_out(env, monkeypatch):
+    """A file that is gone is a sure sign, without starting Codex. The old percentage is not shown as if it were true."""
+    asked = _said(monkeypatch, 0, "Logged in using ChatGPT")
+    _rollout(env["home"], "rollout-a.jsonl", "/work/wt", _iso(NOW_S - 300), [_turn(), _codex_answer(NOW_S - 200)])
+    assert _profile("codex") == (None, [{"label": "5h", "percent": 40, "resets_at": RESET_5H}])
+    auth = env["home"] / ".codex/auth.json"
+    auth.unlink()
+    _codex_term(env)
+    assert _profile("codex") == ("codex login", None)
+    st = _run_status("t2")["t2"]
+    assert st["account"]["signed_out"] == "codex login" and st["limits"] is None and not asked
+    auth.write_text("{}")
+    assert _profile("codex")[0] is None and _profile("codex")[1]
+
+
+@pytest.mark.parametrize("config, command, answer, want", [
+    ('cli_auth_credentials_store = "keyring"', "", (0, "", "Logged in using ChatGPT"), None),
+    ('cli_auth_credentials_store = "keyring"', "", (1, "", "Not logged in"), "codex login"),
+    ('cli_auth_credentials_store = "auto"', "", (1, "", "Error loading configuration"), None),
+    ('cli_auth_credentials_store = "keyring"', "", (None,), None),
+    ('model_provider = "ollama"', "", (1, "", "Not logged in"), None),
+    ('model_provider = "openai"', "", (None,), "codex login"),
+    ("", "codex --oss", (1, "", "Not logged in"), None),
+    ("", "env CODEX_API_KEY=x codex", (1, "", "Not logged in"), None),
+    ("", "mise x -- codex", (None,), "codex login"),
+])
+def test_codex_that_signs_in_another_way_is_not_signed_out(env, monkeypatch, config, command, answer, want):
+    home = env["home"] / ".codex"
+    home.mkdir()
+    (home / "config.toml").write_text(config + "\n")
+    folder = env["tmp"] / "herdr/data/director"
+    folder.mkdir(parents=True)
+    (folder / "config.json").write_text(json.dumps({"rules": [{"prefix": "/work", "codex": command}]}))
+    _said(monkeypatch, *answer)
+    assert _profile("codex")[0] == want
+
+
+def test_codex_never_used_here_is_asked(env, monkeypatch):
+    """No folder: it may not even be installed."""
+    assert _profile("codex")[0] is None
+    _said(monkeypatch, 1, "", "WARNING: x\nNot logged in")
+    assert _profile("codex")[0] == "codex login"
+
+
+def test_codex_refused_sign_in(env, monkeypatch):
+    """The refusal of the last turn counts until the user signs in, or until a later turn gets an answer."""
+    auth = env["home"] / ".codex/auth.json"
+    _rollout(env["home"], "rollout-good.jsonl", "/work/wt", _iso(NOW_S - 900), [_turn(), _codex_answer(NOW_S - 800)], mtime=NOW_S - 800)
+    assert _profile("codex")[0] is None
+    bad = _rollout(env["home"], "rollout-bad.jsonl", "/work/wt", _iso(NOW_S - 100), [_turn(), _codex_end(NOW_S - 90, REFUSED)], mtime=NOW_S - 90)
+    assert _profile("codex") == ("codex login", None)
+    assert _profile("codex") == ("codex login", None)  # from the cache
+    _codex_term(env)
+    assert _run_status("t2")["t2"]["account"]["signed_out"] == "codex login"
+    os.utime(auth, (NOW_S - 50, NOW_S - 50))  # signed in again
+    assert _profile("codex")[0] is None and _profile("codex")[1][0]["percent"] == 40
+    os.utime(auth, (1, 1))
+    assert _profile("codex")[0]
+    with bad.open("a") as fh:
+        fh.write(json.dumps(_codex_answer(NOW_S - 20, 41)) + "\n")
+    os.utime(bad, (NOW_S - 20, NOW_S - 20))
+    assert _profile("codex")[0] is None and _profile("codex")[1][0]["percent"] == 41
+
+
+@pytest.mark.parametrize("entry", [
+    _codex_end(NOW_S - 90),
+    {"timestamp": _iso(NOW_S - 90), "type": "event_msg", "payload": {"type": "task_complete", "error": {
+        "message": "stream disconnected before completion", "codex_error_info": {"response_stream_disconnected": {}}}}},
+    {"timestamp": _iso(NOW_S - 90), "type": "event_msg", "payload": {"type": "task_complete", "error": {
+        "message": "usage limit", "codex_error_info": "usage_limit_exceeded"}}},
+    {"timestamp": _iso(NOW_S - 90), "type": "response_item", "payload": {"type": "message", "text": REFUSED + "unauthorized"}},
+])
+def test_codex_other_failures_are_not_a_sign_out(env, entry):
+    """No network, a limit, or a text that only quotes the message."""
+    _rollout(env["home"], "rollout-a.jsonl", "/work/wt", _iso(NOW_S - 100), [_turn(), entry])
+    assert _profile("codex")[0] is None
+
+
+def test_codex_refusal_of_another_provider(env):
+    path = _rollout(env["home"], "rollout-a.jsonl", "/work/wt", _iso(NOW_S - 100), [_turn(), _codex_end(NOW_S - 90, "401 Unauthorized")])
+    lines = path.read_text().splitlines()
+    meta = json.loads(lines[0])
+    meta["payload"]["model_provider"] = "my-proxy"
+    path.write_text("\n".join([json.dumps(meta), *lines[1:]]) + "\n")
+    assert _profile("codex")[0] is None
+
+
+def test_each_codex_account_has_its_own_state(env):
+    _rollout(env["home"], "rollout-a.jsonl", "/work/wt", _iso(NOW_S - 300), [_turn(), _codex_answer(NOW_S - 200)])
+    work = env["home"] / ".codex work"
+    (work / "sessions").mkdir(parents=True)
+    assert _profile("codex", "--account", str(work))[0] == f"CODEX_HOME='{work}' codex login"
+    assert _profile("codex")[0] is None
+    plain = env["home"] / ".codex-work"
+    plain.mkdir()
+    assert _profile("codex", "--account", str(plain))[0] == "CODEX_HOME=~/.codex-work codex login"
+
+
+def _claude_sign_in(env, name=".claude", at=None, **oauth):
+    folder = env["home"] / name
+    folder.mkdir(exist_ok=True)
+    path = folder / ".credentials.json"
+    path.write_text(json.dumps({"mcpOAuth": {}, "claudeAiOauth": {
+        "accessToken": "secret-a", "refreshToken": "secret-r", "expiresAt": NOW_MS - 1000,
+        "refreshTokenExpiresAt": NOW_MS + 86_400_000, **oauth}}))
+    if at:
+        os.utime(path, (at, at))
+    return path
+
+
+OUT = (1, json.dumps({"loggedIn": False, "authMethod": "none"}))
+IN = (0, json.dumps({"loggedIn": True, "authMethod": "claude.ai"}))
+KEY = (0, json.dumps({"loggedIn": True, "authMethod": "api_key"}))
+
+
+def test_claude_signed_in_starts_nothing(env, monkeypatch):
+    """An access token that has run out is renewed by Claude Code: not a sign out."""
+    asked = _said(monkeypatch, *OUT)
+    _claude_sign_in(env)
+    assert _profile("claude")[0] is None and not asked
+
+
+@pytest.mark.parametrize("answer, want", [(OUT, "claude auth login"), (IN, None), (KEY, None), ((None,), None), ((1, "error: x"), None),
+                                          ((1, "[]"), None)])
+def test_claude_without_its_sign_in(env, monkeypatch, answer, want):
+    """The file can be missing for another reason (the keychain of a Mac, a key): Claude Code itself decides."""
+    (env["home"] / ".claude").mkdir()
+    asked = _said(monkeypatch, *answer)
+    assert _profile("claude") == (want, None)
+    assert asked == [("claude", os.path.realpath(env["home"] / ".claude"), "auth", "status")]
+    _claude_sign_in(env)
+    assert _profile("claude")[0] is None and len(asked) == 1
+
+
+def test_claude_signed_in_without_a_file_is_not_asked_at_every_look(env, monkeypatch):
+    (env["home"] / ".claude").mkdir()
+    asked = _said(monkeypatch, *IN)
+    assert [_profile("claude")[0] for _ in range(3)] == [None] * 3 and len(asked) == 1
+    clock = time.time()
+    monkeypatch.setattr(cs.time, "time", lambda: clock + cs.SIGNED_IN_S + 1)
+    _said(monkeypatch, *OUT)
+    assert _profile("claude")[0] == "claude auth login"
+    _said(monkeypatch, *IN)
+    assert _profile("claude")[0] is None  # at the next look
+
+
+@pytest.mark.parametrize("answer, want", [(IN, "claude auth login"), (KEY, None), ((None,), None)])
+def test_claude_sign_in_that_ran_out(env, monkeypatch, answer, want):
+    _claude_sign_in(env, refreshTokenExpiresAt=NOW_MS - 500)
+    _said(monkeypatch, *answer)
+    assert _profile("claude")[0] == want
+
+
+def _claude_error(at, text="Login expired · Please run /login"):
+    return {"type": "assistant", "timestamp": _iso(at), "isApiErrorMessage": True, "error": "authentication_failed",
+            "message": {"id": "e", "model": "<synthetic>", "content": [{"type": "text", "text": text}]}}
+
+
+def _claude_talk(env, *entries):
+    path = _jsonl(env["home"] / ".claude/projects/-work-app/s1.jsonl", entries)
+    snap = env["cache"] / "director/claude/t1.json"
+    snap.parent.mkdir(parents=True, exist_ok=True)
+    snap.write_text(json.dumps({"session_id": "s1", "transcript_path": str(path), "saved_at": time.time()}))
+    _claude_term(env)
+    return path
+
+
+def test_claude_refused_sign_in(env, monkeypatch):
+    path = _claude_sign_in(env, at=NOW_S - 1000)
+    asked = _said(monkeypatch, *IN)
+    talk = _claude_talk(env, {**_assistant("m1"), "timestamp": _iso(NOW_S - 200)}, _claude_error(NOW_S - 100))
+    assert _run_status("t1")["t1"]["account"]["signed_out"] == "claude auth login"
+    assert _profile("claude")[0] == "claude auth login"  # what a dev of this account would meet
+    os.utime(path, (NOW_S - 50, NOW_S - 50))
+    asked.clear()
+    assert _profile("claude")[0] is None and "signed_out" not in _run_status("t1")["t1"]["account"] and not asked
+    os.utime(path, (NOW_S - 1000, NOW_S - 1000))
+    with talk.open("a") as fh:
+        fh.write(json.dumps({**_assistant("m2"), "timestamp": _iso(NOW_S - 10)}) + "\n")
+    assert "signed_out" not in _run_status("t1")["t1"]["account"] and _profile("claude")[0] is None
+    assert "secret" not in (env["cache"] / "director/status-cache.json").read_text()
+
+
+@pytest.mark.parametrize("text", ["API Error: Unable to connect to API (ENOTFOUND)", "API Error: 529 Overloaded", "Prompt is too long"])
+def test_claude_other_failures_are_not_a_sign_out(env, monkeypatch, text):
+    _claude_sign_in(env, at=NOW_S - 1000)
+    _said(monkeypatch, *OUT)
+    _claude_talk(env, _claude_error(NOW_S - 100, text))
+    assert "signed_out" not in _run_status("t1")["t1"]["account"]
+
+
+@pytest.mark.parametrize("own", ["1", None])
+def test_a_session_with_its_own_key_is_not_signed_out(env, monkeypatch, own):
+    """A key set in the lead's shell. Unknown (None) says nothing either."""
+    (env["home"] / ".claude").mkdir()
+    _said(monkeypatch, *OUT)
+    _claude_term(env)
+    assert _run_status("t1")["t1"]["account"]["signed_out"]
+    monkeypatch.setattr(cs, "_proc_env", lambda pid, key: str(env["home"]) if key == "HOME" else own if key == cs.OWN_SIGN_IN else "")
+    assert "signed_out" not in _run_status("t1")["t1"]["account"]
+
+
+def _env_once_started(pid):
+    """/proc shows no environment for the first instant of a program."""
+    until = time.time() + 5
+    while (value := cs._proc_env(pid, cs.OWN_SIGN_IN)) is None and time.time() < until:
+        time.sleep(0.01)
+    return value
+
+
+@pytest.mark.skipif(not cs.HAS_PROC, reason="/proc")
+def test_own_sign_in_is_seen_but_never_kept():
+    with subprocess.Popen(["sleep", "30"], env={"PATH": os.environ["PATH"], "ANTHROPIC_API_KEY": "secret"}) as proc:
+        try:
+            assert _env_once_started(proc.pid) == "1"
+        finally:
+            proc.kill()
+    with subprocess.Popen(["sleep", "30"], env={"PATH": os.environ["PATH"], "ANTHROPIC_MODEL": "x", "CODEX_API_KEY": ""}) as proc:
+        try:
+            assert _env_once_started(proc.pid) == ""
+        finally:
+            proc.kill()
+
+
+def test_asking_an_agent(env, monkeypatch, tmp_path):
+    """The account's folder is given, the default one is not: naming it changes where Claude Code reads. A slow agent is unknown."""
+    monkeypatch.undo()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", "/elsewhere")
+    agent = tmp_path / "bin/codex"
+    agent.parent.mkdir()
+    agent.write_text('#!/bin/sh\necho "$* [${CODEX_HOME-unset}]"\n')
+    agent.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{agent.parent}:{os.environ['PATH']}")
+    assert cs._ask_agent("codex", "/work", "login", "status").stdout == "login status [/work]\n"
+    assert cs._ask_agent("codex", os.path.realpath(tmp_path / ".codex"), "login", "status").stdout == "login status [unset]\n"
+    agent.write_text("#!/bin/sh\nexec sleep 20\n")
+    monkeypatch.setattr(cs, "ASK_TIMEOUT_S", 0.2)
+    assert cs._ask_agent("codex", "/work", "login", "status") is None
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(cs, "AGENT_HOMES", ())
+    assert cs._ask_agent("codex", "/work", "login", "status") is None
+
+
+def test_agy_signed_out(env, monkeypatch):
+    """The usage call says it. A network cut says something else, and is unknown."""
+    says = {}
+    monkeypatch.setattr(cs, "agy_command", lambda: ["agy"])
+    monkeypatch.setattr(cs.subprocess, "Popen", lambda *a, **k: None)
+    monkeypatch.setattr(cs.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, *says["now"]))
+    good, out = (0, json.dumps(AGY_USAGE), ""), (1, "", "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.")
+    for now, want in ((good, None), (out, "agy login"), ((1, "", "Error: dial tcp: no such host"), None), (out, "agy login"), (good, None)):
+        says["now"] = now
+        cs.refresh_agy_usage()
+        signed_out, limits = _profile("agy")
+        assert signed_out == want and bool(limits) == (want is None)
+
+
+def test_agy_signed_out_is_looked_at_sooner(env, monkeypatch):
+    started = []
+    monkeypatch.setattr(cs, "agy_command", lambda: ["agy"])
+    monkeypatch.setattr(cs.subprocess, "Popen", lambda *a, **k: started.append(1))
+    path = env["cache"] / "director/agy-usage.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for signed_out, count in ((False, 0), (True, 1)):
+        path.write_text(json.dumps({"at": time.time() - cs.AGY_SIGNED_OUT_TTL - 1, "limits": None, "signed_out": signed_out}))
+        _profile("agy")
+        assert len(started) == count
+
+
+def test_macos_says_a_key_is_set_and_never_keeps_it(monkeypatch):
+    monkeypatch.setattr(cs, "_ps", lambda *args: "PID TT STAT TIME COMMAND\n 21 s003 S+ 0:02.03 claude HOME=/h ANTHROPIC_API_KEY=secret\n")
+    found = cs._ps_environ(21, "claude")
+    assert found[cs.OWN_SIGN_IN] == "1" and "secret" not in json.dumps(found)

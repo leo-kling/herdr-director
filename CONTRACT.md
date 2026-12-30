@@ -1301,6 +1301,7 @@ or `--account`. The last three belong to one engine, so any of them keeps the de
   agents) except those waiting for sign-in or with nothing to run, plus the default engine.
   It never widens what is allowed. A candidate whose settings do not resolve for the request (for example
   `--mode auto` unsupported or unavailable) is skipped. If none resolves, the default's error is reported.
+- A candidate that is surely signed out is never picked, nor for a teammate. The line says `codex signed out`. If all are, the start exits 2.
 - When the default is the only candidate left there is nothing to choose: no usage lookup, no line, the
   start runs as with the box unticked.
 - Each candidate's **used** value is the highest percent among the windows that
@@ -1314,6 +1315,10 @@ or `--account`. The last three belong to one engine, so any of them keeps the de
 - A live dev of the same name keeps its engine: it is reused, with no new choice.
 - One line on stderr gives the pick, for example
   `Spread load: claude (44% used, 0 devs running); codex 90% used`. `--dry-run` shows the same pick.
+
+Without a choice to make (`--engine`, `--model`, a single candidate), `start`, `run` and `give` ask `director-status --profile` once before
+they start anything. If the agent is surely signed out they exit 2 with the command to type. A live dev of the same name is reused all
+the same, and `--dry-run` of a named engine does not ask.
 
 It switches providers, never accounts: each engine keeps the account its settings give it.
 
@@ -1654,7 +1659,8 @@ of objects like this one.
 
 `settings` gives the resolved defaults for each engine, with empty strings for unsupported fields.
 The text account column and `settings.account` show the launch folder (engine default is `default` in text,
-`""` in JSON). An optional `command_account` gives the folder a lead would inherit from that command.
+`""` in JSON). An optional `signed_out` gives the command that signs in to that account again (see "Signed out"). In text, the last
+column says it. Only installed agents with full support are asked. An optional `command_account` gives the folder a lead would inherit from that command.
 `command` is the resolved base argv, shell-quoted as a string in `settings.command`. Both redact
 environment values and sensitive options as in a dry run. `yolo_flags` lists the engine's known
 auto-approval flags independently of the selected mode. `allowed` describes project
@@ -3437,6 +3443,7 @@ that Director sees for the first time follows it for a few calls. Earlier releas
   Claude Code can measure it against a smaller limit than the window. Optional `context.limit` then gives
   that limit in tokens, estimated from `used` and the rounded percentage. It is absent when the percentage
   matches the window, is below 5, or comes from `used` / `window`. Show it beside the percentage.
+- Optional `account.signed_out` is the command that signs in to an account that is signed out (see "Signed out" below).
 - Optional `late: true` marks a status whose terminal or process lookup did not answer in time. Its `null`
   fields can be known at the next refresh. Without it they are unknown. Terminals are looked up eight at a time.
   Until then the mod shows the last known value of each such field, for the same engine and session, and a
@@ -3534,11 +3541,28 @@ With `--no-identity`, Claude and Codex return only `account.dir` and skip accoun
 ### `director-status --profile <engine> [--account DIR|default]`
 
 What a role would run on before any of its sessions exists (the Devs banner with no dev opened): prints
-`{"engine": "codex", "account": {dir, label, default}, "limits": [{label, percent, resets_at}] | null}`, exit 0.
+`{"engine": "codex", "account": {dir, label, default, signed_out?}, "limits": [{label, percent, resets_at}] | null}`, exit 0.
 `account` = resolved DIR (omitted, missing or `default` uses `~/.claude` / `~/.codex`), labelled as in Status. `limits` = the account's last known usage:
 Codex uses the limits received last (the time of their `token_count` event, else of the file) in the rollouts of all date
 folders in `<home>/sessions`. It keeps them with their file, and reads again only the files written since. Claude's are DIR's plan limits (below). A window
 whose `resets_at` has passed reads 0 % with `resets_at` null. Unknown engine: every field null.
+
+### Signed out
+
+`account.signed_out`, in a Status and in a profile, is there only when the account is surely signed out. Its value is the command
+that signs in again, for this account: `codex login`, or `CODEX_HOME=~/.codex-work codex login`. `limits` is then null. Each account has its
+own state, read again at each call, so it goes away after a sign-in. No call starts a turn, and no token is kept or printed.
+
+| Agent | Sure signs |
+|---|---|
+| Codex | `auth.json` is gone while Codex keeps its sign-in in that file. With the keyring, or a folder that does not exist: `codex login status` says "Not logged in". Or the last turn of the account's rollouts ended with the error `unauthorized`, after `auth.json` was written and with no answer since |
+| Claude Code | `.credentials.json` has no sign-in, or one past its end that cannot be renewed, or a session answered "Please run /login" after the file was written and got no answer since. `claude auth status` must agree: a keychain, a key or a cloud provider may do instead |
+| Antigravity | the last `agy usage` failed with "Please sign in". It is asked again after 30 seconds, not 5 minutes |
+
+Everything else is unknown, and unknown is not signed out: no network, an agent that cannot be asked within 2 seconds, another error.
+Nothing is said either when a command in `config.json` or the session itself brings its own key, provider or profile, or when Codex's
+`model_provider` is not `openai`. An answer "signed in" of `claude auth status` without a file is kept for 60 seconds. On a Mac, where the sign-in
+is in the keychain, a refusal in a session shows only once Claude Code itself says that it is signed out. Added agents (`acp:`) have their own state.
 
 ### Claude plan limits
 

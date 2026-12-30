@@ -72,6 +72,7 @@ The Inspector, on the right, has three tabs.
 - **Notes** holds the notes for the dev whose files you are looking at.
 
 The last line is your **plan usage**: the highest limit of each agent. Click it to see every limit and a verdict, from **Plenty left** to **Nearly out**.
+An agent that is no longer signed in shows a warning sign and **Signed out** in place of a percentage. Click the line to see the account and the command to type.
 
 The cross hides the Inspector, and the two other columns share its room. To bring it back, click **Show the Inspector**, the panel icon on the right of the Dev team header.
 It takes about a second, and the lead's terminal is not restarted.
@@ -129,6 +130,7 @@ The devs' news reaches a lead even when its tab is hidden. What you change on a 
 - **The page shows another project.** The lead started work in another repository, and the page followed it. The name in the bar tells you where you are.
 - **The bar says "Only … GB free".** Your disk is nearly full. The devs still work. See [Troubleshooting](troubleshooting.md#the-devs).
 - **The plan usage says "not reported yet".** It appears after the first session of an agent.
+- **The plan usage says "Signed out".** Click the line, then type the command it gives in a terminal. See [Troubleshooting](troubleshooting.md#the-devs).
 
 For anything else, see [Troubleshooting](troubleshooting.md).
 

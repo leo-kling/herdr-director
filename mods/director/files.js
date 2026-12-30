@@ -15,14 +15,14 @@ import { buttonSize, devEngine, devTerminalName, radius, size } from "./director
 import { directorTheme } from "./theme.js";
 import { div } from "gpui-kit";
 import { v_flex, Input, InputState } from "gpui-base";
-import { exec, props, run, terminals, watchFolder } from "herdr";
+import { exec, props, run, settings, terminals, watchFolder } from "herdr";
 import { READ, EMPTY_TREE, EMPTY_TREE_SHA256, RANK, parseWorktrees, parseNumstatZ, parseNameStatusZ, parseStatusZ, parseSubmodulesZ, parseCounts, totals, devWorktree, stateOf as fileState } from "./gitstat.js";
 import { openEditor } from "./editor.js";
 import { TicketsPart } from "./tickets.js";
 import { listTickets } from "./ticket-model.js";
 import { NotesPart } from "./notes.js";
 import { teammate } from "./team.js";
-import { limitName, usageBars, usageLimits, usageLine, usageStatus, usageTone } from "./terms.js";
+import { SIGNED_OUT, limitName, signInTip, usageBars, usageLimits, usageLine, usageStatus, usageTone } from "./terms.js";
 
 const VIEW_KEY = "director.files.view";      // localStorage: { "<abs folder>": { sel, filter, base, usage } }
 const PER_FOLDER = 500, TOTAL = 5000;       // "All" tree limits
@@ -884,32 +884,59 @@ export class FilesPart {
     const status = usageStatus(row.limits), id = `director-files-usage-${row.engine}-${index}`;
     const account = row.account ? `${row.account.label}${row.account.default ? " (default account)" : ""}` : "Default account";
     const who = row.roles.length > 1 ? "Lead and devs" : row.roles[0] === "lead" ? "Lead" : "Devs";
-    const tip = [`${row.name} · ${who}`, `Account: ${account}`, ...row.limits.map(l => usageLine(l)), status?.text].filter(Boolean).join("\n");
+    const tip = [`${row.name} · ${who}`, `Account: ${account}`, ...row.limits.map(l => usageLine(l)), row.signedOut ? signInTip(row.signedOut) : status?.text].filter(Boolean).join("\n");
     return v_flex().id(id).flex_none().px(12).py(6).gap(4).tooltip(tip)
       .child(line(8).child(engineIcon(t, row.engine, 14, t.secondary)).child(text(t, row.name, "small", t.text).font_medium().flex_none())
         .child(rowText(t, row.account?.label ?? "default").flex_1().min_w(0))
-        .child(rowText(t, status?.label ?? "", status && status.level !== "ok" ? t.attention : t.muted).flex_none()))
-      .child(line(16).pl(22).children(usageBars(row.limits).map((l, i) => this.usageBar(t, l, `${id}-${i}`))));
+        .child(row.signedOut ? this.signedOutMark(t, true)
+          : rowText(t, status?.label ?? "", status && status.level !== "ok" ? t.attention : t.muted).flex_none()))
+      .child(row.signedOut ? this.signInLine(t, row.signedOut, id) : line(16).pl(22).children(usageBars(row.limits).map((l, i) => this.usageBar(t, l, `${id}-${i}`))));
+  }
+  signedOutMark(t, words) {
+    return line(4).flex_none().child(statusIcon(t, "warning", { size: 12, label: SIGNED_OUT }))
+      .when(words, el => el.child(rowText(t, SIGNED_OUT, t.attention)));
+  }
+  // The command wraps in a narrow panel: the user has to type all of it. A click copies it.
+  signInLine(t, command, id) {
+    const copy = (_, cx) => { cx.write_to_clipboard(command); this.copiedCommand = command; cx.notify(); };
+    return v_flex().items_start().pl(22).child(text(t, "To sign in, type this in a terminal:", "small", t.secondary).whitespace_normal())
+      .child(smallButton(t, this, `${id}-sign-in`, "", copy, "ghost").px(6).ml(-6).max_w_full().min_w(0).h("auto").min_h(24)
+        .tooltip(this.copiedCommand === command ? "Copied" : "Copy the command").accessibility_label(`Copy ${command}`)
+        .child(text(t, command, "small", t.text).font_family(t.type.data).min_w(0).whitespace_normal()));
   }
   usageCard(t) {
     const rows = this.view.planUsage?.(), open = this.usageOpen, engines = new Map();
-    for (const { engine, name, limits } of rows || []) {
-      const most = Math.max(...usageLimits(limits).map(l => l.percent));
-      if (!(engines.get(engine)?.most >= most)) engines.set(engine, { name, most });
+    for (const { engine, name, limits, signedOut, account } of rows || []) {
+      const all = engines.get(engine) ?? { name, most: null, out: [] };
+      if (signedOut) all.out.push(account?.label);
+      else all.most = Math.max(all.most ?? 0, ...usageLimits(limits).map(l => l.percent));
+      engines.set(engine, all);
     }
-    // The fullest first. The ones that do not fit wrap to a line that is not shown, so no name is cut.
-    const sums = [...engines.values()].sort((a, b) => b.most - a.most).map(({ name, most }) => {
-      const tone = usageTone(most);
-      return line(4).flex_none().child(rowText(t, name)).child(rowText(t, `${Math.round(most)}%`, tone ? t[tone] : t.text));
+    // Signed out first, then the fullest. The ones that do not fit wrap to a line that is not shown, so no name is cut.
+    const each = [...engines.values()].sort((a, b) => (b.out.length > 0) - (a.out.length > 0) || b.most - a.most);
+    const share = ({ most }) => most == null ? "" : `${Math.round(most)}%`;
+    // A character takes about 6 px, a gap 12, the sign 16. The words of the sign go before the name of another agent does.
+    const need = each.reduce((sum, e) => sum + 12 + 6 * (e.name.length + share(e).length) + (e.out.length ? 20 + (e.most == null ? 6 * SIGNED_OUT.length : 0) : 0), 0);
+    const words = need <= (this.usageW ?? 0) - 52;
+    const sums = each.map(e => {
+      const tone = usageTone(e.most);
+      return line(4).flex_none().child(rowText(t, e.name)).when(e.most != null, el => el.child(rowText(t, share(e), tone ? t[tone] : t.text)))
+        .when(e.out.length, el => el.child(this.signedOutMark(t, words && e.most == null)));
     });
-    const said = rows?.length ? [...engines.values()].map(({ name, most }) => `${name} ${Math.round(most)}%`).join(", ") : "not reported yet";
+    // One account of several can be signed out: name it then.
+    const gone = each.filter(e => e.out.length).map(e => `${e.name}${e.most != null || e.out.length > 1 ? ` (${e.out.map(l => l ?? "default").join(", ")})` : ""}: ${SIGNED_OUT}`);
+    const said = rows?.length ? [...gone, ...each.filter(e => e.most != null).map(e => `${e.name} ${share(e)}`)].join(", ") : "not reported yet";
     const head = row(t, this, "director-files-usage-line", { height: size.compactRow, onOpen: (_, cx) => this.showUsage(!open, cx), label: `Plan usage: ${said}` })
-      .tooltip(rows?.length ? "The highest limit of each agent. Click for every limit" : "It shows after the first session of an agent")
+      .tooltip(gone.length ? [...gone, open ? "The command to sign in is below" : "Click for the command to sign in"].join("\n")
+        : rows?.length ? "The highest limit of each agent. Click for every limit" : "It shows after the first session of an agent")
       .child(line(12).flex_1().min_w(0).h(16).flex_wrap().overflow_hidden().children(sums.length ? sums : [rowText(t, "Plan usage: not reported yet")]))
       .child(uiIcon(t, open ? "chevron-down" : "chevron-right", 12, t.muted));
-    return v_flex().id("director-files-usage").flex_none().border_t_1().border_color(t.divider).child(head)
+    return v_flex().id("director-files-usage").on_size_change(({ width }, cx) => {
+      const w = width / (settings()?.zoom || 1);
+      if (Math.abs((this.usageW ?? -100) - w) > 8) { this.usageW = w; cx.notify(); }
+    }).flex_none().border_t_1().border_color(t.divider).child(head)
       .when(open && rows?.length, el => el.child(v_flex().id("director-files-usage-rows").max_h(this.newFile ? 96 : 176).overflow_y_scrollbar().pb(4)
-        .children(rows.map((row, i) => this.usageRow(t, row, i)))));
+        .children([...rows].sort((a, b) => Boolean(b.signedOut) - Boolean(a.signedOut)).map((row, i) => this.usageRow(t, row, i)))));
   }
 
   // ── Files ──

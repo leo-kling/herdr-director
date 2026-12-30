@@ -19,7 +19,7 @@ while (($#)); do
     --engine) engine=$2; shift 2 ;;
     --state) state=$2; shift 2 ;;
     --say) say=$2; shift 2 ;;
-    models|usage|--version|--help) [[ -z $sub ]] && sub=$1; shift ;;
+    models|usage|auth|login|--version|--help) [[ -z $sub ]] && sub=$1; shift ;;
     *) shift ;; # Director's own engine flags (--append-system-prompt, -c ..., --model ...)
   esac
 done
@@ -27,6 +27,18 @@ done
 
 now() { date +%s; }
 iso() { date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+
+# Sign-in, as director-status asks for it. To look at a signed-out agent, remove its file in the sandbox's userhome
+# (.codex/auth.json, .claude/.credentials.json), or make agy-signed-out in the sandbox folder.
+if [[ $sub == auth ]]; then # `claude auth status`
+  [[ -f ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json ]] && { echo '{"loggedIn": true, "authMethod": "claude.ai"}'; exit 0; }
+  echo '{"loggedIn": false, "authMethod": "none"}'; exit 1
+elif [[ $sub == login ]]; then # `codex login status`
+  [[ -f ${CODEX_HOME:-$HOME/.codex}/auth.json ]] && { echo "Logged in using ChatGPT"; exit 0; }
+  echo "Not logged in" >&2; exit 1
+elif [[ $engine == agy && $sub == usage && -e $sandbox/agy-signed-out ]]; then
+  echo "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in." >&2; exit 1
+fi
 
 if [[ $engine == agy && -n $sub ]]; then # `agy models`, `agy usage --json`, `agy --version`
   case "$sub" in

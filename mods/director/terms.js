@@ -273,6 +273,10 @@ export function usageBars(limits, now = Date.now()) {
   return [first, rank(worst) > Math.max(rank(first), rank(rest[0])) ? worst : rest[0]];
 }
 
+// An account whose sign-in is gone. command: what director-status says to type, for this very account.
+export const SIGNED_OUT = "Signed out";
+export const signInTip = command => `${SIGNED_OUT}. To sign in, type this in a terminal: ${command}`;
+
 // Plain verdict text ("Plenty left", "Week: Burning fast: out around Dec 21 14:00 at this pace"…); null without data.
 export function usageVerdict(limits, now = Date.now()) {
   return usageStatus(limits, now)?.text ?? null;
