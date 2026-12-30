@@ -8,7 +8,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { settings } from "herdr";
 import { radius, size } from "./director.js";
-import { button, checkbox, closeMenu, createInput, createList, emptyState, focusKey, iconButton, initControls, input, keyText, line, menu, openMenu, own, releaseControls, removeInput, rowList, rowText, rowTitle, segmented, showToast, statusIcon, syncControls, text, textarea, toastLayer, typedSince, uiIcon } from "./components.js";
+import { button, checkbox, closeMenu, createInput, createList, emptyState, focusKey, iconButton, initControls, input, keyText, line, menu, openMenu, own, releaseControls, removeInput, rowList, rowText, rowTitle, scrollPage, segmented, showToast, spaced, statusIcon, syncControls, text, textarea, toastLayer, typedSince, uiIcon } from "./components.js";
 import { LEAD_DECISIONS } from "./common.js";
 import { message, ticketCommand, ticketQueue } from "./ticket-model.js";
 import { answerEffect, askedRequest, openOutside, outsideIcon, outsideTip, requestFacts } from "./ticket-request.js";
@@ -60,6 +60,7 @@ export class DecisionsPart {
     initControls(this, cx, [], true);
     this.rows = createList(this, "decision-rows");
     this.scroll = own(this, ScrollHandle.new());
+    this.formScroll = own(this, ScrollHandle.new());
     this.query = createInput(this, "decision-search", { placeholder: "Search decisions" });
     this.note = createInput(this, "decision-note", { placeholder: "Add a note, or answer in your own words", rows: [2, 10], onChange: words => this.typed(words) });
     this.ask = createInput(this, "decision-ask", { placeholder: "What do you want to know?", rows: [2, 10], onChange: words => { words.trim() ? asks.set(this.key(this.selected), words) : asks.delete(this.key(this.selected)); } });
@@ -304,6 +305,7 @@ export class DecisionsPart {
     if (this.form || this.locked) return;
     closeMenu(this, cx, false);
     this.failed = this.mode = null;
+    this.formScroll.scroll_to_item(0);
     this.asking = true;
     if (this.draft) {
       this.draft.question.focus();
@@ -463,36 +465,35 @@ export class DecisionsPart {
     const limits = [Array.isArray(d.categories) && d.categories.length && `About: ${d.categories.map(key => key === "integration" ? `Integration (${d.integration})` : LEAD_DECISIONS.find(item => item.key === key)?.label ?? key).join(", ")}`,
       d.user_limit && `Your limit: “${d.user_limit}”`].filter(Boolean);
     const actions = this.pageCommands().filter(item => item.section === "This decision" && item.id !== "decision-ticket" && item.id !== "decision-ok-all");
-    const body = v_flex().flex_none().w_full().max_w(size.readMax).min_w(0).gap(16)
-      .child(v_flex().w_full().gap(8)
-        .child(text(t, d.question, "title", t.text).font_semibold().whitespace_normal().role("heading"))
-        .child(text(t, this.story(d), "small", t.muted).whitespace_normal()))
-      .when(about, el => el.child(this.requestCard(t, about)))
-      .when(about?.stale && asks, el => el.child(this.problem(t, "decision-request-stale", "Newer commits came since this question. The lead has not asked about them yet.", t.attention)))
-      .child(words(asks ? `Recommended: ${d.recommended}. ${d.why}` : d.why))
-      .children(limits.map(limit => text(t, limit, "small", t.muted).w_full().whitespace_normal()))
-      .when(d.linked_tickets.length > 1, el => el.child(line(4).w_full().flex_wrap().child(text(t, "Also for", "small", t.muted).flex_none()).children(d.linked_tickets.slice(1).map(id => this.ticketLink(t, id)))))
-      .child(v_flex().w_full().gap(8).role(asks ? "radio_group" : "list").accessibility_label("Options").children(d.options.map((option, i) => this.option(t, d, option, i, asks))));
-    if (d.status === "answered" && !d.options.some(option => option.label === d.answer)) body.child(this.quote(t, "Your answer", d.answer));
-    if (d.status === "answered" && d.answer_text) body.child(this.quote(t, "Your note", d.answer_text));
+    const parts = [v_flex().w_full().gap(8)
+      .child(text(t, d.question, "title", t.text).font_semibold().whitespace_normal().role("heading"))
+      .child(text(t, this.story(d), "small", t.muted).whitespace_normal()),
+    about && this.requestCard(t, about),
+    about?.stale && asks && this.problem(t, "decision-request-stale", "Newer commits came since this question. The lead has not asked about them yet.", t.attention),
+    words(asks ? `Recommended: ${d.recommended}. ${d.why}` : d.why),
+    ...limits.map(limit => text(t, limit, "small", t.muted).w_full().whitespace_normal()),
+    d.linked_tickets.length > 1 && line(4).w_full().flex_wrap().child(text(t, "Also for", "small", t.muted).flex_none()).children(d.linked_tickets.slice(1).map(id => this.ticketLink(t, id))),
+    v_flex().w_full().gap(8).role(asks ? "radio_group" : "list").accessibility_label("Options").children(d.options.map((option, i) => this.option(t, d, option, i, asks)))];
+    if (d.status === "answered" && !d.options.some(option => option.label === d.answer)) parts.push(this.quote(t, "Your answer", d.answer));
+    if (d.status === "answered" && d.answer_text) parts.push(this.quote(t, "Your note", d.answer_text));
     const unsent = this.unsent(d);
-    if (unsent) body.child(this.quote(t, "You typed this and it was not sent", unsent)
+    if (unsent) parts.push(this.quote(t, "You typed this and it was not sent", unsent)
       .child(line(4).child(button(t, this, "decision-unsent-copy", "Copy", (_, cx) => { cx.write_to_clipboard(unsent); showToast(this, cx, { text: "Copied" }); }, "ghost", null, { small: true }))
         .child(button(t, this, "decision-unsent-discard", "Discard", (_, cx) => { this.discard(d); cx.notify(); }, "ghost", null, { small: true }))));
-    if (this.changed) body.child(this.problem(t, "decision-changed", "This question changed while you were answering. Read it again.", t.attention)
+    if (this.changed) parts.push(this.problem(t, "decision-changed", "This question changed while you were answering. Read it again.", t.attention)
       .child(button(t, this, "decision-keep", "Keep my answer", (_, cx) => {
         this.keep({ option: d.options.some(option => option.label === this.answer.option) ? this.answer.option : null });
         cx.notify();
       }, "ghost", null, { small: true })));
-    if (step) body.child(this.confirm(t, d, step));
-    else if (asks) body.child(textarea(t, this, "decision-note", { label: "Note, or your own answer" }));
-    if (this.failed) body.child(this.problem(t, "decision-failed", this.failed));
-    if (!step) body.child(this.footer(t, d, asks));
+    if (step) parts.push(this.confirm(t, d, step));
+    else if (asks) parts.push(textarea(t, this, "decision-note", { label: "Note, or your own answer" }));
+    if (this.failed) parts.push(this.problem(t, "decision-failed", this.failed));
+    if (!step) parts.push(this.footer(t, d, asks));
     return v_flex().id("decision-detail").flex_1().min_w(0).min_h(0)
       .child(viewHeader(t, this, { title: this.ticketLink(t, d.linked_tickets[0], true).ml(-4), back: this.wide ? null : cx => this.back(cx),
         right: [actions.length && menu(t, this, MORE, { label: "Decision", search: false, anchor: "right", items: () => actions.map(item => ({ ...item, section: null })),
           trigger: (toggle, open) => iconButton(t, this, MORE, uiIcon(t, "more"), "More", toggle, { active: open }) })] }))
-      .child(v_flex().id("decision-scroll").flex_1().min_h(0).min_w(0).track_scroll(this.scroll).overflow_y_scrollbar().items_center().px(this.wide ? 32 : 16).py(24).child(body));
+      .child(scrollPage("decision-scroll", this.scroll, parts, { max: size.readMax, pad: this.wide ? 32 : 16, bottom: 24, gap: 16 }));
   }
   quote(t, title, words) {
     return v_flex().w_full().gap(4).child(text(t, title, "small", t.muted)).child(text(t, words, "body", t.text).whitespace_normal());
@@ -543,8 +544,7 @@ export class DecisionsPart {
   }
 
   newQuestion(t) {
-    const { form } = this, free = !this.locked, group = (name, hint, content) => v_flex().w_full().min_w(0).gap(6)
-      .child(line().child(text(t, name, "control", t.text).font_medium()).when(hint, el => el.child(text(t, hint, "small", t.muted)))).child(content);
+    const { form } = this, free = !this.locked, group = (name, hint, ...rows) => [line().pb(6).child(text(t, name, "control", t.text).font_medium()).when(hint, el => el.child(text(t, hint, "small", t.muted))), ...spaced(8, rows)];
     const field = (id, label) => input(t, this, "decision-new-" + id, { label });
     const options = form.options.map(({ n }, i) => line(8).w_full()
       .child(field("option-" + n, `Option ${i + 1}`).w("32%").flex_none()).child(field("cost-" + n, `Cost of option ${i + 1}`).flex_1())
@@ -552,19 +552,19 @@ export class DecisionsPart {
       .child(iconButton(t, this, "decision-new-remove-" + i, uiIcon(t, "close", 14), "Remove this option", form.options.length > 1 ? (_, cx) => { this.removeOption(i); cx.notify(); } : null)));
     return v_flex().id("decision-form").flex_1().min_w(0).min_h(0)
       .child(viewHeader(t, this, { title: "New question", back: this.wide ? null : cx => this.back(cx) }))
-      .child(v_flex().id("decision-form-scroll").flex_1().min_h(0).min_w(0).overflow_y_scrollbar().items_center().px(this.wide ? 32 : 16).py(24)
-        .child(v_flex().flex_none().w_full().max_w(size.readMax).min_w(0).gap(16)
-          .child(group("Question", "", field("question", "Question")))
-          .child(group("Tickets", "The first one keeps the question", field("tickets", "Tickets")))
-          .child(group("Kind", "", line().child(segmented(t, this, "decision-new-kind", { label: "Kind", value: form.external, onChange: (value, cx) => { form.external = value; cx.notify(); },
-            options: [{ value: false, label: "A choice" }, { value: true, label: "A step only you can do" }] }))))
-          .child(group("Options", "Each with what it costs or changes", v_flex().w_full().gap(8).children(options)
-            .child(line().ml(-8).child(button(t, this, "decision-new-add", "Add an option", (_, cx) => { this.addOption(); cx.notify(); }, "ghost", uiIcon(t, "plus"))))))
-          .child(group("Why the recommended one", "", field("why", "Why the recommended one")))
-          .child(checkbox(t, this, "decision-new-wait", { label: "Its tickets wait for the answer", checked: form.wait, onChange: (value, cx) => { form.wait = value; cx.notify(); } }))
-          .when(this.failed, el => el.child(this.problem(t, "decision-failed", this.failed)))
-          .child(line().w_full().child(div().flex_1())
-            .child(button(t, this, "decision-new-cancel", "Cancel", (_, cx) => { this.dropForm(); this.owner.keys?.focus(); cx.notify(); }, "ghost"))
-            .child(button(t, this, "decision-create", "Add question", free ? (_, cx) => this.create(cx) : null, "primary", null, { loading: Boolean(this.board.saving), tip: `Add question (${keyText("mod-enter")})` })))));
+      .child(scrollPage("decision-form-scroll", this.formScroll, [
+        group("Question", "", field("question", "Question")),
+        group("Tickets", "The first one keeps the question", field("tickets", "Tickets")),
+        group("Kind", "", line().child(segmented(t, this, "decision-new-kind", { label: "Kind", value: form.external, onChange: (value, cx) => { form.external = value; cx.notify(); },
+            options: [{ value: false, label: "A choice" }, { value: true, label: "A step only you can do" }] }))),
+        group("Options", "Each with what it costs or changes", ...options,
+          line().ml(-8).child(button(t, this, "decision-new-add", "Add an option", (_, cx) => { this.addOption(); cx.notify(); }, "ghost", uiIcon(t, "plus")))),
+        group("Why the recommended one", "", field("why", "Why the recommended one")),
+        checkbox(t, this, "decision-new-wait", { label: "Its tickets wait for the answer", checked: form.wait, onChange: (value, cx) => { form.wait = value; cx.notify(); } }),
+        this.failed && this.problem(t, "decision-failed", this.failed),
+        line().w_full().child(div().flex_1())
+          .child(button(t, this, "decision-new-cancel", "Cancel", (_, cx) => { this.dropForm(); this.owner.keys?.focus(); cx.notify(); }, "ghost"))
+          .child(button(t, this, "decision-create", "Add question", free ? (_, cx) => this.create(cx) : null, "primary", null, { loading: Boolean(this.board.saving), tip: `Add question (${keyText("mod-enter")})` })),
+      ], { max: size.readMax, pad: this.wide ? 32 : 16, bottom: 24, gap: 16 }));
   }
 }

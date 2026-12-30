@@ -3,7 +3,7 @@
 import { div } from "gpui-kit";
 import { v_flex, ScrollHandle } from "gpui-base";
 import { size } from "./director.js";
-import { avatar, button, closePopover, createInput, crumbs, engineIcon, iconButton, input, keyText, labelDot, line, menu, openPopover, own, popover, popoverOpen, pressable, priorityIcon, propertyRow, removeInput, smallButton, statusIcon, text, textarea, typedSince, uiIcon } from "./components.js";
+import { avatar, button, closePopover, createInput, crumbs, engineIcon, followTab, iconButton, input, keyText, labelDot, line, menu, openPopover, own, popover, popoverOpen, pressable, priorityIcon, propertyRow, removeInput, scrollPage, smallButton, spaced, statusIcon, text, textarea, typedSince, uiIcon } from "./components.js";
 import { teammate } from "./team.js";
 import { viewHeader } from "./shell.js";
 import { OWNERS, PRIORITY_LABEL, STATUS_LABEL, blockedReason, changeTickets, ciBadge, ciLink, closed, commentError, estimateWords, fieldLabel, investigationReview, isLate, leftWords, message, reasonText, reportActions, savingKeys, shownTicket, stepWords, ticketCommand, ticketDev, ticketProgress, ticketQueue, writtenSince } from "./ticket-model.js";
@@ -24,7 +24,7 @@ const TWO_COLUMNS = 900;
 export function openPage(view, id, cx, { peek = false, comment = false } = {}) {
   if (!/^T-\d+$/.test(id)) return;
   commitEdit(view, cx);
-  const same = view.current?.id === id, order = view.current && !view.current.peek ? view.current.order : view.layout === "board" ? boardOrder(view) : [];
+  const first = !view.current, same = view.current?.id === id, order = view.current && !view.current.peek ? view.current.order : view.layout === "board" ? boardOrder(view) : [];
   view.drag = view.move = null;
   view.reportAction = same ? view.reportAction : null;
   // The same object for the same ticket: a read on its way fills it.
@@ -32,6 +32,8 @@ export function openPage(view, id, cx, { peek = false, comment = false } = {}) {
   if (!same) {
     if (popoverOpen(view) === CI) closePopover(view, cx);
     view.pageScroll ??= own(view, ScrollHandle.new());
+    view.sideScroll ??= own(view, ScrollHandle.new());
+    if (first) view.sideScroll.scroll_to_item(0); // the next ticket keeps the property that is in view
     view.pageScroll.scroll_to_item(0);
     // What was typed is kept for each ticket until it is sent. Another view may have left words since.
     if (!worded(view.kept?.get(id))) view.kept?.delete(id);
@@ -325,10 +327,9 @@ const outsideRows = (t, view, ticket) => outsideOf(ticket).map(about => v_flex()
 // The column at the right.
 function propertyColumn(t, view, ticket, live) {
   const work = workRows(t, view, ticket, live), link = externalRow(t, view, ticket), more = [...links(t, view, ticket)], outside = outsideRows(t, view, ticket);
-  const block = rows => v_flex().w_full().gap(2).pt(12).mt(12).border_t_1().border_color(t.divider).children(rows);
-  return v_flex().id("ticket-properties").w(size.properties).h_full().overflow_y_scrollbar().px(16).py(16)
-    .child(v_flex().w_full().flex_none().gap(2).children(PROPERTIES.map(name => property(t, view, name, ticket, false))))
-    .children([outside.length && block(outside), more.length && block(more), work.length && block(work), link && block([fact(t, "Link", link.ml(-6))])].filter(Boolean).map(el => el.flex_none()));
+  const block = rows => spaced(2, rows).map((el, i) => el.when(!i, el => el.pt(12).mt(12).border_t_1().border_color(t.divider)));
+  return v_flex().id("ticket-properties").w(size.properties).h_full().track_scroll(view.sideScroll).overflow_y_scrollbar().px(16).py(16)
+    .children(followTab(view.sideScroll, [...spaced(2, PROPERTIES.map(name => property(t, view, name, ticket, false))), ...block(outside), ...block(more), ...block(work), ...block(link ? [fact(t, "Link", link.ml(-6))] : [])]));
 }
 
 // ── What needs attention, above the activity ──
@@ -397,17 +398,17 @@ const eventLine = (t, icon, words, at) => line(4).w_full().min_h(28).child(line(
   .child(text(t, words, "small", t.muted).min_w(0).max_w("100%").whitespace_normal()).when(at, el => el.child(text(t, "· " + ago(at), "small", t.muted).flex_none().tooltip(dateTime(at))));
 function activity(t, view, ticket) {
   const { current } = view, items = activityOf(ticket), hidden = current.earlier ? 0 : Math.max(0, items.length - AT_FIRST);
-  return v_flex().w_full().flex_none().gap(4).pt(16).border_t_1().border_color(t.divider)
+  const head = v_flex().w_full().flex_none().gap(4).pt(16).border_t_1().border_color(t.divider)
     .child(text(t, "Activity", "control", t.text).font_medium().pb(4).role("heading"))
     .child(eventLine(t, uiIcon(t, "plus", 14, t.muted), `${ticket.created_by === "user" ? "You" : "Lead"} created it`, ticket.created_at))
     .when(!ticket.history, el => el.child(eventLine(t, uiIcon(t, "history", 14, t.muted), current.error ? "The history cannot be read: " + current.error : "Loading the history…", null)))
-    .when(hidden, el => el.child(line(0).child(smallButton(t, view, "ticket-earlier", `Show ${hidden} earlier`, (_, cx) => { current.earlier = true; cx.notify(); }, "ghost").text_color(t.secondary))))
-    .children(items.slice(hidden).map(item => !item.comment
+    .when(hidden, el => el.child(line(0).child(smallButton(t, view, "ticket-earlier", `Show ${hidden} earlier`, (_, cx) => { current.earlier = true; cx.notify(); }, "ghost").text_color(t.secondary))));
+  return spaced(4, [head, items.length > hidden && v_flex().w_full().gap(4).children(items.slice(hidden).map(item => !item.comment
       ? eventLine(t, item.field === "status" ? statusIcon(t, item.to) : uiIcon(t, EVENT_ICON[item.field] || "note", 14, t.muted), `${actor(view, ticket, item.by)} ${eventWords(view, item)}`, item.at)
       : v_flex().w_full().gap(6).my(4).p(12).rounded(8).border_1().border_color(t.divider)
         .child(line(8).child(line(0).flex_none().size(20).justify_center().child(ownerIcon(t, { assignee: item.by, member: item.by === "dev" ? ticket.member : null }, view, 18)))
           .child(text(t, actor(view, ticket, item.by), "control", t.text).font_medium()).child(text(t, ago(item.at) || "", "small", t.muted).tooltip(dateTime(item.at))))
-        .child(text(t, item.text, "body", t.text).min_w(0).max_w("100%").whitespace_normal())));
+        .child(text(t, item.text, "body", t.text).min_w(0).max_w("100%").whitespace_normal())))]);
 }
 function composer(t, view, ticket) {
   const words = view.directorInputs.get(COMMENT)?.value() ?? "", error = words && commentError(words), empty = !words.trim();
@@ -427,26 +428,20 @@ function ticketWords(t, view, ticket, between) {
     .hover(s => s.bg(t.hover)).when(saving.has(key), el => el.opacity(0.5)).child(el), "ticket-edit-" + key, edit(key), name);
   const title = editing === "title" ? field("title", size, el => el.font_semibold()) : text(t, ticket.title, size, closed(ticket.status) ? t.secondary : t.text).font_semibold().whitespace_normal();
   const detail = editing === "detail" ? field("detail", "body", el => el) : text(t, ticket.detail || "Add a description…", "body", ticket.detail ? t.secondary : t.muted).whitespace_normal();
-  return v_flex().w_full().flex_none().gap(4).child(box("title", title, "Edit the title")).when(between, el => el.child(between)).child(box("detail", detail, "Edit the description"));
+  return spaced(4, [box("title", title, "Edit the title"), between, box("detail", detail, "Edit the description")]);
 }
 function pageContent(t, view, ticket, live, narrow, pad) {
   const { current } = view, middle = el => line(0).w_full().justify_center().child(v_flex().w_full().max_w(size.readMax).px(pad).child(el));
   const link = narrow && externalRow(t, view, ticket);
   // In a narrow page they come before the description, which can be long.
   const chosen = narrow && line(2).flex_none().flex_wrap().mx(-6).py(4).children(PROPERTIES.map(name => property(t, view, name, ticket, true))).children(outsideOf(ticket).map(about => outsideButton(t, view, about))).when(link, el => el.child(link));
-  const column = v_flex().w_full().gap(16).pt(narrow ? 12 : 24).pb(16).child(ticketWords(t, view, ticket, chosen));
-  const list = strips(t, view, ticket, live), alerts = list.length && v_flex().w_full().flex_none().gap(6).children(list);
-  if (narrow) {
-    const work = workRows(t, view, ticket, live), more = links(t, view, ticket);
-    if (alerts) column.child(alerts);
-    if (more.length || work.length) column.child(v_flex().w_full().flex_none().gap(2).children(more).children(work));
-  } else if (alerts) column.child(alerts);
+  const parts = [ticketWords(t, view, ticket, chosen), spaced(6, strips(t, view, ticket, live)), narrow && spaced(2, [...links(t, view, ticket), ...workRows(t, view, ticket, live)])];
   const from = a2aOf(ticket);
-  if (from) column.child(ticketTalk(t, view, ticket.id, from, view.talk?.items.get(ticket.id) ?? null, { root: view.teamRoot, done: async cx => { await followTalk(view); view.refresh(cx); readCurrent(view, cx); } },
+  if (from) parts.push(ticketTalk(t, view, ticket.id, from, view.talk?.items.get(ticket.id) ?? null, { root: view.teamRoot, done: async cx => { await followTalk(view); view.refresh(cx); readCurrent(view, cx); } },
     { read: Boolean(view.talkRead), main: view.pendingDecision(ticket)?.status !== "open" }));
-  column.child(activity(t, view, ticket));
+  parts.push(activity(t, view, ticket));
   if (current.toEnd) { current.toEnd = false; view.pageScroll?.scroll_to_bottom?.(); }
-  return v_flex().size_full().min_h(0).children(boardStrips(t, view)).child(v_flex().id("ticket-scroll").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(view.pageScroll).child(middle(column)))
+  return v_flex().size_full().min_h(0).children(boardStrips(t, view)).child(scrollPage("ticket-scroll", view.pageScroll, parts, { max: size.readMax - 2 * pad, pad, top: narrow ? 12 : 24, bottom: 16, gap: 16 }))
     .child(middle(composer(t, view, ticket)));
 }
 const waiting = (t, view) => v_flex().size_full().items_center().justify_center().p(24).gap(8)

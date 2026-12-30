@@ -155,7 +155,8 @@ close() { releaseControls(this); }
 | On or off | `toggle`, `checkbox` | `toggle(t, "wake", "Wake on events", on, change)`, `checkbox(t, this, "all", { label, checked, onChange })` |
 | A field | `createInput`, `input`, `textarea` | `input(t, this, "title", { label: "Title", icon: "search", error })` |
 | A line of settings | `settingGroup`, `settingRow` | `settingGroup(t, "Lead", [settingRow(t, { label, hint, control, saved, error, narrow })])` |
-| A page that scrolls | `scrollPage`, `settingRows`, `boxRows` | `scrollPage(id, scrollHandle, [title, settingRows(t, "Lead", rows)], { max, pad })`. `Tab` brings the row of a control into view, so give the rows as lists, not inside one element |
+| A page that scrolls | `scrollPage`, `settingRows`, `boxRows`, `spaced` | `scrollPage(id, scrollHandle, [title, settingRows(t, "Lead", rows)], { max, pad })`. `Tab` brings the row of a control into view, so give the rows as lists, not inside one element. `spaced(8, rows)` is a list with a gap |
+| Another part that scrolls, such as a column or a panel | `followTab` | `.track_scroll(handle).overflow_y_scrollbar().children(followTab(handle, rows))`. The same for `Tab`. `rows` are all its children |
 | A menu | `menu` | `menu(t, this, "status", { label: "Status", items, onPick, trigger: toggle => button(t, this, "status", "Status", toggle) })` |
 | A small panel | `popover` | `popover(t, this, "display", { label, trigger, content: close => … })` |
 | A property | `propertyRow` | `propertyRow(t, this, "priority", { label: "Priority", icon, value, empty: "Set priority", items, onPick })` |

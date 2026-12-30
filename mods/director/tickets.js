@@ -199,7 +199,7 @@ export class TicketsPart {
     keepDraft(this);
     leaveTexts(this);
     this.drag = this.move = null;
-    this.current = this.draft = this.pageScroll = null;
+    this.current = this.draft = this.pageScroll = this.sideScroll = null;
     if (this.directorFocus) releaseControls(this);
     for (const handle of [...this.columnScrolls.values(), this.boardScroll]) handle?.release();
     this.columnScrolls.clear();

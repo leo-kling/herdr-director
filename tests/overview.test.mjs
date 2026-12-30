@@ -417,3 +417,16 @@ test("with Files closed the feed includes tickets waiting in the queue", async (
   await h.drain();
   assert.equal(feed.reviewState().cards.tasks[0]?.queueTip, "Waiting for the lead to pick it up");
 });
+
+test("Tab brings each line of the Brief into view: it is a direct child of what scrolls", async () => {
+  const { h, view, head, render, select } = await briefHost(), went = [];
+  await select("lead-brief");
+  const decision = n => ({ id: "D-" + n, question: `Question ${n}?`, status: "open", revision: 1, linked_tickets: ["T-1"], recommended: "Yes", why: "", options: [] });
+  Object.assign(view.live.brief, { synced: h.now, files: { turns: [] }, tickets: [{ id: "T-1", status: "blocked", title: "CSV", decisions: [decision(1), decision(2)] }] });
+  head.briefScroll = { scroll_to_item: i => went.push(i), release() {} };
+  h.keyUps = [];
+  assert.ok(render().includes("Question 2?"));
+  for (const up of h.keyUps) up({ key: "tab" }, h.cx);
+  assert.deepEqual(went, went.map((_, i) => i));
+  assert.ok(went.length >= 5, `two titles, two questions and what waits: ${went.length}`);
+});

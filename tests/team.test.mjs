@@ -660,3 +660,40 @@ test("a teammate saved while the page closes does not come back as a draft", asy
   await h.click("team-add");
   assert.equal(h.part.form.input.name.value(), "");
 });
+
+// What scrolls, the handle of its view, and the controls that Tab reaches, in order: each one is in its own child of what scrolls, or shares it with the one before.
+const follows = (area, scroll, ids) => {
+  const found = ids.map(id => area.kids.findIndex(row => byId(row, id))), went = [];
+  scroll.scroll_to_item = i => went.push(i);
+  assert.ok(found.every((row, i) => row >= (found[i - 1] ?? 0)), `${ids}: ${found}`);
+  for (const row of found) area.kids[row].calls.on_key_up[0]({ key: "tab" }, cx);
+  assert.deepEqual(went, found);
+  return new Set(found).size;
+};
+
+test("Tab brings each control of the Team pages into view: its row is a direct child of what scrolls", async () => {
+  const h = host([mia, sam]);
+  await h.open();
+  assert.equal(follows(byId(h.draw(), "team-scroll"), h.part.scroll, ["team-lead-menu", "team-menu-mia", "team-menu-sam"]), 3);
+  h.part.startForm({ member: mia }, cx);
+  const texts = ["team-name", "team-focus", "team-instructions"], choices = ["team-engine", "team-facts-settings", "team-active", "team-reusable"];
+  h.part.width = 1000;
+  let root = h.draw();
+  assert.equal(follows(byId(root, "team-form"), h.part.form.scroll, texts), 3);
+  assert.equal(follows(byId(root, "team-side"), h.part.form.sideScroll, choices), 4);
+  h.part.width = 500;
+  root = h.draw();
+  assert.equal(follows(byId(root, "team-form"), h.part.form.scroll, [...texts, ...choices]), 7, "a narrow page has them under the texts");
+});
+
+test("Tab brings each choice of an empty team, and each teammate to import, into view", async () => {
+  const h = host([]);
+  h.teams = [{ root: "/work/acme-docs", members: 2 }];
+  h.sources["/work/acme-docs"] = { members: [member("kit", { name: "Kit" }), member("noa", { name: "Noa" })] };
+  await h.open();
+  const area = byId(h.draw(), "team-scroll"), ready = walk(area).map(node => node?.calls?.id?.[0]).filter(id => /^team-ready-.*-row$/.test(id));
+  assert.ok(ready.length > 1);
+  assert.equal(follows(area, h.part.scroll, ready), ready.length);
+  const root = await h.click("team-import");
+  assert.equal(follows(byId(root, "team-import-list"), h.part.importScroll, ["team-pick-kit", "team-pick-noa"]), 2);
+});

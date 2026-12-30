@@ -846,3 +846,22 @@ test("Comment shows the shortcut for the host platform", async () => {
     assert.equal(h.elements.get("ticket-send").tooltip, tip);
   }
 });
+
+test("Tab brings each control of a ticket into view: its row is a direct child of what scrolls", async () => {
+  const history = Array.from({ length: 30 }, (_, i) => ({ at: earlier, by: "lead", field: "priority", from: i % 2 ? "low" : "high", to: i % 2 ? "high" : "low" + i }));
+  const items = [ticket(1, "doing", { detail: "Details", dev: "fix", depends_on: ["T-2", "T-3"], history }), ticket(2, "todo"), ticket(3, "todo")];
+  const follows = (h, area, names) => {
+    const { children } = h.elements.get(area), holds = (row, id) => descendants(row).includes(h.elements.get(id)), found = names.map(id => children.findIndex(row => holds(row, id)));
+    assert.ok(found.every((row, i) => row > (found[i - 1] ?? -1)), `${area}: ${found}`);
+    h.jumps.length = 0;
+    for (const row of found) children[row].keyUp({ key: "tab" }, h.cx);
+    assert.deepEqual(h.jumps, found);
+    return found;
+  };
+  const wide = await start(items, { open: "T-1" });
+  follows(wide, "ticket-scroll", ["ticket-edit-title", "ticket-edit-detail"]);
+  const links = follows(wide, "ticket-properties", ["ticket-waits-T-2", "ticket-branch"])[0];
+  assert.equal(links, 7, "one row for each property, before the links");
+  const narrow = await start(items, { open: "T-1", width: 700 });
+  follows(narrow, "ticket-scroll", ["ticket-edit-title", "ticket-edit-detail", "ticket-waits-T-2", "ticket-branch"]);
+});
