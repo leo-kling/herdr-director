@@ -563,8 +563,11 @@ def configure(conn: dict, given: object, private: dict) -> None:
 
 def no_secret(store: Store, saved: dict, conn: dict, value: str) -> None:
     text = conn["instructions"]
-    if text and ((value and value in text) or holds_secret(store, {**saved, "connections": [*saved["connections"], conn]}, text)):
-        raise Invalid("The instructions hold a secret of the project, or what looks like one. Take it out. Nothing was saved.")
+    if text:
+        all_known = {**saved, "connections": [*saved["connections"], conn]}
+        why = "a secret" if value and value in text else service("outgoing").sensitive(store, all_known, text, connect, env_value)
+        if why:
+            raise Invalid(f"The instructions hold {why}. Take it out. Nothing was saved.")
 
 
 def token_from(given: object, provider: str) -> str:
@@ -856,7 +859,7 @@ def missing_step(store: Store, conn: dict, held: str, token: str) -> dict:
         return here("off", "This connection is off. Turn it on, on the A2A page.")
     if held == "wrong" or conn.get("stopped") and conn["stopped"] == mark_of(conn, token):
         said = f"What is saved as {conn['token_env']} does not look like a {api.LABEL} bot token" if held == "wrong" else f"{api.LABEL} refused the token"
-        return here("token_refused", f"{said}. Get a new one there, then press Replace beside Token, on the A2A page.", manage)
+        return here("token_refused", f"{said}. Get a new one there, then replace it on the A2A page.", manage)
     if conn["state"] == "unchecked":
         return here("unchecked", f"Nobody asked {api.LABEL} about this bot yet. Press Check on the A2A page.")
     if conn["state"] == "failed" and not setup:
@@ -1089,7 +1092,10 @@ def verify(store: Store, args: argparse.Namespace) -> dict:
             for channel in now["channels"]:
                 channel["name"] = found["names"].get(channel["id"]) or channel["name"]
             for person in now["allowed"]:
-                person.update(found["bots"].get(person["id"], {}))
+                details = found["bots"].get(person["id"], {})
+                if details.get("bot") and not person.get("bot") and person["id"] in now["rights"]["work"]:
+                    now["rights"]["work"].remove(person["id"])
+                person.update(details)
         box.save()
         schedule(store, box, {} if found["error"] else {now["id"]: {"at": 0, "delay": 0, "pins": found.get("pins", ({},))[0]}})
     return {**shown(store, box.data, now), "problems": found["problems"]}
@@ -1162,7 +1168,7 @@ def work_source(root, ident, number):
         item = item_of(box.data, ident)
         conn = find(box.data, item["connection"])
         message = next((m for m in item["messages"] if m["n"] == number), None)
-        if not message or number > item["read"] or not can_request(conn, item, message) or not message["text"]:
+        if not message or number > item["read"] or not can_request(conn, item, message) or not message["text"] or item.get("missed"):
             raise Refused("Choose a message the lead read from someone allowed to request work then and now.")
         author = message["author"]
         yield {"conversation": ident, "provider": conn["provider"], "channel_name": plain(item["channel_name"], item["channel"], 80),
@@ -1264,14 +1270,22 @@ def tidy(text: str, limit: int) -> str:
     return sibling("director-chat").clean(connect.scrub(text[:4 * limit]), lines=True).strip()[:limit]
 
 
-def kept(message: dict) -> dict:
+def context(conn, about):
+    if not about or not about["text"].strip():
+        return None
+    if not conn or conn["people"] == "listed" and about["id"] not in {p["id"] for p in conn["allowed"]}:
+        return {"id": clean(about["id"], 40), "name": "", "text": "(quote of somebody who is not in the list)"}
+    return {"id": clean(about["id"], 40), "name": clean(about["name"], 60), "text": tidy(about["text"], QUOTE)}
+
+
+def kept(message: dict, conn: dict) -> dict:
     """What stays of a message."""
     text, about, author = tidy(message["text"], TEXT), message.get("quote"), message["author"]
     return {"id": message["id"], "channel": message["channel"], "thread": message["thread"], "reply_to": message["reply_to"], "ping": message["ping"],
             "author": {"id": author["id"], "name": clean(author["name"], 60), "bot": author["bot"], **({"ids": author["ids"]} if len(author.get("ids", [])) > 1 else {})},
             "text": text, "at": iso(moment(message["at"])), "url": message["url"] if ticket.A2A_URL.fullmatch(message["url"]) else "",
             "files": [clean(f, 100) for f in message["files"][:10]], "got": stamp(), **({"runs": message["runs"]} if "runs" in message else {}), **({"cut": True} if len(message["text"].strip()) > TEXT else {}),
-            **({"quote": {"name": clean(about["name"], 60), "text": tidy(about["text"], QUOTE)}} if about and about["text"].strip() else {})}
+            "quote": context(conn, about)}
 
 
 def moment(at: str) -> float:
@@ -1336,7 +1350,7 @@ def take(box: SimpleNamespace, conn: dict, fresh: list[dict], out: dict) -> None
         seen.add(key)
         why = refusal(conn, message["author"])
         if not old:
-            message = dict(kept(message), work=may_of(conn, message["author"]) == "work")
+            message = dict(kept(message, conn), work=may_of(conn, message["author"]) == "work")
         past = before(saved, conn, message)
         if not why and not message["text"] and not message["files"]:
             why = "no text: see check"
@@ -1348,7 +1362,7 @@ def take(box: SimpleNamespace, conn: dict, fresh: list[dict], out: dict) -> None
             if len(held) < HELD and (not guest or sum(m["author"]["id"] == message["author"]["id"] for m in held) < 5):
                 held.append({**message, "bot": conn["bot"]["id"]})
                 if not old:
-                    if item and not item["draft"]:
+                    if item and not item["draft"] and item["read"] == count(item):
                         ask_again(item)
                     note(box, conn, "held", message, why=reason)
                     out["held"] += 1
@@ -1437,7 +1451,7 @@ def wait_for(box: SimpleNamespace, conn: dict, message: dict, seen: set, out: di
     if why == "":
         wait[message["id"]] = {"work": not back and may_of(conn, message["author"]) == "work", "guest": guest, "channel": message["channel"], "at": int(moment(message["at"])), "origin": back or "", "tried": False, "won": False}
     elif why:
-        note(box, conn, "refused", kept(message), why=why)
+        note(box, conn, "refused", kept(message, conn), why=why)
         out["refused"] += 1
 
 
@@ -1513,6 +1527,8 @@ class Requests:
                 if full(box.data, conn, guest):
                     return False
                 change = {**change, "guest": guest, "counted": charge(box, conn, guest)}
+                if wait[ident]["origin"]:
+                    change["work"] = may_of(conn, leaves["messages"][-1]["author"]) == "work"
             elif change is None or change.get("tried") is False:
                 at = wait[ident].pop("counted", 0)
                 for key in ("messages", wait[ident].get("guest", "")):
@@ -1576,7 +1592,7 @@ class Requests:
                 if int(ident) > last:
                     continue
                 if message and stamp() - wait[ident]["at"] > OLDEST:
-                    gone.append((ident, kept(message), f"no team was free for {OLDEST // 3600} hours"))
+                    gone.append((ident, kept(message, conn), f"no team was free for {OLDEST // 3600} hours"))
                 elif message and message["follows"] and not wait[ident]["origin"]:
                     self.goes_on(ident, message)
                 elif not message or message["threaded"] or (given_back(conn, message) != wait[ident]["origin"] if wait[ident]["origin"] else request_of(conn, message) != ""):
@@ -1690,13 +1706,13 @@ class Requests:
                 release(box, self.ident, key, row.get("counted", 0))
             why = "deleted before it became a conversation" if not message else refusal(conn, message["author"]) or ("" if message["text"].strip() or message["files"] else "no text: see check")
             if why:
-                note(box, conn, "refused", kept(message) if message else None, why=why, channel=room_of(conn, row["channel"]))
+                note(box, conn, "refused", kept(message, conn) if message else None, why=why, channel=room_of(conn, row["channel"]))
             if not message:
                 return
             if any(wanted in ids_of(i) for i in box.data["items"].values() if (i["connection"], i["channel"]) == (self.ident, row["channel"])):
                 return
             charge(box, conn, stranger(conn, message["author"]))
-            item = new_item(box, conn, self.out, {**kept(message), "thread": "", "work": row.get("work", False) and may_of(conn, message["author"]) == "work"}, ident, f"{self.ident}:{row['channel']}:{ident}", claim=ident, request=wanted)
+            item = new_item(box, conn, self.out, {**kept(message, conn), "thread": "", "work": row.get("work", False) and may_of(conn, message["author"]) == "work"}, ident, f"{self.ident}:{row['channel']}:{ident}", claim=ident, request=wanted)
             if row["origin"]:  # read what people wrote in the first thread even while the next team was taking it
                 box.data["cursors"][self.ident][f"{row['channel']}:{wanted}"] = {"after": ident, "runs": 0, "last": "", "guild": self.guild(saved, row["channel"])}
             if why:  # its words are not for the lead: the next look gives it back
@@ -1854,7 +1870,7 @@ def expire(saved: dict) -> None:
         if item.get("sending") or item.get("giving"):
             continue
         if item["state"] != "closed" and latest(item) <= cutoff:
-            item.update(state="closed", revision=item["revision"] + 1)
+            item.update(state="closed", may="answer", revision=item["revision"] + 1)
         if item["state"] == "closed":
             closed.append((latest(item), int(key[2:]), key))
     for _, _, key in sorted(closed)[:-CLOSED_KEPT]:
@@ -1894,6 +1910,7 @@ def reflect(store: Store, box: SimpleNamespace, out: dict | None = None) -> None
         if item["state"] == "closed":
             continue
         conn, draft = conns.get(item["connection"]), item["draft"]
+        item["may"] = "work" if any(can_request(conn, item, m) for m in item["messages"]) else "answer"
         if conn and draft and not draft.get("stale") and (why := stale(conn, item, waiting(box.data, conn, item))):
             draft["stale"] = why
             item["revision"] += 1
@@ -1934,8 +1951,6 @@ def poll(store: Store) -> dict:
             return {**out, "busy": True}
         until = time.monotonic() + POLL_S
         with store.edit(quiet=True) as box:  # conversations that were closed, messages whose hour has come, what a crash left
-            if box.data["held"]:
-                reflect(store, box, out)  # first the conversations that were closed: no message joins one of them
             for conn in box.data["connections"]:
                 if conn["enabled"] and conn["id"] in box.data["held"] and conn.get("proved") == mark_of(conn, store.held(conn)[1]):
                     take(box, conn, [], out)
@@ -1954,8 +1969,6 @@ def poll(store: Store) -> dict:
 
 def receive(store: Store, box, now: dict, cursors: dict, found: list, out: dict) -> dict:
     """A poll and the last look before sending advance each cursor together with its messages."""
-    if now["id"] in box.data["held"] or any(seen["messages"] for _, seen in found):
-        reflect(store, box, out)  # it saves: before a place moves, so that a cut loses no message
     fresh, places = [], box.data["cursors"].setdefault(now["id"], {})
     for scope, seen in found:
         if places.get(scope["key"]) == cursors.get(scope["key"]) and (scope["key"] == "*" or scope["channel"] in {c["id"] for c in now["channels"]}):
@@ -1967,6 +1980,8 @@ def receive(store: Store, box, now: dict, cursors: dict, found: list, out: dict)
     for person in now["allowed"]:
         if "bot" not in person and any(m["author"]["id"] == person["id"] and m["author"]["bot"] for m in fresh):
             person["bot"] = True
+            if person["id"] in now["rights"]["work"]:
+                now["rights"]["work"].remove(person["id"])  # choose again with the bot warning
     if found:
         take(box, now, fresh, out)
     return places
@@ -2231,52 +2246,13 @@ def outgoing(store: Store, saved: dict, provider: str, text: str, ask: dict | No
     text = wording(text)
     if not text:
         raise Invalid("The text is empty.")
-    if holds_secret(store, saved, text):
-        raise Invalid("This text holds a secret of the project, or what looks like one. Take it out. Nothing was sent.")
-    parts = split(text, provider, ROOM if ask else 0)
+    check = service("outgoing")
+    if why := check.sensitive(store, saved, text, connect, env_value):
+        raise Invalid(f"This text contains {why}. Take it out. Nothing was sent.")
+    parts = check.split(text, service(provider), ROOM if ask else 0)
     if len(parts) > PARTS:
         raise Invalid(f"The text is too long: {len(parts)} messages, and {PARTS} is the most. Make it shorter.")
     return text, parts
-
-
-# A private key, the token of a Discord bot, the token of a Telegram bot.
-KEY_SHAPE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY|\b[MNO][\w-]{23,25}\.[\w-]{6}\.[\w-]{27,}|\b\d{6,12}:[\w-]{30,}")
-
-
-def holds_secret(store: Store, saved: dict, text: str) -> bool:
-    try:
-        env = store.env.read()
-        names = set(saved.get("names", [])) | {c["token_env"] for c in saved["connections"] if c["token_in"] == "env_file"}
-        known = [env_value(env, name) for name in names]
-        known.extend(store.secrets.read(store.entry(c), "token") or "" for c in saved["connections"] if c["token_in"] == "private")
-    except (OSError, ValueError) as exc:
-        raise Refused("Director cannot check the project's secrets. Check .env and the bot tokens.") from exc
-    for name, value in re.findall(r"(?m)^[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)[ \t]*=[ \t]*(.*?)[ \t\r]*$", env):
-        value = env_value(f"{name}={value}", name)
-        if re.search(rf"(?:^|_){connect.SECRET_NAME}(?:$|_)", name, re.I) or connect.SECRET_SHAPE.search(value):
-            known.append(value)
-    return any(len(value) >= 8 and value in text for value in known) or any(shape.search(text) for shape in (connect.SECRET_SHAPE, KEY_SHAPE))
-
-
-def split(text: str, provider: str, room: int = 0) -> list[str]:
-    """At the end of a paragraph, a line or a word. A block of code goes on in the next part."""
-    api = service(provider)
-
-    def size(part: str) -> int:
-        return len(api.Service.quiet(part).encode("utf-16-le")) // 2
-    parts = []
-    while text:
-        limit, end = api.LIMIT - 8 - room, len(text)  # 8: to close a block of code
-        while size(text[:end]) > (api.LIMIT - room if end == len(text) else limit):
-            end = min(end - 1, max(1, end * limit // size(text[:end])))
-        if end < len(text):
-            cut = max((at for mark in ("\n\n", "\n", " ") if (at := text.rfind(mark, end // 2, end)) > 0), default=0, key=lambda at: (text[at] == "\n", at))
-            end = cut or end
-        part, text = text[:end].rstrip(), text[end:].lstrip("\n" if end < len(text) else None)
-        if text and part.count("```") % 2:
-            part, text = part + "\n```", "```\n" + text
-        parts.append(part)
-    return parts
 
 
 # An operation is an answer (`sending` of its conversation), a request given back (`giving`), or a message that the lead starts (one of the `posts` of its
@@ -2608,7 +2584,7 @@ def arrived(store: Store, box: SimpleNamespace, op: dict) -> None:
     if op["what"] == "give-back":  # the request is no longer this team's
         if op.get("gone") and op["unknown"] is False:
             release(box, op["connection"], "replies", op["paid"])
-        item.update(giving=None, given=True, draft=None, state="closed", revision=item["revision"] + 1)
+        item.update(giving=None, given=True, draft=None, state="closed", may="answer", revision=item["revision"] + 1)
         note(box, {"id": op["connection"]}, "returned", None, op["conversation"], op.get("gone", ""), item["channel_name"])
     elif reply:
         item.update(draft=beside(item, op), sending=None, answered=max(item["answered"], op["count"]), revision=item["revision"] + 1)
@@ -2688,7 +2664,7 @@ def post(store: Store, args: argparse.Namespace) -> dict:
         room, name = rooms[0], rooms[0]["name"] or rooms[0]["id"]
         ask = helper(conn, args.ask)
         if ask and room["id"] in conn["shared"]:
-            raise Refused("In a shared channel, ask another team in the thread of a request: director-a2a reply T-n --ask NAME. Nothing was sent.")
+            raise Refused("In a shared channel, ask another team in the thread of a request: director-a2a reply A-n --ask NAME. Nothing was sent.")
         text, parts = outgoing(store, box.data, conn["provider"], text_of(args) or "", ask)
         there = {"connection": conn["id"], "provider": conn["provider"], "channel": room["id"], "channel_name": room["name"], "thread": ""}
         op = operation("post", conn, there, "", text, parts, ask=ask, room=name)
@@ -2746,7 +2722,7 @@ def open_ends(saved: dict, conn: dict) -> list[str]:
 def conversation(saved: dict, ident: str) -> dict:
     item = item_of(saved, ident)
     conn, op = next((c for c in saved["connections"] if c["id"] == item["connection"]), None), item.get("sending")
-    messages = [{**{k: m[k] for k in ("n", "id", "author", "text", "at", "url", "files")}, "cut": m.get("cut", False), "quote": m.get("quote"),
+    messages = [{**{k: m[k] for k in ("n", "id", "author", "text", "at", "url", "files")}, "cut": m.get("cut", False), "quote": context(conn, m.get("quote")),
                  "may": "work" if can_request(conn, item, m) else "answer"} for m in item["messages"]]
     return {"id": ident, **{k: item[k] for k in ("connection", "provider", "channel", "channel_name", "thread", "draft", "sent", "state", "revision", "tickets")},
             "may": "work" if any(m["may"] == "work" for m in messages) else "answer", "messages": messages,

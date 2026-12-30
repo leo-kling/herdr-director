@@ -1009,10 +1009,10 @@ Example of `inbox --json`
 Example of `history --connection team-discord --json` for the lead
 
 ```json
-{"items":[{"id":"A-12","connection":"team-discord","provider":"discord","channel_name":"support","may":"work","state":"closed","unread":0,"revision":3,"author":{"id":"20","name":"Ada","bot":false},"at":"2026-03-01T10:03:00Z","messages":1,"tickets":["T-7"],"first":"Fix checkout?"}]}
+{"items":[{"id":"A-12","connection":"team-discord","provider":"discord","channel_name":"support","may":"answer","state":"closed","unread":0,"revision":3,"author":{"id":"20","name":"Ada","bot":false},"at":"2026-03-01T10:03:00Z","messages":1,"tickets":["T-7"],"first":"Fix checkout?"}]}
 ```
 
-Example of I as returned by `read A-12 --json`. A draft holds `text`, `at`, `seen`, `bot` and optionally `ask` and `stale`. Each message has the rights of now. `send --if-revision` takes this revision.
+Example of I as returned by `read A-12 --json`. A draft holds `text`, `at`, `seen`, `bot` and optionally `ask` and `stale`. A message can only keep or lose the right it had when taken. Quotes are context only. They give the source id and omit the words of unlisted people in listed mode. `send --if-revision` takes this revision.
 
 ```json
 {
@@ -1044,7 +1044,7 @@ A failed `check` still returns a row with e.g. `{"state":"failed","error":"Disco
 - Every right is read again just before something leaves: each message, each part of a long one, each mark, a second try, and what is finished after a cut. One function, `may_leave`, asks for the connection and its bot,
   the channel (for a thread, only while its channel is shared), the last author, the bot of `--ask`, the rights, the conversation and the limit. For a claim: who asks, who gave the request back, and whether this team is still free. What was refused halfway stays as a draft. What left cannot be called back.
 - Over `messages_hour`, up to 100 messages wait for the next hour. The same limit (1 to 200, default 30) counts follow-ups and claims too. Each unlisted person may use five places per hour and five in the waiting list. At 100 open requests, drop the oldest unclaimed one and log why. Over `replies_hour`, `reply` exits 75. After 6 answers in a row to bots without a person, Director stops there.
-- An answer that holds a secret of `.env` or the shape of one is refused. It mentions nobody but the bot of `--ask`. It is split at the limit of the service, in 4 messages at most.
+- Answers, posts and instructions are checked for project secrets, addresses with passwords, paths under the project or home and whole password values of at least four characters in `.env`. These checks cannot find every secret. It mentions nobody but the bot of `--ask`. It is split at the limit of the service, in 4 messages at most.
 - `Nothing was sent` is said only when the service refused the message, or was never reached: it then leaves the limit of the hour. Any other end is not known: a cut, an answer without the id of the message, a local file that cannot be written.
   Director then says so (exit 5, or 1 for the file) and sends nothing again by itself.
 - **What may have left stays pending** until there is proof or a person says that it is not there (`--again`, or **Send again** on the page). A failure to look, a discard, another message or a restart does not end it.

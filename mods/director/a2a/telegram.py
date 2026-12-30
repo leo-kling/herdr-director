@@ -109,7 +109,7 @@ class Service:
                           for k in ("document", "photo", "voice", "video", "audio") if k in row],
                 "thread": topic, "reply_to": str(about.get("message_id") or ""), "mine": author["id"] == self.bot["id"],
                 "ping": chat.get("type") == "private" or str((about.get("from") or {}).get("id")) == self.bot["id"] or self.named(row, text),
-                "quote": {"name": person(about)["name"], "text": str(about.get("text") or about.get("caption") or "")}
+                "quote": {**person(about), "text": str(about.get("text") or about.get("caption") or "")}
                 if about.get("from") or about.get("sender_chat") else None}
 
     def named(self, row: dict, text: str) -> bool:

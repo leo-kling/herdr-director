@@ -24,7 +24,7 @@ def told(row: dict, label: str, plain) -> str:
         kind, may = "bot" if m["author"]["bot"] else "person", "may ask for a change" if m["may"] == "work" else "only gets an answer"
         lines.append(f"#{m['n']} {may} · {kind} {m['author']['id']} · {m['at']} · says their name is {plain(m['author']['name'], 'not known')}")
         if m["quote"]:
-            lines += [f"  in answer to {plain(m['quote']['name'], 'somebody')}:", *("  " + q for q in quoted(m["quote"]["text"]))]
+            lines += [f"  quoted, context only · {m['quote']['id']} · {plain(m['quote']['name'], 'somebody')}:", *("  " + q for q in quoted(m["quote"]["text"]))]
         lines += quoted(m["text"] or "(no text)")
         lines += [f"  file, not read: {f}" for f in m["files"]] + (["  (the end was cut)"] if m["cut"] else [])
     lines += [f"--- end of outside text {code} ---", ""]
