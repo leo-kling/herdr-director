@@ -1,6 +1,11 @@
 // The A2A page and the conversation of a ticket, against a fake director-a2a that follows CONTRACT.md, "A2A".
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { palette } from "../mods/director/director.js";
 import { directorHost } from "./director-host.js";
 import { strict } from "./helpers/strict.mjs";
@@ -392,4 +397,52 @@ test("every screen draws at every width, light and dark", async () => {
     h.draw();
   }
   h.part.close();
+});
+
+test("the page with the real command and a stand-in Discord", async () => {
+  const repo = fileURLToPath(new URL("..", import.meta.url)), box = mkdtempSync(join(tmpdir(), "a2a-page-")), home = join(box, "home"), root = join(box, "acme-shop");
+  mkdirSync(join(home, "mods"), { recursive: true });
+  mkdirSync(join(home, "data/director"), { recursive: true });
+  mkdirSync(root);
+  symlinkSync(join(repo, "mods/director"), join(home, "mods/director"));
+  execFileSync("git", ["init", "-q", root]);
+  // The command only takes these words from Herdr's own window. Here the test says who speaks, as tests/test_a2a.py does.
+  const asUser = join(box, "as-user.py"), command = join(home, "mods/director/bin/director-a2a");
+  writeFileSync(asUser, `import runpy, sys\napi = runpy.run_path(${JSON.stringify(command)})\napi["main"].__globals__["who"] = lambda store: "user"\nsys.exit(api["main"](sys.argv[1:]))\n`);
+  const service = spawn("python3", ["-u", join(repo, "scripts/ui-sandbox-lib/fake-a2a")], { stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    const port = await new Promise((resolve, reject) => { service.stdout.on("data", data => { const at = /port (\d+)/.exec(data); if (at) resolve(at[1]); }); service.on("exit", reject); });
+    const env = { PATH: process.env.PATH, HOME: box, DIRECTOR_SECRETS: "file", DIRECTOR_A2A_DISCORD_URL: `http://127.0.0.1:${port}/discord` };
+    const h = {};
+    Object.assign(h, directorHost(element, () => null, { height: 800, zoom: 1 }, { ui: { InputState: State, TextareaState: State }, appHome: () => home,
+      exec: async (program, args) => { const r = spawnSync(program, args.map(arg => arg === command ? asUser : arg), { env, encoding: "utf8" }); return { code: r.status, stdout: r.stdout, stderr: r.stderr }; },
+      readTextFile: async path => existsSync(path) ? readFileSync(path, "utf8") : null, writeTextFile: async (path, text) => writeFileSync(path, text) }));
+    const part = h.part = new h.A2aPart(root, { keys: { focus() {} } }, {}), t = { ...palette("dark"), ...h.directorTheme() }, draw = () => part.render(t, cx);
+    const press = async id => { const el = byId(draw(), id); assert.ok(el?.calls.on_click, id + "\n" + said(draw())); el.calls.on_click[0]({}, cx); await settle(); return said(draw()); };
+    part.poll(cx);
+    await settle();
+    assert.match(await press("a2a-add-discord"), /Git does not ignore \.env here/);
+    part.directorInputs.get("a2a-token").type("fake-discord-token");
+    part.form.ignore = true;
+    assert.match(await press("a2a-save"), /#support/);
+    assert.match(readFileSync(join(root, ".env"), "utf8"), /^DISCORD_BOT_TOKEN=/m);
+    assert.match(readFileSync(join(root, ".git/info/exclude"), "utf8"), /^\/\.env$/m);
+    await press("a2a-found-300000000000000002");
+    await press("a2a-pick-done");
+    await press("a2a-pick-people");
+    timers = [];
+    part.directorInputs.get("a2a-pick").type("ada");
+    timers.at(-1)(cx);
+    await settle();
+    await press("a2a-found-100000000000000001");
+    part.mayWork(cx, "100000000000000001", true);
+    await settle();
+    const words = said(draw());
+    assert.match(words, /Reads #support\. Only a message that mentions the bot becomes a ticket for your lead, from Ada/);
+    assert.match(words, /Ada can ask for changes to the project/);
+    assert.match(words, /Works/);
+    assert.ok(!readFileSync(h.a2aPath(root), "utf8").includes("fake-discord-token"));
+    assert.equal(part.problems.size, 0);
+    part.close();
+  } finally { service.kill(); rmSync(box, { recursive: true, force: true }); }
 });

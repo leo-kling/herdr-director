@@ -34,7 +34,7 @@ The tab has four regions; every pane is a copy of the `director` mod except the 
    tooltip says **2 decisions need you**. It stays plain when only lead choices are unreviewed. Decisions and Board show a warning when the
    tickets cannot be read. Marks lie on the icons and the count of Board has its room, so nothing moves when they come.
    `barStep(width)` picks one step per width, the same on every page: the words of Autonomy and Away go first, then the last pages go in
-   **More** (4, 3, then 2 stay out), then one menu holds them all, and last the project is only its mark. The menu names the current page
+   **More** (5, 4, 3, then 2 stay out), then one menu holds them all, and last the project is only its mark. The menu names the current page
    when it holds it, and has a dot and a tooltip for a hidden page that waits. Herdr measures no text for a mod: `room()` reserves the widths.
    On the right, `barNotices` gives **one message at a time**, the most urgent first, and **+N** for the others: an error, a lead waiting
    for its restart, a notice, a playbook not read, an agent that the lead proposes, an update, then an offer (the logo, or Director with each project). A click opens all of them in a popover, in full,

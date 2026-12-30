@@ -188,7 +188,7 @@ export class A2aPart {
   // ── The form: a new connection, or another token for one that exists ──
   startForm(provider, cx, entry = null) {
     this.show(entry ? "one" : "form", cx, entry?.id);
-    const at = service(provider), taken = new Set((this.list ?? []).map(row => row.token_env)), used = new Set((this.list ?? []).map(row => row.name));
+    const at = service(provider), taken = new Set((this.list ?? []).filter(row => row.token_in !== "private").map(row => row.token_env)), used = new Set((this.list ?? []).map(row => row.name));
     const free = (first, sep, all) => { let name = first; for (let n = 2; all.has(name); n++) name = first + sep + n; return name; };
     const start = { name: entry?.name ?? free(at.label, " ", used), token: "", env: entry?.token_env ?? free(at.env, "_", taken) };
     this.form = { provider, id: entry?.id ?? null, place: entry?.token_in ?? "env_file", start, ignore: false, replace: Boolean(entry), error: null, saving: false, hold: false };
@@ -266,7 +266,7 @@ export class A2aPart {
       if (this.pick !== pick || turn !== pick.turn) return;
       pick.loading = false;
       // What a search adds to the first list. A workspace can have more people than one answer holds.
-      if (found) pick.rows = [...new Map([...pick.rows ?? [], ...found].map(row => [String(row.id), { ...row, id: String(row.id) }])).values()];
+      if (found) pick.rows = [...new Map([...pick.rows ?? [], ...found].map(row => [String(row.id), { ...row, id: String(row.id), asked: row.asked ?? query.toLowerCase() }])).values()];
       cx.notify();
     });
   }
@@ -279,7 +279,7 @@ export class A2aPart {
   matches() {
     const { pick } = this, entry = this.entry(pick.id), chosen = new Set((pick.kind === "channels" ? entry.channels : entry.allowed).map(row => String(row.id)));
     const query = this.field("pick").value().trim().replace(/^[#@]/, "").toLowerCase();
-    return (pick.rows ?? []).filter(row => !chosen.has(row.id) && (!query || `${row.name ?? ""} ${row.id}`.toLowerCase().includes(query)));
+    return (pick.rows ?? []).filter(row => !chosen.has(row.id) && (!query || `${row.name ?? ""} ${row.id}`.toLowerCase().includes(query) || row.asked === query)); // a service also finds by a name it does not give
   }
   add(cx, { id, name }) {
     const { kind } = this.pick, key = kind === "channels" ? "channels" : "allowed", item = { id: String(id), name: String(name ?? id) };
@@ -439,12 +439,12 @@ export class A2aPart {
     const box = (key, label, look) => wide(line(0)).child(input(t, this, "a2a-" + key, { label, error: Boolean(wrong(key)), ...look }));
     return settingGroup(t, null, [
       !form.id && settingRow(t, { label: "Name", narrow, error: wrong("name"), control: box("name", "Name") }),
+      !used && settingRow(t, { label: "Token of the bot", hint: "Director never shows it again.", narrow, error: wrong("token"), control: box("token", "Token of the bot") }),
       settingRow(t, { label: "Keep the token", narrow, error: env.shut || wrong("place"), control: segmented(t, this, "a2a-place", { label: "Keep the token", value: form.place, disabled: form.saving, options: [{ value: "env_file", label: "In .env" }, { value: "private", label: "In Director" }],
         onChange: place => { Object.assign(form, { place, error: null }); } }),
       hint: form.place === "env_file" ? `In ${env.path}, at the root of the project.` : "In Director's private store on this computer. Nothing is written in the project." }),
       form.place === "env_file" && settingRow(t, { label: "Its name there", narrow, error: wrong("env"), hint: env.there ? `${env.name} is already in this file.` : "", control: box("env", "Its name in .env", { mono: true }) }),
       env.there && settingRow(t, { label: "Replace it", hint: form.replace ? "The token you paste takes its place." : "Off: Director uses the one that is there.", narrow, control: toggle(t, "a2a-replace", "Replace it", form.replace, on => { form.replace = on; form.error = null; }, form.saving, true) }),
-      !used && settingRow(t, { label: "Token of the bot", hint: "Director never shows it again.", narrow, error: wrong("token"), control: box("token", "Token of the bot") }),
       env.open && settingRow(t, { label: "Git does not ignore .env here", hint: "Director adds /.env to .git/info/exclude, a list on this computer only, so that the token is never committed.", narrow, error: wrong("ignore"),
         control: checkbox(t, this, "a2a-ignore", { label: "Ignore .env", checked: form.ignore, disabled: form.saving, onChange: on => { form.ignore = on; form.error = null; } }) })]);
   }
@@ -461,7 +461,7 @@ export class A2aPart {
   one(t, narrow) {
     const entry = this.entry(), at = service(entry.provider), { id } = entry, checking = this.checking.has(id), name = named(entry.name) || id, back = cx => this.form ? this.escape(cx) : this.show("list", cx);
     const header = viewHeader(t, this, { title: crumbs(t, this, "a2a-back", "A2A", name, back), back, right: [!narrow && this.guideButton(t, entry.provider),
-      button(t, this, "a2a-check", "Check", checking ? null : (_, cx) => this.check(cx, id), "ghost", null, { loading: checking, tip: "Try the token and each channel now" }),
+      button(t, this, "a2a-check", "Check", checking || !entry.enabled ? null : (_, cx) => this.check(cx, id), "ghost", null, { loading: checking, tip: "Try the token and each channel now" }),
       toggle(t, "a2a-on", `${name}, on`, entry.enabled, (on, cx) => this.flip(cx, id, on), false, true)] });
     if (this.form) return { header, body: this.body(t, narrow, [this.section(t, "Another token", `For ${name}.`, [this.tokenFields(t, narrow)]), this.formEnd(t, "Replace the token")]) };
     const problems = this.reports.get(id) ?? [];
@@ -498,16 +498,16 @@ export class A2aPart {
   }
   picker(t, entry) {
     const { pick } = this, found = this.matches(), channels = pick.kind === "channels", typed = this.field("pick").value().trim(), known = found.some(row => row.id === typed);
-    const id = /^(-?\d{5,}|[A-Z][A-Z0-9]{7,})$/.test(typed) && !known ? typed : null, name = row => channels ? channelName(entry.provider, row.name ?? row.id) + (row.place ? ` · ${named(row.place)}` : "") : named(row.name) || row.id;
+    const id = /^(-?\d{5,}|[A-Z][A-Z0-9]{7,})$/.test(typed) && !known ? typed : null, name = row => channels ? channelName(entry.provider, row.name ?? row.id) : named(row.name) || row.id;
     const choice = (row, words, tag) => { const key = "a2a-found-" + row.id, take = (_, cx) => this.add(cx, row);
       return pressable(t, this, line(8).id(key).w_full().h(size.compactRow).px(8).rounded(radius.action).hover(s => s.bg(t.hover)).child(text(t, words, "control", t.text).min_w(0).truncate())
         .when(tag, el => el.child(text(t, tag, "small", t.muted).flex_none())).child(div().flex_1()).child(uiIcon(t, "plus", 14, t.muted)), key, take, "Add " + words); };
     const empty = channels ? entry.provider === "telegram" ? "Telegram names a group only once someone wrote in it. Write to the bot there, then look again." : "The bot sees no other channel. Invite it to one, then look again."
-      : "Nobody found with this name. Paste their ID instead: the guide says where it is.";
+      : typed ? "Nobody found with this name. Paste their ID instead: the guide says where it is." : entry.channels.length ? "Nobody wrote there lately. Type a name, or paste an ID." : "Choose a channel first. Or paste an ID.";
     return v_flex().w_full().gap(4).py(8).border_b_1().border_color(t.divider)
       .child(line(4).w_full().child(div().flex_1().min_w(0).child(input(t, this, "a2a-pick", { label: channels ? "Search a channel" : "Search a person", icon: "search" })))
         .child(iconButton(t, this, "a2a-pick-again", uiIcon(t, "retry"), "Look again", pick.loading ? null : (_, cx) => { this.look(cx); cx.notify(); })).child(smallButton(t, this, "a2a-pick-done", "Done", (_, cx) => this.endPick(cx), "ghost")))
-      .children([id && choice({ id, name: id }, id, "Add this ID"), ...found.slice(0, FOUND).map(row => choice(row, name(row), row.bot ? "Bot" : "")),
+      .children([id && choice({ id, name: id }, id, "Add this ID"), ...found.slice(0, FOUND).map(row => choice(row, name(row), row.bot ? "Bot" : named(row.place))),
         pick.error && this.note(t, pick.error, t.danger).px(8).py(4), pick.loading && line(8).px(8).h(size.compactRow).child(statusIcon(t, "working", { label: "Working" })).child(this.note(t, channels ? "Looking for its channels…" : "Looking for people…")),
         !found.length && !id && !pick.loading && !pick.error && this.note(t, empty).px(8).py(4), found.length > FOUND && this.note(t, `${found.length - FOUND} more. Type to narrow the list.`).px(8).py(4)].filter(Boolean));
   }

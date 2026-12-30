@@ -74,7 +74,7 @@ export function replyBox(t, view, id, item, act, { main = true } = {}) {
   const edit = editOf(view, id), { busy } = edit, { draft } = item, name = "a2a-" + id, typed = typedIn(view, id), now = typed ?? draft.text, parts = partsOf(item.provider, now);
   const moved = edit.editing && edit.draft.revision !== draft.revision, on = click => busy ? null : (_, cx) => click(cx);
   const long = parts > PARTS ? `Too long for ${service(item.provider)?.label ?? "this service"}: ${PARTS} messages at most.` : parts > 1 ? `Goes out as ${parts} messages.` : "";
-  const box = v_flex().id(name + "-draft").w_full().flex_none().gap(8).p(12).rounded(radius.card).border_1().border_color(t.control)
+  const box = v_flex().id(name + "-draft").w_full().flex_none().gap(8).p(12).rounded(radius.card).border_1().border_color(t.divider)
     .child(line(8).child(uiIcon(t, "note", 16, t.action)).child(text(t, "Your lead's reply", "control", t.text).font_medium()).child(text(t, "Not sent yet", "small", t.secondary)))
     .child(edit.editing ? textarea(t, view, REPLY + id, { label: "The reply", error: parts > PARTS }) : words(t, draft.text))
     .when(long, el => el.child(text(t, long, "small", parts > PARTS ? t.danger : t.muted).whitespace_normal()))

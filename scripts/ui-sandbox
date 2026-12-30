@@ -9,7 +9,7 @@ Usage: scripts/ui-sandbox start [--no-devs] [--empty] [--wide|--demo] [--up-to-d
        scripts/ui-sandbox view files [--worktree SLUG] [--uncommitted] [--all-files]
        scripts/ui-sandbox view list|board [--done] [--columns a,b] [--owners a,b] [--only-now] [--hide-paused]
                                 [--hide-waiting]
-       scripts/ui-sandbox page overview|decisions|board|chat|team|workflows   turn the page in the Director tab
+       scripts/ui-sandbox page overview|decisions|board|chat|team|workflows|a2a   turn the page in the Director tab
        scripts/ui-sandbox layout                   Reset the layout, in the Director tab
        scripts/ui-sandbox notice now|open|close|icon-add|icon-no|icon-settings|projects-yes|projects-no|startup-settings
                                                    the notices of the bar and its two offers: the icon, then Director with each
@@ -20,6 +20,7 @@ Usage: scripts/ui-sandbox start [--no-devs] [--empty] [--wide|--demo] [--up-to-d
        scripts/ui-sandbox open settings --connections [list|add|PROVIDER|NAME] [--bottom]   the Connections page
        scripts/ui-sandbox open form T-n|new | open tickets|board [--board|--list] [--done] [--set JSON]
        scripts/ui-sandbox open team [--teammate ID|new|lead [--picture FILE] [--popover ID] [--bottom] | --menu ID | --import]
+       scripts/ui-sandbox open a2a [--connection ID|SERVICE|new:SERVICE] [--mode add|channels|people|token|remove] [--bottom]
        scripts/ui-sandbox open chat [--chat C-n] [--mode new|invite|close|question|poll|why|keys] [--type TEXT [--send]] [--on N [--details]]
        scripts/ui-sandbox open away [--state new|active|back|empty|none|no-lead] [--custom "YYYY-MM-DD HH:MM"] [--history]
        scripts/ui-sandbox open exit [--devs N] [--clean] [--details]
@@ -128,10 +129,10 @@ sxenv=(-u HC_TERMINAL_SOCKET -u HC_TERMINAL_ID -u HC_SCOPE -u HC_SOCKET -u CLAUD
   DIRECTOR_SECRETS=file) # never the login Keychain
 [[ -s $sb/tools.log ]] && sxenv+=(DIRECTOR_LINEAR_URL="http://127.0.0.1:$(sed -n 's/^port //p' "$sb/tools.log" | head -1)") # after a start
 a2a_env() { # director-a2a then talks to the stand-in, never to a real service
-  local url; url="http://127.0.0.1:$(sed -n 's/^port //p' "$sb/a2a.log" | head -1)"
+  local port url; port="$(sed -n 's/^port //p' "$sb/a2a.log" 2>/dev/null | head -1 || true)"; url="http://127.0.0.1:${port:-9}"
   sxenv+=(DIRECTOR_A2A_DISCORD_URL="$url/discord" DIRECTOR_A2A_SLACK_URL="$url/slack" DIRECTOR_A2A_TELEGRAM_URL="$url/telegram")
 }
-[[ -s $sb/a2a.log ]] && a2a_env
+a2a_env
 # On Linux, resolve a relative Wayland display before replacing XDG_RUNTIME_DIR.
 display=${WAYLAND_DISPLAY:-wayland-0}
 if [[ -n ${XDG_RUNTIME_DIR:-} && $display != /* && -S $XDG_RUNTIME_DIR/$display ]]; then
@@ -540,7 +541,7 @@ draw_frames() { # Herdr draws a covered window only for a picture, and gives a p
 
 open_page() {
   [[ -f $sb/space.id ]] || die "not started"
-  case "${1:-}" in overview|decisions|board|chat|team|workflows) ;; *) die "page: overview, decisions, board, chat, team or workflows" ;; esac
+  case "${1:-}" in overview|decisions|board|chat|team|workflows|a2a) ;; *) die "page: overview, decisions, board, chat, team, workflows or a2a" ;; esac
   printf '{"space": %s, "page": "%s"}\n' "$(json_str "$(cat "$sb/space.id")")" "$1" > "$home/data/director-uitest/next.json"
   run_harness
 }
@@ -564,9 +565,9 @@ open_harness() { # settings [--agent KEY] [--changelog] | form T-n|new | tickets
   python3 - "$home/data/director-uitest/next.json" "$(cat "$sb/space.id")" "$project" "$lib/fake-workflow" "$lib/fake-agents" "$@" <<'PY'
 import json, sys
 path, space, folder, cli, agents, what, *rest = sys.argv[1:]
-if what not in ("settings", "form", "tickets", "board", "decisions", "team", "chat", "workflows", "gallery", "away", "exit"):
-    sys.exit("open: settings, form, tickets, board, decisions, team, chat, workflows, away, exit or gallery")
-spec = {"space": space, "folder": folder, "view": what if what in ("settings", "board", "decisions", "team", "chat", "workflows", "gallery", "away", "exit") else "files"}
+if what not in ("settings", "form", "tickets", "board", "decisions", "team", "chat", "a2a", "workflows", "gallery", "away", "exit"):
+    sys.exit("open: settings, form, tickets, board, decisions, team, chat, a2a, workflows, away, exit or gallery")
+spec = {"space": space, "folder": folder, "view": what if what in ("settings", "board", "decisions", "team", "chat", "a2a", "workflows", "gallery", "away", "exit") else "files"}
 if what == "workflows":
     spec["cli"] = cli
 if what == "settings":
@@ -580,6 +581,7 @@ while rest:
     if flag == "--agent": spec["agent"] = rest.pop(0)
     elif flag == "--agents": spec["agents"] = rest.pop(0)
     elif flag == "--connections": spec["connections"] = rest.pop(0) if rest and not rest[0].startswith("--") else "list"
+    elif flag == "--connection": spec["connection"] = rest.pop(0)
     elif flag == "--search": spec["search"] = rest.pop(0)
     elif flag == "--add": spec["add"] = True
     elif flag == "--install": spec["install"] = rest.pop(0)
