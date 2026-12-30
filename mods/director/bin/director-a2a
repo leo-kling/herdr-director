@@ -37,8 +37,10 @@ log = logging.getLogger("director-a2a")
 
 @lru_cache(maxsize=None)
 def sibling(name: str) -> SimpleNamespace:
-    """The installed tools are extensionless siblings."""
-    return SimpleNamespace(**runpy.run_path(str(Path(__file__).resolve().with_name(name))))
+    """Another command of bin/, from its kept compiled code: a look starts every few seconds. A copy in ~/.local/bin has no launcher beside it."""
+    path = Path(__file__).resolve().with_name(name)
+    launcher = path.parents[1] / "cached.py"
+    return runpy.run_path(str(launcher))["load"](str(path)) if launcher.is_file() else SimpleNamespace(**runpy.run_path(str(path)))
 
 
 ticket = sibling("director-ticket")  # no-follow private files, locks and tickets
