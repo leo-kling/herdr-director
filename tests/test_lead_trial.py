@@ -55,6 +55,7 @@ def test_stand_ins_lead(tmp_path):
         env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for name in trials}
     said = {name: process.communicate(timeout=400)[0] for name, process in running.items()}
     for name, wrong in trials.items():
+        assert (tmp_path / f"{name}.json").is_file(), said[name]
         found = json.loads((tmp_path / f"{name}.json").read_text())
         assert tuple(row["check"] for row in found["checks"] if not row["passed"]) == wrong, said[name]
         assert running[name].returncode == bool(wrong) and found["passed"] is not bool(wrong) and not found["stopped"]
