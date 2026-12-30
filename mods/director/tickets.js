@@ -254,6 +254,10 @@ export class TicketsPart {
           if (!Array.isArray(items) || items.some((t) => !/^T-\d+$/.test(t?.id) || typeof t.title !== "string"
             || typeof t.created_at !== "string" || !STATUSES.includes(t.status) || !OWNERS.some(([k]) => k === t.assignee)))
             throw new Error("invalid ticket list");
+          for (const item of items) { // a file changed by hand: the Board still opens
+            if (item.comments != null && !Array.isArray(item.comments)) item.comments = [];
+            if (item.detail != null && typeof item.detail !== "string") item.detail = "";
+          }
           await this.readBindings(items);
           if (this.lastAt == null || this.saving) return;
           if (board.path) this.path = board.path;

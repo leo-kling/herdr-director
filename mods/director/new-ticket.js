@@ -125,7 +125,8 @@ function setValues(view, patch, cx) {
 export function draftError(view) {
   const { title, detail } = typed(view), { status } = view.draft.values;
   if (!title.trim()) return "Write a title first";
-  return needsReason(status) && commentError(detail, null, status) ? `Say why it is ${status} in the description` : null;
+  if (!needsReason(status)) return null;
+  return detail.trim() ? commentError(detail, null, status) : `Say why it is ${status} in the description`;
 }
 function createTicket(view, cx) {
   const { draft } = view;

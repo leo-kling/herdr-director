@@ -160,7 +160,7 @@ export function commitEdit(view, cx) {
   if (!key) return;
   const typed = view.directorInputs.get(FIELD[key]).value(), value = key === "title" ? typed.replace(/\s+/g, " ").trim() : typed.trimEnd(), { seen } = current;
   endEdit(view, key, cx);
-  if (value === (seen[key] ?? "")) { delete keptOf(view, current.id).unsaved[key]; return; }
+  if ([value, typed].includes(seen[key] ?? "")) { delete keptOf(view, current.id).unsaved[key]; return; }
   if (!value && key === "title") return view.tell({ text: "A ticket needs a title", failed: true }, cx);
   keptOf(view, current.id).unsaved[key] = value;
   changeTickets(view, [current.id], { [key]: value }, cx, { seen });
@@ -286,7 +286,7 @@ function ciTarget(t, view, ticket) {
   };
   const save = cx => {
     const revision = view.directorInputs.get(CI_SHA).value().trim(), pr = view.directorInputs.get(CI_PR).value().trim();
-    if (!revision) return;
+    if (!revision || view.error) return; // what was typed stays while the tickets cannot be read
     closePopover(view, cx);
     changeTickets(view, [ticket.id], { ci: { revision, pr } }, cx);
   };

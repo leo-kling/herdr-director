@@ -138,6 +138,34 @@ test("Esc leaves an edit without saving it, an empty title is refused and the sa
   assert.deepEqual(h.writes(), []);
 });
 
+test("a text that is only looked at is not saved, also with two spaces or a last empty line", async () => {
+  const h = await start([ticket(1, "todo", { title: "Two  spaces here", detail: "Line one\n" })], { open: "T-1" });
+  for (const [id, open] of [["ticket-title", () => h.key("e")], ["ticket-detail", () => h.tap("ticket-edit-detail")]]) {
+    await open();
+    h.field(id).blur();
+    await h.render();
+  }
+  assert.deepEqual(h.writes(), []);
+});
+
+test("a ticket whose texts were damaged by hand still opens, with the others", async () => {
+  const h = await start([ticket(1, "todo", { comments: "none", detail: { text: "x" } }), ticket(2, "todo", { comments: {}, detail: "Fine" })], { open: "T-1" });
+  assert.ok(h.has("Task 1"));
+  await h.show("T-2");
+  assert.ok(h.has("Task 2", "Fine"));
+});
+
+test("two labels that differ by an accent stay two labels", async () => {
+  const label = name => ({ name, color: "#112233" });
+  const h = await start([ticket(1, "todo", { labels: [label("resume")] }), ticket(2, "todo", { labels: [label("résumé")] })]);
+  h.part.list.focus("T-2", h.cx);
+  await h.key("l");
+  await h.render();
+  h.part.directorMenu.input.set_value("RÉSUMÉ");
+  await h.render();
+  assert.ok(!h.has('Create "RÉSUMÉ"') && h.has("résumé"));
+});
+
 test("a text that could not be saved stays on the page until it is edited again or discarded", async () => {
   const h = await start(some, { open: "T-1" });
   h.saveError = "Disk full";
@@ -285,6 +313,21 @@ test("a CI target can be set and replaced, and only GitHub's https checks open",
   assert.ok(h.writes()[0].includes("--ci-revision=" + "b".repeat(40)));
 });
 
+test("a CI target typed while the tickets cannot be read stays", async () => {
+  const h = await start([ticket(1, "review", { dev: "fix" })], { open: "T-1" });
+  await h.tap("ticket-ci");
+  await h.type("ticket-ci-sha", "b".repeat(40));
+  h.part.error = "timed out";
+  h.field("ticket-ci-sha").submit();
+  await h.render();
+  assert.deepEqual(h.writes(), []);
+  assert.equal(h.field("ticket-ci-sha").value(), "b".repeat(40));
+  h.part.error = null;
+  h.field("ticket-ci-sha").submit();
+  await h.render();
+  assert.equal(h.writes().length, 1);
+});
+
 test("a link to another tracker opens on a click, and only https", async () => {
   const link = url => [ticket(1, "todo", { external: { provider: "linear", id: "x", key: "ENG-12", url, synced_at: today } })];
   const h = await start(link("https://linear.app/acme/issue/ENG-12"), { open: "T-1" });
@@ -372,6 +415,9 @@ test("Blocked takes its reason from the description", async () => {
   assert.ok(!h.clicks.has("ticket-new-create"));
   await h.key("mod-enter");
   assert.ok(h.has("Say why it is blocked in the description"));
+  await h.type("ticket-new-detail", "x".repeat(4001));
+  await h.key("mod-enter");
+  assert.ok(h.has("Keep the comment to 4000 characters or fewer") && !h.has("Say why it is blocked in the description"));
   await h.type("ticket-new-detail", "Waiting for signoff");
   await h.tap("ticket-new-create");
   const [args] = sent(h, "add");

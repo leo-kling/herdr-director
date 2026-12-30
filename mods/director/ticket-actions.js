@@ -5,7 +5,7 @@ import { avatar, avatarColor, button, createInput, input, labelDot, line, menu, 
 import { teamOf } from "./team.js";
 import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, changeRefused, changeTickets, closed, commentError, commentRequired, keepsRunning, shownTicket } from "./ticket-model.js";
 import { openOutside, outsideOf } from "./ticket-request.js";
-import { labelList, ownerKey, ownerPatch } from "./ticket-filters.js";
+import { labelKey, labelList, ownerKey, ownerPatch } from "./ticket-filters.js";
 import { duration } from "./terms.js";
 
 const REASON = "tickets-reason";
@@ -45,14 +45,14 @@ const choices = {
     .map(([key, label, hint]) => ({ id: key, label, hint, icon: t => ownerIcon(t, ownerPatch(key), view), patch: ownerPatch(key),
       checked: all(tickets, ticket => ownerKey(ticket) === key) })),
   labels(view, tickets) {
-    const same = (a, b) => a.name.toLowerCase() === b.name.toLowerCase(), of = ticket => ticket.labels || [];
+    const same = (a, b) => labelKey(a.name) === labelKey(b.name), of = ticket => ticket.labels || [];
     const known = labelList(view.file ?? []), typed = view.directorMenu?.input?.value().trim() || "";
     const item = (label, more) => {
       const on = all(tickets, ticket => of(ticket).some(l => same(l, label)));
       return { id: label.name, label: label.name, icon: () => labelDot(label), checked: on,
         patch: ticket => ({ labels: on ? of(ticket).filter(l => !same(l, label)) : of(ticket).some(l => same(l, label)) ? of(ticket) : [...of(ticket), label] }), ...more };
     };
-    const fresh = typed && !known.some(label => label.name.toLowerCase() === typed.toLowerCase());
+    const fresh = typed && !known.some(label => labelKey(label.name) === labelKey(typed));
     return [...known.map(label => item(label)), ...(fresh ? [item({ name: typed, color: avatarColor({ name: typed }) },
       { id: "new", label: `Create "${typed}"`, icon: "plus", checked: false })] : [])];
   },

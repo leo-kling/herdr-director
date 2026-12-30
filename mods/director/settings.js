@@ -244,6 +244,7 @@ function saveSetting(view, cx, id, apply, { lead, write } = {}) {
 const saveLeadField = (view, cx, id, edit) => saveSetting(view, cx, id, draft => Object.assign(draft.lead, edit,
   edit.decisions && { decisions: { ...draft.lead.decisions, ...edit.decisions } }), { lead: edit });
 const saveAgent = (view, cx, id, key, edit) => saveSetting(view, cx, id, ({ dev }) => {
+  if (!dev.agents[key]) return; // it left the list meanwhile
   Object.assign(dev.agents[key], edit);
   if (dev.engine === key) Object.assign(dev, edit);
 });
