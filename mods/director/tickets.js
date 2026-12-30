@@ -17,7 +17,7 @@ import { terminals } from "herdr";
 import { commandMenu, createList, initControls, keyRouter, openCommands, openMenu, releaseControls, showToast, syncControls, toastLayer } from "./components.js";
 import { radius } from "./director.js";
 import { readTeam, teammate } from "./team.js";
-import { OWNERS, STATUSES, blockedReason, canUndo, ciBadge, closed, decisionCount, devNumber, expectsDev, forgetChanges, investigationReview, listTickets, liveDevs, matchDev, message, readBoard, reportActions, savedChanges, sortTickets, termState, ticketCommand, ticketQueue } from "./ticket-model.js";
+import { OWNERS, STATUSES, blockedReason, canUndo, ciBadge, closed, decisionCount, devNumber, expectsDev, forgetChanges, investigationReview, leaveChanges, listTickets, liveDevs, matchDev, message, readBoard, reportActions, savedChanges, sortTickets, takeChanges, termState, ticketCommand, ticketQueue } from "./ticket-model.js";
 import { readView, viewOf } from "./ticket-filters.js";
 import { askingNow, confirmChange } from "./ticket-actions.js";
 import { boardCommands, boardDialog, boardKeys, presets, setupSearch } from "./ticket-toolbar.js";
@@ -195,6 +195,7 @@ export class TicketsPart {
   }
 
   close() {
+    leaveChanges(this);
     keepDraft(this);
     leaveTexts(this);
     this.drag = this.move = null;
@@ -231,6 +232,7 @@ export class TicketsPart {
       this.nextDevDeadline = Infinity;
       cx.notify();
     }
+    if (this.layout === "board" && this.items && !this.error) takeChanges(this, cx);
     if (!this.reading && !this.saving && (this.lastAt == null || now - this.lastAt >= POLL_MS)) this.refresh(cx);
     else if (!this.saving && !this.reading && !this.loadingReason && now >= this.reasonRetryAt && this.onTickets) {
       // Resolve at most one ambiguous reason per tick, independent of layout callbacks.
@@ -254,6 +256,10 @@ export class TicketsPart {
           if (!Array.isArray(items) || items.some((t) => !/^T-\d+$/.test(t?.id) || typeof t.title !== "string"
             || typeof t.created_at !== "string" || !STATUSES.includes(t.status) || !OWNERS.some(([k]) => k === t.assignee)))
             throw new Error("invalid ticket list");
+          for (const item of items) { // a file changed by hand: the Board still opens
+            if (item.comments != null && !Array.isArray(item.comments)) item.comments = [];
+            if (item.detail != null && typeof item.detail !== "string") item.detail = "";
+          }
           await this.readBindings(items);
           if (this.lastAt == null || this.saving) return;
           if (board.path) this.path = board.path;

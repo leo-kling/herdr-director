@@ -90,6 +90,9 @@ export function pieces(line, known) {
   }
   return marked ? words : null;
 }
+// The IDs of those a message mentions, outside its code.
+export const mentionsIn = (text, known) => !text.includes("@") ? [] : blocks(text).filter(block => !block.code).flatMap(block => block.lines)
+  .flatMap(line => pieces(line, known) || []).flat().filter(piece => piece.kind === "mention").map(piece => known.get(piece.text.slice(1).toLowerCase()));
 // "@dev-1 @dev-2 I have…": who it is for goes in one quiet line above the words. One name stays where it is.
 export function addressed(text, known) {
   const to = [];

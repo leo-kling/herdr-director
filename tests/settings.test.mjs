@@ -1845,6 +1845,19 @@ test("a command being typed stays when the allowed agents change elsewhere", asy
   assert.deepEqual([field.value(), s.popup.directorTyping], ["half typed", "s-dev-command"]);
 });
 
+test("an agent that leaves the list while its command is typed does not stop the next saves", async () => {
+  const s = await settingsHost({ section: "agents", target: "gemini", engines: [CODEX, { ...gemini, support: "basic", installed: true, allowed: true }] });
+  s.field("s-dev-command").focus();
+  s.field("s-dev-command").set_value("gemini --fast");
+  s.h.engines = [CODEX];
+  await s.popup.agentsChanged(s.h.cx);
+  await s.h.drain();
+  s.go("dev");
+  s.field("s-dev-max").set_value("3");
+  s.field("s-dev-max").blur();
+  assert.equal((await s.done()).dev.max_concurrent, 3);
+});
+
 test("Auto issue follows a change made elsewhere, and draws nothing while it stays the same", async () => {
   const s = await settingsHost({ section: "general" }), { h } = s;
   const poll = async () => { h.now += 3000; h.tick(3000); await h.drain(); };

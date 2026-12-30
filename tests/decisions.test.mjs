@@ -303,6 +303,20 @@ test("the user asks a question of their own about one or more tickets", async ()
   assert.equal(p.part.form.question.value(), "", "Cancel throws it away");
 });
 
+test("an option or a cost can start with a minus sign", async () => {
+  const p = await page([]);
+  await p.click("decision-new");
+  const { form } = p.part, texts = [["-20% off", "-20%"], ["Monthly", "0"]];
+  form.tickets.type("T-1");
+  form.question.type("Which price?");
+  form.options.forEach(({ label, cost }, i) => { label.type(texts[i][0]); cost.type(texts[i][1]); });
+  form.why.type("Simple");
+  await p.click("decision-create");
+  const [args] = p.commands, at = args.indexOf("--option");
+  assert.deepEqual(args.slice(at, at + 6), ["--option", " -20% off", " -20%", "--option", "Monthly", "0"], "Python before 3.12 refuses it without the space");
+  assert.ok(args.includes("--recommend= -20% off"), "the recommended option has the same name");
+});
+
 test("tickets that cannot be read leave the last decisions to read and nothing to send", async () => {
   const p = await page([question(1), choice(2)]);
   await p.click("decision-option-0");

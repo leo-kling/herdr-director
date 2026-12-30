@@ -1755,9 +1755,13 @@ def add_decision(root: str, tickets: list[dict], args: argparse.Namespace) -> di
     request = about_request(root, args) if args.request else None
     if not args.option:
         raise ValueError("Give each choice with --option LABEL COST.")
+    # "-20%" comes with a space before it: Python before 3.12 would take it for an option of the command.
+    options = [{"label": label.strip(), "cost": cost.strip()} for label, cost in args.option]
+    args.recommend = args.recommend and args.recommend.strip()
+    args.decided_by_lead = args.decided_by_lead and args.decided_by_lead.strip()
     number = 1 + max((int(d["id"][2:]) for d in decisions(tickets)), default=0)
     d = {"id": f"D-{number}", "question": args.question,
-         "options": [{"label": label, "cost": cost} for label, cost in args.option],
+         "options": options,
          "recommended": args.recommend, "why": args.why, "linked_tickets": links, "wait": args.wait,
          "kind": args.kind, "status": "open", "revision": 1, "answer": None, "answer_text": None,
          "answered_at": None, "defer_until": None, "created_at": now()}

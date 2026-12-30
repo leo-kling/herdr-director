@@ -84,7 +84,8 @@ The lead hears about each change when it is idle and the Director tab is on scre
 After a change, a message offers **Undo** for 5 seconds. It is not there when Director cannot put everything back,
 such as the finished steps of a ticket. ⌘Z does the same on the Board and the list.
 
-To change several tickets at once, select them with **X** (`Shift ↓` adds the next one).
+To change several tickets at once, select them with **X** (`Shift ↓` adds the next one). If you close the Director tab before the last one
+is written, the rest is written when you open the Board of this project again, unless Herdr restarted or Director was updated meanwhile.
 
 ## Leave a note to a dev
 
@@ -119,7 +120,7 @@ A message shows its first paragraph. **Show details** opens the rest.
 | Vote in a poll | Click an option. Click another one to change your vote |
 | Ask a question | Choose **Question** under the message field, then who must answer. **Anyone who knows** takes the first answer |
 | Start a poll | Choose **Poll**, write the question and 2 to 6 options |
-| Wake someone | Type `@` and choose a name |
+| Wake someone | Type `@` and choose a name. If a question waits for your answer, a message to somebody else leaves it open |
 | Start a conversation | Press **+** and choose who takes part. Everyone you choose is woken |
 
 With the keyboard, `Tab` reaches the messages. The arrows go from one to the next, `Enter` opens the details, `R` answers, a number votes,

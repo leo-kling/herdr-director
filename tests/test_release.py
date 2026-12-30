@@ -213,7 +213,12 @@ def workflow(name):
 
 def test_each_test_file_runs_in_exactly_one_part_on_github():
     root = RELEASE.parents[1]
-    parts = {row["part"]: shlex.split(row["run"]) for row in workflow("tests.yml")["jobs"]["test"]["strategy"]["matrix"]["include"]}
+    rows = workflow("tests.yml")["jobs"]["test"]["strategy"]["matrix"]["include"]
+    parts = {row["part"]: shlex.split(row["run"]) for row in rows if "python" not in row}
+    # The oldest Python runs the tests of the commands a second time.
+    (oldest,) = [row for row in rows if "python" in row]
+    again = [root / word for word in shlex.split(oldest["run"]) if word.startswith("tests/")]
+    assert oldest["python"] == "3.9" and len(again) > 10 and all(path.is_file() for path in again)
 
     def runs(words, path):
         """Whether that command runs the file: named, or in a folder it is given, and not ignored."""
@@ -267,7 +272,8 @@ def test_github_mise_and_the_contributing_guide_use_the_same_tools_and_commands(
     (job,) = workflow("tests.yml")["jobs"].values()
     setup = {step["uses"].split("@")[0]: step.get("with", {}) for step in job["steps"] if "uses" in step}
     uv = setup["astral-sh/setup-uv"]
-    assert mise["tools"] == {"python": uv["python-version"], "uv": uv["version"], "node": setup["actions/setup-node"]["node-version"]}
+    python = re.fullmatch(r"\$\{\{ matrix\.python \|\| '([\d.]+)' }}", uv["python-version"])[1]
+    assert mise["tools"] == {"python": python, "uv": uv["version"], "node": setup["actions/setup-node"]["node-version"]}
 
     tasks, guide = mise["tasks"], (root / "CONTRIBUTING.md").read_text()
     commands = {name: [task["run"]] if isinstance(task["run"], str) else task["run"] for name, task in tasks.items() if "run" in task}

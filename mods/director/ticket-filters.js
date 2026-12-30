@@ -69,6 +69,8 @@ export function readView(key) {
 
 // Without case or accents.
 const fold = text => String(text ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+// What makes two labels the same one, as in director-ticket: "resume" and "résumé" are two.
+export const labelKey = name => String(name ?? "").normalize("NFC").toLowerCase();
 const words = text => fold(text).split(/\s+/).filter(Boolean);
 const labelsOf = ticket => (Array.isArray(ticket.labels) ? ticket.labels : []).filter(label => typeof label?.name === "string");
 export const ownerKey = ({ assignee, member }) => assignee === "dev" && member ? "dev:" + member : assignee;
@@ -80,7 +82,7 @@ const VALUE = {
   priority: ticket => [ticket.priority ?? "none"],
   owner: ticket => [ticket.assignee, ownerKey(ticket)], // "Dev" also finds the tickets of every teammate
   member: ticket => [ticket.member || ""],
-  label: ticket => labelsOf(ticket).length ? labelsOf(ticket).map(label => fold(label.name)) : [""],
+  label: ticket => labelsOf(ticket).length ? labelsOf(ticket).map(label => labelKey(label.name)) : [""],
   kind: ticket => [ticket.kind ?? "change"],
   waiting: ticket => ticket.waiting_on?.length ? ticket.waiting_on.map(id => id.startsWith("D-") ? "decision" : "ticket") : [""],
   decision: (ticket, ctx) => [ctx.decisionOf?.(ticket) ? "yes" : "no"],
@@ -114,7 +116,7 @@ export function filterFields(items, { members = [] } = {}) {
     priority: [...PRIORITIES, "none"].map(priority => ({ value: priority, label: PRIORITY_LABEL[priority], priority })),
     owner: [...pairs(OWNERS), ...teammates.map(m => ({ ...m, value: "dev:" + m.member.id }))],
     member: people.length ? [...teammates.map(m => ({ ...m, value: m.member.id })), { value: "", label: "No teammate" }] : [],
-    label: labels.length ? [...labels.map(({ name, color }) => ({ value: fold(name), label: name, color })), { value: "", label: "No label" }] : [],
+    label: labels.length ? [...labels.map(({ name, color }) => ({ value: labelKey(name), label: name, color })), { value: "", label: "No label" }] : [],
     kind: pairs([["change", "Change"], ["investigation", "Investigation"]]),
     waiting: pairs([["ticket", "Another ticket"], ["decision", "Your answer"], ["", "Nothing"]]),
     decision: pairs(YES_NO), paused: pairs(YES_NO),
@@ -126,7 +128,7 @@ export function filterFields(items, { members = [] } = {}) {
 // Every label of the project once, by name. The first color found wins, like in director-ticket.
 export function labelList(items) {
   const known = new Map();
-  for (const ticket of items) for (const label of labelsOf(ticket)) if (!known.has(fold(label.name))) known.set(fold(label.name), label);
+  for (const ticket of items) for (const label of labelsOf(ticket)) if (!known.has(labelKey(label.name))) known.set(labelKey(label.name), label);
   return [...known.values()].sort((a, b) => fold(a.name) < fold(b.name) ? -1 : 1);
 }
 
@@ -163,7 +165,7 @@ export function filterPresets(view, items) {
     const [value] = values;
     if (field === "owner") Object.assign(patch, ownerPatch(value));
     else if (field === "member" && value) Object.assign(patch, { assignee: "dev", member: value });
-    else if (field === "label") patch.labels = labelList(items).filter(label => fold(label.name) === value);
+    else if (field === "label") patch.labels = labelList(items).filter(label => labelKey(label.name) === value);
     else if (field === "priority") patch.priority = value === "none" ? null : value;
     else if (["status", "kind"].includes(field)) patch[field] = value;
   }
@@ -209,9 +211,9 @@ export function groupTickets(tickets, view, { members = [] } = {}) {
   } else if (by === "label") {
     // A ticket shows once, under its first label: one row, one cursor, one check mark.
     const first = tickets.map(ticket => ({ labels: labelsOf(ticket).slice(0, 1) }));
-    for (const label of labelList(first)) add("label:" + fold(label.name), label.name, { color: label.color });
+    for (const label of labelList(first)) add("label:" + labelKey(label.name), label.name, { color: label.color });
     add("label:", "No label");
-    place = ticket => "label:" + fold(labelsOf(ticket)[0]?.name);
+    place = ticket => "label:" + labelKey(labelsOf(ticket)[0]?.name);
   } else {
     add("all", null);
     place = () => "all";

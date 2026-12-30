@@ -17,7 +17,6 @@ export const size = Object.freeze({
 });
 export const radius = Object.freeze({ mark: 4, action: 6, card: 8, panel: 10, dialog: 12 });
 export const motionMs = Object.freeze({ hover: 80, menu: 100, view: 120, drawer: 160, move: 180, confirm: 240, activityCycle: 1100, activityStep: 333 });
-export const easing = Object.freeze([0.2, 0.8, 0.2, 1]);
 
 function tokens(c, reducedMotion, swatch = defaultAccent) {
   const isLight = c === light, custom = swatch !== defaultAccent;
@@ -89,6 +88,21 @@ export async function shareWork(jobs, key, view, cx, start) {
     while (!job.settled && !lostJob(job, view)) await cx.sleep(50);
     if (job.settled) return job.answer;
   }
+}
+
+/* Starts a command of bin/ through cached.py, which keeps its compiled code. While an update has not brought it yet, without it.
+ * run: exec of Herdr. home: Herdr's folder. env: variables as "NAME=value". */
+export async function cachedPython(run, home, name, args, options, env = []) {
+  const mod = `${home}/mods/director`, [command, ...before] = [...(env.length ? ["env", ...env] : []), "python3"];
+  const start = (...launcher) => run(command, [...before, ...launcher, `${mod}/bin/${name}`, ...args], options);
+  const r = await start(`${mod}/cached.py`);
+  return r?.code === 2 && /can't open file .*cached\.py/.test(r.stderr) ? start() : r;
+}
+
+// Why a command of bin/ failed. argparse prints its usage first and Python its traceback: the last line says what went wrong.
+export function toolError(name, r) {
+  const said = (r?.stderr || "").trim().split("\n").at(-1).replace(new RegExp(`^${name}(?: [\\w-]+)?: (?:error: )?`), "");
+  return Object.assign(new Error(said || `${name} stopped with code ${r?.code}.`), { code: r?.code });
 }
 
 export function agentIdentity(t, engine) {

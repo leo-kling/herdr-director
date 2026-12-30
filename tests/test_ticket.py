@@ -1969,6 +1969,15 @@ def ask(root, *extra, exit_code=0):
                   exit_code=exit_code).strip()
 
 
+def test_an_option_that_starts_with_a_minus_sign_is_stored_as_written(tmp_path):
+    ticket(tmp_path, "add", "Price")
+    ticket(tmp_path, "decide", "add", "T-1", "Which price?", "--option", " -20%", " -5 days", "--option", "Same", "0",
+           "--recommend= -20%", "--why", "Simple")
+    [question] = json.loads(ticket(tmp_path, "decide", "list", "--json"))
+    assert question["options"][0] == {"label": "-20%", "cost": "-5 days"} and question["recommended"] == "-20%"
+    ticket(tmp_path, "decide", "answer", "D-1", "--revision", "1", "--option=-20%")
+
+
 def test_a_question_says_when_it_was_asked(tmp_path):
     ticket(tmp_path, "add", "Export")
     ask(tmp_path)

@@ -358,6 +358,22 @@ test("a run that waits for someone is read less often than one that works", asyn
   assert.equal(next("waiting", 3100), "run");
 });
 
+test("a list that takes long is read less often", async t => {
+  const p = open(t), real = Date.now;
+  t.after(() => { Date.now = real; });
+  await p.read("status", "list");
+  const now = real(), next = ago => { p.part.due = { status: now, list: now - ago }; return p.part.nextRead(); };
+  Date.now = () => now;
+  p.part.command = async () => { Date.now = () => now; return []; };
+  const reads = async ms => { Date.now = () => now - ms; await p.part.read_list(null); };
+  await reads(300);
+  assert.equal(next(4000), "list", "a quick one keeps its pace");
+  await reads(3000);
+  assert.deepEqual([next(4000), next(14999), next(15000)], [null, null, "list"]);
+  await reads(29000);
+  assert.equal(next(60000), "list", "never more than a minute");
+});
+
 test("a run that cannot be read says why, and is not asked for every second", async t => {
   let broken = true;
   const p = open(t, { fail: ([verb]) => broken && ["run-show", "runs"].includes(verb) && [verb === "runs" ? "n8n refused the API key" : "Unknown run: 99", 3] });
@@ -392,6 +408,21 @@ test("a wrong number or a name already used is marked and is not saved", async t
   await p.click("flow-save");
   assert.equal(last(p.calls, "edit"), undefined);
   assert.match(p.part.failed, /Correct the marked setting/);
+});
+
+test("an edit that n8n refuses says why and keeps the edits", async t => {
+  let refused = true;
+  const p = open(t, { fail: args => refused && args.includes("edit") && ["Unrecognized node type: acme.warehouse", 4] });
+  await p.view("wNightly");
+  p.part.edit([{ op: "set", node: "n2", path: "run", value: "npm run ci" }], null, p.cx);
+  await p.click("flow-save");
+  const said = texts(p.draw());
+  assert.ok(said.includes("Unrecognized node type: acme.warehouse") && !said.some(text => /^Changed in n8n/.test(text)), said.join(" | "));
+  assert.equal(p.part.open.history.ops.length, 1);
+  refused = false;
+  await p.click("flow-save");
+  assert.equal(nodeById(p.part.graph, "n2").fields[0].value, "npm run ci");
+  assert.equal(p.part.open.history.dirty, false);
 });
 
 test("changed in n8n meanwhile: the edits are kept, and the page says what met", async t => {

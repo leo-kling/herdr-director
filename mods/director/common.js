@@ -2,7 +2,7 @@
 // Never import main.js or a screen (shell.js, overview.js, settings.js, dialogs.js) here.
 import { usageLimits } from "./terms.js";
 import { exec, home, appHome, readTextFile, shared, setShared } from "herdr";
-import { lostJob, validDevSlug } from "./director.js";
+import { cachedPython, lostJob, validDevSlug } from "./director.js";
 import { TicketsPart } from "./tickets.js";
 import { acpDefaults } from "./agents.js";
 import { READ, parseWorktrees } from "./gitstat.js";
@@ -42,7 +42,7 @@ export async function projectWorktrees(folder) {
   if (!list.length) throw new Error(wt.stderr?.trim() || "Cannot find the main checkout");
   return list;
 }
-export const ROLE = "director.role", TASK = "director.task", PROJECT = "director.project", ENGINE = "director.engine";
+export const ROLE = "director.role", TASK = "director.task", PROJECT = "director.project";
 export const outsideGit = "This folder is not a Git repository. Open a project folder or choose Start anyway.";
 export const LEAD_ENGINES = ["claude", "codex"];           // offered as lead; their accounts are folders
 // In order of autonomy: the index is the permission rank. icon: a drawing in brand/, never fast-forward, which says that a
@@ -135,12 +135,10 @@ export function setPrograms(next) { programs = next; }
 export const modDir = () => `${appHome()}/mods/director`;
 export const toolPath = (name) => `${modDir()}/bin/${name}`;
 export const interpreter = () => "python3"; // every bundled tool is a Python script (bin/*: #!/usr/bin/env python3)
-// Started every few seconds: cached.py keeps their compiled code. While an update has not brought it yet, they start without it.
-const REPEATED = ["director-status", "director-watch", "director-dev"];
-export const tool = (name, args, timeout) => {
-  const start = (...launcher) => exec(interpreter(name), [...launcher, toolPath(name), ...args], { timeout });
-  return REPEATED.includes(name) ? start(`${modDir()}/cached.py`).then(r => r.code === 2 && /can't open file .*cached\.py/.test(r.stderr) ? start() : r) : start();
-};
+// Started every few seconds, or at each change on the Board.
+const REPEATED = ["director-status", "director-watch", "director-dev", "director-ticket"];
+export const tool = (name, args, timeout) => REPEATED.includes(name) ? cachedPython(exec, appHome(), name, args, { timeout })
+  : exec(interpreter(name), [toolPath(name), ...args], { timeout });
 
 // The program that a setting needs for GitHub or GitLab and that does not answer: one line for Settings and the bar.
 export function forgeTrouble(found) {

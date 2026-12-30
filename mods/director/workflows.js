@@ -9,7 +9,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { appHome, exec, pickFiles, readTextFile, settings } from "herdr";
-import { buttonSize, lineHeight, radius, size, type } from "./director.js";
+import { buttonSize, lineHeight, radius, size, toolError, type } from "./director.js";
 import { button, card, cell, createInput, crumbs, createList, emptyState, iconButton, initControls, input, keyRouter, keyText, line, menu, openMenu, popover, propertyRow, releaseControls, removeInput, row, rowList, rowText, rowTitle, settingGroup, settingRow, smallButton, statusIcon, switchMark, syncControls, text, textarea, toggle, uiIcon, typedSince } from "./components.js";
 import { ago } from "./terms.js";
 import { saveArgs, ticketCommand, ticketQueue } from "./ticket-model.js";
@@ -69,10 +69,7 @@ export async function workflowCommand(root, args, { run = exec, timeout = 30000 
   const r = await run("env", [`HERDR_APP_HOME=${appHome()}`, "python3", cli.path || `${appHome()}/mods/director/bin/director-workflow`,
     "--root", root, ...args, "--json"], { timeout });
   if (r?.code === 0) return r.stdout?.trim() ? JSON.parse(r.stdout) : null;
-  const error = new Error((r?.stderr || "").trim().split("\n").at(-1).replace(/^director-workflow(?: [\w-]+)?: (?:error: )?/, "")
-    || `director-workflow stopped with code ${r?.code}.`);
-  error.code = r?.code;
-  throw error;
+  throw toolError("director-workflow", r);
 }
 // Scheduled workflows reach the team through the bridge, which a reboot stops. Nothing runs until n8n is set up, and
 // nothing is said here: the Workflows page shows what is wrong.
@@ -168,7 +165,7 @@ export class WorkflowsPart {
       : !this.ready ? null
         : o && !o.history ? late("flow", 5000) && "flow"
           : o?.shown && (!o.run || liveRun(o.run)) && late("run", o.run?.status === "waiting" ? 3000 : 1000) ? "run"
-            : late("list", 4000) ? "list"
+            : late("list", this.listEvery ?? 4000) ? "list"
               : o?.panel === "runs" && late("runs", 5000) ? "runs" : null;
   }
   async read(task, cx) {
@@ -206,7 +203,9 @@ export class WorkflowsPart {
     if (status.state !== "starting") this.setupFailed = status.state === "ready" ? null : this.setupFailed;
   }
   async read_list(o) {
-    const list = await this.command(["list", ...(this.all ? ["--all"] : [])]);
+    const from = Date.now(), list = await this.command(["list", ...(this.all ? ["--all"] : [])]);
+    // With many workflows a list takes seconds of processor time: it never uses more than a fifth of the time.
+    this.listEvery = Math.min(60000, Math.max(4000, 5 * (Date.now() - from)));
     const quiet = !this.error && this.same("list", list);
     this.error = null;
     this.list = list;
@@ -510,7 +509,11 @@ export class WorkflowsPart {
       return true;
     } catch (e) {
       if (e.code !== 4) throw e;
-      o.conflict = {};
+      // n8n also refuses an edit it cannot take: only another revision means that the workflow changed.
+      const graph = await this.command(["show", o.id]).catch(() => null);
+      if (this.open !== o) return false;
+      if (!graph || graph.revision === history.base.revision) throw e;
+      o.conflict = { graph };
       return false;
     }
   }

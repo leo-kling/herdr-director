@@ -8,14 +8,14 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { appHome, exec, readTextFile, settings } from "herdr";
-import { lineHeight, radius, size, type } from "./director.js";
+import { cachedPython, lineHeight, radius, size, toolError, type } from "./director.js";
 import { avatar, button, checkMark, closeMenu, createInput, createList, emptyState, focusKey, iconButton, initControls, input, keycap, keyRouter, keyText, line, menu, menuKey, menuOpen, openMenu, own, releaseControls, row, rowList, rowText, rowTitle, segmented, smallButton, statusName, syncControls, text, textarea, typedSince, uiIcon } from "./components.js";
 import { readTeam, teamOf, teammate, teamPath } from "./team.js";
 import { viewHeader } from "./shell.js";
 import { ago } from "./terms.js";
-import { addressed, clock, dayName, doingWords, few, foldOf, gist, handlesOf, keptOf, length, listed, MARKS, mentionAt, oneLine, pieces, pollOf, rowsOf, sections, standing, statusOf, waited, waitsForUser } from "./chat-model.js";
+import { addressed, clock, dayName, doingWords, few, foldOf, gist, handlesOf, keptOf, length, listed, MARKS, mentionAt, mentionsIn, oneLine, pieces, pollOf, rowsOf, sections, standing, statusOf, waited, waitsForUser } from "./chat-model.js";
 
-const POLL_MS = 2000, AGENTS_MS = 10000;
+const POLL_MS = 2000, AGENTS_MS = 10000, RETRY_MS = 10000;
 const WIDE = 900, LIST = 340, ROW = 56; // under WIDE, one part at a time
 const MENTION = "chat-mention", INVITE = "chat-invite", TO = "chat-to"; // the menus
 const PAGE = 24, OVERLAP = 4; // messages drawn at once, as Herdr stops a draw at about 50 ms, and how many stay when the page turns
@@ -33,12 +33,9 @@ export const leftChats = () => [...drafts].map(([key, left]) => [key, wordsOf(le
 
 export const chatPath = root => teamPath(root).replace("/director/team/", "/director/chat/").replace(/\.json$/, "/index.json");
 async function chatCommand(root, args, run = exec) {
-  const r = await run("env", [`HERDR_APP_HOME=${appHome()}`, "python3", `${appHome()}/mods/director/bin/director-chat`,
-    "--root", root, "--json", ...args], { timeout: 20000 });
+  const r = await cachedPython(run, appHome(), "director-chat", ["--root", root, "--json", ...args], { timeout: 20000 }, [`HERDR_APP_HOME=${appHome()}`]);
   if (r?.code === 0) return JSON.parse(r.stdout);
-  // argparse prints its usage first and Python its traceback: the last line says what went wrong.
-  throw new Error((r?.stderr || "").trim().split("\n").at(-1).replace(/^director-chat(?: \w+)?: (?:error: )?/, "")
-    || `director-chat stopped with code ${r?.code}.`);
+  throw toolError("director-chat", r);
 }
 
 export class ChatPart {
@@ -63,6 +60,7 @@ export class ChatPart {
       return field;
     };
     this.known = new Map();
+    this.reasons = new Map();
     this.composer = area("chat-composer", "Write here. Type @ to wake someone.", { rows: [1, 10], onChange: (text, cx) => this.typed(text, cx) });
     this.summary = area("chat-summary", "What came out of it (optional)", { rows: [1, 10] });
     this.reason = createInput(this, "chat-why", { placeholder: "Why? One sentence", onChange: () => { if (this.why) this.why.error = null; }, onSubmit: (_, cx) => this.giveWhy(cx) });
@@ -110,6 +108,7 @@ export class ChatPart {
       try {
         const seen = await this.stamp();
         if (seen !== this.seen) await this.load(cx, seen);
+        else if (this.log && (!this.log.error || now - this.log.failedAt >= RETRY_MS)) await this.loadMessages(cx); // those a read missed
       } finally { this.reading = false; }
     });
   }
@@ -164,7 +163,7 @@ export class ChatPart {
       else this.toEnd(log, cx);
       chat.unread = 0;
       chat.asks = false;
-    } catch (e) { log.error = message(e); }
+    } catch (e) { Object.assign(log, { error: message(e), failedAt: Date.now() }); }
     log.loading = log.follow = false;
     cx.notify();
   }
@@ -288,7 +287,7 @@ export class ChatPart {
   }
   key(id) { return this.root + "\n" + id; }
   draft() {
-    return { summary: this.summary.value(), text: this.composer.value(), kind: this.kind, to: this.to, reply: this.reply, choices: this.choices, options: this.kind === "poll" ? this.options.map(field => field.value()) : [],
+    return { summary: this.summary.value(), text: this.composer.value(), kind: this.kind, to: this.to, reply: this.reply, choices: this.choices, options: this.options.map(field => field.value()),
       why: this.why && { ...this.why, text: this.reason.value() } };
   }
   keepDraft() {
@@ -309,7 +308,7 @@ export class ChatPart {
   // Escape and the arrow of a narrow page. False when there is nothing to leave.
   back(cx) {
     if (this.mode) this.mode = null;
-    else if (this.why) this.why = null;
+    else if (this.why) this.putWhyAway();
     else if (this.reply) this.reply = null;
     else if (!this.wide && this.selected) {
       this.keepDraft();
@@ -408,9 +407,10 @@ export class ChatPart {
     const settings = ({ kind, to, reply, choices, options }) => JSON.stringify([kind, to, reply, choices, options]);
     const sent = settings(this.draft()), reset = { kind: "message", to: null, reply: null, choices: 2 };
     this.write(cx, "chat-send", async cx => {
-      this.sent(await chatCommand(this.root, kind === "question" ? ["ask", chat.id, "--to=" + who, "--", text]
+      // An option between the ID and the text would make Python before 3.12 refuse the text.
+      this.sent(await chatCommand(this.root, kind === "question" ? ["ask", "--to=" + who, chat.id, "--", text]
         : kind === "poll" ? ["poll", chat.id, ...options.map(words => "--option=" + words), ...(who ? ["--to=" + who] : []), "--", text]
-          : ["send", chat.id, ...(reply ? ["--reply-to=" + reply] : []), "--", text]), log, cx);
+          : ["send", ...(reply ? ["--reply-to=" + reply] : []), chat.id, "--", text]), log, cx);
       const key = this.key(chat.id);
       if (this.selected !== chat.id || !this.composer) {
         const draft = drafts.get(key);
@@ -438,10 +438,14 @@ export class ChatPart {
     this.composer.focus();
     cx.notify();
   }
-  // The message that the one being written answers: the one the user chose, else the question that waits for them.
+  // The message that the one being written answers: the one the user chose, else the question that waits for them, unless the
+  // words are for somebody else.
   replyTo(chat) {
-    const status = statusOf(chat);
-    return this.reply || (waitsForUser(status) && !status.mention && this.log?.items[status.n - 1]?.metadata.ask?.kind === "question" ? status.n : null);
+    const status = statusOf(chat), asked = this.log?.items[status.n - 1]?.metadata;
+    if (this.reply || !waitsForUser(status) || status.mention || asked?.ask?.kind !== "question") return this.reply;
+    const agents = (this.agents || []).flatMap(a => [[a.handle, a.id], [a.number_handle, a.id]]);
+    const to = mentionsIn(this.composer.value(), new Map([...agents, ...handlesOf(chat)]));
+    return to.length && !to.includes("all") && !to.includes(asked.from.id) ? null : status.n;
   }
   // Who a question or a poll is for: the choice of the user, else the only other person, else anyone. null: everyone here.
   asked(chat) {
@@ -468,9 +472,16 @@ export class ChatPart {
     if (m.metadata.ask.options[option - 1]?.votes?.some(vote => vote.id === "user")) return;
     this.change(cx, `chat-vote-${m.metadata.n}-${option}`, ["vote", this.chat.id, String(m.metadata.n), String(option)]);
   }
+  // A reason that is not sent comes back with the same mark or option.
+  putWhyAway() {
+    if (this.why) this.reasons.set(this.whyKey(this.why), this.reason.value());
+    this.why = null;
+  }
+  whyKey({ n, mark, option }) { return [this.selected, n, mark || option].join("\n"); }
   askWhy(why, text, cx) {
+    this.putWhyAway();
     this.why = why;
-    this.reason.set_value(text);
+    this.reason.set_value(this.reasons.get(this.whyKey(why)) || text);
     this.reason.focus();
     cx.notify();
   }
@@ -480,7 +491,7 @@ export class ChatPart {
     why.error = !text && why.mark ? "Say why in one sentence." : length(text) > LIMITS.why ? `Keep it to ${LIMITS.why} characters or fewer.` : null;
     if (why.error) { cx.notify(); return; }
     this.change(cx, "chat-why-send", [...(why.mark ? ["react", chat.id, String(why.n), why.mark] : ["vote", chat.id, String(why.n), String(why.option)]), ...(text ? ["--why=" + text] : [])],
-      () => { if (this.why === why) { this.why = null; this.reason.set_value(""); } });
+      () => { if (this.why === why) { this.reasons.delete(this.whyKey(why)); this.why = null; this.reason.set_value(""); } });
   }
   end(n, cx) { this.change(cx, "chat-end-" + n, ["end", this.chat.id, String(n)]); }
   // The command answers with the message as it is now.
@@ -669,6 +680,8 @@ export class ChatPart {
           .child(iconButton(t, this, "chat-close", uiIcon(t, "check"), "Close this conversation",
             free ? (_, cx) => this.setMode(this.mode === "close" ? null : "close", cx) : null, { active: this.mode === "close" }))] }))
       .child(this.band(t, chat, log, free))
+      .when(Boolean(log.error && log.last), el => el.child(line(0).flex_none().px(16).pb(8).justify_center()
+        .child(this.notes(t, "chat-log-error", `Showing what was read last. ${log.error}`, t.attention, () => { log.error = null; }))))
       .child(div().relative().flex_1().min_h(0).min_w(0).child(this.messages(t, chat, log)).child(this.logKeys(t, chat, log))
         .when((log.below > 0 || log.from != null) && menuOpen(this) !== MENTION, el => el.child(line(0).absolute().left(0).right(0).bottom(8).justify_center()
           .child(smallButton(t, this, "chat-below", log.below ? `${log.below} new ${log.below > 1 ? "messages" : "message"} ↓` : "Last messages ↓",
@@ -713,7 +726,7 @@ export class ChatPart {
 
   // ── Messages ──
   messages(t, chat, log) {
-    if (log.error) return this.problem(t, "This conversation cannot be read", log.error);
+    if (log.error && !log.last) return this.problem(t, "This conversation cannot be read", log.error);
     const known = handlesOf(chat);
     // Tab reaches the messages as one stop. The keys then go from one to the next and act on it.
     return v_flex().id("chat-messages-" + chat.id).size_full().min_h(0).min_w(0).track_scroll(log.scroll).overflow_y_scrollbar()
@@ -848,7 +861,7 @@ export class ChatPart {
     const { why } = this;
     return v_flex().w_full().gap(4).pb(8).child(line().w_full().child(div().flex_1().min_w(0).child(input(t, this, "chat-why", { label: why.mark ? "Why you disagree" : "Why you chose this", error: why.error })))
       .child(this.action(t, "chat-why-send", why.mark ? "Disagree" : "Save", !this.saving, cx => this.giveWhy(cx)))
-      .child(iconButton(t, this, "chat-why-cancel", uiIcon(t, "close", 14), "Cancel", (_, cx) => { this.why = null; cx.notify(); })))
+      .child(iconButton(t, this, "chat-why-cancel", uiIcon(t, "close", 14), "Cancel", (_, cx) => { this.reasons.delete(this.whyKey(this.why)); this.why = null; cx.notify(); })))
       .when(why.error, el => el.child(text(t, why.error, "small", t.danger)));
   }
   // ── Questions and polls ──

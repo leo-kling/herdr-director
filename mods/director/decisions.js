@@ -341,7 +341,8 @@ export class DecisionsPart {
   }
   create(cx) {
     const { form } = this, value = field => field.value().trim(), links = value(form.tickets).split(/[\s,]+/).filter(Boolean);
-    const options = form.options.map(({ label, cost }) => [value(label), value(cost)]);
+    // Python before 3.12 takes "-20%" for an option of the command, and " -20%" for a text.
+    const words = field => value(field).replace(/^-/, " -"), options = form.options.map(({ label, cost }) => [words(label), words(cost)]);
     this.failed = !links.length || !links.every(id => /^T-\d+$/.test(id)) ? "Name the ticket, such as T-2."
       : !value(form.question) ? "Write the question." : options.some(([label, cost]) => !label || !cost) ? "Give each option a name and what it costs."
       : !value(form.why) ? "Say why you recommend this option." : null;

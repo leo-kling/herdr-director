@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { v_flex, ScrollHandle } from "gpui-base";
 import { appHome, exec, writeTextFile } from "herdr";
 import { ago } from "./terms.js";
-import { buttonSize, radius } from "./director.js";
+import { buttonSize, radius, toolError } from "./director.js";
 import { splitCommand } from "./agents.js";
 import { button, createInput, data, emptyState, focusKey, iconButton, initControls, input, line, releaseControls, removeInput, segmented, select, settingGroup, settingRow, smallButton, syncControls, text, toggle, uiIcon, statusIcon } from "./components.js";
 
@@ -28,10 +28,7 @@ async function connectCommand(args, timeout = 20000, run = exec) {
   const r = await run("env", [`HERDR_APP_HOME=${appHome()}`, "python3", `${appHome()}/mods/director/bin/director-connect`,
     ...args, "--json"], { timeout });
   if (r?.code === 0) return r.stdout;
-  const error = new Error((r?.stderr || "").trim().split("\n").at(-1).replace(/^director-connect(?: \w+)?: (?:error: )?/, "")
-    || `director-connect stopped with code ${r?.code}.`);
-  error.code = r?.code;
-  throw error;
+  throw toolError("director-connect", r);
 }
 
 // An empty private file, and no other one left behind by a window that closed at the wrong moment.
@@ -126,7 +123,7 @@ export class ConnectionsPart {
     cx.spawn(cx => load(cx, this.read()));
     cx.spawn(cx => load(cx, this.readFound()));
     if (!this.providers.length) cx.spawn(cx => load(cx, connectCommand(["providers"]).then(
-      out => { this.providers = rows(JSON.parse(out)); }, e => { this.failed = message(e); })));
+      out => { this.providers = rows(JSON.parse(out)); this.unknown = null; }).catch(e => { this.unknown = message(e); })));
   }
   entry(id) { return this.list?.find(row => row.id === id); }
   provider(key) { return this.providers.find(row => row.provider === key); }
@@ -392,13 +389,13 @@ export class ConnectionsPart {
   }
 
   main(t, narrow) {
-    const { list, failed } = this, some = list?.length > 0;
+    const { list } = this, failed = this.failed || this.unknown, some = list?.length > 0;
     const add = some && button(t, this, "connections-add", "Add connection", this.providers.length ? (_e, cx) => { this.show("add"); cx.notify(); } : null, "secondary", uiIcon(t, "plus"));
     const again = smallButton(t, this, "connections-again", "Try again", (_e, cx) => this.open(cx));
     const all = this.checkable, busy = all.length > 0 && all.every(row => this.checking.has(row.id));
     const page = [this.title(t, "Connections", "The outside tools Director can use.", add)];
     if (failed && list) page.push(line(12).w_full().px(12).py(8).rounded(radius.card).bg(t.tile).role("alert").child(this.note(t, failed, t.danger).flex_1()).child(again));
-    if (!list) return [...page, failed ? emptyState(t, { title: "Your connections cannot be read", text: failed, action: again })
+    if (!list) return [...page, this.failed ? emptyState(t, { title: "Your connections cannot be read", text: this.failed, action: again })
       : line().child(statusIcon(t, "working", { label: "Working" })).child(this.note(t, "Loading your connections…", t.secondary, "control"))];
     if (some) page.push(this.section(t, "Your connections", "", list.map((entry, i) => this.connection(t, entry, i === list.length - 1, narrow)),
       smallButton(t, this, "connections-check-all", busy ? "Checking" : "Check all", all.length && !busy ? (_e, cx) => this.checkAll(cx) : null, "ghost", null, { loading: busy }).mr(-8)));

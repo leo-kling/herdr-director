@@ -56,7 +56,7 @@ import { AgentsPart, acpCatalog } from "./agents.js";
 import { ConnectionsPart } from "./connections.js";
 import { ChatPart, chatPath, leftChats } from "./chat.js";
 import { DecisionsPart, leftAnswers } from "./decisions.js";
-import { TeamPart } from "./team.js";
+import { TeamPart, leftMembers } from "./team.js";
 import { A2aPart } from "./a2a.js";
 import { WorkflowsPart, wakeBridge } from "./workflows.js";
 import { EditorPart } from "./editor.js";
@@ -255,7 +255,7 @@ const composers = new Set(); // the open views where a message to the lead can b
 function unsavedTexts(home) {
   const bars = [...live.values()].map(({ view }) => view).filter(Boolean), of = pick => bars.map(pick).filter(Boolean), panel = bar => bar.reviewState()?.files;
   return [["Decisions", "New question", leftAnswers(), of(bar => bar.decisions)], ["Board", "New ticket", leftTicketTexts(), of(bar => bar.board)],
-    ["Chat", "New conversation", leftChats(), of(bar => bar.chat)], ["Team", "New teammate", [], of(bar => bar.team)],
+    ["Chat", "New conversation", leftChats(), of(bar => bar.chat)], ["Team", "New teammate", leftMembers(), of(bar => bar.team)],
     ["Workflows", "New request", [], of(bar => bar.workflows)], ["A2A", "New connection", [], of(bar => bar.a2a)], ["Inspector", "New ticket", [], of(bar => panel(bar)?.tickets)],
     ["Inspector", "Note", leftNotes(), []],
     ["Brief", "Message", [], [...composers].filter(view => !view.gone()).map(view => ({ texts: [[(view.project || view.composerFolder) + "\nnew", view.composer.value()]] }))]].flatMap(([page, fresh, left, parts]) => {
@@ -575,7 +575,9 @@ export default class Director extends View {
     this.config = {};
     this.stateFile = { projects: {} };
     this.pick = null;
-    this.pickAt = Date.now();
+    // A request is new when its time is another one, never a later one: the clock can be set back.
+    this.pickAt = shared("director.pick")?.at;
+    this.restartAt = shared("director.restart")?.at;
     this.feedShows = null;
     if (this.part === "board") {
       if (!checking()) cx.timer.every(300, () => this.leaveOldBoard(P));
@@ -809,7 +811,7 @@ export default class Director extends View {
         return;
       }
       const req = shared("director.restart");
-      const restart = req?.space === (props() || {}).space && req.at > (this.restartAt || this.bornAt);
+      const restart = req?.space === (props() || {}).space && req.at !== this.restartAt;
       if (restart && req.folder && req.folder !== this.folder()) {
         this.restartAt = req.at;
         this.notice = "Settings saved. Restart cancelled because the project changed.";
@@ -916,8 +918,9 @@ export default class Director extends View {
         this.uneven = null;
         this.balance(cx, () => this.onOverview() && !this.building);
       }
-      const now = Date.now(), last = this.feedCheck || 0;
-      if (now - last < 1000 && (shared("director.pick")?.at || 0) < last) return;
+      const now = Date.now(), last = this.feedCheck || 0, pick = shared("director.pick")?.at;
+      if (now - last < 1000 && pick === this.feedPick) return;
+      this.feedPick = pick;
       this.feedCheck = this.syncFeed(cx) ? now : 0;
     });
     cx.timer.every(POLL_MS, (cx) => {
@@ -937,6 +940,8 @@ export default class Director extends View {
   // The computer's clock was set back: what is due at a time of the old clock would wait for it.
   clockBack() {
     this.nextAway = this.nextWatch = this.nextLeadSync = this.retryProjectAt = nextAgentCheck = nextUpdateCheck = 0;
+    this.feedCheck = this.nextDisk = this.nextAcpRead = 0;
+    if (this.builtAt) this.builtAt = Date.now();
     this.profiles = this.eventIdle = this.ticketIdleSince = null;
     if (this.live) this.live.inboxes = null;
     for (const part of [this.board, this.chat, this.team, this.a2a, this.sub, this.sub?.tickets]) if (part) part.lastAt = null;
@@ -2340,7 +2345,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     const attached = new Set(once(panes).map((p) => p.terminal));
     const available = devs.filter((d) => !attached.has(d.address));
     const req = shared("director.pick");
-    if (req?.at > this.pickAt) {
+    if (req && req.at !== this.pickAt) {
       this.pickAt = req.at;
       const here = !req.space || req.space === this.space()?.id;
       if (here && (req.terminal === null || available.some((d) => d.address === req.terminal))) this.pick = req.terminal;
@@ -2555,8 +2560,9 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
             && last.book === book && !this.remindLead
             && (!this.outdated || !idle || this.outdated.notified === this.outdated.current_playbook)) return;
         let state = await call("observe");
-        if (target !== this.owned.lead || this.project !== root || !state.known
-            || engineIn(this.leadOf(this.inTab())) !== engine) return;
+        if (target !== this.owned.lead || this.project !== root || engineIn(this.leadOf(this.inTab())) !== engine) return;
+        // An agent started by hand where a lead ended: nothing to follow until one of these files changes.
+        if (!state.known) { this.syncedLead = { target, root, engine, registry, manifest, installedVersion, book, chapters: last?.chapters || [], due }; return; }
         const hash = state.current_playbook;
         const manual = this.remindLead?.target === target && this.remindLead.started_at === state.started_at;
         // A previous reminder keeps the badge visible across a window reload, even while idle.
@@ -2862,8 +2868,8 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       const root = this.project;
       try {
         const folder = this.folder(), queue = `${appHome()}/data/director/ticket-queue.json`;
-        const cli = (args) => exec("python3", [`${appHome()}/mods/director/bin/director-ticket`, ...args,
-          "--root", folder, ...(args[0] === "show" ? [] : ["--queue", queue])], { timeout: 15000 }).catch(() => null);
+        const cli = (args) => tool("director-ticket", [...args,
+          "--root", folder, ...(args[0] === "show" ? [] : ["--queue", queue])], 15000).catch(() => null);
         // Ask the CLI only when the queue holds something it has not already answered for this folder.
         const queued = await readTextFile(queue).catch(() => undefined);
         if (queued === null || (typeof queued === "string" && !/"events":\s*\[\s*\{/.test(queued))) return;

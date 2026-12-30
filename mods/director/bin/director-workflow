@@ -41,6 +41,8 @@ log = logging.getLogger("director-workflow")
 
 FILE_BYTES = 5 * 1024 * 1024
 RECENT = 250
+QUIET_S = 300  # how long the last run of a workflow that is not among the recent ones is remembered
+RUN_KEYS = ("id", "workflowId", "status", "mode", "startedAt", "stoppedAt", "retryOf")
 CREDENTIAL = "httpHeaderAuth"
 BY_HAND = [graph.BASE + "manualTrigger", graph.BASE + "scheduleTrigger"]
 # Triggers that n8n can start with a value of ours.
@@ -287,6 +289,22 @@ class Flows:
             found = {str(e["id"]): e for part in parts for e in part.result()}
         return sorted(found.values(), key=lambda e: int(e["id"]) if str(e["id"]).isdigit() else 0, reverse=True)
 
+    def quiet_runs(self) -> dict[str, list]:
+        """The last run of the workflows that rarely run, with when it was read: [time, run or None]. A newer one is a recent run."""
+        try:
+            saved = json.loads((self.store.path / "quiet.json").read_text(encoding="utf-8"))
+            rows = saved["runs"].items() if saved["connection"] == self.settings["connection"] else ()
+            return {wid: [at, run] for wid, (at, run) in rows if 0 <= time.time() - at < QUIET_S and (run is None or isinstance(run, dict))}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return {}
+
+    def keep_quiet_runs(self, runs: dict[str, list]) -> None:
+        folder = self.store.folder()
+        try:
+            folder.write("quiet.json", json.dumps({"connection": self.settings["connection"], "runs": runs}))
+        finally:
+            folder.close()
+
     def list(self, every: bool) -> list[dict]:
         with ThreadPoolExecutor(2) as pool:
             flows, runs = pool.submit(self.workflows, every), pool.submit(self.executions)
@@ -295,10 +313,20 @@ class Flows:
             for e in recent:
                 last.setdefault(str(e.get("workflowId")), e)
             if len(recent) >= RECENT:  # a busy workflow hides the runs of the others
-                quiet = [str(w["id"]) for w in rows if str(w["id"]) not in last][:20]
+                known = self.quiet_runs()
+                quiet = [wid for wid in (str(w["id"]) for w in rows) if wid not in last and wid not in known][:20]
+                fresh = {}
                 for wid, found in zip(quiet, pool.map(lambda w: self.api.pages("/executions", 1, workflowId=w), quiet)):
-                    if found:
-                        last[wid] = found[0]
+                    run = {k: found[0].get(k) for k in RUN_KEYS} if found else None
+                    if run and graph.run_row(run, {})["status"] in ("queued", "running", "waiting"):
+                        last[wid] = run  # it can end without being recent: ask again
+                    else:
+                        fresh[wid] = [time.time(), run]
+                if fresh:
+                    self.keep_quiet_runs({**known, **fresh})
+                for wid, (_, run) in {**known, **fresh}.items():
+                    if run:
+                        last.setdefault(wid, run)
         owners, out = self.owners(), []
         for w in rows:
             run = graph.run_row(last[str(w["id"])], {}) if str(w["id"]) in last else None

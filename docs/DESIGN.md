@@ -27,7 +27,7 @@ Use the wordmark on dark backgrounds at 136 px or wider. The banner, icon, wordm
 ## Choosing colors
 
 `mods/director/director.js` exports the two palettes, `palette(appearance, reducedMotion, accent)`,
-`agentIdentity`, `type`, `lineHeight`, `size`, `buttonSize`, `spacing`, `radius`, `motionMs` and `easing`. In a view, call
+`agentIdentity`, `type`, `lineHeight`, `size`, `buttonSize`, `spacing`, `radius` and `motionMs`. In a view, call
 `directorTheme(cx, reducedMotion)` from `theme.js` on every render and pass the result down as
 `t`. Most surfaces already receive it. Use the named roles below. The background of Herdr's own `theme()` decides, light or dark.
 `cx.theme().appearance` follows the system instead, so it is only the fallback. Never read either one yourself.

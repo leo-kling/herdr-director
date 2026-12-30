@@ -99,6 +99,16 @@ test("views and filters apply together, and is not turns one part around", () =>
   assert.equal(shown(view({ filters: [{ field: "owner", values: ["dev"] }, { field: "paused", values: ["no"] }] })), "T-2");
 });
 
+test("resume and résumé are two labels, written in either Unicode form", () => {
+  const label = name => ({ name, color: "#112233" }), named = [ticket(1, { labels: [label("resume")] }), ticket(2, { labels: [label("Résumé")] }), ticket(3, { labels: [label("re\u0301sume\u0301")] })];
+  assert.deepEqual(f.labelList(named).map(({ name }) => name), ["resume", "Résumé"]);
+  const values = f.filterFields(named).find(({ field }) => field === "label").values;
+  assert.deepEqual(values.map(({ label }) => label), ["resume", "Résumé", "No label"]);
+  assert.equal(ids(f.shownTickets(named, only("label", [values[1].value]))), "T-2 T-3");
+  assert.deepEqual(f.groupTickets(named, view({ group: "label", layout: "list" })).map(group => ids(group.tickets)), ["T-1", "T-2 T-3"]);
+  assert.equal(ids(f.shownTickets(named, view({ view: "all" }), "resume")), "T-1 T-2 T-3", "search still ignores accents");
+});
+
 test("search reads the ID, title, labels and external key, every word, without case or accents", () => {
   const item = ticket(12, { title: "Réparer the Checkout", labels: [ui], external: { key: "ENG-7" } });
   for (const text of ["", "  ", "t-12", "reparer", "CHECK repar", "ui eng-7"]) assert.ok(f.found(item, text), text);
