@@ -130,7 +130,8 @@ lead still gets `MEMORY.md`, and nothing stops an agent from opening a file by i
 ## Messages from outside
 
 With [A2A](a2a.md), people and agents can write to your lead from Discord, Slack or Telegram. It is off until you add a bot. You choose who is heard, and at first
-each reply waits for you. A message can still try to trick the lead: read [what the rights do not protect against](a2a.md#what-the-rights-do-not-protect-against) before you open it to everybody.
+each reply waits for you. Only people you pick can ask for changes, and only in the mode **Talk and work**. A message can still try to trick the lead, and agents without a sandbox can read the token
+of the bot: read [what the rights do not protect against](a2a.md#what-the-rights-do-not-protect-against) before you open it to everybody.
 
 ## Auto issue
 

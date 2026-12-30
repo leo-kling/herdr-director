@@ -145,10 +145,10 @@ Asking it to handle an issue also allows it to reply there and to set labels, as
 
 Another way is the triage example in [Workflows](workflows.md#the-ready-made-examples), where you choose for each issue. Use one or the other, not both.
 
-## Messages from Discord, Slack and Telegram
+## Work asked on Discord, Slack or Telegram
 
-A ticket with an **A2A** badge comes from a message that somebody wrote in a channel you connected. Its page shows the conversation, and the reply that waits for you.
-[A2A](a2a.md) says how to connect a channel and choose who may write.
+A message from a channel you connected is a conversation on the **A2A** page, not a ticket. When somebody you picked asks for a change there, the lead makes a ticket with an **A2A** badge.
+It lives like any other. When it is done, the lead answers in the conversation. [A2A](a2a.md#choose-a-mode) says how to choose who may ask.
 
 ## Pull requests on a ticket
 

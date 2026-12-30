@@ -29,7 +29,7 @@ its subject, not at the start of a session, and again only when Director says it
 
 | Read | Before you |
 |---|---|
-| `A2A.md` | answer an A2A ticket (Discord, Slack, Telegram) |
+| `A2A.md` | answer A2A messages (Discord, Slack, Telegram) |
 | `AWAY.md` | do anything while `away show` gives an active mandate, or one that ended without a summary |
 | `BOTS.md` | help the user set up a Discord, Slack or Telegram bot |
 | `BRANCHES.md` | commit, merge or push when `director-dev integration` prints `+branches` |
