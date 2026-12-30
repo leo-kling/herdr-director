@@ -389,6 +389,7 @@ def tend_chats(data, now, devs, directory, root):
     Loads director-chat only when a conversation, the live devs or the time asks for it."""
     path = directory / "chat" / ticket.event_path(directory, root).stem / "index.json"
     if not path.exists():
+        data["watch"].pop("chats", None)
         return False
     live, memo = sorted({dev["slug"] for dev in devs}), data["watch"].get("chats", {})
     if memo.get("live") != live or memo["since"] > now:
@@ -873,8 +874,8 @@ def update(args):
 def keep_quiet(args, root, now, began, answer, data, tickets, deadlines):
     """Save the answer with the stamps of everything it came from, and the first moment time alone can change it."""
     watch = data["watch"]
-    due = [now + QUIET_S, *deadlines, *(c["next_at"] for c in watch.get("ci", {}).values())]
-    if "claim" in data:
+    due = [now + QUIET_S, *deadlines, *(c["next_at"] for c in watch.get("ci", {}).values() if c["next_at"] > now)]
+    if claimed(data, now):  # a date that has passed would end every answer at once
         due.append(data["claim"]["until"])
     slugs = {dev["slug"] for dev in watch["devs"].values()}
     for item in tickets:

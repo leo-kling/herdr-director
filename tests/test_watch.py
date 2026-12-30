@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 BIN = Path(__file__).resolve().parents[1] / "mods/director/bin"
-OLD = "2024-01-01T00:00:00Z"
+OLD, OLD_S = "2024-01-01T00:00:00Z", 1704067200
 
 
 def dev(slug="one", state="working", turn=1, instance=None):
@@ -308,6 +308,20 @@ def test_a_scan_at_rest_gives_the_last_answer(quiet):
     rest(dev())
     assert run(dev(), claim=True)["pending"] != 99  # the lead is idle now
     assert last["until"] - last["at"] <= 60
+
+
+@pytest.mark.parametrize("left", [
+    dict(claim=dict(token="x", until=OLD_S, events=[])), dict(ci={"a" * 40 + " ": dict(next_at=OLD_S, delay=240)}),
+    dict(chats=dict(live=["one"], since=OLD_S, next_at=OLD_S))], ids=["claim", "ci", "chats"])
+def test_a_date_that_has_passed_does_not_bring_a_full_scan_each_time(quiet, left):
+    """A reservation nobody confirmed, the checks of a project that no longer follows them, conversations that are gone."""
+    (_, _, _, run, _, path), rest = quiet
+    run(dev())
+    queue = json.loads(path().read_text())
+    queue.update(claim=left["claim"]) if "claim" in left else queue["watch"].update(left)
+    path().write_text(json.dumps(queue))
+    assert rest(dev())["until"] > time.time()
+    assert run(dev())["pending"] == 99
 
 
 def test_a_change_made_while_a_scan_waits_for_its_turn_is_not_missed(quiet, monkeypatch, capsys):
