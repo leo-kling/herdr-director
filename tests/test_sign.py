@@ -112,9 +112,10 @@ def anygit(terminal, request):
     if request.param == "an older Git":
         old = terminal.real / "git"
         old.write_text(f"""#!{sys.executable}
-import os, re, sys
+import os, sys
 if sys.argv[1:] in (["version"], ["--version"]): print("git version 2.39.5 (Apple Git-154)"); sys.exit()
-os.environ["GIT_CONFIG_PARAMETERS"] = re.sub(r"'hook\\.[^']*'='(?:[^']|'\\\\'')*'(?= |$)", "", os.environ.get("GIT_CONFIG_PARAMETERS", "")).strip()
+# It ignores these settings, but they stay in the environment: Git refuses a list that starts with a space.
+os.environ["GIT_CONFIG_PARAMETERS"] = os.environ.get("GIT_CONFIG_PARAMETERS", "").replace("'hook.", "'unread.hook.")
 os.execv({GIT!r}, ["git", *sys.argv[1:]])
 """)
         old.chmod(0o755)
