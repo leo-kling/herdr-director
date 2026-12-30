@@ -220,8 +220,8 @@ def test_a_draft_waits_for_the_user(a2a):
 
 def test_a_dropped_draft_comes_back_to_the_lead(a2a):
     pinged(a2a)
-    a2a("lead", "reply", "T-1", "--text", "No")
-    a2a("user", "discard", "T-1")
+    draft = a2a("lead", "reply", "T-1", "--text", "No")
+    a2a("user", "discard", "T-1", "--if-revision", draft["revision"])
     assert tickets(a2a)[0]["a2a"]["state"] == "new" and a2a.world.sent == []
     a2a("user", "discard", "T-1", code=4)
 
@@ -622,3 +622,12 @@ def test_two_sends_at_once_leave_one_answer(a2a):
     [t.start() for t in run]
     [t.join() for t in run]
     assert sorted(codes) == [0, 4, 4, 4, 4] and len(a2a.world.sent) == 1
+
+
+def test_discard_requires_the_revision_that_the_user_saw(a2a):
+    pinged(a2a)
+    first = a2a("lead", "reply", "T-1", "--text", "First")
+    a2a("lead", "reply", "T-1", "--text", "Revised")
+    a2a("user", "discard", "T-1", code=4)
+    assert "changed since" in a2a("user", "discard", "T-1", "--if-revision", first["revision"], code=4)
+    assert a2a("user", "read", "T-1")["draft"]["text"] == "Revised"

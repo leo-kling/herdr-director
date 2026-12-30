@@ -2134,6 +2134,8 @@ def discard(store: Store, args: argparse.Namespace) -> dict:
         item = box.data["items"].get(args.id)
         if not item:
             raise Unknown(f"{clean(args.id, 20)} has no outside message.")
+        if args.if_revision != item["revision"]:
+            raise Refused(f"{args.id} changed since or no revision was given. Read it again before discarding.")
         if not item["draft"] and not item.get("sending"):
             raise Refused(f"{args.id} has no draft.")
         leaving(item, args.id, True)
@@ -2375,7 +2377,7 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--done", action="store_true", help="close the ticket once the answer has left")
         if cmd in ("reply", "send"):
             p.add_argument("--again", action="store_true", help="when Director could not know whether the last one left")
-        if cmd == "send":
+        if cmd in ("send", "discard"):
             p.add_argument("--if-revision", type=int, metavar="N", help="refuse if the conversation or its draft changed since")
         if cmd == "log":
             p.add_argument("--limit", type=int, default=50, metavar="N")
