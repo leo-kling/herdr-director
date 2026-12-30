@@ -14,8 +14,9 @@ export { card, cell, createList, groupHeader, row, rowList, rowText, rowTitle };
 export { chords, keyRouter };
 
 /* Draw the root of a dialog in it: escapeMenus(root, [view, part], back). Herdr hears Escape before the page and closes the dialog with its
- * action overlay.close. While one of these views has a menu or a popover open, Escape closes that one only, the menu first, and a second
- * level goes back to the first. back(cx): what Escape does then, on a page that is not the first one. Without it, the dialog closes. */
+ * action overlay.close. The root needs an id, or it never hears that action. While one of these views has a menu or a popover open, Escape
+ * closes that one only, the menu first, and a second level goes back to the first. back(cx): what Escape does then, on a page that is not
+ * the first one. Without it, the dialog closes. */
 export function escapeMenus(el, views, back) {
   const open = views.filter(view => view && (menuOpen(view) || popoverOpen(view))), view = open.find(menuOpen);
   return el.when(open.length > 0 || Boolean(back), el => el.on_action("overlay.close", (_, cx) => {

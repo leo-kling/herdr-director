@@ -180,7 +180,7 @@ export function draftForm(t, view, { back, project } = {}) {
     .when(!back && project, el => el.child(text(t, project, "control", t.secondary).min_w(0).truncate()).child(uiIcon(t, "chevron-right", 12, t.muted)))
     .child(text(t, "New ticket", "control", t.text).font_medium().role("heading")).child(div().flex_1())
     .when(!back, el => el.child(iconButton(t, view, "ticket-new-close", uiIcon(t, "close"), "Close (Esc). What you typed is kept.", (_, cx) => closeDraft(view, cx))));
-  const form = v_flex().w_full().min_h(0).child(head)
+  const form = v_flex().id("ticket-new-form").w_full().min_h(0).child(head)
     .when(offer, el => el.child(line(8).id("ticket-new-kept").flex_none().mx(pad).mt(back ? 12 : 0).mb(8).min_h(36).pl(12).pr(6).rounded(radius.card).bg(t.tile).child(uiIcon(t, "note", 14, t.muted))
       .child(text(t, `Not created yet: ${offer.title || offer.detail}`, "control", t.secondary).flex_1().min_w(0).truncate())
       .child(smallButton(t, view, "ticket-new-continue", "Continue", (_, cx) => takeKept(view, cx))).child(smallButton(t, view, "ticket-new-discard", "Discard", (_, cx) => dropKept(view, cx), "ghost"))))

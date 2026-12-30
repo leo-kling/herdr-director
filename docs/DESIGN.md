@@ -176,7 +176,7 @@ close() { releaseControls(this); }
   More than seven items get a search field, `multi` keeps the menu open, and `loading`, `error` with `onRetry` and `empty` have their own look.
   One menu is open at a time, over one popover at most. The keyboard goes back to the trigger, or to `back`.
   For names offered while the user types, open it with `beside: true` and `search: false`: the field keeps the keyboard and gives `menuKey` its arrows.
-- **Escape in a dialog.** Herdr hears it first and closes the dialog. `escapeMenus(root, [view, part], back)` around the root closes an open menu or popover before that, or calls `back(cx)`.
+- **Escape in a dialog.** Herdr hears it first and closes the dialog. `escapeMenus(root, [view, part], back)` around the root, which needs an `id`, closes an open menu or popover before that, or calls `back(cx)`.
 - **Lists.** `items` is flat: rows `{ id, … }`, and group headers `{ group, label, icon, count, open }`, with the rows of open groups only.
   `action: "OK to all"` puts words at the end of a header in place of the +, and `onAdd` gets the click. Put the same action in Cmd K.
   Only the rows on screen are drawn, and Herdr refuses a handler or a focus handle inside them: `row()` returns plain cells, and the
