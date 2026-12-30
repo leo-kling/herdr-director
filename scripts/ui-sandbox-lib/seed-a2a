@@ -40,10 +40,10 @@ def ask(path, body):
         return json.loads(answer.read())
 
 
-def add(provider, name, token, channels, **config):
+def add(provider, name, token, channels, instructions="", **config):
     people = [{"id": ADA[provider], "name": "Ada"}, {"id": LIN[provider], "name": "Lin"}]
     row = run("user", "add", provider, "--name", name, "--ignore-env", "--secrets-file", "-",
-              "--config", json.dumps({"channels": channels, "allowed": people, **config}), text=json.dumps({"token": token}))
+              "--config", json.dumps({"channels": channels, "allowed": people, **config}), text=json.dumps({"token": token, "instructions": instructions}))
     run("user", "check", row["id"])
 
 
