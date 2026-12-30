@@ -14,7 +14,7 @@ const answer = value => ({ code: 0, stdout: JSON.stringify(value) });
 // ── Sections ──
 test("Settings opens on the section and the agent it is asked for, and on General otherwise", async () => {
   for (const [section, title] of [[undefined, "General"], ["nothing", "General"], ["lead", "Tech lead"], ["autonomy", "Autonomy"], ["requests", "Pull requests and issues"], ["automation", "Automation"],
-    ["dev", "Dev team"], ["agents", "Agents"], ["appearance", "Appearance"], ["connections", "Connections"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]) {
+    ["dev", "Dev team"], ["agents", "Agents"], ["disk", "Disk"], ["a2a", "A2A"], ["appearance", "Appearance"], ["connections", "Connections"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]) {
     const s = await settingsHost({ section }), labels = s.render();
     assert.equal(labels.filter(label => label === title).length, 2, `${section}: in the list and as the title`);
     assert.equal(Object.keys(s.h.controls).filter(id => id.startsWith("s-section-") && s.h.controls[id].aria_selected === true).length, 1);
@@ -46,19 +46,20 @@ test("the section list is one tab stop with arrows, and a menu in the header und
   assert.equal(popup.section, "autonomy");
 });
 
-// ── This project and Global ──
+// ── The categories ──
 const EVERYWHERE = "Every project", HERE = "This project · project";
-test("the list has two groups, and each page with something to change says once, at its top, what it applies to", async () => {
-  const s = await settingsHost({ h: host({ startup: standIn().tools }) }), at = label => s.h.labels.indexOf(label);
-  const pages = { [HERE]: ["general", "lead", "autonomy", "requests", "automation", "dev", "agents"], [EVERYWHERE]: ["startup", "disk", "appearance", "connections", "keyboard", "changelog"] };
+const CATEGORIES = [["Projects", ["General", "Startup"]], ["Lead", ["Tech lead", "Autonomy", "Automation"]], ["Devs", ["Dev team", "Agents", "Disk"]],
+  ["Remote & A2A", ["A2A", "Connections", "Pull requests and issues"]], ["Director", ["Appearance", "Keyboard", "Changelog"]]];
+test("each page with something to change says once, at its top, what it applies to", async () => {
+  const s = await settingsHost({ h: host({ startup: standIn().tools }) });
+  const pages = { [HERE]: ["general", "lead", "autonomy", "automation", "dev", "agents", "a2a", "requests"], [EVERYWHERE]: ["startup", "disk", "connections", "appearance"], none: ["keyboard", "changelog"] };
   s.render();
-  assert.deepEqual(Object.keys(s.h.controls).filter(id => id.startsWith("s-section-") && id !== "s-section-key").map(id => id.slice(10)), Object.values(pages).flat());
-  assert.deepEqual([at("project") - at("This project"), at("Every project") - at("Global")], [1, 1], "under the name of each group");
+  assert.deepEqual(Object.keys(s.h.controls).filter(id => id.startsWith("s-section-") && id !== "s-section-key").map(id => id.slice(10)).sort(), Object.values(pages).flat().sort());
   for (const [line, sections] of Object.entries(pages)) for (const section of sections) {
     s.go(section);
     await s.h.drain();
-    const labels = s.render(), times = words => labels.filter(label => label === words).length, silent = ["keyboard", "changelog"].includes(section);
-    assert.deepEqual([times(HERE), times(EVERYWHERE)], [line === HERE ? 1 : 0, line === EVERYWHERE && !silent ? 2 : 1], `${section}: beside the name of the group in the list`);
+    const labels = s.render(), times = words => labels.filter(label => label === words).length;
+    assert.deepEqual([times(HERE), times(EVERYWHERE)], [Number(line === HERE), Number(line === EVERYWHERE)], section);
   }
 });
 
@@ -74,17 +75,151 @@ test("a page that has both says it on each group: an added agent", async () => {
   assert.ok(labels.indexOf("In this project") > 0 && labels.indexOf("In every project") > labels.indexOf("In this project"));
 });
 
-test("the narrow list and the command menu name the same groups and sections", async () => {
-  const h = host({ startup: standIn().tools }), { view } = await h.main();
-  const groups = new Map();
-  for (const { id, label, section } of h.commands(view)) if (section?.startsWith("Settings · ")) groups.set(section, [...groups.get(section) || [], label]);
-  assert.deepEqual([...groups], [["Settings · This project", ["General", "Tech lead", "Autonomy", "Pull requests and issues", "Automation", "Dev team", "Agents"]],
-    ["Settings · Global", ["Startup", "Disk", "Appearance", "Connections", "Keyboard", "Changelog"]]]);
-  const s = await settingsHost({ h });
+test("the list, the narrow menu and the command menu name the same categories and pages", async () => {
+  const h = host({ startup: standIn().tools }), { view } = await h.main(), groups = new Map();
+  for (const { id, label, section } of h.commands(view)) if (section?.startsWith("Settings · ")) groups.set(section.slice(11), [...groups.get(section.slice(11)) || [], label]);
+  assert.deepEqual([...groups], CATEGORIES);
+  const s = await settingsHost({ h }), words = CATEGORIES.flat(2), labels = s.render(), at = labels.indexOf("Projects");
+  assert.deepEqual(labels.slice(at, at + words.length), words);
   s.popup.sw = 500;
   s.click("s-section");
-  assert.ok(s.h.labels.includes("This project · project") && s.h.labels.includes("Global · Every project"));
-  assert.deepEqual(s.options("s-section"), [...groups.values()].flat());
+  for (const [title] of CATEGORIES) assert.ok(s.h.labels.includes(title), title);
+  assert.deepEqual(s.options("s-section"), CATEGORIES.flatMap(([, pages]) => pages));
+});
+
+test("the arrows go through the pages of every category", async () => {
+  const s = await settingsHost({ section: "agents" }), press = key => { s.render(); s.h.controls["s-section-key"].on_key_down({ key }, s.h.cx); return s.popup.section; };
+  assert.deepEqual([press("down"), press("down"), press("down"), press("down")], ["disk", "a2a", "connections", "requests"]);
+  assert.deepEqual([press("up"), press("home"), press("end"), press("down")], ["connections", "general", "changelog", "changelog"]);
+});
+
+test("from the keyboard alone: Tab stays in Settings, and an arrow first goes to the list", async () => {
+  const s = await settingsHost(), { popup, h } = s, press = key => popup.keys.key({ key, keystroke: key, modifiers: {} }, h.cx);
+  s.render();
+  const root = h.controls["director-settings"];
+  assert.deepEqual([root.tab_index, root.tab_stop], [0, false], "a place in the order of Tab, without a stop");
+  let went = 0;
+  popup.directorFocus.get("s-section").focus = () => { went++; };
+  press("down");
+  assert.equal(went, 0, "a control has the keyboard: the arrow is its own");
+  popup.keys.handle.is_focused = () => true;
+  press("down");
+  press("up");
+  assert.equal(went, 2);
+});
+
+// ── Search ──
+test("Search settings finds a row by its words and opens its page", async () => {
+  const s = await settingsHost();
+  for (const [wide, words, found, section] of [[960, "wake", ["Wake on events, Automation"], "automation"], [500, "remote", ["A2A, Remote & A2A", "Connections, Remote & A2A", "Pull requests and issues, Remote & A2A"], "a2a"]]) {
+    s.popup.sw = wide;
+    s.click("s-find");
+    s.popup.directorMenu.input.set_value(words);
+    s.render();
+    assert.deepEqual(s.options("s-find"), found);
+    s.click("s-find-0");
+    assert.equal(s.popup.section, section);
+    assert.equal(s.popup.directorMenu.open, null);
+  }
+});
+
+test("/ opens the search, but not from a field of Connections or of Add agent", async () => {
+  const s = await settingsHost(), { popup, h } = s, press = () => popup.keys.key({ key: "/", key_char: "/", keystroke: "/", modifiers: {} }, h.cx);
+  press();
+  assert.equal(popup.directorMenu.open, "s-find");
+  popup.directorMenu.open = null;
+  for (const [section, part] of [["connections", popup.connections], ["agents", popup.agentsPart]]) {
+    popup.section = section;
+    popup.agentsPart.view = "pick";
+    part.directorTyped = { key: "/", at: Date.now() };
+    press();
+    assert.ok(!popup.directorMenu.open, section);
+  }
+});
+
+test("the search knows the rows that the pages draw", async () => {
+  const s = await settingsHost({ h: host({ startup: standIn().tools }), project: { lead: { branches: true, merge_requests: true } }, engines: [CODEX, CLAUDE] }), found = new Map();
+  s.popup.sw = 960;
+  s.click("s-find");
+  for (const words of s.options("s-find")) { const at = words.lastIndexOf(", "), page = words.slice(at + 2); found.set(page, [...found.get(page) || [], words.slice(0, at)]); }
+  s.popup.directorMenu.open = null;
+  for (const [page, section] of [["General", "general"], ["Startup", "startup"], ["Tech lead", "lead"], ["Autonomy", "autonomy"], ["Automation", "automation"], ["Dev team", "dev"], ["Disk", "disk"],
+    ["Pull requests and issues", "requests"], ["Appearance", "appearance"]]) {
+    s.go(section);
+    await s.h.drain();
+    const labels = s.render();
+    for (const label of found.get(page)) assert.ok(labels.includes(label), `${page}: ${label} is on the page`);
+    // Every switch is a row: none is missing from the search.
+    for (const [id, { on_change, accessibility_label: name }] of Object.entries(s.h.controls)) if (on_change && name) assert.ok(found.get(page).includes(name), `${page}: ${id}, ${name}`);
+  }
+});
+
+// ── A2A ──
+const bot = (id, more = {}) => ({ id, provider: "discord", name: "Shop community", enabled: true, state: "ok", channels: [{ id: "3", name: "support" }], allowed: [{ id: "1", name: "Ada" }], people: "listed", listen: "mentions",
+  rights: { reply: "ask", work: [] }, limits: { tickets_hour: 10 }, ...more });
+async function a2aHost(connections, { project = {}, fails } = {}) {
+  const h = host(), path = "/app/data/director/a2a/", asked = [], saved = connections && { revision: 1, connections, items: {} };
+  h.read = file => file.startsWith(path) && saved ? JSON.stringify(saved) : undefined;
+  h.git = args => {
+    if (!args.some(arg => String(arg).endsWith("director-a2a"))) return undefined;
+    const [action, id] = args.slice(args.indexOf("--root") + 2);
+    asked.push([action, id].join(" "));
+    if (["on", "off"].includes(action)) {
+      if (fails) return { code: 1, stderr: fails };
+      saved.connections = saved.connections.map(row => row.id === id ? { ...row, enabled: action === "on" } : row);
+      saved.revision++;
+    }
+    return { code: 0, stdout: JSON.stringify(action === "log" ? { entries: [] } : { connections: saved.connections }) };
+  };
+  const s = await settingsHost({ h, project, section: "a2a" });
+  const look = async () => { h.now += 2000; h.tick(1000); await h.drain(); return s.render(); };
+  await look();
+  return Object.assign(s, { asked, look });
+}
+
+test("A2A shows each connection with its state and its switch, and flips it with director-a2a", async () => {
+  const s = await a2aHost([bot("c1"), bot("c2", { provider: "telegram", name: "Delivery group", state: "failed", error: "Telegram refused the token." }), bot("c3", { name: "Quiet", enabled: false })]);
+  for (const words of ["Shop community", "Delivery group", "Telegram refused the token.", "Off. Nothing is read or sent"]) assert.ok(s.h.labels.includes(words), words);
+  assert.ok(s.h.labels.some(label => label.startsWith("Works")));
+  assert.deepEqual(["c1", "c2", "c3"].map(id => s.h.controls["s-a2a-" + id].checked), [true, true, false]);
+  s.set("s-a2a-c3", true);
+  assert.equal(s.h.controls["s-a2a-c3"].checked, true, "shown at once");
+  await s.h.drain();
+  assert.ok(s.asked.includes("on c3") && !s.h.clicks["a2a-add"], "no form here");
+  assert.equal(s.saved().a2a, undefined, "nothing in the settings of the project");
+});
+
+test("A2A without a connection says so, and its button opens the A2A tab and closes Settings", async () => {
+  const s = await a2aHost(null), pages = [];
+  assert.ok(s.h.labels.includes("No bot is connected"));
+  assert.deepEqual(s.asked, [], "no command runs before a first connection");
+  s.popup.goTo = page => pages.push(page);
+  s.click("s-a2a-open");
+  assert.deepEqual([pages, s.h.closed], [["a2a"], true]);
+});
+
+test("A2A says why a switch did not move, and that Wake on events is off", async () => {
+  const s = await a2aHost([bot("c1")], { project: { lead: { watch: false } }, fails: "Another change is being saved." });
+  assert.ok(s.h.labels.includes("No message is read while Wake on events is off, in Automation."));
+  s.set("s-a2a-c1", false);
+  await s.h.drain();
+  s.render();
+  assert.equal(s.h.controls["s-a2a-c1"].checked, true, "what is saved");
+  assert.match(s.text(), /Another change is being saved\./);
+});
+
+test("the A2A page reads nothing while another page shows, and closing waits for its switch", async () => {
+  const s = await a2aHost([bot("c1")]);
+  s.go("lead");
+  const before = s.h.reads.length;
+  await s.look();
+  assert.equal(s.h.reads.slice(before).filter(path => path.includes("/a2a/")).length, 0);
+  s.go("a2a");
+  s.set("s-a2a-c1", false);
+  const closing = s.popup.scoped(() => s.popup.close(s.h.cx));
+  await s.h.drain();
+  await closing;
+  assert.ok(s.asked.includes("off c1"));
 });
 
 // ── Startup ──

@@ -1241,7 +1241,7 @@ test("every control a Director view draws has a focus handle, a tab stop and a n
   // The bar and a popover only hear the keys their controls let through. A menu holds the keyboard for its items.
   const pointer = el => el.role === "menu_item" || /^s-dev-allow-.*-area$/.test(el.id); // around a switch, so that a near miss opens nothing
   // The choices of a segmented control and the sections of Settings: the group has the only handle, and the arrow keys choose.
-  const groupKey = el => ["radio_button", "tab"].includes(el.role) && [...h.interactive].find(key => key.id === el.id?.replace(el.role === "tab" ? /-[a-z]+$/ : /-\d+$/, "") + "-key");
+  const groupKey = el => ["radio_button", "tab"].includes(el.role) && [...h.interactive].find(key => key.id === el.id?.replace(el.role === "tab" ? /-[a-z\d]+$/ : /-\d+$/, "") + "-key");
   const option = el => el.on_click && groupKey(el);
   // A field takes the keyboard itself. Its frame, the page and the shortcut around it only listen.
   const field = el => !el.on_click && (!el.id || ["director-note", "director-root", "connections-page", "s-dev-max", "s-dev-caches", "s-disk-free", "s-dev-command", "s-accent-hex"].includes(el.id));

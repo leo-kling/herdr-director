@@ -104,7 +104,7 @@ export function host({ startup } = {}) {
       if (method === "child") (own.kids ??= []).push(...args.map(child => owns.get(child)).filter(Boolean));
       if (method === "on_click" || method === "on_key_down") (h.interactive ??= new Set()).add(own);
       if (["role", "accessibility_label", "checked", "disabled", "on_change", "on_confirm", "on_key_down", "max_h", "max_w", "border_color", "bg",
-        "aria_selected", "text_color", "on_open_change", "on_size_change", "on_item_click", "h", "min_w", "hover", "track_focus", "opacity", "w", "rounded_tl", "rounded_br"].includes(method)) (controls[id] ??= {})[method] = args[0];
+        "aria_selected", "text_color", "on_open_change", "on_size_change", "on_item_click", "h", "min_w", "hover", "track_focus", "opacity", "w", "rounded_tl", "rounded_br", "tab_index", "tab_stop"].includes(method)) (controls[id] ??= {})[method] = args[0];
       if (["border_1", "flex_none", "flex_wrap", "truncate", "h_auto", "whitespace_normal"].includes(method)) (controls[id] ??= {})[method] = true;
       if (method === "id") {
         id = args[0];

@@ -122,10 +122,10 @@ function appCommands(view) {
   const version = view.versionInfo(), folder = view.folder(), tag = leadRoles(view) && projectTag(view), label = tag && tag !== "none" && projectTags[tag];
   const update = updates.latest && !updates.busy;
   return [
-    // The sections of Settings, in its order and its groups. Each one has a direct way in. The Changelog is the last one, under its own id.
+    // The sections of Settings, in its order and its categories. Each one has a direct way in. The Changelog is the last one, under its own id.
     ...sections().flatMap(([title, items]) => items.filter(([id]) => id !== "changelog").map(([id, label]) => ({ id: "settings-" + id, label, icon: "settings",
       section: "Settings · " + title, keywords: `settings ${label} ${title}`, keys: id === "keyboard" ? "?" : undefined, run: () => view.openSettings(id) }))),
-    { id: "changelog", label: "Changelog", icon: "note", section: "Settings · Global", keywords: "releases what's new", run: () => view.openSettings("changelog") },
+    { id: "changelog", label: "Changelog", icon: "note", section: "Settings · Director", keywords: "releases what's new", run: () => view.openSettings("changelog") },
     { id: "side-panel", label: view.filesWanted() ? "Hide the Inspector" : "Show the Inspector", icon: "panel", section: "View", keywords: "files tickets usage",
       run: cx => view.toggleFiles(cx) },
     { id: "layout", label: "Reset the layout", icon: "grid", section: "View", keywords: "panes columns sizes", tip: "Recreate missing panes and set the sizes again",

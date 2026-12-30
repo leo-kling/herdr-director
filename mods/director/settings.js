@@ -4,39 +4,59 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
 import { engineReview, modelPicker, dateTime } from "./terms.js";
 import { closeOverlay, exec, props, readTextFile, setShared, settings, shared, writeTextFile } from "herdr";
-import { acpAgents, button, createInput, data, engineIcon, focusKey, groupHeader, iconButton, input, keycap, keyRouter, line, modeInk, popover, row, rowText, rowTitle, segmented, select, settingGroup, settingRow, smallButton, text, toggle, typing, uiIcon, viewport } from "./components.js";
+import { acpAgents, button, createInput, data, engineIcon, focusKey, groupHeader, iconButton, input, keycap, keyRouter, line, menu, modeInk, openMenu, popover, row, rowText, rowTitle, segmented, select, settingGroup, settingRow, smallButton, text, toggle, typing, uiIcon, viewport } from "./components.js";
 import { buttonSize, radius } from "./director.js";
 import { dialogBox } from "./dialogs.js";
 import { accentHex, accentHSV, accentKey, defaultAccent, parseAccent, presets } from "./accent.js";
 import { accentPicker } from "./picker.js";
 import { layoutAction } from "./layout.js";
 import { answerOffer } from "./offer.js";
+import { A2aPart } from "./a2a.js";
+import { named, rightsLine, service } from "./a2a-model.js";
 import { acpCatalog, asksModel, hostedModel } from "./agents.js";
 import { BASIC_MODES, CHANGELOG_LINKS, DECISION_PRESETS, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, PR_OPEN, accountDefaults, acpEngine, base, catalogKey, concrete, decisionEnabled, decisionLevel, defaultChoice, forgeTrouble, fullEngine, integrationOf, integrationTip, issuePrefs, issueTool, launcherWarning, leadEngine, leadRow, live, loadChangelog, modelNote, openOf, programs, projectTag, projectTags, settingsDir, tilde, updates, validDevLimit, validText } from "./common.js";
 
 let nextIssueCheck = 0;
 const SAVED_MS = 1500;        // how long "Saved" stays
 const RESTART_MS = 60000;     // how long the strip waits for a restart it asked for
+const A2A_MS = 1000;          // while its page shows. The part itself reads one file every 2 s
 const NARROW = 720, NAV = 200, PAGE = 640;
 const copy = value => JSON.parse(JSON.stringify(value));
 
-// The sections, in the order of the list: those saved for one project, then those of Director itself, the same in every project.
-// openSettings(section, target) takes these names, and an agent's key as the target.
+// The sections, in the order of the list, by what a person looks for. A category mixes what is saved for one project and what is the
+// same in every project: the top of each page says which. openSettings(section, target) takes these names, and an agent's key as the target.
 export const SECTIONS = [
-  ["This project", [["general", "General"], ["lead", "Tech lead"], ["autonomy", "Autonomy"], ["requests", "Pull requests and issues"], ["automation", "Automation"], ["dev", "Dev team"], ["agents", "Agents"]]],
-  ["Global", [["startup", "Startup"], ["disk", "Disk"], ["appearance", "Appearance"], ["connections", "Connections"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]],
+  ["Projects", [["general", "General"], ["startup", "Startup"]]],
+  ["Lead", [["lead", "Tech lead"], ["autonomy", "Autonomy"], ["automation", "Automation"]]],
+  ["Devs", [["dev", "Dev team"], ["agents", "Agents"], ["disk", "Disk"]]],
+  ["Remote & A2A", [["a2a", "A2A"], ["connections", "Connections"], ["requests", "Pull requests and issues"]]],
+  ["Director", [["appearance", "Appearance"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]],
 ];
+const EVERY_PROJECT = ["startup", "disk", "appearance", "connections"], TO_READ = ["keyboard", "changelog"];
+// What the search finds beside the names of the pages: the words on their rows. A test compares it with what they draw.
+const findable = () => ({ // a function: common.js may load after this file
+  general: ["Project tag", "Auto issue", "Open Director with this project"],
+  startup: ["Open Director with each project"],
+  lead: ["Agent", "Model", "Effort", "Permissions", "Account"],
+  autonomy: ["When work is reviewed", "Branches", "Open PR/MR", "When to open it", "Start from", ...LEAD_DECISIONS.map(d => d.label)],
+  automation: ["Wake on events", "Follow GitHub CI"],
+  dev: ["Max concurrent devs", "Spread load across providers", "I have read and understood", "Allow multiple account devs", "Folders your tools can build again"],
+  agents: ["Add agent", "Allowed", "Default agent", "Model", "Effort", "Permissions", "Account", "Command"],
+  disk: ["Keep free (GB)"],
+  a2a: ["Discord", "Slack", "Telegram"],
+  requests: ["When to open a PR/MR", "Answer and correct on its own PR/MR", "Handle PR/MR from others", "Handle new issues", ...LEAD_DECISIONS.filter(d => ["pull_requests", "issues"].includes(d.key)).map(d => d.label)],
+  appearance: ["Accent color", "Director icon in tabs"],
+  changelog: ["Check for updates", "Report a problem"],
+});
 const sectionName = Object.fromEntries(SECTIONS.flatMap(([, items]) => items));
-const isGlobal = key => SECTIONS[1][1].some(([name]) => name === key);
 // Opening Director with a project is the work of startup.js. Without that file, its page and its row are not there.
 let startupTools = null;
 import("./startup.js").then(tools => { startupTools = tools; }, () => {});
 export const sections = () => SECTIONS.map(([title, items]) => [title, items.filter(([key]) => key !== "startup" || startupTools)]);
 const sectionKeys = () => sections().flatMap(([, items]) => items.map(([key]) => key));
-// Under the name of a group, and at the top of each page: what a change there applies to.
-const groupScope = (view, title) => title === "Global" ? "Every project" : base(view.folder());
+// At the top of each page: what a change there applies to.
 // mixed: a page with a part of each says which on its groups, and only names the project here. A page to read applies to nothing.
-const scopeLine = (view, t, mixed) => ["keyboard", "changelog"].includes(view.section) ? null : isGlobal(view.section) ? text(t, groupScope(view, "Global"), "control", t.muted).id("s-scope")
+const scopeLine = (view, t, mixed) => TO_READ.includes(view.section) ? null : EVERY_PROJECT.includes(view.section) ? text(t, "Every project", "control", t.muted).id("s-scope")
   : text(t, `${mixed ? "Project:" : "This project ·"} ${base(view.folder())}`, "control", t.muted).id("s-scope").whitespace_normal().tooltip(view.folder());
 
 // Release notes carry a day without a time. Read its parts: Date would take it as UTC and could show the day before.
@@ -281,12 +301,17 @@ function saveTyped(view, cx) {
 export async function finishSettings(view, cx) {
   saveTyped(view, cx);
   if (view.settingEdits?.length) await view.settingsSaved;
+  if (view.a2a?.writing) await view.a2a.queue;
 }
 
 // ── Going from section to section ──
 export function initSettings(view, cx) {
   const P = props() || {};
-  view.keys = keyRouter(view, cx, { page: { escape: cx => leaveAgent(view, cx) } });
+  // part: Connections and Add agent hold their own fields and menus. A letter typed there is not a shortcut.
+  // Before anything has the keyboard, an arrow goes to the list of pages.
+  const enter = () => view.keys.handle.is_focused() && view.directorFocus?.has("s-section") ? view.directorFocus.get("s-section").focus() : false;
+  view.keys = keyRouter(view, cx, { page: { escape: cx => leaveAgent(view, cx), "/": cx => openMenu(view, "s-find", cx, { back: view.keys.handle }), up: enter, down: enter },
+    part: () => view.section === "connections" ? view.connections : view.section === "agents" && view.agentsPart?.view ? view.agentsPart : null });
   createInput(view, "s-dev-max", { placeholder: "No limit", onSubmit: (_, cx) => saveLimit(view, cx), onBlur: (_, cx) => { if (!view.closed) saveLimit(view, cx); } });
   createInput(view, "s-dev-caches", { placeholder: "build, web/.next", onSubmit: (_, cx) => saveCaches(view, cx), onBlur: (_, cx) => { if (!view.closed) saveCaches(view, cx); } });
   createInput(view, "s-disk-free", { onSubmit: (_, cx) => saveKeepFree(view, cx), onBlur: (_, cx) => { if (!view.closed) saveKeepFree(view, cx); } });
@@ -295,6 +320,7 @@ export function initSettings(view, cx) {
   view.accounts = known.accounts;
   openSection(view, cx, P.section, P.target);
   cx.timer.after(0, () => { if (!view.closed) view.keys.focus(); });
+  cx.timer.every(A2A_MS, cx => pollA2a(view, cx));
 }
 // target: an agent's key. Called from an event, never from a render: a page can make the fields it needs.
 function openSection(view, cx, section, target) {
@@ -311,6 +337,7 @@ function openSection(view, cx, section, target) {
   if (key === "agents" && target) showAgent(view, cx, target);
   if (key === "startup") refreshStartup(view, cx);
   if (key === "disk") refreshKeepFree(view, cx);
+  if (key === "a2a") pollA2a(view, cx);
   view.pageScroll?.scroll_to_item(0);
   cx.notify();
 }
@@ -481,7 +508,7 @@ function startup(view, t) {
 const HERE = { always: true, never: false };
 function startupHere(view, t) {
   const now = view.draft.startup, { opens, state, problem } = view.startup || {}, label = "Open Director with this project";
-  const options = [{ value: "everywhere", label: `As everywhere${view.startup ? ` (${now.every ? "On" : "Off"})` : ""}`, tip: "What Startup says, in Global" }, { value: "always", label: "Always" }, { value: "never", label: "Never" }];
+  const options = [{ value: "everywhere", label: `As everywhere${view.startup ? ` (${now.every ? "On" : "Off"})` : ""}`, tip: "What Startup says, for every project" }, { value: "always", label: "Always" }, { value: "never", label: "Never" }];
   return field(view, t, "s-startup-here", label, "", segmented(t, view, "s-startup-here", { label, disabled: !view.startup, options,
     value: Object.keys(HERE).find(key => HERE[key] === now.here) || "everywhere", onChange: (value, cx) => saveOpening(view, cx, "s-startup-here", { here: HERE[value] ?? null }, { root: view.project }) }),
     startupUnread(view, t) || opens && state === "blocked" && problem && note(t, problem, t.danger));
@@ -654,6 +681,30 @@ function autonomy(view, t) {
       ...LEAD_DECISIONS.filter(d => !d.sensitive).map(decision),
     ]),
     group(t, "Sensitive", LEAD_DECISIONS.filter(d => d.sensitive).map(decision), { color: t.attention }),
+  ] };
+}
+
+// ── A2A: the switch of each connection. The rest is on its tab, which owns the forms, the rights and what waits ──
+// The part of that tab reads, says the state and flips here too, so that both always say the same. main.js closes it with the view.
+function pollA2a(view, cx) {
+  if (view.closed || view.section !== "a2a" || !view.draft) return;
+  view.a2a ??= new A2aPart(view.project || view.folder(), view);
+  view.a2a.poll(cx);
+}
+function a2aPage(view, t) {
+  const part = view.a2a, list = part?.list, asleep = view.draft.lead.watch === false;
+  const open = (_, cx) => { view.goTo("a2a", cx); closeOverlay((props() || {}).overlay); };
+  const more = (label, hint) => settingRow(t, { label, hint, narrow: view.pageNarrow, control: button(t, view, "s-a2a-open", "Open A2A", open, "secondary", uiIcon(t, "a2a", buttonSize.smallIcon)) });
+  const rows = !list ? [!part?.error && line(0).py(12).child(note(t, "Loading…"))] : list.map(entry => {
+    const id = "s-a2a-" + entry.id, name = named(entry.name) || entry.id;
+    return settingRow(t, { icon: uiIcon(t, service(entry.provider)?.id ?? "a2a", 16, entry.enabled ? t.text : t.muted), label: name, hint: rightsLine(entry), narrow: view.pageNarrow,
+      error: part.status(t, entry).id(id + "-state").role("status"), control: toggle(t, id, `${name}, on`, entry.enabled, (on, cx) => part.flip(cx, entry.id, on), false, true) });
+  });
+  return { about: "Who may write to your lead from Discord, Slack or Telegram.", parts: [
+    ...part?.error ? [line(8).role("alert").items_start().child(note(t, part.error, t.danger).flex_1().min_w(0)).child(smallButton(t, view, "s-a2a-again", "Try again", (_, cx) => part.retry(cx)))] : [],
+    ...asleep && list?.length ? [caution(t, "No message is read while Wake on events is off, in Automation.")] : [],
+    group(t, null, [...rows, list && !list.length ? more("No bot is connected", "Until you connect one, nobody can write to your lead from outside.")
+      : more("Channels, people and rights", "Also the replies that wait for you, the token of each bot and what happened.")]),
   ] };
 }
 
@@ -888,9 +939,9 @@ function changelog(view, t) {
 }
 
 // ── The dialog ──
-const PAGES = { general, lead: techLead, autonomy, requests, automation, dev: devTeam, agents, startup, disk: diskPage, keyboard, changelog,
+const PAGES = { general, lead: techLead, autonomy, a2a: a2aPage, requests, automation, dev: devTeam, agents, startup, disk: diskPage, keyboard, changelog,
   appearance: (view, t) => ({ parts: [group(t, null, [accentRow(view, t), layoutRow(view, t)])] }) };
-const NEEDS_FILE = ["general", "lead", "autonomy", "requests", "automation", "dev", "agents", "startup", "disk"], NEEDS_AGENTS = ["dev", "agents"];
+const NEEDS_FILE = ["general", "lead", "autonomy", "a2a", "requests", "automation", "dev", "agents", "startup", "disk"], NEEDS_AGENTS = ["dev", "agents"];
 
 function sectionPage(view, t, cx) {
   const key = view.section, blocked = NEEDS_FILE.includes(key) && (view.settingsError || (!view.draft && "loading"))
@@ -909,7 +960,7 @@ function sectionList(view, t) {
   };
   return v_flex().id("s-sections").role("tab_list").flex_none().w(NAV).h_full().min_h(0).overflow_y_scroll().bg(t.backdrop).rounded_bl(radius.dialog - 1).border_r_1().border_color(t.divider).px(8).py(12).gap(16)
     .children(sections().map(([title, items]) => v_flex().w_full().gap(1)
-      .child(v_flex().px(8).pb(4).child(text(t, title, "small", t.secondary).font_medium()).child(text(t, groupScope(view, title), "small", t.muted).truncate()))
+      .child(text(t, title, "small", t.muted).font_medium().px(8).pb(4))
       .children(items.map(([key, label]) => {
         const on = key === view.section;
         return line(0).id("s-section-" + key).relative().w_full().h(28).px(8).rounded(radius.action).cursor_pointer().role("tab").aria_selected(on).accessibility_label(label)
@@ -918,13 +969,22 @@ function sectionList(view, t) {
           .when(on, el => el.child(focusKey(t, view, "s-section", () => {}, label, { role: "tab", keys })));
       }))));
 }
+// Every page and every row by its words. Choosing one opens its page.
+function settingSearch(view, t, narrow) {
+  const items = (find = findable()) => sections().flatMap(([title, list]) => list.flatMap(([key, name]) => [{ id: key, key, label: name, hint: title }, ...(find[key] || []).map(label => ({ id: `${key} ${label}`, key, label, hint: name }))]));
+  return menu(t, view, "s-find", { label: "Search settings", items, search: true, anchor: "right", width: 360, onPick: (item, cx) => openSection(view, cx, item.key),
+    trigger: (toggle, open) => narrow ? iconButton(t, view, "s-find", uiIcon(t, "search"), "Search settings (/)", toggle, { small: true, active: open })
+      : button(t, view, "s-find", "", toggle, "secondary", uiIcon(t, "search", buttonSize.smallIcon, t.muted), { small: true }).w(200).justify_start().accessibility_label("Search settings")
+        .child(text(t, "Search settings", "control", t.muted).flex_1().min_w(0).truncate()).child(keycap(t, "/")) });
+}
 export function renderSettings(view, t, cx) {
   const zoom = settings().zoom || 1, width = view.sw ? view.sw / zoom : 960, narrow = width < NARROW;
   Object.assign(view, { pageWidth: width - (narrow ? 0 : NAV), pageNarrow: width - (narrow ? 0 : NAV) < 560 });
   const head = line(8).id("s-head").flex_none().h(44).pl(16).pr(8).border_b_1().border_color(t.divider)
     .child(text(t, "Settings", "control", t.text).font_medium().flex_none()).child(div().flex_1())
     .when(narrow, el => el.child(select(t, view, "s-section", { label: "Section", value: view.section, width: 160, anchor: "right", search: false,
-      items: sections().flatMap(([title, items]) => [{ heading: `${title} · ${groupScope(view, title)}` }, ...items.map(([id, label]) => ({ id, label }))]), onPick: (item, cx) => openSection(view, cx, item.id) })))
+      items: sections().flatMap(([title, items]) => [{ heading: title }, ...items.map(([id, label]) => ({ id, label }))]), onPick: (item, cx) => openSection(view, cx, item.id) })))
+    .child(settingSearch(view, t, narrow))
     .child(iconButton(t, view, "s-close", uiIcon(t, "close"), "Close (Esc)", () => closeOverlay((props() || {}).overlay), { small: true }));
   if (view.draft && !view.settingsError) view.syncModelChoices(cx, view.draft);
   if (view.engines) known.engines.set(view.folder(), view.engines);
@@ -950,5 +1010,6 @@ export function renderSettings(view, t, cx) {
     .on_size_change((s, cx) => {
       if (Math.abs((view.sw || 0) - s.width) > 4 || Math.abs((view.sh || 0) - s.height) > 4) { view.sw = s.width; view.sh = s.height; cx.notify(); }
     }).child(head).child(h_flex().flex_1().min_h(0).items_stretch().when(!narrow, el => el.child(sectionList(view, t))).child(content));
-  return view.keys.root(root);
+  // No stop itself, but with a place in the order: the first Tab goes to the first button here, not to the window behind.
+  return view.keys.root(root).tab_index(0).tab_stop(false);
 }

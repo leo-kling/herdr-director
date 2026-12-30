@@ -189,6 +189,7 @@ close() { releaseControls(this); }
   (Cmd on macOS, Ctrl elsewhere), `escape`, `?` or `g b`. Letters do nothing while typing. A dialog in the page passes `dialog: () => map or null`
   and mutes the rest. Call `this.keys.focus()` from an event or a timer when the page appears. `quiet: true` is for a bar beside a terminal.
   `part: () => object` names the object that draws the page when it holds its own menus, fields and toast.
+  In a window of its own, such as Settings, add `.tab_index(0).tab_stop(false)` to `keys.root(el)`: the first `Tab` then stays in it.
 - **Beside a terminal.** Pass `quiet: true` to `button`, `iconButton`, `menu` and `popover` in a pane of the Director tab. A click on the button leaves the
   keyboard where it was. A menu takes it while it is open, then gives it back to the pane that had it. `segmented` and `row` are always quiet.
 - **Fields.** A field drawn by hand goes in `typing(view, element)`, or its letters run the shortcuts of the page.
@@ -231,6 +232,8 @@ return pageFrame(t, this, {                       // also draws the toast of thi
 page finds the Herdr view through `this.owner`, which has one router, `owner.keys`. The object of a page answers it with optional methods: `pageKeys()` a map of chords, `pageList()`
 the list on screen, `pageDialog()` the keys of an open dialog or null, and `pageCommands()` its commands, such as **This ticket**.
 `mod-k`, `?`, `C` and `G` then a letter belong to the shell. Every other action goes in `commands.js` once: menus, shortcuts and tooltips read it there.
+A page of Settings goes in `SECTIONS`, in the category where a person looks for it, and the words of its rows in `findable`, for **Search settings**. A category
+mixes scopes, so the line under the title says it: a page for every project is in `EVERY_PROJECT`.
 Settings → Keyboard is a written table (`SHORTCUTS`): a test compares it with the keys the pages listen to.
 
 A child is an element used once, a string, a number or an entity. `child(null)`, or a condition left in a child, replaces the

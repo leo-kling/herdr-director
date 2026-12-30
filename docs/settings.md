@@ -2,11 +2,24 @@
 
 Something does not work the way you want, and you look for the switch. Open **Settings** with the sliders at the end of the bar, or press `G` then `S`.
 
-![The Settings page: on the left, the sections of This project and those of Global. On the right, one section](screenshots/settings.png)
+![The Settings page: on the left, the pages in five categories, under Search settings. On the right, one page](screenshots/settings.png)
 
 Each change is saved at once. There is no button to press. If a change cannot be saved, the page says so and offers **Retry**.
 
 ## Find the right section
+
+Press `/`, or click **Search settings** at the top, and type a word such as `push` or `limit`. Each line says which page holds the setting. Choose one to open that page.
+From the keyboard, `↑` and `↓` go through the list on the left, and `Tab` goes on to the settings of the page.
+
+The list on the left has five categories:
+
+- **Projects**: **General** and **Startup**.
+- **Lead**: **Tech lead**, **Autonomy** and **Automation**. The lead is the agent you talk to.
+- **Devs**: **Dev team**, **Agents** and **Disk**. The devs are the agents the lead gives work to.
+- **Remote & A2A**: **A2A**, **Connections** and **Pull requests and issues**. This is what reaches outside your computer.
+- **Director**: **Appearance**, **Keyboard** and **Changelog**.
+
+**Before you change something, look under the title of the page.** It says what the change applies to: **This project**, with its name, or **Every project**.
 
 | You want to | Go to | Guide |
 | --- | --- | --- |
@@ -18,6 +31,7 @@ Each change is saved at once. There is no button to press. If a change cannot be
 | Be told when GitHub CI fails | **Automation** | [Tickets](tickets.md#follow-github-ci) |
 | Limit how many devs run at once | **Dev team** | [Agents](choosing-agents.md#usage-limits) |
 | Choose which agents can be devs, or add one | **Agents** | [Agents](choosing-agents.md#add-another-agent) |
+| Turn a Discord, Slack or Telegram bot on or off | **A2A** | [Below](#a2a) |
 | Connect a database or another tool | **Connections** | [Connections](connections.md) |
 | Change the accent color | **Appearance** | [Below](#appearance) |
 | See every shortcut | **Keyboard** | [Below](#keyboard) |
@@ -25,14 +39,7 @@ Each change is saved at once. There is no button to press. If a change cannot be
 | Read what changed, or report a problem | **Changelog** | [Below](#changelog) |
 | Open Director by itself when you open a project | **Startup** | [Below](#startup) |
 
-The list has two groups. The top of a page with something to change says which one it belongs to:
-
-- **This project**: **General**, **Tech lead**, **Autonomy**, **Pull requests and issues**, **Automation**, **Dev team** and **Agents**. A change there applies to one project, the one whose name you see.
-- **Global**: **Startup**, **Disk**, **Appearance**, **Connections**, **Keyboard** and **Changelog**. A change there applies to Director in every project.
-
-**Agents** has a part of each. You add an agent once, for every project. Then each project chooses to use it or not. On the page of an agent you added, the rows are under **In this project** and **In every project**.
-
-The lead is the agent you talk to. The devs are the agents it gives work to.
+**Startup**, **Disk**, **Connections** and **Appearance** are the same in every project. The other pages belong to one project. **Agents** has a part of each. You add an agent once, for every project. Then each project chooses to use it or not. On the page of an agent you added, the rows are under **In this project** and **In every project**.
 
 ## What you start with
 
@@ -61,6 +68,12 @@ The lead is the agent you talk to. The devs are the agents it gives work to.
 - **Project tag** marks the project as **Work** or **Personal**. You see it in the project menu. It changes nothing else.
 - **Auto issue** reports Director's own errors. When it is on, it posts **public** issues to Director's repository, from your GitHub account. It includes versions, your system, the agent, the command, the type of error and, in some cases, a filtered description from the lead. Leave it off if your project's details must stay private. [Safety](safety.md#auto-issue) says exactly what is sent.
 - **Open Director with this project** changes, for this project only, what [Startup](#startup) says. **As everywhere** follows it, and shows if it is on or off. **Always** and **Never** do not.
+
+### A2A
+
+People outside can write to your lead through a bot on Discord, Slack or Telegram. The page lists the bots of this project. Each one says if it works, or what is wrong, such as a token that was refused. The switch turns it on or off at once: when it is off, nothing is read or sent.
+
+**Open A2A** goes to the **A2A** tab for the rest: connect a bot, choose its channels, its people and its rights, and send the replies that wait. [A2A](a2a.md) explains it.
 
 ### Pull requests and issues
 
@@ -247,6 +260,6 @@ The messages in **Chat** have [keys of their own](tickets.md#see-what-the-agents
 ## If something goes wrong
 
 - **A change has no effect.** Changes for the lead need **Restart lead**, in the project menu. Changes for devs apply to the next one.
-- **The settings of another project appear.** The sections under **This project** belong to one project. Its name is in the list, and under the title of each of these pages.
+- **The settings of another project appear.** Most pages belong to one project. Its name is under the title, after **This project**.
 
 Next: [Integration](integration.md), for how finished work reaches your branch and GitHub.

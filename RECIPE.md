@@ -260,9 +260,10 @@ explains whether the ticket awaits checks, failure verification, a manual check 
 In the side panel, **Display** › **Show done and canceled** adds the closed tickets, with dim titles. **All** does so on the Board.
 Both remember their settings for each project.
 
-**Settings** is a dialog of 960×680 (at most 90% by 86% of the window) with a 200 px list of two groups. **This project**, with its name: **General**,
-**Tech lead**, **Autonomy**, **Automation**, **Dev team**, **Agents**. **Global**, with **Every project**: **Startup**, **Appearance**, **Connections**, **Keyboard**,
-**Changelog**. Under 720 px wide the list becomes a menu in the header, with the same groups, as in the command menu. Every page is one 640 px column, so its left edge never
+**Settings** is a dialog of 960×680 (at most 90% by 86% of the window) with a 200 px list of five categories. **Projects**: **General**,
+**Startup**. **Lead**: **Tech lead**, **Autonomy**, **Automation**. **Devs**: **Dev team**, **Agents**, **Disk**. **Remote & A2A**: **A2A**, **Connections**,
+**Pull requests and issues**. **Director**: **Appearance**, **Keyboard**, **Changelog**. Under 720 px wide the list becomes a menu in the header, with the same
+categories, as in the command menu. **Search settings** (`/`) finds a page or a row (`findable`). Every page is one 640 px column, so its left edge never
 moves, and starts with its title, what it applies to (**This project** and its name, or **Every project**; nothing on **Keyboard** and **Changelog**) and one line at most. `view.openSettings(section, target)` opens any of them. `target` is an
 agent's key.
 
