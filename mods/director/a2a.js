@@ -422,8 +422,8 @@ export class A2aPart {
       .child(toggle(t, key + "-on", `${entry.name}, on`, entry.enabled, (on, cx) => this.flip(cx, id, on), false, true));
   }
   logRow(t, entry, i, narrow) {
-    const [icon, color, word] = DID[entry.what] ?? ["clock", "muted", named(entry.what) || "Event"], who = named(entry.who), at = this.entry(entry.connection), provider = at?.provider ?? entry.provider;
-    const said = [word + (who ? entry.what === "sent" ? ` to ${who}` : ` from ${who}` : ""), entry.channel && channelName(provider, entry.channel), entry.why && named(entry.why, 200)].filter(Boolean).join(" · ");
+    const [icon, color, word] = DID[entry.what] ?? ["clock", "muted", named(entry.what) || "Event"], who = named(entry.who || entry.id), at = this.entry(entry.connection), provider = at?.provider ?? entry.provider;
+    const said = [word + (entry.times > 1 ? ` ${entry.times} times` : "") + (who ? entry.what === "sent" ? ` to ${who}` : ` from ${who}` : ""), entry.channel && channelName(provider, entry.channel), entry.why && named(entry.why, 200)].filter(Boolean).join(" · ");
     return line(8).id("a2a-log-" + i).w_full().min_h(28).child(icon === "error" ? statusIcon(t, "error") : uiIcon(t, icon, 14, t[color])).child(text(t, said, "small", t.secondary).flex_1().min_w(0).truncate().tooltip(said))
       .when(/^T-\d+$/.test(entry.ticket ?? ""), el => el.child(smallButton(t, this, "a2a-log-ticket-" + i, entry.ticket, (_, cx) => this.openTicket?.(entry.ticket, cx), "ghost")))
       .when(!narrow, el => el.child(text(t, ago(entry.at) || "", "small", t.muted).flex_none().tooltip(dateTime(entry.at))));

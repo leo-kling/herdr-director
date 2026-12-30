@@ -6,7 +6,7 @@ import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { radius } from "./director.js";
 import { button, createInput, data, keyText, line, removeInput, smallButton, text, textarea, uiIcon } from "./components.js";
-import { PARTS, a2aCommand, a2aMessage, lastMessage, partsOf, sendDraft, service, talkOf } from "./a2a-model.js";
+import { PARTS, a2aCommand, a2aMessage, lastMessage, partsOf, readA2a, sendDraft, service, talkOf } from "./a2a-model.js";
 import { ago, dateTime } from "./terms.js";
 
 const AT_FIRST = 10, EXCERPT = 600; // messages at first in a ticket, and letters of a message on the page
@@ -33,6 +33,14 @@ function startEdit(view, id, draft, act, cx) {
   field.focus();
   cx.notify();
 }
+/* A failed Send can leave another draft. The same words: the user goes on with their edit. Only the end of a long reply that did not
+ * leave: that is the draft now, made of their words. */
+async function keepWords(view, id, { root }) {
+  const edit = editOf(view, id), now = edit.editing && (await readA2a(root))?.items.get(id), typed = typedIn(view, id);
+  if (!now?.draft) return;
+  if (now.draft.text === edit.draft.text) change(view, id, { draft: now.draft });
+  else if (typed !== now.draft.text && typed.trim().endsWith(now.draft.text.trim())) drop(view, id);
+}
 // act: { root, gone(), done(cx) }.
 function run(view, id, word, act, cx, work) {
   if (editOf(view, id).busy) return;
@@ -43,14 +51,17 @@ function run(view, id, word, act, cx, work) {
       await work();
       drop(view, id);
       act.done(cx);
-    } catch (e) { change(view, id, { busy: null, error: a2aMessage(e) }); }
+    } catch (e) {
+      await keepWords(view, id, act);
+      change(view, id, { busy: null, error: a2aMessage(e) });
+    }
     cx.notify();
   });
 }
 function send(view, id, act, cx, shown = editOf(view, id).draft) {
   const text = typedIn(view, id) ?? shown.text;
   if (!text.trim() || partsOf(act.provider, text) > PARTS) return;
-  run(view, id, "send", act, cx, () => sendDraft(act.root, id, { draft: shown, text, gone: act.gone }));
+  run(view, id, "send", act, cx, () => sendDraft(act.root, id, { draft: shown, text, again: act.unsure, gone: act.gone }));
 }
 // Escape in the field: the words stay, and the keys go back to the page. True when it was one of these fields.
 export const leaveReply = (view, keys) => Boolean(view.directorTyping?.startsWith(REPLY)) && (keys?.focus(), true);
@@ -70,7 +81,7 @@ function bubble(t, provider, message) {
 
 /* The reply of the lead that waits for the user: its words, then Send, Edit and Discard. main: its Send is the next thing to do here. */
 export function replyBox(t, view, id, item, act, { main = true } = {}) {
-  act = { ...act, provider: item.provider };
+  act = { ...act, provider: item.provider, unsure: item.unsure };
   const edit = editOf(view, id), { busy } = edit, { draft } = item, name = "a2a-" + id, typed = typedIn(view, id), now = typed ?? draft.text, parts = partsOf(item.provider, now);
   const moved = edit.editing && edit.draft.revision !== draft.revision, on = click => busy ? null : (_, cx) => click(cx);
   const long = parts > PARTS ? `Too long for ${service(item.provider)?.label ?? "this service"}: ${PARTS} messages at most.` : parts > 1 ? `Goes out as ${parts} messages.` : "";
@@ -78,13 +89,14 @@ export function replyBox(t, view, id, item, act, { main = true } = {}) {
     .child(line(8).child(uiIcon(t, "note", 16, t.action)).child(text(t, "Your lead's reply", "control", t.text).font_medium()).child(text(t, "Not sent yet", "small", t.secondary)))
     .child(edit.editing ? textarea(t, view, REPLY + id, { label: "The reply", error: parts > PARTS }) : words(t, draft.text))
     .when(long, el => el.child(text(t, long, "small", parts > PARTS ? t.danger : t.muted).whitespace_normal()))
+    .when(item.unsure, el => el.child(text(t, "The connection was cut while this left. Look at the conversation first: send it again only if it is not there.", "small", t.attention).whitespace_normal()))
     .when(moved, el => el.child(text(t, "This conversation changed meanwhile. Cancel your edit to read it again.", "small", t.attention).whitespace_normal()))
     .when(edit.error, el => el.child(text(t, edit.error, "small", t.danger).role("alert").whitespace_normal()));
   if (edit.discarding) return box.child(line(8).flex_wrap().child(text(t, "Discard this reply? Nothing is sent.", "control", t.text).min_w(0).whitespace_normal())
     .child(smallButton(t, view, name + "-keep", "Keep", on(cx => { change(view, id, { discarding: false }); cx.notify(); }), "ghost"))
     .child(smallButton(t, view, name + "-drop", "Discard", on(cx => run(view, id, "drop", act, cx, () => a2aCommand(act.root, ["discard", id]))), "danger", null, { loading: busy === "drop" })));
   return box.child(line(8).flex_wrap()
-    .child(button(t, view, name + "-send", edit.editing ? "Send my version" : "Send", !now.trim() || parts > PARTS || moved ? null : on(cx => send(view, id, act, cx, edit.editing ? edit.draft : draft)),
+    .child(button(t, view, name + "-send", item.unsure ? "Send again" : edit.editing ? "Send my version" : "Send", !now.trim() || parts > PARTS || moved ? null : on(cx => send(view, id, act, cx, edit.editing ? edit.draft : draft)),
       main ? "primary" : "secondary", null, { loading: busy === "send", tip: `Goes to ${item.channel} on ${service(item.provider)?.label ?? "the service"}${edit.editing ? ` (${keyText("mod-enter")})` : ""}` }))
     .child(edit.editing ? button(t, view, name + "-cancel", "Cancel", on(cx => { drop(view, id); cx.notify(); }), "ghost") : button(t, view, name + "-edit", "Edit", on(cx => startEdit(view, id, draft, act, cx)), "ghost"))
     .when(!edit.editing, el => el.child(button(t, view, name + "-discard", "Discard", on(cx => { change(view, id, { discarding: true }); cx.notify(); }), "ghost"))));

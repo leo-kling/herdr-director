@@ -48,7 +48,7 @@ const bot = (id, more = {}) => ({ id, provider: "discord", name: id, enabled: tr
   allowed: [{ id: "200001", name: "Sam" }], rights: { react: true, reply: "ask", post: false, work: [] }, limits: { tickets_hour: 10, replies_hour: 20 }, every: 10, state: "ok", checked_at: new Date().toISOString(), detail: null, error: null,
   token: "saved", waiting: 0, drafts: 0, today: { tickets: 0, replies: 0 }, held: 0, looked_at: new Date().toISOString(), ...more });
 const message = (id, text, more = {}) => ({ id, author: { id: "200001", name: "Sam", bot: false }, text, at: "2026-01-05T10:00:00Z", url: "https://discord.com/channels/1/2/3", files: [], ...more });
-const talk = more => ({ connection: "team", provider: "discord", channel: { id: "100001", name: "general" }, thread: "1", may: "answer", messages: [message("m1", "Is the shop open?")], draft: null, sent: [], state: "new", revision: 1, ...more });
+const talk = more => ({ connection: "team", provider: "discord", channel: "100001", channel_name: "general", thread: "1", may: "answer", messages: [message("m1", "Is the shop open?")], draft: null, sent: [], state: "new", revision: 1, ...more });
 const drafted = (text, more = {}) => talk({ state: "draft", draft: { text, at: "2026-01-05T10:05:00Z" }, revision: 2, ...more });
 
 function host({ connections = [], items = {}, env = { path: ROOT + "/.env", state: "ready", names: [] } } = {}) {
@@ -328,6 +328,49 @@ test("a draft that the lead changed meanwhile is never sent unread", async () =>
   const screen = await h.poll();
   assert.match(said(screen), /Cancel your edit to read it again/);
   assert.equal(byId(screen, "a2a-T-4-send").calls.on_click, undefined);
+});
+
+test("a Send that fails keeps the words of the user, and one that may have left asks to look first", async () => {
+  const h = host({ connections: [bot("team")], items: { "T-4": drafted("Yes.") } });
+  await h.poll();
+  await h.press("a2a-T-4-edit");
+  h.part.directorInputs.get("a2a-reply-T-4").type("Yes, of course.");
+  h.fail = verb => {
+    if (verb !== "send") return null;
+    h.file = structuredClone(h.file);
+    Object.assign(h.file.items["T-4"], { revision: 3, sending: { id: "x", at: 0, unknown: true } });
+    h.file.items["T-4"].draft.at = "2026-01-05T10:09:00Z";
+    return ["Acme: Discord took too long. It may have left: look at the conversation first.", 5];
+  };
+  await h.press("a2a-T-4-send");
+  h.fail = () => null;
+  const words = said(await h.poll());
+  assert.match(words, /It may have left/);
+  assert.match(words, /send it again only if it is not there/);
+  assert.equal(h.part.directorInputs.get("a2a-reply-T-4").value(), "Yes, of course.");
+  await h.press("a2a-T-4-send");
+  assert.deepEqual(h.calls.findLast(([verb]) => verb === "send").slice(0, 4), ["send", "T-4", "--if-revision=3", "--again"]);
+  assert.equal(h.given.at(-1), "Yes, of course.");
+});
+
+test("a long reply that left in part: what remains is the draft", async () => {
+  const h = host({ connections: [bot("team")], items: { "T-4": drafted("Yes.") } });
+  await h.poll();
+  await h.press("a2a-T-4-edit");
+  h.part.directorInputs.get("a2a-reply-T-4").type("First half.\n\nSecond half.");
+  h.fail = verb => {
+    if (verb !== "send") return null;
+    h.file = structuredClone(h.file);
+    Object.assign(h.file.items["T-4"], { revision: 3, draft: { text: "Second half.", at: "2026-01-05T10:09:00Z" }, sent: [{ id: "s", text: "First half.", at: "2026-01-05T10:09:00Z" }] });
+    return ["1 of 2 parts left. The rest is a draft: send only that.", 5];
+  };
+  await h.press("a2a-T-4-send");
+  h.fail = () => null;
+  const words = said(await h.poll());
+  assert.match(words, /1 of 2 parts left/);
+  assert.match(words, /Second half\./);
+  await h.press("a2a-T-4-send");
+  assert.equal(h.given.at(-1), "Second half.");
 });
 
 test("a long reply says in how many messages it goes out, and one that is too long does not", async () => {

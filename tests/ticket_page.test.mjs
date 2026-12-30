@@ -308,7 +308,7 @@ test("the page has the request with what is known of it, and a click opens it", 
 
 // A message from Discord with a reply that waits for the user.
 const outside = { provider: "discord", connection: "team", channel: "general", author: "Sam", url: "https://discord.com/channels/1/2/3", may: "answer", state: "draft" };
-const privateItem = (more = {}) => ({ connection: "team", provider: "discord", channel: { id: "1", name: "general" }, thread: "1", may: "answer", revision: 2, state: "draft", sent: [],
+const privateItem = (more = {}) => ({ connection: "team", provider: "discord", channel: "1", channel_name: "general", thread: "1", may: "answer", revision: 2, state: "draft", sent: [],
   messages: [{ id: "m1", author: { id: "2", name: "Sam", bot: false }, text: "Is the **shop** open?", at: today, url: outside.url, files: [] }], draft: { text: "Yes, until 18:00.", at: today }, ...more });
 const talking = async (items, options = {}, a2a = outside) => {
   const h = host(options);
