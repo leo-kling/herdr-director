@@ -1087,3 +1087,63 @@ def test_a_telegram_bot_has_one_reader(a2a, tmp_path, monkeypatch, capsys, caplo
     beside.data = a2a.data
     beside.add("telegram")
     assert any("Another project" in p for p in beside("user", "check", "team")["problems"])
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_cut_after_a_receipt_keeps_only_the_users_remaining_words(a2a, monkeypatch, provider):
+    pinged(a2a, provider)
+    head = "x" * (a2a.api.service(provider).LIMIT - 10)
+    draft = head + "\n\n" + "Friday " * 10
+    a2a("lead", "reply", "T-1", "--text", draft, "--done")
+    send = a2a.globals["send_part"]
+
+    def cut(*args):
+        if a2a.world.sent:
+            raise Crash
+        return send(*args)
+
+    with monkeypatch.context() as patch, pytest.raises(Crash):
+        patch.setitem(a2a.globals, "send_part", cut)
+        a2a("user", "send", "T-1", "--file", "-", text=draft.replace("Friday", "Monday"))
+    rest = ("Monday " * 10).strip()
+    assert a2a.saved()["items"]["T-1"]["draft"]["text"] == rest
+    later(monkeypatch)
+    look(a2a)
+    now = a2a("user", "read", "T-1")
+    assert now["unknown"] and now["draft"]["text"] == rest
+    a2a("user", "send", "T-1", "--again", "--if-revision", now["revision"], "--file", "-", text=rest)
+    assert [s["text"] for s in a2a.world.sent] == [head, rest]
+    assert tickets(a2a)[0]["status"] == "done"
+
+
+@pytest.mark.parametrize("provider", ["discord", "slack"])
+def test_a_recovered_yes_does_not_answer_a_new_question(a2a, monkeypatch, provider):
+    pinged(a2a, provider, rights={"reply": "on"})
+    with monkeypatch.context() as patch:
+        no_receipt(patch, a2a.world)
+        a2a("lead", "reply", "T-1", "--text", "Yes", code=5)
+    first = a2a.saved()["items"]["T-1"]["messages"][0]["id"]
+    a2a.world.say(provider, ROOM[provider], "Tomorrow too?", **({"thread": first} if provider == "slack" else {"reply_to": first}))
+    later(monkeypatch)
+    assert look(a2a)["added"] == 1
+    a2a("lead", "read", "T-1")
+    args = ("lead", "reply", "T-1", "--text", "Yes", "--done")
+    assert "new answer" in a2a(*args, code=4)
+    assert len(a2a.world.sent) == 1 and tickets(a2a)[0]["status"] == "todo"
+    a2a(*args)
+    assert len(a2a.world.sent) == 2 and tickets(a2a)[0]["status"] == "done"
+
+
+def test_recovery_does_not_confirm_a_request_to_a_different_bot(teams, monkeypatch):
+    teams.say()
+    teams.look("red")
+    red = teams["red"]
+    args = ("lead", "reply", "T-1", "--text", "Can you help?", "--ask")
+    with monkeypatch.context() as patch:
+        no_receipt(patch, red.world)
+        red(*args, BOT["blue"], code=5)
+    later(monkeypatch)
+    assert "new answer" in red(*args, BOT["green"], code=4)
+    assert len(red.world.sent) == 1
+    red(*args, BOT["green"])
+    assert BOT["green"] in red.world.sent[-1]["text"]

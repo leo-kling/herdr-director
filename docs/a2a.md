@@ -331,8 +331,9 @@ Press **Check** first. Then find the words you see:
 - **A reply does not leave.** Its connection is off, replies are set to **No**, the person is no longer in the list, the ticket is closed or paused, or the limit of the hour is reached. The message says which.
 - **Director does not know whether the last answer left.** The network stopped at the wrong moment. Wait a minute, then send it again: on Discord and Slack, Director first looks for it in the channel, and does not send it twice.
   If it still asks, or on Telegram, look at the channel yourself first, then press **Send again** only if the reply is not there. **Discard** drops the words, but Director still does not know: the connection says so until the lead's next answer has left.
+- If Director finds the earlier answer, it confirms that one only. The same words for a new question or a different bot need a separate Send.
 - **Director does not know yet whether this request was given back.** The same, for a request that your lead gave back. Director looks for it again by itself. Your lead cannot answer that request meanwhile.
-- **1 of 2 parts left.** A long reply leaves in several messages. You changed a right, or the network stopped, between two of them. The rest is a draft: only that leaves the next time.
+- **1 of 2 parts left.** A long reply leaves in several messages. You changed a right, or the network stopped, between two of them. After each part, Director saves what remains of your edited reply. Even after a restart, **Send again** offers only that part.
 - **This text holds a secret of the project, or what looks like one.** Nothing was sent. Edit the reply.
 
 Next: [One toolbox per project](mise.md), to give each project its own tools.

@@ -2323,7 +2323,6 @@ def look_for(store: Store, asked, op: dict) -> str:
         if now := pending(box.data, op):
             now.update(after=op["after"], unknown=end != "absent", late=True)
             if len(op["there"]) > had and now["what"] in ("reply", "send"):
-                keep_rest(box, now)
                 follow(store, box)
     write_down(store, keep)
     op["unknown"] = end == "unknown"
@@ -2342,15 +2341,24 @@ def write_down(store: Store, change) -> None:
                 raise Trouble("saved", f"Director could not save what it sent: {clean(exc)}", sent=True) from exc
 
 
+def same_answer(op: dict, item: dict, text: str, ask: dict | None, cmd: str) -> bool:
+    # A draft of the rest no longer mentions the helper who got the first part.
+    recipient = None if cmd == "send" and op["there"] else op["ask"]
+    return (op["count"] == len(item["messages"]) and (ask or {}).get("id") == (recipient or {}).get("id")
+            and text in (op["text"], rest_of(op)) and not beside(item, op))
+
+
 def answer(store: Store, args: argparse.Namespace) -> dict:
     """reply, by the lead: a draft or a message. send, by the user: a message."""
     ident, given = args.id, text_of(args)
-    item = item_of(store.read(), ident)
+    saved = store.read()
+    item = item_of(saved, ident)
     old = item.get("sending")
     if old and settle(store, ident, args.again) == "there":
         given = (item["draft"] or {}).get("text") if given is None else given
-        if given is not None and wording(given) not in (old["text"], rest_of(old)):
-            raise Refused(f"The last answer to {ident} had left after all. This text was not sent: read {ident} again first.")
+        ask = helper(find(saved, item["connection"]), args.ask) if args.cmd == "reply" else (item["draft"] or {}).get("ask")
+        if not same_answer(old, item, wording(given or ""), ask, args.cmd):
+            raise Refused(f"The last answer to {ident} had left after all. This is a new answer. Read {ident} again and send it separately. Nothing new was sent.")
         return {"ticket": ident, "result": "sent", "parts": len(old["parts"])}
     with store.edit(quiet=True) as box:
         item = item_of(box.data, ident)
@@ -2371,8 +2379,7 @@ def answer(store: Store, args: argparse.Namespace) -> dict:
         if ask and args.cmd == "send":
             helper(conn, ask["id"])  # it can have left the list since
         text, parts = outgoing(store, box.data, conn["provider"], given or "", ask)
-        # The same answer goes on from the parts that are there. Without one, it must also be for the same messages.
-        same = bool(op) and op["bot"] == conn["bot"]["id"] and text in (op["text"], rest_of(op)) and bool(op["there"] or (op["count"], op["ask"]) == (len(item["messages"]), ask))
+        same = bool(op) and op["bot"] == conn["bot"]["id"] and same_answer(op, item, text, ask, args.cmd)
         if op and op["unknown"] is False and not same:
             withdraw(box, op)
         if not same:
@@ -2486,6 +2493,7 @@ def arrived(store: Store, box: SimpleNamespace, op: dict) -> None:
     now, item, reply = pending(box.data, op), box.data["items"].get(op["ticket"]), op["what"] in ("reply", "send")
     if not now:
         return
+    had = len(now["there"])
     for at, number in enumerate(op["there"]):
         if number not in now["there"]:
             now["there"].append(number)
@@ -2493,6 +2501,8 @@ def arrived(store: Store, box: SimpleNamespace, op: dict) -> None:
                 item["sent"].append({"id": number, "text": op["parts"][at], "at": ticket.now(), "got": stamp(), "reply": op["id"],
                                      **({"ask": op["ask"]["name"] or op["ask"]["id"]} if op["ask"] and at == 0 else {})})
     if len(now["there"]) < len(now["parts"]):
+        if reply and len(now["there"]) > had:
+            keep_rest(box, now)
         return
     if op["what"] == "give-back":  # the request is no longer this team's
         if op.get("gone") and op["unknown"] is False:
