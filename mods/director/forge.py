@@ -22,7 +22,6 @@ PAGE, PAGES, BATCH = 50, 5, 20  # open items in one call, calls at most, items w
 TALK = 30  # the latest comments and reviews that are read
 SILENCE = 3  # answers of Director in a thread without a person in between
 WAKES, DAY = 5, 86400  # how often a person who cannot write in the repository wakes the lead in a day
-BACKOFF = 1800
 SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # Changes that need a key of the decisions, whoever sends them.
 GUARDED = {"repo_changes": re.compile(
