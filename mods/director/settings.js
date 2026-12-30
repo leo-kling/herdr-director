@@ -12,6 +12,7 @@ import { accentPicker } from "./picker.js";
 import { layoutAction } from "./layout.js";
 import { answerOffer } from "./offer.js";
 import { ADDONS, addonState, changeAddon, refreshAddons } from "./addons.js";
+import { openGroups } from "./side.js";
 import { A2aPart } from "./a2a.js";
 import { named, rightsLine, service } from "./a2a-model.js";
 import { acpCatalog, asksModel, hostedModel } from "./agents.js";
@@ -910,11 +911,12 @@ function layoutRow(view, t) {
 
 // ── Add-ons ──
 function addonRow(view, t, { id, label }) {
-  const { on, busy, hint, caution: words, problem, again } = addonState(id, view.chrome?.enabled), act = action => (_, cx) => changeAddon(view, cx, id, action);
+  const { on, busy, stuck, hint, caution: words, problem, again } = addonState(id, view.chrome?.enabled), act = action => (_, cx) => changeAddon(view, cx, id, action);
   return settingRow(t, { label, hint, narrow: view.pageNarrow,
     error: (words || problem) && v_flex().gap(4).children([words && caution(t, words), problem && note(t, problem, t.danger).role("alert")].filter(Boolean)),
     control: line(12).when(again && !busy, el => el.child(button(t, view, `s-addon-${id}-again`, again[0], act(again[1]))))
-      .when(busy, el => el.child(note(t, "Working…"))).child(toggle(t, "s-addon-" + id, label, on, (value, cx) => act(value ? "enable" : "disable")(null, cx), busy, true)) });
+      .when(id === "groups" && on && !busy, el => el.child(button(t, view, "s-addon-groups-open", "Groups", () => { openGroups(); })))
+      .when(busy, el => el.child(note(t, "Working…"))).child(toggle(t, "s-addon-" + id, label, on, (value, cx) => act(value ? "enable" : "disable")(null, cx), busy || stuck, true)) });
 }
 const addonsPage = (view, t) => ({ about: "Extra parts of Director. Each one is off until you turn it on.",
   parts: [view.addonsProblem ? note(t, view.addonsProblem, t.danger) : group(t, null, ADDONS.map(about => addonRow(view, t, about)))] });

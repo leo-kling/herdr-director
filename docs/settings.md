@@ -35,6 +35,7 @@ The list on the left has five categories:
 | Connect a database or another tool | **Connections** | [Connections](connections.md) |
 | Change the accent color | **Appearance** | [Below](#appearance) |
 | Quit Herdr from a button, with or without its agents | **Add-ons** | [Below](#add-ons) |
+| Sort your spaces and agents into groups | **Add-ons** | [Below](#groups-in-the-sidebar) |
 | See every shortcut | **Keyboard** | [Below](#keyboard) |
 | Choose how much of the disk stays free | **Disk** | [Below](#disk) |
 | Read what changed, or report a problem | **Changelog** | [Below](#changelog) |
@@ -156,6 +157,27 @@ off the last one brings your own layout back.
 
 If you changed your left sidebar yourself, Director leaves it alone and the page says why. You can still turn the add-on on: **Quit Herdr** is then in the command menu (⌘K). Use it too when
 the sidebar is hidden, or folded on macOS, where the button has no room.
+
+#### Groups in the sidebar
+
+**Groups in the sidebar** replaces the two lists of Herdr's left sidebar, spaces and agents. The search at its top and the foot stay. Without a group, you see plain lists.
+
+To make a group, click the layers icon beside **Spaces**. Give it a name, a color and one folder or more. Every project in these folders is then in this group. When two groups hold a folder,
+the longest path wins. **Other** takes the rest. Esc goes back to the list of groups, and keeps the form open while it has changes that are not saved.
+
+![The left sidebar with two groups, Acme and Side projects: the open spaces of Acme, its closed projects in grey, and below them the agents of both groups](screenshots/sidebar-groups.png)
+
+- **The tabs** show one group at a time, with its number of open spaces. A mark says that an agent of a group you do not see waits for you, or has finished.
+- **Spaces** lists the open spaces of the group, then **Closed**: the projects in its folders that are not open. Click one to open it. **Folder gone** means that the folder was moved or deleted.
+- **Agents** lists the agents of every group by project, Director's lead and devs included. A small letter in the color of the group says which one. Click an agent to go to it.
+- **To stop an agent,** point at its row, click the square, then click **Stop it?**. The square beside **Agents** stops those of the group on screen, and also asks. What an agent has not
+  saved is lost. The shell it ran in stays open.
+
+To use the lists without the mouse, give keys to `director.side-spaces` and `director.side-agents` in Herdr's `keys.json`, under `"global"`: they bring the keyboard to a list. There, `↑` and `↓` move, `Enter` opens,
+`[` and `]` change the group, `R` reads the folders again, and `Esc` goes back to the terminal. `N` makes a space, `M` opens the menu of a space, and `X` stops an agent.
+`director.side-next` and `director.side-previous` change the group from anywhere.
+
+The groups are the same in every project. It uses the same copy of your layout as the power button. If you changed your left sidebar yourself, Director leaves it alone, and this add-on cannot be turned on.
 
 ### Keyboard
 

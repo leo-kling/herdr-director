@@ -4,10 +4,11 @@ import { appHome, exec, notify, readTextFile, writeTextFile } from "herdr";
 import { keyText } from "./components.js";
 import { object, redraw, settingsDir } from "./common.js";
 
-// One line for each. Settings → Add-ons draws them in this order. layout.py knows a part by the same id. else: what still works without its place.
+// One line for each. Settings → Add-ons draws them in this order. layout.py knows a part by the same id. else: what still works without its place. Without it, nothing does.
 export const ADDONS = [
   { id: "power", label: "Power button", hint: "Puts an on/off sign at the top of Herdr’s left sidebar. It asks first, then quits Herdr.",
     place: "your sidebar", else: () => `Quit Herdr is in the command menu of Director (${keyText("mod-k")}).` },
+  { id: "groups", label: "Groups in the sidebar", hint: "Sorts the spaces and agents of Herdr’s left sidebar into groups that you make.", place: "your sidebar" },
 ];
 // One for the window: Settings writes it, the bar reads it. It outlives a reload of the mod.
 // on: the ids that are on, null until the file is read. at: where each one is, as layout.py says, or { error }.
@@ -76,7 +77,7 @@ export function changeAddon(view, cx, id, action) {
 
 // What its row says. again: the button that puts it back or refreshes it. copied: the icon already has a copy of the layout.
 export function addonState(id, copied) {
-  const { hint, place, else: other } = ADDONS.find(addon => addon.id === id), at = chosen.at[id] ?? { busy: true }, on = addonOn(id), source = `“${at.source}”`;
+  const { hint, place, else: other = () => "" } = ADDONS.find(addon => addon.id === id), at = chosen.at[id] ?? { busy: true }, on = addonOn(id), source = `“${at.source}”`;
   const say = (words, more) => ({ on, busy: Boolean(at.busy), hint: [hint, words].filter(Boolean).join(" "), problem: at.problem, ...more });
   if (at.busy && !at.source && !at.error) return say("");
   if (at.enabled) {
@@ -85,8 +86,8 @@ export function addonState(id, copied) {
     return say(at.stale ? "The copy of your layout is out of date." : copied ? "" : `It is in a copy of your layout ${source}. Turn it off to go back.`,
       at.stale && { again: ["Refresh", "refresh"] });
   }
-  if (at.error) return say("", { caution: `It cannot go in ${place}. ${at.error} ${on ? other() : `You can still turn it on: ${other()}`}` });
-  if (on) return say(`It is not in ${place} now. ${other()}`, { again: ["Show it", "enable"] });
+  if (at.error) return say("", { caution: `It cannot go in ${place}. ${at.error} ${on || !other() ? other() : `You can still turn it on: ${other()}`}`.trim(), stuck: !on && !other() });
+  if (on) return say(`It is not in ${place} now. ${other()}`.trim(), { again: ["Show it", "enable"] });
   return say(copied ? "" : `To show it, Herdr switches all spaces to a copy of your current layout ${source}. Turn it off to go back.`);
 }
 

@@ -75,7 +75,7 @@
     "settings": {
       "title": "Settings",
       "summary": "Every setting and its default.",
-      "covers": ["mods/director/settings.js", "mods/director/commands.js", "mods/director/accent.js", "mods/director/layout.*", "mods/director/addons.js", "mods/director/power.js", "mods/director/power-button.js", "mods/director/offer.js", "mods/director/disk.py", "mods/director/bin/director-dev", "mods/director/bin/director-issue", "mods/director/bin/director-watch"]
+      "covers": ["mods/director/settings.js", "mods/director/commands.js", "mods/director/accent.js", "mods/director/layout.*", "mods/director/addons.js", "mods/director/power.js", "mods/director/power-button.js", "mods/director/side.js", "mods/director/side-groups.js", "mods/director/offer.js", "mods/director/disk.py", "mods/director/bin/director-dev", "mods/director/bin/director-issue", "mods/director/bin/director-watch"]
     },
     "integration": {
       "title": "Integration",
@@ -125,6 +125,7 @@
     "docs/screenshots/local-model.png": ["mods/director/local.js", "mods/director/local-models.json"],
     "docs/screenshots/autonomy.png": ["mods/director/settings.js"],
     "docs/screenshots/power.png": ["mods/director/power.js"],
+    "docs/screenshots/sidebar-groups.png": ["mods/director/side.js"],
     "docs/screenshots/clip-how-it-works.png": ["mods/director/overview.js", "mods/director/shell.js"],
     "docs/screenshots/clip-tickets.png": ["mods/director/ticket-board.js", "mods/director/ticket-actions.js"],
     "docs/screenshots/clip-away.png": ["mods/director/dialogs.js"]
@@ -141,6 +142,7 @@
     "mods/director/keys.js": "How a key reaches a page: docs/DESIGN.md. The shortcuts themselves are in settings.js",
     "mods/director/brand/**": "Artwork: docs/BRAND.md",
     "mods/director/common.js": "Helpers the screens share",
+    "mods/director/side-model.js": "Says what goes in which group of the sidebar. The screens are in side.js, the file in CONTRACT.md",
     "mods/director/gitstat.js": "Reads what Git prints",
     "mods/director/cached.py": "Starts the commands faster",
     "mods/director/net.py": "HTTPS for the commands: CONTRACT.md",

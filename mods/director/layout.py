@@ -1,6 +1,6 @@
 """Opt-in Herdr chrome. Only operate on the window selected by the calling mod.
 
-One copied layout holds every part that is on: the Director icon in tabs ("icon") and the power button ("power")."""
+One copied layout holds every part that is on: the Director icon in tabs ("icon"), the power button ("power") and the groups of the sidebar ("groups")."""
 import fcntl
 import hashlib
 import json
@@ -22,10 +22,13 @@ MODS = {
     "pane": "48d90956538fdb799ec7c5cc3e895219f512c4a535211619e52fa6df60dc49a3",
     "side": "7b64af0b54d8ac340118526803a260d1feb31c8dd71851166e6c8d1e2181a866",
 }
-PARTS = {"icon": ("tabs", "pane"), "power": ("side",)}  # what each part copies
+PARTS = {"icon": ("tabs", "pane"), "power": ("side",), "groups": ()}  # what each part copies. The groups are Director's own view: no copy
+LISTS = ("spaces", "agents")  # the blocks of the sidebar where the groups go
 UNSUPPORTED = "Unrecognized Herdr version or files. Director icon in tabs requires Herdr 0.1.21."
 NO_SIDE = f"Unrecognized Herdr version or files. The power button in the sidebar requires Herdr {VERSION}."
+NO_LISTS = f"Unrecognized Herdr version or files. Groups in the sidebar require Herdr {VERSION}."
 NO_SIDEBAR = "This layout has no left sidebar of Herdr."
+OWN_SIDEBAR = "Your left sidebar is your own (“{}”). Director does not change it."
 OTHER_LAYOUT = "Another layout is active. Switch back to Director’s copy, or turn off what uses it, then try again."
 NO_TABS = "Cannot turn on Director icon in tabs. This tab renderer is missing, customised or unsupported."
 MISSING = "The original layout was deleted. Choose Turn off to main in Director Settings."
@@ -151,6 +154,22 @@ def contents(tree):
             yield HEADER, ((content.get("pane") or {}).get("header") or {}).get("content") or {}
 
 
+def lists(tree):
+    """The two lists of the sidebar: {name: content}. Herdr's own, or the copy with the power button. One that the person made or changed is theirs."""
+    found = {name: content for name, content in contents(tree) if name in LISTS}
+    require(len(found) == len(LISTS), NO_SIDEBAR)
+    for name, content in found.items():
+        mod = str(content.get("mod") or "")
+        require(mod == "sheet-side" or re.fullmatch(r"director-[0-9a-f]{12}-side", mod), OWN_SIDEBAR.format(mod))
+        require(content == dict(mod=mod, props=dict(part=name)), OWN_SIDEBAR.format(name))
+    return found
+
+
+def show(content, **shown):
+    content.clear()
+    content.update(shown)
+
+
 def dump(tree):
     return (json.dumps(tree, indent=2, ensure_ascii=False) + "\n").encode()
 
@@ -229,12 +248,14 @@ class Layout:
             top = {content.get("mod") for name, content in blocks
                    if name == "sidebar-top" or (content.get("props") or {}).get("part") == "top"} - {None}
             require(top, NO_SIDEBAR)
-            require(top == {"sheet-side"}, f"Your left sidebar is your own (“{next(iter(top - {'sheet-side'}), '')}”). Director does not change it.")
+            require(top == {"sheet-side"}, OWN_SIDEBAR.format(next(iter(top - {"sheet-side"}), "")))
             found["side"] = [content for _, content in blocks if content.get("mod") == "sheet-side"]
+        if "groups" in parts:
+            lists(tree)
         return found
 
     def sources(self, name, parts):
-        unsupported = UNSUPPORTED if "icon" in parts else NO_SIDE
+        unsupported = UNSUPPORTED if "icon" in parts else NO_SIDE if "power" in parts else NO_LISTS
         require(self.app("--version") == "herdr-app " + VERSION, unsupported)
         raw = read(self.layout_path(name))
         require(raw, MISSING)
@@ -363,6 +384,9 @@ class Layout:
             for content in targets[kind]:
                 require(content.get("mod") == mod, EDITED)
                 content["mod"] = paths[kind].name
+        if "groups" in parts_of(record):  # last: the lists are Director's, whatever the copy did to them
+            for name, content in lists(tree).items():
+                show(content, mod="director", props=dict(part="side", list=name))
 
     def loaded(self, path, layout):
         # Herdr records the last successfully parsed tree beside its private clicks.
@@ -460,6 +484,11 @@ class Layout:
         for _, content in contents(tree):
             if content.get("mod") in names:
                 content["mod"] = names[content["mod"]]
+        if part == "groups":
+            side = paths["side"].name if "side" in old["files"] else "sheet-side"
+            for name, content in contents(tree):
+                if name in LISTS and content.get("mod") == "director":
+                    show(content, mod=side, props=dict(part=name))
         kept = {kind: value for kind, value in old["files"].items() if kind not in kinds}
         self.publish(old, raw, dict(old, parts=[p for p in parts_of(old) if p != part], files=kept,
                                     source={k: v for k, v in source_of(old).items() if k not in PARTS[part]}), tree)
