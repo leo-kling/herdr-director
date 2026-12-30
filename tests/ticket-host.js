@@ -56,6 +56,7 @@ export function host({ width = 1300, height = 690, platform } = {}) {
       if (method === "tooltip") { tips.push(args[0]); node.tooltip = args[0]; }
       if (method === "on_size_change") sizes.set(id, args[0]);
       if (method === "max_w") node.maxWidth = args[0];
+      if (method === "ml") node.marginLeft = args[0];
       if (method === "min_w") node.minWidth = args[0];
       if (["p", "h", "min_h", "max_h", "track_scroll"].includes(method)) node[method] = args[0];
       if (method === "h_auto") node.autoHeight = true;
