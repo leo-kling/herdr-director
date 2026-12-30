@@ -574,6 +574,38 @@ def test_a_give_back_is_looked_for_through_a_long_history(teams, monkeypatch, le
     assert tickets(red)[0]["status"] == "canceled" and len(teams.world.sent) == 1 and red("user", "show", "team")["error"] is None
 
 
+@pytest.mark.parametrize("status, code", [(502, ""), (403, {"code": 50013})])
+def test_a_give_back_that_fails_later_goes_on_or_wakes_the_lead(teams, monkeypatch, status, code):
+    red = teams["red"]
+    root = teams.say()
+    teams.look("red")
+    teams.world.fail(CHANNEL + "/messages$", 502)
+    red("lead", "read", "T-1")
+    red("lead", "give-back", "T-1", code=5)
+    later(monkeypatch)
+    teams.world.fail(f"{CHANNEL}/messages/{root}$", status, body=code)
+    look(red)
+    if status == 502:
+        assert red.saved()["items"]["T-1"]["giving"] and red.saved(".wake")["wakes"] == {}
+        look(red)
+        assert tickets(red)[0]["status"] == "canceled" and len(teams.world.sent) == 1
+    else:
+        assert red.saved(".wake")["wakes"] and not red.saved()["items"]["T-1"]["giving"], "the request is still for this lead"
+
+
+def test_a_new_draft_is_not_dropped_when_the_old_answer_is_found_late(a2a, monkeypatch):
+    pinged(a2a)
+    a2a("lead", "reply", "T-1", "--text", "First")
+    with monkeypatch.context() as patch:
+        no_receipt(patch, a2a.world)
+        a2a("user", "send", "T-1", code=5)
+    a2a.world.fail(f"{CHANNEL}/messages$", 502)  # nobody can look for it now
+    a2a("lead", "reply", "T-1", "--text", "Second", "--again")
+    assert "had left after all" in a2a("user", "send", "T-1", "--again", code=4)
+    now = a2a("user", "read", "T-1")
+    assert (now["state"], now["draft"]["text"], [s["text"] for s in now["sent"]]) == ("draft", "Second", ["First"])
+
+
 def test_a_give_back_holds_its_own_place_in_the_limit(teams, monkeypatch):
     red, args = teams["red"], ("lead", "post", "team", "--channel", CHANNEL, "--file", "-")
     setting(red, limits={"replies_hour": 1}, rights={"post": True})
@@ -839,6 +871,83 @@ def test_what_is_written_before_the_ticket_is_made_joins_it(teams, monkeypatch, 
     teams.look("red", "green", "blue", "red")
     assert teams.took() == {"red": ["T-1"]} and len(red.saved()["counts"]["team"]["tickets"]) == 1
     assert [m["text"].split()[-1] for m in red("lead", "read", "T-1")["messages"]] == ["broken", "one"]
+
+
+@pytest.mark.parametrize("how", ["sharing", "bot"])
+def test_a_claim_that_nobody_can_answer_is_a_problem_on_the_page(teams, monkeypatch, how):
+    red = teams["red"]
+    root = claimed(teams, monkeypatch)
+
+    def put(first):
+        if how == "sharing":
+            return setting(red, shared=[CHANNEL] if first else [])
+        red("user", "set", "team", "--secrets-file", "-", "--replace", text=json.dumps({"token": TOKEN["red" if first else "blue"]}))
+    put(False)
+    teams.look("red", "red")
+    said = red("user", "show", "team")["error"]
+    assert tickets(red) == [] and "Nobody answers a request" in said and {"sharing": "no longer shared", "bot": "another bot"}[how] in said
+    put(True)
+    teams.look("red", "red")
+    assert teams.took() == {"red": ["T-1"]} and red.saved()["items"]["T-1"]["claim"] == root and red("user", "show", "team")["error"] is None
+
+
+def test_a_claim_that_nobody_answers_is_forgotten_after_a_day(teams, monkeypatch):
+    red = teams["red"]
+    claimed(teams, monkeypatch)
+    setting(red, shared=[])
+    later(monkeypatch, 25 * 3600)
+    look(red)
+    assert red.saved()["open"]["team"] == {} and red("user", "show", "team")["error"] is None
+    assert "no answer for a day" in red("lead", "log")["entries"][0]["why"]
+
+
+@pytest.mark.parametrize("replies", ["on", "off"])
+def test_a_claim_whose_author_left_the_list_goes_back_to_the_others(teams, monkeypatch, replies):
+    red = teams["red"]
+    claimed(teams, monkeypatch)
+    setting(red, allowed=[person("discord", "lin"), {"id": BOT["blue"], "bot": True, "name": "Shop agent"}], rights={"reply": replies})
+    look(red)
+    assert red.saved(".wake")["wakes"] == {} and "lamp" not in json.dumps(red.saved()["items"]), "its words are not for the lead"
+    if replies == "off":
+        for _ in range(2):
+            look(red)
+        assert "must go back to the other teams, and cannot. Answers are off" in red("user", "show", "team")["error"] and teams.world.sent == []
+        assert red.saved(".wake")["wakes"] == {} and red.saved()["counts"]["team"].get("replies", []) == []
+        setting(red, rights={"reply": "on"})
+    look(red)
+    assert [s["text"] for s in teams.world.sent] == [red.api.FREE_AGAIN] and tickets(red)[0]["status"] == "canceled"
+    assert red("user", "show", "team")["error"] is None and [(e["what"], e["why"]) for e in red("lead", "log")["entries"]][0] == ("returned", "")
+    teams.look("blue")
+    assert teams.took() == {"red": ["T-1"], "blue": ["T-1"]} and "lamp" in teams["blue"]("lead", "read", "T-1")["messages"][0]["text"]
+
+
+@pytest.mark.parametrize("steps", [(["off"], ["on"]), (["set", '{"shared": []}'], ["set", json.dumps({"shared": [CHANNEL]})])])
+def test_what_a_look_read_during_a_change_is_dropped(teams, monkeypatch, steps):
+    red, root = teams["red"], teams.say()
+    teams.look("red")
+    teams.world.say("discord", root, "before", ping=True)
+    service = red.api.service("discord").Service
+    read = service.look
+
+    def change(name, config=None):
+        parsed = red.api.parser().parse_args(["--root", str(red.root), "--data", str(red.data), name, "team", *(["--config", config] if config else [])])
+        (red.api.change if config else red.api.switch)(red.api.Store(red.data, str(red.root)), parsed)
+
+    def interrupted(self, scope, cursor):
+        if scope.get("thread") != root:
+            return read(self, scope, cursor)
+        change(*steps[0])
+        teams.world.say("discord", root, "meanwhile", ping=True)
+        out = read(self, scope, cursor)
+        change(*steps[1])
+        return out
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "look", interrupted)
+        look(red)
+    teams.look("red", "red")
+    teams.world.say("discord", root, "after", ping=True)
+    look(red)
+    assert [m["text"].split()[-1] for m in red("lead", "read", "T-1")["messages"]] == ["broken", "after"]
 
 
 def test_a_thread_waits_while_its_claim_cannot_be_looked_for(teams, monkeypatch):

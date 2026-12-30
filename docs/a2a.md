@@ -324,6 +324,8 @@ Press **Check** first. Then find the words you see:
 - **The bot looks offline in Discord.** Is Director open on this project, the connection on, and **Wake on events** on? A new bot comes online after its first check.
   If the page says that the bot connected too many times today, Director waits until Discord allows it again.
 - **Two teams share a channel and nobody takes a request.** Is its author in the list of each team? Is **Shared by teams** chosen in each Director? What was written before that is not read.
+- **Nobody answers a request that your team took.** Your bot opened its thread, then you stopped sharing the channel or changed the bot. Put it back within a day and your lead gets the request, or answer the person yourself in the thread.
+- **This request must go back to the other teams, and cannot.** Its author left your list just after your team took it. Your lead does not read it. Director gives it back by itself once what the message says is corrected, such as replies set to **No**.
 - **The draft changed before you pressed Discard.** Director keeps the new draft. Read it before you decide again.
 - **Director cannot check the project's secrets.** It stops before saving instructions or sending a reply. Check that `.env` is a readable text file, that it is not a link and that Director can read the bot tokens.
 - **A reply does not leave.** Its connection is off, replies are set to **No**, the person is no longer in the list, the ticket is closed or paused, or the limit of the hour is reached. The message says which.
