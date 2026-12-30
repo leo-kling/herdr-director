@@ -1997,6 +1997,8 @@ programs in `<data>/sign/` at each start: `bin/gh`, `bin/glab`, `bin/git`, `hook
   rebase. With an older Git, `bin/git` sets `core.hooksPath` to `<data>/sign/hooks` for that one command. Each file there runs the hook of the project, wherever its `core.hooksPath` says.
 - **One trailer,** last, in the same block as the others. It is written again, never twice, on an amend and a squash.
 - **A commit of somebody else** that is cherry-picked or rebased keeps its message. If the agent gives it another message, or puts its own work in it with a fixup or an amend, it is signed.
+- **An editor closed without a word** makes no commit, as without Director: lines that start with `core.commentChar` or `core.commentString` are not a message. With `-m` or `-F` Git keeps such lines, and `#123 Correct
+  the discount` is a message.
 - **Annotated tags** have no hook: `bin/git` adds the trailer to `-m`, `-F` or what the editor saved.
 - `director-dev land` signs its merge commit, wherever it runs.
 

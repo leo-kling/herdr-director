@@ -11,7 +11,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -87,8 +86,12 @@ def hook(event, name, source=""):
     path = Path(name)
     text = path.read_text(encoding="utf-8", errors="surrogateescape")
     folder = Path(git("rev-parse", "--git-dir").stdout.rstrip("\n"))
-    comments = git("config", "--get", "core.commentChar").stdout.strip() or "#"
+    chosen = git("config", "--get-regexp", r"^core\.comment(char|string)$").stdout.splitlines()  # two names of one setting: the last one counts
+    comments = (chosen[-1].partition(" ")[2].strip() if chosen else "") or "#"
     comments = "#" if comments == "auto" else comments
+    unseen = os.environ.get("GIT_EDITOR") == ":"  # Git says so to its hooks when it opens no editor
+    if event == "prepare-commit-msg" and unseen and source in ("", "template"):
+        return  # nobody gave a message and nobody will: Git stops
     picked = folder / "CHERRY_PICK_HEAD"  # also during a rebase
     done = folder / "rebase-merge/done"
     if picked.is_file():
@@ -109,11 +112,13 @@ def hook(event, name, source=""):
                               (text + "\n" + git("show", "-s", "--format=%B", *joined).stdout).splitlines()):
             return
     written = [line for line in text.splitlines() if not line.startswith(comments)]
+    marks = sum(bool(OWN_TRAILER.fullmatch(line)) for line in written)
     if event == "commit-msg" and len(written) < len(text.splitlines()) and not any(
-            line.strip() and not OWN_TRAILER.fullmatch(line) for line in written):
+            line.strip() and not OWN_TRAILER.fullmatch(line) for line in written) and not (
+            unseen and marks and git("config", "--get", "commit.cleanup").stdout.strip() != "strip"):  # Git keeps the "#123 fix" of -m
         path.write_text("", encoding="utf-8")  # an editor closed without a message: Git stops, as it would without us
         return
-    if event == "commit-msg" and sum(bool(OWN_TRAILER.fullmatch(line)) for line in written) == 1:
+    if event == "commit-msg" and marks == 1:
         return
     result = with_trailer(text, comments="" if source in ("message", "commit") else comments)
     if result != text:
@@ -768,7 +773,7 @@ sign _git "$real" @FOLDER@ "$@"
 HOOK = r"""#!/bin/sh
 # Written by Director. Git runs it before a commit is made in a terminal that Director started. The hooks of the project run too.
 # Most often the first of the two hooks did it, and no editor was open.
-if [ "$1" = commit-msg ] && [ "$(grep -c '^Automated-by: Director (' "$2")" = 1 ] && ! grep -q '^#' "$2"; then exit 0; fi
+if [ "$1" = commit-msg ] && [ "$(grep -c '^Automated-by: Director (' "$2")" = 1 ] && ! grep -q '^#' "$2" && [ "${GIT_EDITOR-}" = : ]; then exit 0; fi
 python=@PYTHON@
 [ -x "$python" ] || python=$(command -v python3)
 if [ -z "$python" ] || [ ! -r @TOOL@ ]; then

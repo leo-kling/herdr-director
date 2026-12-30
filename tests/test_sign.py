@@ -112,9 +112,10 @@ def anygit(terminal, request):
     if request.param == "an older Git":
         old = terminal.real / "git"
         old.write_text(f"""#!{sys.executable}
-import os, re, sys
+import os, sys
 if sys.argv[1:] in (["version"], ["--version"]): print("git version 2.39.5 (Apple Git-154)"); sys.exit()
-os.environ["GIT_CONFIG_PARAMETERS"] = re.sub(r"'hook\\.[^']*'='(?:[^']|'\\\\'')*'(?= |$)", "", os.environ.get("GIT_CONFIG_PARAMETERS", "")).strip()
+# It ignores these settings, but they stay in the environment: Git refuses a list that starts with a space.
+os.environ["GIT_CONFIG_PARAMETERS"] = os.environ.get("GIT_CONFIG_PARAMETERS", "").replace("'hook.", "'unread.hook.")
 os.execv({GIT!r}, ["git", *sys.argv[1:]])
 """)
         old.chmod(0o755)
@@ -245,6 +246,37 @@ def test_an_editor_signs_and_an_empty_message_still_stops(anygit):
     assert t.message() == "First"
     t.git("commit", "-q", GIT_EDITOR="sh -c 'echo Written by hand > \"$1\"' sh")
     assert t.message() == f"Written by hand\n\n{TRAILER}"
+
+
+@pytest.mark.parametrize("message", ["#123 Correct the discount", "#1: one\n#2: two", "# A title\n\nWith a text"])
+def test_a_message_that_starts_like_a_comment_is_kept(anygit, message):
+    """Git deletes such lines only from what an editor wrote."""
+    t = anygit
+    t.git("commit", "-q", "--allow-empty", "-m", message)
+    assert t.message() == f"{message}\n\n{TRAILER}"
+    t.git("commit", "-q", "--allow-empty", "--amend", "--no-edit")
+    assert t.message() == f"{message}\n\n{TRAILER}"
+    t.run("git", "commit", "-q", "--allow-empty", "-F", "-", stdin=message)
+    assert t.message() == f"{message}\n\n{TRAILER}"
+
+
+@pytest.mark.parametrize("settings", [("core.commentChar=;",), ("core.commentChar=;", "core.commentString=//"), ("core.commentString=//",)])
+def test_an_editor_closed_without_a_word_makes_no_commit(anygit, settings):
+    """Nor with another mark for comments. Git has core.commentString since 2.45."""
+    if VERSION < (2, 45) and "core.commentString=//" in settings:
+        pytest.skip("this Git has no core.commentString")
+    t, options = anygit, [word for setting in settings for word in ("-c", setting)]
+    for editor in ("true", ":"):  # Git also gives ":" to its hooks when it opens no editor
+        t.git(*options, "commit", "--allow-empty", GIT_EDITOR=editor, code=1)
+    assert t.message() == "First"
+    t.git(*options, "commit", "-q", "--allow-empty", GIT_EDITOR="sh -c 'echo By hand | cat - \"$1\" > \"$1.new\" && mv \"$1.new\" \"$1\"' sh")
+    assert t.message() == f"By hand\n\n{TRAILER}"
+
+
+def test_a_message_that_git_would_empty_makes_no_commit(anygit):
+    t = anygit
+    t.git("-c", "commit.cleanup=strip", "commit", "--allow-empty", "-m", "#123 Correct the discount", code=1)
+    assert t.message() == "First"
 
 
 @pytest.mark.parametrize("where", ["hooks", "core.hooksPath", "a relative core.hooksPath"])
