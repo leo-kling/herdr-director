@@ -170,7 +170,7 @@ def keep(api: SimpleNamespace, store, enabled: bool = True) -> dict:
         wanted: dict[str, list] = {}
         for conn in saved["connections"] if enabled else ():
             bot = str((conn.get("bot") or {}).get("id") or "")  # known once the token was accepted, so none is tried here first
-            if conn["provider"] == "discord" and conn["enabled"] and not conn.get("stopped") and re.fullmatch(BOT, bot):
+            if conn["provider"] == "discord" and conn["enabled"] and conn.get("proved", "") is not None and not conn.get("stopped") and re.fullmatch(BOT, bot):
                 wanted.setdefault(bot, []).append(conn)
         with directory(store.data, create=True) as folder:
             for lease in os.listdir(folder):

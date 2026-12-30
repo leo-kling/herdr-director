@@ -1255,3 +1255,66 @@ def test_a_correction_while_discord_asks_to_wait_stops_the_retry(a2a, monkeypatc
     monkeypatch.setattr(a2a.api.time, "sleep", lambda _: follow_up(a2a, "discord", "Only two"))
     assert "new message" in a2a("lead", "reply", "T-1", "--text", "Ten", code=4)
     assert a2a.saved(".wake")["wakes"] and not a2a.world.sent
+
+
+def replace_token(a2a, value):
+    a2a("user", "set", "team", "--secrets-file", "-", "--replace", text=json.dumps({"token": value}))
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+@pytest.mark.parametrize("storage", ["private", "env_file"])
+def test_a_new_token_of_the_same_bot_keeps_unseen_messages(a2a, provider, storage):
+    pinged(a2a, provider, token_in=storage)
+    before = a2a.saved()["cursors"]
+    a2a("lead", "reply", "T-1", "--text", "Yes", "--done")
+    a2a.world.say(provider, ROOM[provider], "Another request", ping=True)
+    correction = follow_up(a2a, provider, "Are you sure?")
+    a2a.world.tokens[provider] += "-new"
+    replace_token(a2a, a2a.world.tokens[provider])
+    a2a.world.fail(".", 502)
+    assert a2a("user", "check", "team")["state"] == "failed"
+    assert a2a.saved()["cursors"] == before
+    assert "was not checked" in a2a("user", "send", "T-1", code=4)
+    assert a2a("user", "check", "team")["state"] == "ok"
+    assert a2a.saved()["cursors"] == before and look(a2a)["tickets"] == ["T-2"]
+    now = a2a("user", "read", "T-1")
+    assert now["messages"][-1]["id"] == correction and now["draft"]["stale"]
+    assert not a2a.world.sent
+
+
+@pytest.mark.parametrize("how", ["replace", "file", "other"])
+def test_held_messages_do_not_change_bots_even_when_their_hour_is_up(a2a, how):
+    ready(a2a, limits={"tickets_hour": 1})
+    for text in ("First", "For Red"):
+        a2a.world.say("discord", CHANNEL, text, ping=True)
+    assert look(a2a)["held"] == 1
+    assert a2a.saved()["held"]["team"][0]["bot"] == BOT["red"]
+    if how == "replace":
+        replace_token(a2a, TOKEN["blue"])
+        assert "waiting messages" in a2a("user", "check", "team")["problems"][-1]
+    elif how == "file":
+        env = a2a.root / ".env"
+        env.write_text(env.read_text().replace(TOKEN["red"], TOKEN["blue"]))
+        a2a.world.fail(".", 502)
+        assert look(a2a, seconds=3700)["failed"] and not tickets(a2a)[1:]
+    else:
+        a2a.token["discord"] = TOKEN["blue"]
+        a2a.add("discord", "--replace", name="Other", channels=[{"id": OTHER["discord"]}])
+    for _ in range(3):
+        assert not look(a2a, seconds=3700)["tickets"]
+    row = a2a("user", "show", "team")
+    assert row["bot"]["id"] == BOT["blue"] and not row["held"] and "waiting messages" in row["error"]
+    assert any("another bot" in r["why"] for r in a2a("user", "log")["entries"])
+    assert len(tickets(a2a)) == 1 and not a2a.world.sent
+    assert not a2a("user", "check", "team")["error"]
+
+
+def test_a_held_message_survives_renewal_for_the_same_bot(a2a):
+    ready(a2a, limits={"tickets_hour": 1})
+    for text in ("First", "Second"):
+        a2a.world.say("discord", CHANNEL, text, ping=True)
+    assert look(a2a)["held"] == 1
+    a2a.world.tokens["discord"] += "-new"
+    replace_token(a2a, a2a.world.tokens["discord"])
+    assert look(a2a, seconds=3700)["tickets"] == ["T-2"]
+    assert "Second" in a2a("lead", "read", "T-2")["messages"][0]["text"]

@@ -550,7 +550,7 @@ def test_the_day_s_limit_holds_whatever_the_user_changes(world):
     assert len(world.started) == 1 and not world.gateway.sent(2)
 
 
-@pytest.mark.parametrize("change", [{"provider": "slack"}, {"enabled": False}, {"bot": None}, {"stopped": "abc"}, {"bot": {"id": "../x"}}])
+@pytest.mark.parametrize("change", [{"provider": "slack"}, {"enabled": False}, {"bot": None}, {"proved": None}, {"stopped": "abc"}, {"bot": {"id": "../x"}}])
 def test_only_a_discord_bot_whose_token_was_accepted_is_shown(world, change):
     shop = world.project()
     shop.edit(lambda saved: saved["connections"][0].update(change))

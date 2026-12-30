@@ -26,7 +26,8 @@ You make a bot, give its token to Director, then choose which channels it reads,
 
 **Somebody writes again before you press Send?** Director checks the conversation just before sending, even when your lead can answer on its own. If the check fails, nothing leaves. Try again later.
 A new message from someone you allow makes the draft out of date. The ticket stays open even if the message has to wait for the next hour. The lead reads it and writes another reply.
-Changing to another bot also makes the draft out of date. Director asks the service whose token it is.
+**Replacing a token?** Director checks which bot it belongs to. With the same bot, it picks up where it left off, even if the first check failed.
+With another bot, the draft goes out of date and the connection starts reading from now on. Director drops waiting messages it cannot match to the new bot. The A2A page warns you and the log says why. Ask the sender to write again.
 If you press **Discard**, the question goes back to the lead.
 
 **Looking costs nothing.** No model runs until a message is accepted. Then the lead works on its ticket, and that uses your plan.
