@@ -442,3 +442,31 @@ def test_a_connection_says_whether_its_bot_is_online(a2a):
     assert a2a("lead", "show", "team")["live"]["state"] == "online"
     assert a2a("lead", "list")["connections"][0]["live"]["since"] == 5
     assert a2a("user", "off", "team")["live"] is None
+
+
+@pytest.mark.parametrize("instructions", ["-----BEGIN PRIVATE KEY-----", "use fake-discord-token"])
+def test_check_instructions_before_writing_a_token(a2a, instructions):
+    a2a.add(instructions=instructions, code=2)
+    assert not (a2a.root / ".env").exists()
+    assert not a2a.api.token_names(a2a.data, str(a2a.root))
+
+
+@pytest.mark.parametrize("change", [False, True])
+def test_an_interrupted_save_leaves_only_the_token_name(a2a, monkeypatch, change):
+    if change:
+        a2a.add(token=False)
+    before = a2a.saved()["connections"] if change else []
+    write = a2a.api.ticket.Folder.write
+
+    def stop_after_env(folder, name, *args, **kwargs):
+        write(folder, name, *args, **kwargs)
+        if name == ".env":
+            raise OSError("interrupted")
+
+    monkeypatch.setattr(a2a.api.ticket.Folder, "write", stop_after_env)
+    if change:
+        a2a("user", "set", "team", "--name", "Other", "--config", '{"token_env":"NEW"}', "--secrets-file", "-", text='{"token":"fake-discord-token"}', code=1)
+    else:
+        a2a.add(token_env="NEW", code=1)
+    assert "NEW" in a2a.api.token_names(a2a.data, str(a2a.root))
+    assert a2a.saved()["connections"] == before

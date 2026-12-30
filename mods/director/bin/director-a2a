@@ -243,7 +243,7 @@ class Env:
         if self.git("check-ignore", "-q", "--", ".env"):
             raise Refused("Git still does not ignore .env: a rule of the project's .gitignore brings it back. Remove that rule, or keep the token in Director.")
 
-    def save(self, name: str, value: str, *, ignore: bool, replace: bool) -> None:
+    def save(self, name: str, value: str, *, ignore: bool, replace: bool, remember) -> None:
         """Change one line. Every other line, comment and the file mode stay."""
         state = self.state()
         if state in ("link", "tracked"):
@@ -257,6 +257,7 @@ class Env:
                 raise Refused(f"{name} is already in {self.path}. Leave the token out to use it, or add --replace.")
             if state == "not_ignored" and not ignore:
                 raise Refused(f"Git does not ignore {self.path}. Add --ignore-env: Director then adds /.env to .git/info/exclude.")
+            remember()  # a copy that sees the new file must already know the name
             if state == "not_ignored":
                 self.ignore()
             end = "\r\n" if "\r\n" in text else "\n"
@@ -512,8 +513,9 @@ def configure(conn: dict, given: object) -> None:
     conn["every"] = number("every", given.get("every", conn["every"]), 5, 300)
 
 
-def no_secret(store: Store, saved: dict, conn: dict) -> None:
-    if conn["instructions"] and holds_secret(store, {**saved, "connections": [*saved["connections"], conn]}, conn["instructions"]):
+def no_secret(store: Store, saved: dict, conn: dict, value: str) -> None:
+    text = conn["instructions"]
+    if text and ((value and value in text) or holds_secret(store, {**saved, "connections": [*saved["connections"], conn]}, text)):
         raise Invalid("The instructions hold a secret of the project, or what looks like one. Take it out. Nothing was saved.")
 
 
@@ -543,9 +545,13 @@ def one_reader(saved: dict, conn: dict) -> None:
             raise Invalid(f"{other['name']} already uses {conn['token_env']}. Telegram gives each message to one reader: list both groups there.")
 
 
-def put_token(store: Store, conn: dict, value: str, args: argparse.Namespace) -> None:
+def put_token(store: Store, box, conn: dict, value: str, args: argparse.Namespace) -> None:
+    def remember():
+        left_behind(box.data, conn)
+        box.save()
+
     if conn["token_in"] == "env_file":
-        store.env.save(conn["token_env"], value, ignore=args.ignore_env, replace=args.replace)
+        store.env.save(conn["token_env"], value, ignore=args.ignore_env, replace=args.replace, remember=remember)
     else:
         store.secrets.write(store.entry(conn), {"token": value})
 
@@ -563,9 +569,9 @@ def add(store: Store, args: argparse.Namespace) -> dict:
         configure(conn, connect.given_json(args.config or "{}", "--config"))
         one_reader(box.data, conn)
         unchecked(conn)
+        no_secret(store, box.data, conn, value)
         if value:
-            put_token(store, conn, value, args)
-        no_secret(store, box.data, conn)
+            put_token(store, box, conn, value, args)
         box.data["connections"].append(conn)
         box.save()
         schedule(store, box)
@@ -575,17 +581,18 @@ def add(store: Store, args: argparse.Namespace) -> dict:
 def change(store: Store, args: argparse.Namespace) -> dict:
     raw = connect.take_secrets(store, args.secrets_file)
     with store.edit(args.if_revision) as box:
-        conn = find(box.data, args.id)
-        value, before = token_from(raw, conn["provider"]), json.loads(json.dumps(conn))
+        before = find(box.data, args.id)
+        value, conn = token_from(raw, before["provider"]), json.loads(json.dumps(before))
         if args.name is not None:
             conn["name"] = connect.named(args.name)
         configure(conn, connect.given_json(args.config or "{}", "--config"))
         one_reader(box.data, conn)
-        if conn["instructions"] != before["instructions"]:
-            no_secret(store, box.data, conn)
-        if value:
-            put_token(store, conn, value, args)
         moved = (conn["token_in"], conn["token_env"]) != (before["token_in"], before["token_env"])
+        if value or moved or conn["instructions"] != before["instructions"]:
+            no_secret(store, box.data, conn, value)
+        if value:
+            put_token(store, box, conn, value, args)
+        box.data["connections"][box.data["connections"].index(before)] = conn
         if before["token_in"] == "private" != conn["token_in"]:
             store.secrets.write(store.entry(before), {"token": None})
         if value or moved:
@@ -634,9 +641,11 @@ def token_names(data: Path, root: str) -> set[str]:
     saved = Store(data, root).load()
     if saved is None:
         return set()
-    if not usable(saved, root):
+    names = saved.get("names", []) if isinstance(saved, dict) else []
+    if (not usable(saved, root) or not isinstance(names, list)
+            or not all(isinstance(n, str) and n for n in names + [c.get("token_env") for c in saved["connections"]])):
         raise ValueError("the A2A connections cannot be read")
-    return {c["token_env"] for c in saved["connections"]} | set(saved.get("names", []))
+    return {c["token_env"] for c in saved["connections"]} | set(names)
 
 
 def remove(store: Store, args: argparse.Namespace) -> dict:

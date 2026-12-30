@@ -560,3 +560,24 @@ def test_long_files_show_their_start_and_path(lab):
     assert f"every project\n[truncated: this is only the start. Read the rest in {rules}]" in text
     part = json.loads(lab.cli("context", "--engine", "claude", "--json"))["instructions"][0]
     assert part["text"].endswith("Last rule\n") and not part["truncated"]
+
+
+def test_a_token_written_while_a_dev_copy_starts_stays_out(lab, monkeypatch):
+    dev = runpy.run_path(str(DEV))
+    a2a = runpy.run_path(str(DEV.with_name("director-a2a")))
+    monkeypatch.setenv("HERDR_APP_HOME", lab.env["HERDR_APP_HOME"])
+    store = a2a["Store"](lab.base / "herdr/data/director", str(lab.root))
+    put(lab.root / ".env", "OTHER=1\n")
+    work = lab.base / "copy"
+    lab.git("worktree", "add", "-q", "--detach", work)
+    copy = dev["copy_file"]
+
+    def add_then_copy(*args):
+        with store.edit() as box:
+            box.data["names"] = ["NEW"]
+        put(lab.root / ".env", "OTHER=1\nNEW=fake-token\n")
+        copy(*args)
+
+    monkeypatch.setitem(dev["copy_local_files"].__globals__, "copy_file", add_then_copy)
+    assert dev["copy_local_files"](lab.root, work) == ([".env"], [])
+    assert (work / ".env").read_text() == "OTHER=1\n"
