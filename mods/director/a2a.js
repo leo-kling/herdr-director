@@ -20,9 +20,13 @@ const NUMBERS = { tickets_hour: [1, 200], replies_hour: [1, 200], every: [5, 300
 const rows = list => (Array.isArray(list) ? list : []).filter(item => item && typeof item === "object");
 const LISTEN = [{ value: "mentions", label: "Mentions of the bot" }, { value: "all", label: "Every message" }];
 const PEOPLE = [{ value: "listed", label: "People I choose" }, { value: "anyone", label: "Anyone there" }];
+const PLACES = [{ value: "env_file", label: "In .env" }, { value: "private", label: "In Director" }];
 const REPLIES = [{ value: "off", label: "No" }, { value: "ask", label: "I send each one" }, { value: "on", label: "On its own" }];
 const REPLY_HINT = { off: "Messages become tickets, and nothing goes back.", ask: "The reply is a draft here and on its ticket until you press Send.", on: "Replies go out at once, under the name of the bot." };
-const DID = { received: ["reply", "secondary", "Received"], refused: ["shield", "muted", "Not taken"], sent: ["check", "working", "Sent"], draft: ["note", "secondary", "Draft written"], post: ["check", "working", "Started a message"], held: ["clock", "secondary", "Waits for the next hour"], skipped: ["minus", "muted", "Left alone"], failed: ["error", "danger", "Failed"] };
+const DID = {
+  received: ["reply", "secondary", "Received"], refused: ["shield", "muted", "Not taken"], skipped: ["minus", "muted", "Left alone"], held: ["clock", "secondary", "Waits for the next hour"],
+  draft: ["note", "secondary", "Draft written"], sent: ["check", "working", "Sent"], post: ["check", "working", "Started a message"], failed: ["error", "danger", "Failed"],
+};
 
 export class A2aPart {
   // owner: the Herdr view this page is drawn in. root: the main checkout. openTicket(id, cx).
@@ -47,7 +51,6 @@ export class A2aPart {
   get busy() { return Boolean(this.writing || this.form?.saving || this.form && this.typed || replyBusy(this)); }
   get typed() { return FIELDS.some(key => this.field(key)?.value() !== this.form.start[key]); }
   get texts() { return this.directorFocus ? [...this.form && this.typed ? [[this.root + "\nnew", "changed"]] : [], ...replyTexts(this, this.root)] : []; }
-  nameOf(id) { return id; }
   field(key) { return this.directorInputs?.get("a2a-" + key); }
   entry(id = this.openId) { return this.list?.find(row => row.id === id); }
 
@@ -212,7 +215,8 @@ export class A2aPart {
     if (!form || form.saving) return;
     const name = this.field("name").value().trim(), token = this.field("token").value().trim(), env = this.envNow();
     const wrong = !name ? ["name", "Give this connection a name."] : form.place === "env_file" && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(env.name) ? ["env", `Use letters, digits and _, such as ${service(form.provider).env}.`]
-      : !token && !(env.there && !form.replace) ? ["token", "Paste the token of the bot."] : env.shut ? ["place", env.shut] : env.open && !form.ignore ? ["ignore", "Git could publish this file. Tick the box, or keep the token in Director."] : null;
+      : !token && !(env.there && !form.replace) ? ["token", "Paste the token of the bot."] : env.shut ? ["place", env.shut]
+      : env.open && !form.ignore ? ["ignore", "Git could publish this file. Tick the box, or keep the token in Director."] : null;
     if (wrong) { form.error = { field: wrong[0], text: wrong[1] }; cx.notify(); return; }
     const key = rows(this.about(form.provider)?.fields).find(field => field.kind === "secret")?.key ?? "token", used = env.there && !form.replace;
     const place = { token_in: form.place, ...(form.place === "env_file" && { token_env: env.name }) };
@@ -287,7 +291,8 @@ export class A2aPart {
     this.change(cx, this.openId, entry => ({ [key]: [...entry[key].filter(row => String(row.id) !== item.id), item] }));
   }
   drop(cx, key, id) {
-    this.change(cx, this.openId, entry => ({ [key]: entry[key].filter(row => row.id !== id), ...(key === "allowed" && entry.rights.work.includes(id) && { rights: { ...entry.rights, work: entry.rights.work.filter(other => other !== id) } }) }));
+    const without = rights => ({ ...rights, work: rights.work.filter(other => other !== id) }); // who leaves the list keeps no right
+    this.change(cx, this.openId, entry => ({ [key]: entry[key].filter(row => row.id !== id), ...(key === "allowed" && entry.rights.work.includes(id) && { rights: without(entry.rights) }) }));
   }
   right(cx, key, value) { this.change(cx, this.openId, entry => ({ rights: { ...entry.rights, [key]: value } })); }
   mayWork(cx, id, on) { this.change(cx, this.openId, entry => ({ rights: { ...entry.rights, work: [...entry.rights.work.filter(other => other !== id), ...(on ? [id] : [])] } })); }
@@ -397,7 +402,9 @@ export class A2aPart {
     const most = entry.limits.tickets_hour;
     if (entry.held > 0) return { tone: "attention", text: `${most} ticket${most === 1 ? "" : "s"} this hour, your limit. ${entry.held} message${entry.held === 1 ? " waits" : "s wait"} for the next hour` };
     const looked = ago(entry.looked_at ?? entry.checked_at);
-    return entry.state === "ok" && entry.error ? { tone: "attention", text: named(entry.error, 200) } : entry.state === "ok" ? { tone: "working", text: ["Works", looked && `looked ${looked}`].filter(Boolean).join(" · ") } : { tone: "muted", text: "Not checked yet" };
+    if (entry.state !== "ok") return { tone: "muted", text: "Not checked yet" };
+    // One channel of several cannot be read: the rest works.
+    return entry.error ? { tone: "attention", text: named(entry.error, 200) } : { tone: "working", text: ["Works", looked && `looked ${looked}`].filter(Boolean).join(" · ") };
   }
   status(t, entry) {
     const state = this.stateOf(entry);
@@ -422,10 +429,19 @@ export class A2aPart {
       .when(!narrow, el => el.child(text(t, ago(entry.at) || "", "small", t.muted).flex_none().tooltip(dateTime(entry.at))));
   }
 
+  // A row of settings with a few words to choose from, or a switch.
+  choice(t, narrow, id, { label, hint = "", value, options, error, disabled }, onChange) {
+    return settingRow(t, { label, hint, narrow, error, control: segmented(t, this, id, { label, value, options, disabled, onChange }) });
+  }
+  flag(t, narrow, id, { label, hint, on, disabled = false }, onChange) {
+    return settingRow(t, { label, hint, narrow, control: toggle(t, id, label, on, onChange, disabled, true) });
+  }
+
   // ── A new bot, or another token ──
   connect(t, narrow) {
     const { form } = this, at = service(form.provider);
-    return { header: viewHeader(t, this, { title: crumbs(t, this, "a2a-back", "A2A", `Connect ${at.label}`, cx => this.escape(cx)), back: cx => this.escape(cx), right: [this.guideButton(t, at.id, narrow ? "Guide" : `How to make a ${at.label} bot`)] }),
+    const back = cx => this.escape(cx);
+    return { header: viewHeader(t, this, { title: crumbs(t, this, "a2a-back", "A2A", `Connect ${at.label}`, back), back, right: [this.guideButton(t, at.id, narrow ? "Guide" : `How to make a ${at.label} bot`)] }),
       body: this.body(t, narrow, [this.needs(t, at), this.tokenFields(t, narrow), this.formEnd(t, "Save and check")]) };
   }
   needs(t, at) {
@@ -440,11 +456,12 @@ export class A2aPart {
     return settingGroup(t, null, [
       !form.id && settingRow(t, { label: "Name", narrow, error: wrong("name"), control: box("name", "Name") }),
       !used && settingRow(t, { label: "Token of the bot", hint: "Director never shows it again.", narrow, error: wrong("token"), control: box("token", "Token of the bot") }),
-      settingRow(t, { label: "Keep the token", narrow, error: env.shut || wrong("place"), control: segmented(t, this, "a2a-place", { label: "Keep the token", value: form.place, disabled: form.saving, options: [{ value: "env_file", label: "In .env" }, { value: "private", label: "In Director" }],
-        onChange: place => { Object.assign(form, { place, error: null }); } }),
-      hint: form.place === "env_file" ? `In ${env.path}, at the root of the project.` : "In Director's private store on this computer. Nothing is written in the project." }),
+      this.choice(t, narrow, "a2a-place", { label: "Keep the token", value: form.place, disabled: form.saving, options: PLACES, error: env.shut || wrong("place"),
+        hint: form.place === "env_file" ? `In ${env.path}, at the root of the project.` : "In Director's private store on this computer. Nothing is written in the project." },
+      place => { Object.assign(form, { place, error: null }); }),
       form.place === "env_file" && settingRow(t, { label: "Its name there", narrow, error: wrong("env"), hint: env.there ? `${env.name} is already in this file.` : "", control: box("env", "Its name in .env", { mono: true }) }),
-      env.there && settingRow(t, { label: "Replace it", hint: form.replace ? "The token you paste takes its place." : "Off: Director uses the one that is there.", narrow, control: toggle(t, "a2a-replace", "Replace it", form.replace, on => { form.replace = on; form.error = null; }, form.saving, true) }),
+      env.there && this.flag(t, narrow, "a2a-replace", { label: "Replace it", on: form.replace, disabled: form.saving,
+        hint: form.replace ? "The token you paste takes its place." : "Off: Director uses the one that is there." }, on => { form.replace = on; form.error = null; }),
       env.open && settingRow(t, { label: "Git does not ignore .env here", hint: "Director adds /.env to .git/info/exclude, a list on this computer only, so that the token is never committed.", narrow, error: wrong("ignore"),
         control: checkbox(t, this, "a2a-ignore", { label: "Ignore .env", checked: form.ignore, disabled: form.saving, onChange: on => { form.ignore = on; form.error = null; } }) })]);
   }
@@ -469,21 +486,24 @@ export class A2aPart {
       v_flex().w_full().gap(8).child(line(8).child(uiIcon(t, at?.id ?? "a2a", 20, t.text)).child(text(t, name, "title", t.text).font_semibold().min_w(0).truncate())).child(this.status(t, entry))
         .children(problems.map(said => line(6).items_start().child(line(0).h(16).flex_none().child(statusIcon(t, "warning"))).child(this.note(t, named(said, 300), t.text).flex_1()))),
       this.chosen(t, entry, "channels", "Channels", "Other channels are never handled."),
-      settingGroup(t, null, [settingRow(t, { label: "It reads", hint: entry.listen === "all" ? "Each message of these channels can become a ticket." : "The other messages are left alone.", narrow, control: segmented(t, this, "a2a-listen", { label: "It reads", value: entry.listen, options: LISTEN,
-        onChange: (listen, cx) => this.change(cx, id, () => ({ listen })) }) }),
-      settingRow(t, { label: "Who may write", hint: entry.people === "anyone" ? "Everyone who can write in these channels reaches your lead." : "A message from someone else is left alone.", narrow, control: segmented(t, this, "a2a-people", { label: "Who may write", value: entry.people, options: PEOPLE,
-        onChange: (people, cx) => this.change(cx, id, () => ({ people })) }) })]),
+      settingGroup(t, null, [
+        this.choice(t, narrow, "a2a-listen", { label: "It reads", value: entry.listen, options: LISTEN,
+          hint: entry.listen === "all" ? "Each message of these channels can become a ticket." : "The other messages are left alone." }, (listen, cx) => this.change(cx, id, () => ({ listen }))),
+        this.choice(t, narrow, "a2a-people", { label: "Who may write", value: entry.people, options: PEOPLE,
+          hint: entry.people === "anyone" ? "Everyone who can write in these channels reaches your lead." : "A message from someone else is left alone." }, (people, cx) => this.change(cx, id, () => ({ people })))]),
       this.chosen(t, entry, "allowed", "People", "Asking for changes means that your lead can have code written for them, within your Autonomy settings."),
       settingGroup(t, "Your lead", [
-        settingRow(t, { label: "May reply", hint: REPLY_HINT[entry.rights.reply], narrow, control: segmented(t, this, "a2a-reply", { label: "May reply", value: entry.rights.reply, options: REPLIES, onChange: (reply, cx) => this.right(cx, "reply", reply) }) }),
-        settingRow(t, { label: "May start a message", hint: "In these channels, without being asked there.", narrow, control: toggle(t, "a2a-post", "May start a message", entry.rights.post, (on, cx) => this.right(cx, "post", on), false, true) }),
-        settingRow(t, { label: "Marks the messages it took", hint: "With a reaction, and another one when the ticket is done.", narrow, control: toggle(t, "a2a-react", "Marks the messages it took", entry.rights.react, (on, cx) => this.right(cx, "react", on), false, true) })]),
+        this.choice(t, narrow, "a2a-reply", { label: "May reply", hint: REPLY_HINT[entry.rights.reply], value: entry.rights.reply, options: REPLIES }, (reply, cx) => this.right(cx, "reply", reply)),
+        this.flag(t, narrow, "a2a-post", { label: "May start a message", hint: "In these channels, without being asked there.", on: entry.rights.post }, (on, cx) => this.right(cx, "post", on)),
+        this.flag(t, narrow, "a2a-react", { label: "Marks the messages it took", hint: "With a reaction, and another one when the ticket is done.", on: entry.rights.react },
+          (on, cx) => this.right(cx, "react", on))]),
       this.summary(t, entry), this.limits(t, narrow), this.rest(t, entry, narrow)]) };
   }
   // The same rights, as sentences: what this connection may do now.
   summary(t, entry) {
     return v_flex().id("a2a-summary").w_full().flex_none().gap(8).p(12).rounded(radius.card).bg(t.tile).child(text(t, "What it may do now", "control", t.text).font_medium())
-      .children(rightsOf(entry).map(([on, words]) => line(8).items_start().child(line(0).h(18).flex_none().child(uiIcon(t, on ? "check" : "minus", 14, on ? t.text : t.muted))).child(this.note(t, words, on ? t.text : t.secondary, "control").flex_1())));
+      .children(rightsOf(entry).map(([on, words]) => line(8).items_start()
+        .child(line(0).h(18).flex_none().child(uiIcon(t, on ? "check" : "minus", 14, on ? t.text : t.muted))).child(this.note(t, words, on ? t.text : t.secondary, "control").flex_1())));
   }
   chosen(t, entry, key, title, hint) {
     const channels = key === "channels", kind = channels ? "channels" : "people", picking = this.pick?.kind === kind, list = entry[key];
@@ -506,9 +526,11 @@ export class A2aPart {
       : typed ? "Nobody found with this name. Paste their ID instead: the guide says where it is." : entry.channels.length ? "Nobody wrote there lately. Type a name, or paste an ID." : "Choose a channel first. Or paste an ID.";
     return v_flex().w_full().gap(4).py(8).border_b_1().border_color(t.divider)
       .child(line(4).w_full().child(div().flex_1().min_w(0).child(input(t, this, "a2a-pick", { label: channels ? "Search a channel" : "Search a person", icon: "search" })))
-        .child(iconButton(t, this, "a2a-pick-again", uiIcon(t, "retry"), "Look again", pick.loading ? null : (_, cx) => { this.look(cx); cx.notify(); })).child(smallButton(t, this, "a2a-pick-done", "Done", (_, cx) => this.endPick(cx), "ghost")))
+        .child(iconButton(t, this, "a2a-pick-again", uiIcon(t, "retry"), "Look again", pick.loading ? null : (_, cx) => { this.look(cx); cx.notify(); }))
+        .child(smallButton(t, this, "a2a-pick-done", "Done", (_, cx) => this.endPick(cx), "ghost")))
       .children([id && choice({ id, name: id }, id, "Add this ID"), ...found.slice(0, FOUND).map(row => choice(row, name(row), row.bot ? "Bot" : named(row.place))),
-        pick.error && this.note(t, pick.error, t.danger).px(8).py(4), pick.loading && line(8).px(8).h(size.compactRow).child(statusIcon(t, "working", { label: "Working" })).child(this.note(t, channels ? "Looking for its channels…" : "Looking for people…")),
+        pick.error && this.note(t, pick.error, t.danger).px(8).py(4),
+        pick.loading && line(8).px(8).h(size.compactRow).child(statusIcon(t, "working", { label: "Working" })).child(this.note(t, channels ? "Looking for its channels…" : "Looking for people…")),
         !found.length && !id && !pick.loading && !pick.error && this.note(t, empty).px(8).py(4), found.length > FOUND && this.note(t, `${found.length - FOUND} more. Type to narrow the list.`).px(8).py(4)].filter(Boolean));
   }
   limits(t, narrow) {

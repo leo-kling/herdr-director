@@ -106,13 +106,12 @@ export async function sendDraft(root, id, { draft, text, gone }) {
 // ── Words ──
 const many = (count, word, words = word + "s") => `${count} ${count === 1 ? word : words}`;
 const names = people => people.length > 3 ? `${people.slice(0, 2).join(", ")} and ${people.length - 2} others` : people.join(", ").replace(/, ([^,]*)$/, " and $1");
-export const DEFAULTS = { listen: "mentions", people: "listed", rights: { react: true, reply: "ask", post: false, work: [] }, limits: { tickets_hour: 10, replies_hour: 20 }, every: 10 };
 // A connection with every value it can miss, on the safe side.
 export function whole(entry) {
   const rights = entry.rights || {}, limits = entry.limits || {};
   return { ...entry, channels: list(entry.channels), allowed: list(entry.allowed), listen: entry.listen === "all" ? "all" : "mentions", people: entry.people === "anyone" ? "anyone" : "listed",
     rights: { react: rights.react !== false, reply: ["off", "on"].includes(rights.reply) ? rights.reply : "ask", post: rights.post === true, work: Array.isArray(rights.work) ? rights.work : [] },
-    limits: { ...DEFAULTS.limits, ...limits }, every: entry.every ?? DEFAULTS.every };
+    limits: { tickets_hour: 10, replies_hour: 20, ...limits }, every: entry.every ?? 10 };
 }
 // What stands between a connection and its first message, in the order of the page. null when it can work.
 export function missingOf(entry) {
@@ -140,4 +139,3 @@ export function rightsLine(entry) {
   return [entry.people === "anyone" ? "Anyone in the channel" : many(entry.allowed.length, "person", "people"), { off: "No replies", ask: "You send each reply", on: "Replies alone" }[entry.rights.reply],
     entry.rights.post && "Starts messages", workers ? `${workers} can ask for changes` : "Answers only"].filter(Boolean).join(" · ");
 }
-export const hourWords = count => many(count, "ticket");
