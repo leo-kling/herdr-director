@@ -37,6 +37,8 @@ def quiet_answer(args):
         with open(quiet_file(args[args.index("--data") + 1], args[args.index("--root") + 1]), encoding="utf-8") as file:
             last = json.load(file)
         if last["args"] == args and last["at"] <= time.time() < last["until"] and stamps(last["paths"]) == last["stamps"]:
+            for lease in last.get("leases", ()):  # a bot stays online while Director scans
+                os.utime(lease, follow_symlinks=False)
             return last["answer"]
     except (OSError, ValueError, LookupError, TypeError):
         pass
@@ -63,6 +65,7 @@ ticket = runpy.run_path(str(LAUNCHER))["load"](str(TICKET)) if LAUNCHER.is_file(
 GRACE = 120
 CLAIM = 130
 SETTLE = 60  # the same devs for this long, before one that is not there counts as stopped
+LIVE_EVERY = 600  # as ROUTINE in a2a/live.py
 CLOCK_SLACK = 60  # a clock set back by less than this keeps the reservation in use
 CI_BACKOFF = 1800
 KINDS = {"a2a", "chat", "ci-failed", "dev-ended", "dev-asking", "dev-gone", "run-ended", "unblocked", "ready", "late"}
@@ -410,6 +413,57 @@ def observe_a2a(data, now, wakes, tickets):
             enqueue(data, now, "a2a", id_)
     if wakes or seen:
         data["watch"]["a2a"] = wakes
+
+
+def live_news(directory, root):
+    """Renew what keeps the Discord bots of this project online: {"due": look now, "at": date, "leases": [paths]}. None without a connection.
+
+    `director-watch live` writes the small file read here. It has to look when that file is missing, when a connection or .env changed since,
+    or when the process of a bot has ended."""
+    folder, name, now = directory / "a2a", ticket.event_path(directory, root).stem, time.time()
+    if not os.path.lexists(folder / f"{name}.json"):
+        return None
+    leases, dates = [], []
+    try:
+        box = private_box(folder / f"{name}.live.json", root)
+        due = box["at"] <= now or box["at"] > now + LIVE_EVERY + CLOCK_SLACK
+        for path, last in zip((folder / f"{name}.json", Path(root) / ".env"), box["stamps"]):
+            try:
+                info = os.lstat(path)
+                due = due or [info.st_ino, info.st_size, info.st_mtime_ns] != last
+            except OSError:
+                due = due or last is not None
+        for bot, state in box["bots"].items():
+            lease = folder / "live" / f"{bot}.{name}.lease"
+            os.utime(lease, follow_symlinks=False)
+            leases.append(str(lease))
+            if not live_runs(folder / "live" / f"{bot}.lock"):
+                due = due or state["again"] <= now
+                dates.append(state["again"])
+        return {"due": due, "at": min([box["at"], *dates]), "leases": leases}
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        return {"due": True, "at": now, "leases": leases}
+
+
+def live_runs(lock):
+    """Whether the process of a bot has its lock: a2a/live.py asks the same."""
+    try:
+        fd = os.open(lock, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return False
+    try:
+        ticket.fcntl.flock(fd, ticket.fcntl.LOCK_SH | ticket.fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def keep_live(args, root):
+    """a2a/live.py does all of it. director-a2a gives it the connections and their tokens."""
+    a2a = SimpleNamespace(**ticket.sibling("director-a2a"))
+    return a2a.connect.load("../a2a/live.py").keep(a2a, a2a.Store(args.data.absolute(), root), ticket.watch_enabled(args.data, root))
 
 
 def poll_a2a(args, root):
@@ -868,15 +922,18 @@ def update(args):
         return poll_forge(args, root)
     if args.cmd == "a2a":
         return poll_a2a(args, root)
+    if args.cmd == "live":
+        return keep_live(args, root)
     if args.cmd in ("scan", "observe"):
         settings = ticket.watch_settings(args.data, root)
         enabled = settings.get("watch", True) is True
-        ended, deadlines, mentions, news, a2a = [], [], {}, None, None
+        ended, deadlines, mentions, news, a2a, live = [], [], {}, None, None, None
         if args.cmd == "scan":
             ended, deadlines = source("ticket-queue.json", lambda: mandates(args.data, root)) or ([], [])
             mentions = source("chat reminders", lambda: lead_mentions(args.data, root))
             news = source("workflow news", lambda: workflow_news(args.data, root)) if enabled else None
             a2a = source("outside messages", lambda: a2a_news(args.data, root)) if enabled else None
+            live = live_news(args.data, root) if enabled else None
         if not enabled and not ended and not unread and not any(user for _, user in mentions.values()):
             return {"enabled": False}
     with project_events(args, root) as (data, _):
@@ -905,19 +962,22 @@ def update(args):
                 result["forge_due"] = True
             if items is not None and a2a and a2a["due"] is not None and a2a["due"] <= now:
                 result["a2a_due"] = True
+            if live and live["due"]:
+                result["live_due"] = True
             if wants and (trouble := forge_trouble(data, settings, items)):
                 result["forge_trouble"] = trouble
         else:
             finish(data, now, args.token, args.cmd == "ack")
         result = dict(result, pending=len(data["events"]), last_woken=data["last_woken"])
-    if args.cmd == "scan" and items is not None and not unread and not result.keys() & {"token", "ci_due", "forge_due", "a2a_due"}:
+    if args.cmd == "scan" and items is not None and not unread and not result.keys() & {"token", "ci_due", "forge_due", "a2a_due", "live_due"}:
         looks = [data["watch"]["forge"]["next_at"]] if wants else []
         looks += [a2a["due"]] if a2a and a2a["due"] is not None else []
-        keep_quiet(args, root, now, began, result, data, items, [*deadlines, *looks])
+        looks += [live["at"]] if live else []
+        keep_quiet(args, root, now, began, result, data, items, [*deadlines, *looks], live["leases"] if live else [])
     return result
 
 
-def keep_quiet(args, root, now, began, answer, data, tickets, deadlines):
+def keep_quiet(args, root, now, began, answer, data, tickets, deadlines, leases=()):
     """Save the answer with the stamps of everything it came from, and the first moment time alone can change it."""
     watch = data["watch"]
     due = [now + QUIET_S, *deadlines, *(c["next_at"] for c in watch.get("ci", {}).values() if c["next_at"] > now)]
@@ -939,7 +999,8 @@ def keep_quiet(args, root, now, began, answer, data, tickets, deadlines):
     paths = [here, here.with_name("director-ticket"), args.data / "migration/runtime.py", state / "active", state / "current",
              path, args.data / "state.json", args.data / "ticket-queue.json",
              args.data / "workflows/lead" / path.name, args.data / "chat" / path.stem / "wake.json",
-             args.data / "chat" / path.stem / "index.json", args.data / "a2a" / f"{path.stem}.wake.json", meta, meta / "tickets.json",
+             args.data / "chat" / path.stem / "index.json", args.data / "a2a" / f"{path.stem}.wake.json", args.data / "a2a" / f"{path.stem}.json",
+             args.data / "a2a" / f"{path.stem}.live.json", meta, meta / "tickets.json",
              meta / "runs"]
     for slug in sorted(slugs):
         if re.fullmatch(r"[a-zA-Z0-9_-]+", slug):
@@ -953,7 +1014,7 @@ def keep_quiet(args, root, now, began, answer, data, tickets, deadlines):
         folder = ticket.Folder(os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW))
         try:
             folder.write(path.stem + ".quiet", json.dumps(dict(args=sys.argv[1:], at=now, until=min(due), paths=paths,
-                                                              stamps=found, answer=answer)))
+                                                              stamps=found, answer=answer, leases=list(leases))))
         finally:
             folder.close()
     except (OSError, ValueError):
@@ -962,7 +1023,7 @@ def keep_quiet(args, root, now, began, answer, data, tickets, deadlines):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("cmd", choices=("scan", "observe", "ack", "release", "ci", "forge", "a2a"))
+    parser.add_argument("cmd", choices=("scan", "observe", "ack", "release", "ci", "forge", "a2a", "live"))
     parser.add_argument("--root", required=True, type=Path, help="main checkout")
     parser.add_argument("--data", required=True, type=Path, help="private Director data directory")
     parser.add_argument("--devs", help="JSON snapshot of devs")
@@ -973,7 +1034,7 @@ def main():
         result = update(args)
         print(json.dumps(result))
         # Director shows a warning when a scan fails. One with something to do now goes first, the next one warns.
-        if unread and not result.keys() & {"token", "ci_due", "forge_due", "a2a_due"}:
+        if unread and not result.keys() & {"token", "ci_due", "forge_due", "a2a_due", "live_due"}:
             sys.exit("director-watch: " + "; ".join(unread))
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         if isinstance(exc, (TypeError, KeyError, AttributeError)):

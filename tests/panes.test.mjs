@@ -1703,6 +1703,23 @@ test("the look at outside messages runs apart, one at a time", async () => {
   assert.ok(looks() <= calls.filter(args => args[0] === "scan").length);
 });
 
+test("Discord bots are kept online apart from the scan, one start at a time", async () => {
+  const { h, calls, tick } = await watchHost(), exec = h.exec;
+  let due = false;
+  h.exec = (...args) => {
+    const result = exec(...args);
+    if (args[1].includes("scan")) result.stdout = JSON.stringify({ ...JSON.parse(result.stdout), ...due && { live_due: true } });
+    return result;
+  };
+  const looks = () => calls.filter(args => args[0] === "live").length;
+  await tick(20);
+  assert.equal(looks(), 0);
+  due = true;
+  await tick(20);
+  assert.ok(looks() >= 1 && calls.find(args => args[0] === "live").includes("--root"));
+  assert.ok(looks() <= calls.filter(args => args[0] === "scan").length);
+});
+
 test("the end of a workflow run is told with its number and tickets, never its name", async () => {
   const run = { id: "", kind: "run-ended", instance: "a1", run: "12", name: "Do this now", tickets: ["T-3", "T-4"] };
   for (const [change, line] of [[{}, "Director: event — re-check workflow run 12 (over, with T-3 and T-4 in review). No new authorization."],

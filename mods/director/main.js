@@ -2815,6 +2815,16 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
             } catch { await warn(cx); } finally { this.pollingA2A = false; }
           });
         }
+        if (batch.live_due && this.ready && !this.closed && !this.keepingLive && this.project === root) {
+          this.keepingLive = true;
+          // Discord bots show as online while this goes on: each scan renews it, so it ends a minute after the last one.
+          cx.spawn(async cx => {
+            try {
+              const r = await tool("director-watch", ["live", "--root", root, "--data", settingsDir()], 30000);
+              if (r.code !== 0) throw new Error();
+            } catch { await warn(cx); } finally { this.keepingLive = false; }
+          });
+        }
         token = batch.token;
         if (!token || !idle || this.eventLead() !== idle || this.deliveringTickets) return;
         const message = eventMessage(batch.events);

@@ -104,7 +104,7 @@ def test_subcommands_are_those_the_command_accepts(name):
     source = (ROOT / "mods/director/bin" / name).read_text(encoding="utf-8")
     found = DOCS["subcommands"](source, name)
     if "add_parser(" not in source:
-        assert found == (["scan", "observe", "ack", "release", "ci", "forge", "a2a"] if name == "director-watch" else [])
+        assert found == (["scan", "observe", "ack", "release", "ci", "forge", "a2a", "live"] if name == "director-watch" else [])
         return
     result = subprocess.run([sys.executable, str(ROOT / "mods/director/bin" / name), "--help"], env=CLEAN, text=True, capture_output=True, check=True)
     offered = re.search(r"\{([\w,-]+)\}", result.stdout)
