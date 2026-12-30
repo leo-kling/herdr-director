@@ -7,11 +7,12 @@ const FILE = "/app/data/director/addons.json", COPY = "/app/data/director/layout
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // layout.py, as Settings meets it. asked: every action, with its part.
-function layoutTool(h, { place = { enabled: false, source: "main", tabsOnly: false }, refuse, fail } = {}) {
-  const tool = { asked: [], place, refuse, fail };
+function layoutTool(h, { place = { enabled: false, source: "main", tabsOnly: false }, refuse, fail, groups } = {}) {
+  const tool = { asked: [], place, refuse, fail, groups };
   h.exec = (cmd, args) => {
     if (cmd !== "python3" || !args[0].endsWith("/layout.py")) return;
     const [, , action, source, part] = args;
+    if (part === "groups" && tool.groups) return tool.groups;
     if (part !== "power") return { code: 0, stdout: JSON.stringify(tool.icon ?? { enabled: false, source: "main" }) };
     tool.asked.push(action);
     if (tool.refuse) return { code: 1, stderr: tool.refuse };
@@ -29,6 +30,17 @@ async function page(options = {}) {
   await h.drain();
   return { s, h, tool, text: () => s.text(), on: () => h.controls["s-addon-power"].checked, saved: () => h.files[FILE] && JSON.parse(h.files[FILE]).on };
 }
+
+test("the groups are a second add-on: with no place in the sidebar, there is nothing to turn on", async () => {
+  const p = await page();
+  p.s.set("s-addon-groups", true);
+  await p.h.drain();
+  assert.deepEqual(p.saved(), ["groups"]);
+  const own = await page({ groups: { code: 1, stderr: "Your left sidebar is your own." } });
+  assert.match(own.text(), /It cannot go in your sidebar\. Your left sidebar is your own\./);
+  assert.doesNotMatch(own.text(), /You can still turn it on/);
+  assert.ok(own.h.controls["s-addon-groups"].disabled && !own.h.controls["s-addon-power"].disabled);
+});
 
 test("off at first: nothing is written, and the row says what turning it on does", async () => {
   const p = await page();

@@ -14,6 +14,7 @@ TREE = json.dumps({"children": [
     {"id": "main", "content": {"tab": "active", "pane": {"header": {"content": {"mod": "sheet-pane"}}}}},
     {"id": "sidebar", "content": {"mod": "sheet-side", "props": {"part": "top"}}},
     {"id": "spaces", "content": {"mod": "sheet-side", "props": {"part": "spaces"}}},
+    {"id": "agents", "content": {"mod": "sheet-side", "props": {"part": "agents"}}},
 ]}).encode()
 TABS = b"""const root = layout(), sidebar = findNode(root, SIDEBAR.id), w = window();
 ?? allPanes.find(p => p.tab === tab.id);
@@ -592,3 +593,56 @@ def test_uninstall_takes_both_parts_out(host):
     layout.main(host.home, "uninstall")
     assert json.loads((host.home / "shared.json").read_text())["layout"] == "main"
     assert host.settings.read_bytes() == settings and not list(host.home.glob("*/director-*")) and not host.manifest.exists()
+
+
+# ── The groups of the sidebar, in the same copy ──
+GROUPS = [dict(mod="director", props=dict(part="side", list=name)) for name in layout.LISTS]
+
+
+def shown(h):
+    tree = json.loads(h.layout_path(h.active).read_text())
+    return [content for name, content in layout.contents(tree) if name in layout.LISTS][::-1]
+
+
+def test_the_groups_copy_no_renderer_and_go_back(host):
+    before = host.main.read_bytes()
+    assert host.run("status", part="groups") == dict(enabled=False, source="main", tabsOnly=False)
+    host.run("enable", "main", "groups")
+    assert shown(host) == GROUPS and mods(host)[:2] == ("sheet-tabs", "sheet-side") and "mod.clone" not in host.commands
+    assert host.run("status", part="groups") == dict(enabled=True, stale=False, selected=True, source="main", missing=False, tabsOnly=False)
+    host.run("disable", part="groups")
+    assert host.active == "main" and host.main.read_bytes() == before and not host.manifest.exists()
+
+
+@pytest.mark.parametrize("order", [("icon", "power", "groups"), ("groups", "power", "icon"), ("power", "groups", "icon")])
+@pytest.mark.parametrize("backwards", [False, True])
+def test_the_groups_share_the_copy_in_any_order(host, order, backwards):
+    for part in order:
+        host.run("enable", part=part)
+    host.run("refresh", part="groups")
+    name, on = host.active, set(order)
+    assert mods(host) == (name + "-tabs", name + "-side", "director") and shown(host) == GROUPS
+    for part in reversed(order) if backwards else order:
+        host.run("disable", part=part)
+        on.discard(part)
+        side = name + "-side" if "power" in on else "sheet-side"
+        assert shown(host) == (GROUPS if "groups" in on else [dict(mod=side, props=dict(part=block)) for block in layout.LISTS])
+        assert all(host.run("status", part=other)["enabled"] and not host.run("status", part=other)["stale"] for other in on)
+    assert host.active == "main" and not list(host.home.glob("*/director-*"))
+
+
+def test_lists_of_the_person_are_never_replaced(host):
+    own = json.loads(TREE)
+    own["children"][4]["content"] = {"mod": "my-agents"}
+    host.layout_path("mine").write_text(json.dumps(own))
+    host.active = "mine"
+    for action in ("status", "enable"):
+        with pytest.raises(ValueError, match="Your left sidebar is your own .“my-agents”.. Director does not change it."):
+            host.run(action, part="groups")
+    del own["children"][4]
+    host.layout_path("mine").write_text(json.dumps(own))
+    with pytest.raises(ValueError, match="no left sidebar"):
+        host.run("enable", part="groups")
+    host.active, host.version = "main", "new"
+    with pytest.raises(ValueError, match="Groups in the sidebar require Herdr"):
+        host.run("enable", part="groups")

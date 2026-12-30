@@ -25,6 +25,8 @@
 //   {space, folder, part: "settings"}    settings popup (settings.js)
 //   {part: "startup"}                    draws nothing: opens Director with each project (startup.js)
 //   {part: "power"}                      the dialog that quits Herdr (power.js)
+//   {part: "side", list}                 a list of the left sidebar with groups: "spaces" or "agents" (side.js)
+//   {part: "side-groups", group, folder} the dialog that makes these groups (side-groups.js)
 //   {space, folder, part: "files"}       the side panel (pane "Inspector", right): changed files and +/− lines of
 //                                        the main checkout or a dev's worktree, tickets, and a Plan usage card
 //                                        (files.js, git parsers in gitstat.js)
@@ -72,6 +74,8 @@ import { COVER_MAX, dropCover, endCover, holdKeyboard, launcherCover, loaderPane
 import { followOffer } from "./offer.js";
 import { followAddons } from "./addons.js";
 import { initPower, renderPower } from "./power.js";
+import { initSide, renderSide } from "./side.js";
+import { initSideGroups, renderSideGroups } from "./side-groups.js";
 import { followStartup, initStartup } from "./startup.js";
 import { CHECK_SHOWN_MS, appKeys, askUpdate, leadRoles, releaseNotes, updateQuestion, updateResult, byHandDetail } from "./commands.js";
 const FEED = "Director";                     // feed pane name: "Director" or "Director · <task>"
@@ -578,6 +582,8 @@ export default class Director extends View {
     });
     this.config = {};
     if (this.part === "power") { if (!checking()) initPower(this, cx); return; } // it needs no space: the last one can be closed
+    if (this.part === "side") return initSide(this, cx); // nor do the sidebar and its dialog
+    if (this.part === "side-groups") { if (!checking()) initSideGroups(this, cx); return; }
     this.stateFile = { projects: {} };
     this.pick = null;
     // A request is new when its time is another one, never a later one: the clock can be set back.
@@ -4236,6 +4242,8 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     if (this.part === "pin") return renderPin(this, t);
     if (this.part === "exit") return this.renderExit(t);
     if (this.part === "power") return renderPower(this, t);
+    if (this.part === "side") return renderSide(this, t, cx);
+    if (this.part === "side-groups") return renderSideGroups(this, t);
     if (this.part === "new-ticket") return this.sub ? this.sub.dialog(t) : div();
     if (this.part === "away") return this.renderAway(t);
     if (this.part === "board") return h_flex().size_full().p(16).bg(t.panel)

@@ -2477,7 +2477,7 @@ switch that was cut short. `layout.js` stays free of this code: each copy holds 
 writes over a file it cannot read. `addons.js` has one line per add-on (`ADDONS`): Settings → Add-ons draws a row for each. Being on and having a place are two things: an add-on stays on
 when its part cannot be put in the window, and its row says why.
 
-**One copied layout for all.** `layout.py HOME ACTION [SOURCE] [PART]` takes a part: `icon` (the default: the tab and pane renderers) or `power` (the sidebar). `layout.json` lists them in
+**One copied layout for all.** `layout.py HOME ACTION [SOURCE] [PART]` takes a part: `icon` (the default: the tab and pane renderers), `power` (the sidebar) or `groups` (its two lists). `layout.json` lists them in
 `parts`. A record without it, from an earlier version, is `["icon"]`. A second part is added to the copy in place: no space changes layout. `disable` takes out its own part only, and the last
 one restores the person's layout. A change that was cut short is undone by the next command. `refresh` renews every part, and `uninstall` takes them all.
 
@@ -2495,6 +2495,27 @@ It counts the agents of this computer (`agents()`, and the terminals with `direc
 the terminals. **Close all tabs and quit** runs `space.close` with `confirmed` on each space of this computer, then `director-dev stop` for each dev, then `terminal.kill` for what is left of the list made
 before, helpers included. A terminal is known by its address and `created_ms`. What is still there after that keeps Herdr open and is named. Terminals that are in no space and belong to no dev are left
 alone. Escape ends the dialog and its task: nothing quits after it.
+
+### Groups in the sidebar
+
+The part `groups` copies no renderer. In the copied layout, the blocks `spaces` and `agents` show Director itself: `{"mod": "director", "props": {"part": "side", "list": "spaces" | "agents"}}`.
+`layout.py` accepts only Herdr's own two blocks, or the copy with the power button. Turning it off puts back what the copy would show without it.
+
+`data/director/side.json` holds the groups, for every project:
+
+```json
+{"version": 1, "groups": [{"id": "g1", "name": "Work", "color": "#5B8DEF", "folders": ["/home/you/work"]}]}
+```
+
+The order is the order of the tabs. A folder is in one group only, and a project goes to the group with the longest path that holds it. Keys that Director does not know are kept. A file it cannot read
+is said in the sidebar and never written over. The tab and what is folded are in Herdr's shared state, under `director.side`.
+
+The list of spaces reads this file and the folders when it opens, on Refresh, when a space opens in another folder, and once a minute while the window is visible. It is one `sh` for all of them.
+
+**Stop** ends an agent, not its terminal, when a shell or a script runs under it: `TERM` to its processes only. A dev goes through `director-dev stop`. Otherwise it is `terminal.kill`. An agent that
+still runs after 8 seconds is named. Herdr keeps the last state of an agent that was ended this way: Director leaves it out while its terminal shows a shell that waits.
+
+Commands for `keys.json`: `director:side-spaces` and `director:side-agents` give the keyboard to a list. `director:side-next` and `director:side-previous` change the group.
 
 ### Director with each project (a window that Herdr keeps)
 

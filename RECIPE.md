@@ -360,6 +360,7 @@ status bar with `Find  ⌘F`, `Line  ⌘G`, `Wrap`, the language name, and **Sav
   screen or an away mandate. It shows only when `layout.py status` says that it can work. A failure says so and opens Settings.
 - **Add-ons** in Settings start off. **Power button** adds an on/off sign to a copy of Herdr's own left sidebar, in the same copied layout as the icon. Its dialog (`power.js`)
   always asks: **Close all tabs and quit**, **Quit only** (has the keyboard) or **Cancel**. A sidebar of the person is not changed: **Quit Herdr** is in the command menu.
+  **Groups in the sidebar** (`side.js`) shows the spaces of one group at a time, and the agents of all, in place of the two lists of Herdr. The person gives each group a name, a color and folders.
 - **Open Director with each project** (`startup.js`) starts off. The bar offers it once, a minute after the logo is answered. A window of Herdr that draws nothing, with
   the mod's part `startup`, then opens the Director tab once for each space with a Git project. The bar says when Director had to put that window back, or why it could not.
 - **Side panel** toggles the right column (remembered per project). Closing its pane by hand also hides it.
