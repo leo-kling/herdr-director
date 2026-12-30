@@ -134,6 +134,9 @@ The guides use the pictures in `docs/screenshots/`. `scripts/check-docs` lists t
    - `list.png`: `scripts/ui-sandbox open board --list --set '{"peek": "T-11"}' --width 1500 --height 0.95`.
    - `workflows.png`: `python3 scripts/ui-sandbox-lib/fake-workflow --data /tmp/acme/home/data/director example nightly-tests` adds the ready-made
      workflow and prints its `id`. Then `scripts/ui-sandbox open workflows --n8n ready --flow ID --step 832c8fa4-8e86-5aec-873d-8ae0e79dea59`, which is **Ask a dev to fix them**.
+   - `chat.png`: `scripts/ui-sandbox open chat --chat C-3 --width 1500 --height 0.95`.
+   - `a2a.png`: `scripts/ui-sandbox page a2a`. Cut it above **What happened**.
+   - `local-model.png`: `scripts/ui-sandbox open settings --local new`.
    - `away.png`: `scripts/ui-sandbox open away`.
    - `add-agent.png`: take Cline out of the sandbox, then open its page:
 
@@ -144,8 +147,12 @@ The guides use the pictures in `docs/screenshots/`. `scripts/check-docs` lists t
 
    - `autonomy.png`: `scripts/ui-sandbox open settings --section autonomy`.
    - `settings.png`: set `"appearance": "light"` in the sandbox's `home/settings.json`, then `scripts/ui-sandbox open settings --section lead`.
-4. Crop to Director's own page, without Herdr's tabs, and make it 1600 pixels wide at most: `sips -Z 1600 FILE.png`.
+4. Crop to Director's own page, without Herdr's tabs, and make it 1600 pixels wide at most: `sips -Z 1600 FILE.png`, or `magick FILE.png -resize '1600>' FILE.png` on Linux.
 5. Look at every picture before you commit it. It must show no real name, account or path.
+
+On a screen that is not high-density, the pictures are half as sharp. Close the sandbox window with `scripts/ui-sandbox do app.quit`. In the sandbox's `home/`, set `"zoom": 1.6` in
+`settings.json` and the bounds `[20.0, 25.0, 2480.0, 1550.0]` in `window.json`, then run `scripts/ui-sandbox restart`. The window is then larger than a 1920 × 1080 screen: on Linux,
+`mutter --headless --wayland --no-x11 --virtual-monitor 2880x1800 --wayland-display NAME` gives it a screen of its own. Set `WAYLAND_DISPLAY=NAME` for the sandbox.
 
 `preview.png` is the card of Herdr's gallery. It is made from [Director-cover.html](assets/brand/Director-cover.html), with pieces cut from `overview.png` and
 `list.png`. After you take one of these two again, or change the page, run `scripts/cover`. It needs Google Chrome or Chromium. Then look at the picture: a piece that moved is
