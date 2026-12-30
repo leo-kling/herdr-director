@@ -27,14 +27,15 @@ def person(provider, name="ada"):
 class Setup:
     """A project, the stand-in services and the command, run in this process as the user, the lead or somebody else."""
 
-    def __init__(self, tmp, monkeypatch, capsys, caplog):
+    def __init__(self, tmp, monkeypatch, capsys, caplog, beside=None):
+        """beside: another Setup, whose services this one shares."""
         self.root, self.data = (tmp / "acme-shop").resolve(), tmp / "app/data/director"
         self.root.mkdir()
         self.data.mkdir(parents=True)
         self.git("init", "-q")
         (self.root / ".gitignore").write_text(".env\n/.director/\n")
-        self.world, self.capsys, self.caplog, self.monkeypatch, self.said = FAKE.World(), capsys, caplog, monkeypatch, []
-        self.server = FAKE.serve(self.world)
+        self.world, self.capsys, self.caplog, self.monkeypatch, self.said = beside.world if beside else FAKE.World(), capsys, caplog, monkeypatch, []
+        self.server, self.token = beside.server if beside else FAKE.serve(self.world), {}
         monkeypatch.setenv("DIRECTOR_SECRETS", "file")
         for provider in PROVIDERS:
             monkeypatch.setenv(f"DIRECTOR_A2A_{provider.upper()}_URL", f"{self.server.url}/{provider}")
@@ -64,7 +65,7 @@ class Setup:
     def add(self, provider="discord", *args, code=0, token=True, name="Team", **config):
         config = {"channels": [{"id": ROOM[provider], "name": "general"}], "allowed": [person(provider)], **config}
         return self("user", "add", provider, "--name", name, "--config", json.dumps(config), *args,
-                    *(["--secrets-file", "-"] if token else []), text=json.dumps({"token": FAKE.TOKENS[provider]}), code=code)
+                    *(["--secrets-file", "-"] if token else []), text=json.dumps({"token": self.token.get(provider, FAKE.TOKENS[provider])}), code=code)
 
     def saved(self, suffix=""):
         return json.loads((self.data / "a2a" / f"{self.api.key_of(str(self.root))}{suffix}.json").read_text())
@@ -99,8 +100,8 @@ def test_a_connection_lives_through_every_command(a2a, provider):
     row = a2a.add(provider)
     assert row == {"id": "team", "provider": provider, "name": "Team", "enabled": True, "token_env": A2A.service(provider).ENV, "token_in": "env_file",
                    "channels": [{"id": ROOM[provider], "name": "general"}], "listen": "mentions", "people": "listed", "allowed": [person(provider)],
-                   "rights": {"react": True, "reply": "ask", "post": False, "work": []}, "limits": {"tickets_hour": 10, "replies_hour": 20}, "every": 10,
-                   "state": "unchecked", "checked_at": None, "detail": None, "error": None, "bot": None, "token": "saved", "waiting": 0, "drafts": 0, "held": 0,
+                   "rights": {"react": True, "reply": "ask", "post": False, "work": []}, "limits": {"tickets_hour": 10, "replies_hour": 20, "requests_open": 1}, "every": 10,
+                   "shared": [], "instructions": "", "requests": {"waiting": 0, "why": None}, "pins": [], "live": None, "state": "unchecked", "checked_at": None, "detail": None, "error": None, "bot": None, "token": "saved", "waiting": 0, "drafts": 0, "held": 0,
                    "today": {"tickets": 0, "replies": 0}, "looked_at": None, "next_at": row["next_at"], "revision": 1,
                    "next": {"step": "unchecked", "text": row["next"]["text"], "link": None, "guide": f"{A2A.GUIDE}#{provider}"}}
     checked = a2a("dev:orders", "check", "team")
@@ -428,3 +429,16 @@ def test_choosing_channels_forgets_what_was_said_without_them(a2a):
     assert step(a2a)["step"] == "privacy_on"
     row = a2a("user", "set", "team", "--config", json.dumps({"channels": [{"id": "1001", "name": "Ada"}]}))
     assert row["next"]["step"] == "ready", "a private chat has no privacy mode"
+
+
+def test_a_connection_says_whether_its_bot_is_online(a2a):
+    """live.py alone writes this file: see tests/test_a2a_live.py."""
+    a2a.add("discord")
+    a2a("user", "check", "team")
+    folder = a2a.data / "a2a/live"
+    folder.mkdir(exist_ok=True)
+    row = {"version": 1, "bot": FAKE.BOTS["discord"], "state": "online", "why": "", "text": "Online.", "since": 5, "until": 1 << 40, "fails": 0, "next_at": 0, "starts": [], "salt": "", "mark": ""}
+    (folder / f"{FAKE.BOTS['discord']}.json").write_text(json.dumps(row))
+    assert a2a("lead", "show", "team")["live"]["state"] == "online"
+    assert a2a("lead", "list")["connections"][0]["live"]["since"] == 5
+    assert a2a("user", "off", "team")["live"] is None

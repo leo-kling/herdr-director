@@ -72,7 +72,7 @@ class Service:
 
     # -------- a look
 
-    def scopes(self, conn: dict, _follow: list) -> list[dict]:
+    def scopes(self, conn: dict, _follow: list, _cursors: dict) -> list[dict]:
         return [{"key": "*", "channel": ""}] if conn["channels"] else []
 
     def look(self, _scope: dict, cursor: dict | None) -> dict:
@@ -119,7 +119,7 @@ class Service:
 
     # -------- what goes out
 
-    def send(self, channel: str, thread: str, reply_to: str, text: str, _nonce: str) -> str:
+    def send(self, channel: str, thread: str, reply_to: str, text: str, _nonce: str, _ask: str = "") -> str:
         body = {"chat_id": int(channel), "text": self.quiet(text), "link_preview_options": {"is_disabled": True}}
         if thread:
             body["message_thread_id"] = int(thread)
@@ -150,7 +150,7 @@ class Service:
         """The groups and chats where somebody wrote lately. None when a webhook takes the messages: nobody can tell."""
         return None if self.ask("getWebhookInfo").get("url") else len(self.channels()[0])
 
-    def probe(self, channel: str) -> dict:
+    def probe(self, channel: str, _shared: bool = False) -> dict:
         chat = self.ask("getChat", chat_id=int(channel))
         name = str(chat.get("title") or chat.get("first_name") or chat.get("username") or "")
         if chat.get("type") == "private":

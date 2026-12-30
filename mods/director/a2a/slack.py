@@ -75,7 +75,7 @@ class Service:
 
     # -------- a look
 
-    def scopes(self, conn: dict, follow: list) -> list[dict]:
+    def scopes(self, conn: dict, follow: list, _cursors: dict) -> list[dict]:
         """The channels, and the threads with an open ticket: their messages are not in the history of the channel."""
         return [*({"key": c["id"], "channel": c["id"]} for c in conn["channels"]),
                 *({"key": f"{f['channel']}:{f['thread']}", "channel": f["channel"], "thread": f["thread"], "after": f["last"]} for f in follow)]
@@ -139,7 +139,7 @@ class Service:
 
     # -------- what goes out
 
-    def send(self, channel: str, thread: str, _reply_to: str, text: str, _nonce: str) -> str:
+    def send(self, channel: str, thread: str, _reply_to: str, text: str, _nonce: str, _ask: str = "") -> str:
         body = {"channel": channel, "text": self.quiet(text), "unfurl_links": False, "unfurl_media": False, "link_names": False}
         if thread:
             body["thread_ts"] = thread
@@ -165,7 +165,7 @@ class Service:
         """The channels it is in."""
         return sum(r.get("is_member") is True for r in self.rooms())
 
-    def probe(self, channel: str) -> dict:
+    def probe(self, channel: str, _shared: bool = False) -> dict:
         room = self.ask("conversations.info", channel=channel)["channel"]
         inside = room.get("is_member") is True or room.get("is_im") is True
         closed = room.get("is_archived") is True

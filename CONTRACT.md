@@ -907,7 +907,7 @@ and no model runs before a message that passed every filter became a ticket.
 `<key>.wake.json` holds the next look of each connection and what the lead has not read. `<key>.lock` is the lock of both. The first file makes the second one again when it is missing.
 
 C is `{"id": "team-discord", "provider": "discord|slack|telegram", "name", "enabled", "token_env": "DISCORD_BOT_TOKEN", "token_in": "env_file|private", "channels": [{"id", "name"}], "listen": "mentions|all", "people": "listed|anyone",
-"allowed": [{"id", "name"}], "rights": {"react": true, "reply": "ask", "post": false, "work": []}, "limits": {"tickets_hour": 10, "replies_hour": 20}, "every": 10, "state": "unchecked|ok|failed", "checked_at", "detail", "error", "bot": {"id", "name"}}`,
+"allowed": [{"id", "name", "bot"?: true}], "rights": {"react": true, "reply": "ask", "post": false, "work": []}, "limits": {"tickets_hour": 10, "replies_hour": 20, "requests_open": 1}, "shared": [], "instructions": "", "every": 10, "state": "unchecked|ok|failed", "checked_at", "detail", "error", "bot": {"id", "name"}}`,
 with private fields beside them. The defaults are the safe ones.
 
 | Setting | Meaning |
@@ -918,6 +918,9 @@ with private fields beside them. The defaults are the safe ones.
 | `rights.reply` | `off`, `ask` (an answer is a draft until the user presses Send) or `on` |
 | `rights.post` | The lead may start a message in a listed channel |
 | `rights.work` | Ids of `allowed` whose message may ask for a change to the project. For everyone else the lead may only answer. Whoever leaves `allowed` leaves this list |
+| `shared` | Ids of `channels` that several teams share, on Discord only: see [A shared channel](#a-shared-channel) |
+| `limits.requests_open` | Open requests of one shared channel above which this team takes no other one, 1 to 20 |
+| `instructions` | Private text for the lead, 4,000 characters at most. One that holds a secret is refused |
 | `every` | Seconds between two looks, 5 to 300 |
 
 Only ids count, never names. A bot, a webhook or an anonymous administrator is refused unless its own id is in `allowed`.
@@ -927,13 +930,14 @@ Only ids count, never names. A bot, a webhook or an anonymous administrator is r
 | Command | Who | Effect |
 |---|---|---|
 | `providers` | anyone | The form of each service, as `director-connect providers`, with `rights: [{name, why}]` that the bot needs. `url` is the part of the guide. `create: {label, url}` opens the page of the service that makes the bot, and for Slack an app with its bot and scopes filled in |
-| `list`, `show ID` | anyone | `{connections: [row], revision}`, or one row with `revision`. A row is C with `token` (`saved` or `missing`), `waiting` (tickets without an answer or a draft), `drafts`, `held` (messages that wait for the next hour), `today: {tickets, replies}`, `looked_at`, `next_at` and `next` |
+| `list`, `show ID` | anyone | `{connections: [row], revision}`, or one row with `revision`. A row is C with `token` (`saved` or `missing`), `waiting` (tickets without an answer or a draft), `drafts`, `held` (messages that wait for the next hour), `today: {tickets, replies}`, `looked_at`, `next_at`, `next`, `live` (`{state, why, text, since}` of [the green dot](#the-green-dot-of-a-discord-bot), or null), `requests: {waiting, why}` and `pins` |
 | `next ID\|PROVIDER` | anyone | Asks the service like `check`, then gives one answer: `{connection, provider, step, text, link, guide}`. For a provider: its newest connection, or how to start, with `connection: null`. See below |
 | `env` | anyone | `{path, state, names, fits}` of the `.env` where a token goes. `state` is `ready`, `not_ignored`, `tracked` or `link`. `fits` lists, for each service, the names whose value looks like the token of a bot. Names only, never a value |
 | `add PROVIDER --name N [--config JSON] [--secrets-file F] [--ignore-env] [--replace]` | the user | A connection may have no channel yet. `--config` holds only the fields to change. `rights` and `limits` merge key by key |
 | `set ID [--name N] [--config JSON] [--secrets-file F] [--ignore-env] [--replace] [--if-revision N]` | the user | The same for one connection |
 | `on ID`, `off ID`, `rm ID [--if-revision N]` | the user | What was written while it was off is not handled. `rm` leaves the line in `.env` and names it in `token_left` |
 | `check ID` | anyone | The row with `problems`, one sentence each: the token, each channel, missing rights. Writes nothing on the service. Exits 0 also when it refuses, with `state: failed` and `error`. `error` can also be set while `state` is `ok` |
+| `pin ID --channel C --accept MARK\|--drop` | the user | Follow the pinned text whose `mark` is given, or none. Exits 4 when it changed since |
 | `channels ID`, `people ID [--query Q]` | the user | `{channels: [{id, name, place}], hidden}` and `{people: [{id, name, bot}]}`, to pick from. `hidden` counts the Discord channels and threads that the bot cannot read: they are not listed. Telegram only knows who wrote in the last 24 hours |
 
 `next` is the first thing that is missing before a message can become a ticket: `{"step", "text", "link": {"label", "url"} or null, "guide"}`. The rows of `list`, `show` and `check` hold it as the last check saw it, without a request.
@@ -945,8 +949,9 @@ The page, the guide and the lead that helps the user all use it. No model runs f
 | `off` | The connection is off |
 | `token_refused` | The service refused the token, or it does not look like one |
 | `unchecked`, `unreachable` | A check. The service did not answer the last one |
-| `not_invited` | The bot is in no server (Discord), no channel (Slack) or no group (Telegram). `link` invites it: on Discord with the scope `bot` and the 5 permissions, without the Installation page |
+| `not_invited` | The bot is in no server (Discord), no channel (Slack) or no group (Telegram). `link` invites it: on Discord with the scope `bot` and the 6 permissions, without the Installation page |
 | `intent_off`, `scopes_missing`, `privacy_on`, `webhook_set` | Message Content Intent (Discord), scopes (Slack), Group Privacy or a webhook (Telegram) |
+| `threads_off` | Create Public Threads or Send Messages in Threads, in a shared channel |
 | `no_channel`, `channel_closed` | A channel to read. The bot can read none of those that are listed |
 | `nobody` | A person who may write |
 | `ready` | Nothing |
@@ -958,11 +963,12 @@ The page, the guide and the lead that helps the user all use it. No model runs f
 | `poll` | `director-watch a2a` | Looks at each connection that is due: `{looked, received, added, refused, held, skipped, tickets, failed}`. A second one at the same time leaves at once with `busy` |
 | `inbox` | the lead, the user | `{items: [{ticket, connection, provider, channel_name, may, state, unread, revision, author, at, messages}]}`, without the text |
 | `read T-n` | the lead, the user | The messages. Each outside line starts with a bar, between two marks that change each time. The text also says what the lead may do and the next command. Only a read by the lead ends the reminder |
-| `reply T-n --file F [--done] [--again]` | the lead | With `ask` a draft, with `on` an answer. `--done` closes the ticket once the answer has left, also after Send |
+| `reply T-n --file F [--done] [--again] [--ask BOT]` | the lead | With `ask` a draft, with `on` an answer. `--ask` mentions one bot of `allowed`, by its id or name, on Discord and without `--done`. `--done` closes the ticket once the answer has left, also after Send |
 | `send T-n [--file F] [--if-revision N] [--again]` | the user | Sends the draft, or another text |
 | `discard T-n` | the user | Drops the draft: the lead is told again that the message waits |
-| `post ID --channel C --file F` | the lead | Starts a message, only with `rights.post` |
-| `log [--limit N]` | anyone | `{entries: [{at, connection, what, who, id, channel, ticket, why}]}`, newest first. `what` is `received`, `refused`, `held`, `skipped`, `draft`, `sent`, `post` or `failed`. Never the text. The last 300 lines are kept |
+| `give-back T-n` | the lead | Lets another team take a request of a shared channel, and cancels the ticket: `{ticket, result: "given_back"\|"deleted"}` |
+| `post ID --channel C --file F [--ask BOT]` | the lead | Starts a message, only with `rights.post`. `--ask` is refused in a shared channel |
+| `log [--limit N]` | anyone | `{entries: [{at, connection, what, who, id, channel, ticket, why}]}`, newest first. `what` is `received`, `refused`, `held`, `skipped`, `draft`, `sent`, `post`, `returned` or `failed`. Never the text. The last 300 lines are kept |
 
 - A new message that passes the filters becomes one ticket for the lead: `Answer Ada in #support`. Its text is not on the ticket. Later messages of that thread, or an answer to it, go on the same ticket until it is closed.
 - I is `{"connection", "provider", "channel", "channel_name", "thread", "may", "messages": [{"id", "author": {"id", "name", "bot"}, "text", "at", "url", "files"}], "draft": {"text", "at"} or null, "sent": [{"id", "text", "at"}], "state": "new|draft|sent|closed", "revision"}`,
@@ -970,11 +976,30 @@ The page, the guide and the lead that helps the user all use it. No model runs f
 - Files are named, never fetched. A text is cut at 8,000 characters. A ticket holds 50 messages, and the 500 last closed conversations are kept.
 - Every right is read again when it is used: the connection, the channel, the last author, the rights, the ticket. A draft made before a right was removed does not leave.
 - Over `tickets_hour`, up to 100 messages wait for the next hour. Follow-ups on open tickets have a limit of the same size. Over `replies_hour`, `reply` exits 75. After 6 answers in a row to bots without a person, Director stops there.
-- An answer that holds a secret of `.env` or the shape of one is refused. It mentions nobody. It is split at the limit of the service, in 4 messages at most.
+- An answer that holds a secret of `.env` or the shape of one is refused. It mentions nobody but the bot of `--ask`. It is split at the limit of the service, in 4 messages at most.
 - If the connection is cut while an answer leaves, Director does not send it again by itself: it exits 5, and `--again` is needed after a look at the conversation.
 - The first look only notes the newest message. A service that asks to wait is obeyed. When it does not answer, the wait doubles up to 15 minutes. A refused token is not used again until it changes or `check` accepts it.
 - Discord makes a role with the name of the bot in each server. A mention of that role (`tags.bot_id` is the bot) counts as a mention of the bot. Any other role and `@everyone` do not.
-- Slack: a thread is followed once its first message mentions the bot. Discord: a thread is a channel of its own, to be listed. Telegram: one connection per bot, and messages older than a day are lost.
+- Slack: a thread is followed once its first message mentions the bot. Discord: a thread is a channel of its own, to be listed, except those of a shared channel. Telegram: one connection per bot, and messages older than a day are lost.
+
+##### A shared channel
+
+Each team has its own bot, Director and data. Nothing passes between them but Discord.
+
+- **A request** is a new message of a person of `allowed` (of anyone but a bot with `people: anyone`) in the channel itself, with or without a mention. Not one: a message of a bot, a pinned one, one that starts with `How this channel works`, one that has a thread, an answer to a request that has one.
+  A mention of other bots only leaves it to them. A mention of this one needs only `tickets_hour`.
+- **The claim is the thread of the message.** `POST /channels/C/messages/M/threads` succeeds once for a message. Discord answers 160004 to every other bot, which forgets the request. `open` (private) holds what waits, without its text.
+  An intent is saved before the claim leaves. After a cut, `owner_id` of the thread says whether it was ours: then the ticket is made, once.
+- **Free** means: `rights.reply` is not `off`, the limits hold, no mandate of `director-ticket away` is open or waits for the user's return, and the lead is running. The oldest request goes first, 5 in one look, for 24 hours. It is read again just before the claim, and just before the ticket.
+- **The item** has `claim` (the thread) and `request` (the message). Its `may` comes from `rights.work`, as for any message. The answer goes in the thread.
+- **The threads** of the channel are read with it: one request to `GET /guilds/G/threads/active` for each look, then only the threads with a new message. There, a message counts when it mentions this bot, or when it is in the thread of a request of this team and comes from `allowed`.
+- **The stop:** a reply is refused with 75 after 6 in a row without a person, all bots together. Several messages of one bot in a row count as one.
+- **Give back:** a thread cannot be undone. The bot answers the request with a fixed text, `FREE_AGAIN` of `director-a2a`, and the thread of that message is the next claim. Only a bot of `allowed` can say it, about a request of a person that a team had. The text and the rights are read again on the request itself.
+  A team that had a request never takes it again. Who it was that had the request is not checked: a listed bot that says these words wrongly can make two teams answer one person, with the rights of that person and no more.
+
+`pins` is `[{channel, name, state, text, accepted, accepted_at, changes, author, url, mark}]`, one for each shared channel. The pin that counts is the newest one of a person of `allowed`. `state` is `none`, `new`, `accepted`, `changed` or `gone`. `changes` is `[[" "|"-"|"+", line]]`.
+`last_pin_timestamp` is read every minute and the pins when it moved, or every 10 minutes, because an edit does not move it. The lead gets `accepted` only, and nothing when its author left `allowed`.
+`read --json` gives `instructions: {own, pinned}`, `taken`, `in_thread`, `left` (replies before the stop) and `bots` (those that may be asked).
 
 **The token** goes to `.env` at the root of the main checkout by default, on the line `NAME=value`. Every other line, the comments and the file mode stay, and a new file is 0600. Director refuses a `.env` that is tracked or is a link. If Git does not
 ignore it, `--ignore-env` adds `/.env` to `.git/info/exclude`. A name that is already there is used as it is, and changed only with `--replace`. With `token_in: private` it goes to the store of `director-connect` (Keychain, or a 0600 file).

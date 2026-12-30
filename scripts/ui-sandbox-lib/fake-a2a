@@ -4,9 +4,11 @@
     fake-a2a [--port N]      serves the three and prints "port N"
 
     DIRECTOR_A2A_DISCORD_URL=http://127.0.0.1:N/discord  (and SLACK, TELEGRAM) makes director-a2a use it.
-    Tokens: fake-discord-token, xoxb-fake-slack-token, 4242:fake-telegram-token.
+    Tokens: fake-discord-token, xoxb-fake-slack-token, 4242:fake-telegram-token. Discord has two bots more, of other teams: fake-discord-token-2 and -3.
 
     POST /_say   {"provider", "channel", "text", "who": "ada", "ping": true, "reply_to", "thread", "files"}   somebody writes
+    POST /_room  {"channel", "name"}                                                                           one more channel, on Discord
+    POST /_pin   {"channel", "id"}                                                                             somebody pins it, on Discord
     POST /_fail  {"match": "/messages", "status": 429, "headers": {}, "body": "", "times": 1}                  the next answers
     POST /_set   {"invited": {"discord": false}, "flags": 0, "scopes": "", "privacy_off": false}               the settings of the bot
     GET  /_sent                                                                                                what the bot wrote and marked
@@ -14,6 +16,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import json
 import re
 import threading
@@ -23,12 +27,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 TOKENS = {"discord": "fake-discord-token", "slack": "xoxb-fake-slack-token", "telegram": "4242:fake-telegram-token"}
+TEAMS = {"fake-discord-token-2": "otherbot", "fake-discord-token-3": "thirdbot"}  # the bots of the other teams, on Discord
 BOTS = {"discord": "900000000000000001", "slack": "UBOT00001", "telegram": "4242"}
 PEOPLE = {  # one invented person has an id on each service
     "ada": {"name": "Ada", "discord": "100000000000000001", "slack": "UADA00001", "telegram": "1001"},
     "lin": {"name": "Lin", "discord": "100000000000000002", "slack": "ULIN00002", "telegram": "1002"},
     "mallory": {"name": "Mallory", "discord": "100000000000000003", "slack": "UMAL00003", "telegram": "1003"},
     "otherbot": {"name": "Shop agent", "bot": True, "discord": "900000000000000002", "slack": "UBOT00002", "telegram": "4343"},
+    "thirdbot": {"name": "Delivery agent", "bot": True, "discord": "900000000000000003", "slack": "UBOT00003", "telegram": "4444"},
 }
 GUILD, APP, ROLE = "200000000000000001", "800000000000000001", "77"  # APP: the application of the Discord bot. ROLE: the one Discord made for it
 VIEW = 1 << 10
@@ -38,7 +44,8 @@ ROOMS = {
     "telegram": {"-1001234567890": "Acme shop"},
 }
 SCOPES = "channels:read,channels:history,groups:read,groups:history,users:read,chat:write,reactions:write"
-EVERYTHING = 1 << 10 | 1 << 11 | 1 << 16 | 1 << 6 | 1 << 38
+OPEN = 1 << 35
+EVERYTHING = 1 << 10 | 1 << 11 | 1 << 16 | 1 << 6 | 1 << 38 | OPEN
 
 
 class Refusal(Exception):
@@ -62,6 +69,7 @@ class World:
         self.updates, self.sent, self.marks, self.seen, self.fails, self.nonces = [], [], [], [], [], {}
         self.flags, self.scopes, self.permissions, self.webhook, self.privacy_off = 1 << 19, SCOPES, EVERYTHING, "", True
         self.member, self.threads = "member", []
+        self.opened, self.pins = {}, {}  # threads that a bot opened from a message, with the id of the message. Pinned messages, as (channel, id, date)
         self.invited = {"discord": True, "slack": True}
         self.count = 0
 
@@ -76,7 +84,7 @@ class World:
     def say(self, provider, channel, text, who="ada", *, ping=False, reply_to="", thread="", files=(), **more):
         """Somebody writes. Returns the id. more goes into the message as the service gives it."""
         with self.lock:
-            person, number, room = self.people[who], self.number(provider), self.rooms[provider][str(channel)]
+            person, number, room = self.people[who], self.number(provider), self.place(provider, str(channel))
             row = getattr(self, "_" + provider)(str(channel), person, number, text, ping, reply_to, thread, files)
             row.update(more)
             room["messages"].append(row)
@@ -84,9 +92,14 @@ class World:
                 self.updates.append({"update_id": 7000 + self.count, "message": row})
             return number
 
+    def place(self, provider, channel):
+        return self.opened.get(channel) or self.rooms[provider][channel] if provider == "discord" else self.rooms[provider][channel]
+
     def _discord(self, channel, person, number, text, ping, reply_to, thread, files):
-        bot, about = BOTS["discord"], next((m for m in self.rooms["discord"][channel]["messages"] if m["id"] == reply_to), None)
-        mentions = [self.user(BOTS["discord"], "acme-helper", True)] if ping or (about and about["author"]["id"] == bot) else []
+        """ping: True for the first bot, or the name of another one."""
+        who = self.people[ping] if isinstance(ping, str) else {"discord": BOTS["discord"], "name": "acme-helper"}
+        bot, about = who["discord"], next((m for m in self.place("discord", channel)["messages"] if m["id"] == reply_to), None)
+        mentions = [self.user(bot, who["name"], True)] if ping or (about and about["author"]["id"] == bot) else []
         return {"id": number, "type": 19 if reply_to else 0, "channel_id": channel, "content": f"<@{bot}> {text}" if ping else text,
                 "author": self.user(person["discord"], person["name"], person.get("bot", False)), "timestamp": iso(time.time()), "mentions": mentions,
                 "mention_roles": [], "mention_everyone": False, "attachments": [{"filename": f} for f in files],
@@ -116,8 +129,15 @@ class World:
     def fail(self, match, status=500, headers=None, body="", times=1, delay=0):
         self.fails.append({"match": match, "status": status, "headers": headers or {}, "body": body, "times": times, "delay": delay})
 
+    def edit(self, channel, number, text):
+        next(m for m in self.place("discord", str(channel))["messages"] if m["id"] == number).update(content=text, edited_timestamp=iso(time.time()))
+
+    def pin(self, channel, number):
+        self.pins.setdefault(str(channel), []).append((number, iso(time.time() + len(self.pins.get(str(channel), [])))))
+        next(m for m in self.place("discord", str(channel))["messages"] if m["id"] == number)["pinned"] = True
+
     def delete(self, provider, channel, number):
-        room = self.rooms[provider][str(channel)]
+        room = self.place(provider, str(channel))
         room["messages"] = [m for m in room["messages"] if number not in (m.get("id"), m.get("ts"), str(m.get("message_id")))]
 
     # -------- what the bot asks
@@ -144,12 +164,24 @@ class World:
                 return exc.status, exc.headers, json.dumps(exc.body).encode()
 
     def on_discord(self, method, path, query, body, headers):
-        if headers.get("Authorization") != f"Bot {self.tokens['discord']}":
+        given, rooms = headers.get("Authorization", ""), self.rooms["discord"]
+        if given == f"Bot {self.tokens['discord']}":
+            bot = self.user(BOTS["discord"], "acme-helper", True)
+        elif given[4:] in TEAMS:
+            other = self.people[TEAMS[given[4:]]]
+            bot = self.user(other["discord"], other["name"], True)
+        else:
             raise Refusal(401, {"message": "401: Unauthorized", "code": 0})
-        bot, rooms = self.user(BOTS["discord"], "acme-helper", True), self.rooms["discord"]
         parts = path.strip("/").split("/")
         if path == "/users/@me":
             return bot
+        if parts[0] == "users" and len(parts) == 2 and parts[1] != "@me":
+            known = next((p for p in self.people.values() if p["discord"] == parts[1]), None)
+            if not known:
+                raise Refusal(404, {"message": "Unknown User", "code": 10013})
+            return self.user(known["discord"], known["name"], known.get("bot", False))
+        if path == "/gateway/bot":
+            return {"url": self.url.replace("http", "ws"), "shards": 1, "session_start_limit": {"total": 1000, "remaining": 999, "reset_after": 0, "max_concurrency": 1}}
         if path == "/applications/@me":
             return {"id": APP, "flags": self.flags}
         if path == "/users/@me/guilds":
@@ -161,7 +193,8 @@ class World:
                 return [{"id": i, "name": r["name"], "type": 0, "position": n, "permission_overwrites": self.overwrites(r)} for n, (i, r) in enumerate(rooms.items())] \
                     + [{"id": "9", "name": "Voice", "type": 2}]
             if parts[2:] == ["threads", "active"]:
-                return {"threads": self.threads, "members": [{"id": t["id"], "user_id": bot["id"]} for t in self.threads if t.get("joined")]}
+                opened = [self.thread(i) for i, t in self.opened.items() if not t.get("archived")]
+                return {"threads": self.threads + opened, "members": [{"id": t["id"], "user_id": bot["id"]} for t in self.threads if t.get("joined")]}
             if parts[2:3] == ["members"]:
                 if parts[3] == "search":
                     return [{"user": self.user(p["discord"], p["name"], p.get("bot", False))} for p in self.people.values()
@@ -169,13 +202,26 @@ class World:
                 return {"user": bot, "roles": [ROLE]}
             return {"id": GUILD, "name": "Acme", "roles": [{"id": GUILD, "name": "@everyone", "permissions": "0"}, {"id": "78", "name": "helpers", "permissions": "0"},
                                                            {"id": ROLE, "name": "acme-helper", "managed": True, "permissions": str(self.permissions), "tags": {"bot_id": bot["id"]}}]}
-        room = rooms.get(parts[1])
+        room = rooms.get(parts[1]) or self.opened.get(parts[1])
         if parts[0] != "channels" or not room:
             raise Refusal(404, {"message": "Unknown Channel", "code": 10003})
         if room.get("closed"):
             raise Refusal(403, {"message": "Missing Access", "code": 50001})
+        if len(parts) == 2 and parts[1] in self.opened:
+            return self.thread(parts[1])
         if len(parts) == 2:
-            return {"id": parts[1], "name": room["name"], "type": 0, "guild_id": GUILD, "permission_overwrites": self.overwrites(room)}
+            last = [at for _, at in self.pins.get(parts[1], [])]
+            return {"last_pin_timestamp": last[-1] if last else None, "id": parts[1], "name": room["name"], "type": 0, "guild_id": GUILD, "permission_overwrites": self.overwrites(room)}
+        if parts[2:] == ["messages", "pins"]:
+            by_id = {m["id"]: m for m in room["messages"]}
+            return {"items": [{"pinned_at": at, "message": by_id[i]} for i, at in reversed(self.pins.get(parts[1], [])) if i in by_id], "has_more": False}
+        if parts[-1] == "threads" and method == "POST":
+            return self.open_thread(parts[1], room, parts[3], body, bot)
+        if len(parts) == 4 and method == "GET":
+            found = next((m for m in room["messages"] if m["id"] == parts[3]), None)
+            if not found:
+                raise Refusal(404, {"message": "Unknown Message", "code": 10008})
+            return found
         if parts[-1] == "@me":
             if not any(m["id"] == parts[3] for m in room["messages"]):
                 raise Refusal(404, {"message": "Unknown Message", "code": 10008})
@@ -187,14 +233,42 @@ class World:
             if body.get("enforce_nonce") and body["nonce"] in self.nonces:
                 return self.nonces[body["nonce"]]
             number = self.number("discord")
-            row = {"id": number, "channel_id": parts[1], "content": body["content"], "author": bot, "timestamp": iso(time.time()), "mentions": [], "attachments": []}
+            pinged = set((body.get("allowed_mentions") or {}).get("users") or []) & set(re.findall(r"<@(\d+)>", body["content"]))
+            about = (body.get("message_reference") or {}).get("message_id")
+            if about and not any(m["id"] == about for m in room["messages"]):
+                about = None  # as with fail_if_not_exists off
+            row = {"id": number, "type": 19 if about else 0, "channel_id": parts[1], "content": body["content"], "author": bot, "timestamp": iso(time.time()),
+                   "mentions": [self.user(p["discord"], p["name"], p.get("bot", False)) for p in self.people.values() if p["discord"] in pinged]
+                   + ([self.user(BOTS["discord"], "acme-helper", True)] if BOTS["discord"] in pinged else []), "attachments": [],
+                   **({"message_reference": {"message_id": about, "channel_id": parts[1]}, "referenced_message": next(m for m in room["messages"] if m["id"] == about)} if about else {})}
             room["messages"].append(row)
             self.nonces[body.get("nonce")] = row
-            self.sent.append({"provider": "discord", "channel": parts[1], "text": body["content"], "id": number, "body": body})
+            self.sent.append({"provider": "discord", "channel": parts[1], "text": body["content"], "id": number, "body": body, "by": bot["id"]})
             return row
         found = [m for m in room["messages"] if int(m["id"]) > int(query.get("after", 0))]
         limit = int(query.get("limit", 50))
         return list(reversed(found[:limit] if "after" in query else found[-limit:]))
+
+    def thread(self, ident):
+        room = self.opened[ident]
+        return {"id": ident, "name": room["name"], "type": 11, "guild_id": GUILD, "parent_id": room["parent"], "owner_id": room["owner"],
+                "last_message_id": room["messages"][-1]["id"] if room["messages"] else None, "thread_metadata": {"archived": False, "locked": False}}
+
+    def open_thread(self, channel, room, ident, body, bot):
+        """Once for a message, whoever asks: a second one is refused, as Discord does."""
+        found = next((m for m in room["messages"] if m["id"] == ident), None)
+        if not self.permissions & OPEN:
+            raise Refusal(403, {"message": "Missing Permissions", "code": 50013})
+        if not found:
+            raise Refusal(404, {"message": "Unknown Message", "code": 10008})
+        if not body or not 1 <= len(body.get("name", "")) <= 100:
+            raise Refusal(400, {"message": "Invalid Form Body", "code": 50035})
+        if ident in self.opened:
+            raise Refusal(400, {"message": "A thread has already been created for this message", "code": 160004})
+        self.opened[ident] = {"name": body["name"], "parent": channel, "owner": bot["id"], "messages": [
+            {"id": self.number("discord"), "type": 21, "channel_id": ident, "content": "", "author": bot, "timestamp": iso(time.time()), "mentions": [], "attachments": []}]}
+        found.update(flags=found.get("flags", 0) | 1 << 5, thread={"id": ident})
+        return self.thread(ident)
 
     @staticmethod
     def overwrites(room):
@@ -297,6 +371,10 @@ class World:
     def control(self, path, body):
         if path == "/_say":
             return {"id": self.say(body.pop("provider"), body.pop("channel"), body.pop("text"), **body)}
+        if path == "/_room":
+            return self.rooms["discord"].setdefault(body["channel"], {"name": body["name"], "messages": []}) and {"ok": True}
+        if path == "/_pin":
+            return self.pin(body["channel"], body["id"]) or {"ok": True}
         if path == "/_fail":
             return self.fail(**body) or {"ok": True}
         if path == "/_set":
@@ -313,7 +391,33 @@ def serve(world, port=0):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
+        def gateway(self):
+            """The Gateway of Discord, only as far as a bot that shows as online needs it: hello, ready, and an answer to each heartbeat."""
+            self.close_connection = True
+            proof = hashlib.sha1((self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+            say = lambda said: self.connection.sendall(b"\x81" + bytes([len(said)]) + said if len(said) < 126 else b"\x81\x7e" + len(said).to_bytes(2, "big") + said)  # noqa: E731
+            try:
+                self.connection.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + base64.b64encode(proof) + b"\r\n\r\n")
+                say(b'{"op": 10, "d": {"heartbeat_interval": 40000}}')
+                while len(head := self.rfile.read(2)) == 2 and head[0] & 15 != 8:
+                    size = head[1] & 127
+                    size = int.from_bytes(self.rfile.read(2), "big") if size == 126 else size
+                    key, body = self.rfile.read(4), self.rfile.read(size)
+                    if head[0] & 15 != 1:
+                        continue
+                    op = json.loads(bytes(b ^ key[i % 4] for i, b in enumerate(body)))["op"]
+                    if op == 1:
+                        say(b'{"op": 11}')
+                    elif op == 2:
+                        say(json.dumps({"op": 0, "s": 1, "t": "READY", "d": {"v": 10, "user": {"id": BOTS["discord"]}, "session_id": "s1", "resume_gateway_url": server.url.replace("http", "ws"), "guilds": []}}).encode())
+                    elif op == 6:
+                        say(b'{"op": 0, "s": 2, "t": "RESUMED", "d": {}}')
+            except OSError:
+                pass
+
         def handle_one(self):
+            if self.headers.get("Upgrade"):
+                return self.gateway()
             raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             parts = urlsplit(self.path)
             try:
@@ -340,7 +444,7 @@ def serve(world, port=0):
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True
-    server.url = f"http://127.0.0.1:{server.server_port}"
+    server.url = world.url = f"http://127.0.0.1:{server.server_port}"
     threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
     return server
 
