@@ -3372,7 +3372,7 @@ def test_inbox_dev_feed_can_find_tools_and_custom_home(settings, monkeypatch, tm
     launch = args[args.index("--") + 1:]
     assert launch[:2] == ["env", "HERDR_APP_HOME=" + home]
     probe = "import os,shutil; print(os.environ['HERDR_APP_HOME']); print(shutil.which('director-dev'))"
-    output = subprocess.check_output([*launch[:6], sys.executable, "-c", probe], text=True)
+    output = subprocess.check_output([*launch[:7], sys.executable, "-c", probe], text=True)
     assert output.splitlines() == [home, str(_PATH.resolve())]
 
 
@@ -4588,16 +4588,17 @@ def test_a_basic_engine_that_stays_silent_says_why_and_what_to_use(started, sett
     assert asked == [["--data", str(settings.tmp), "list", "--json"]]
 
 
-def test_acp_dev_finds_the_leads_programs_without_changing_its_identity(acp, settings, monkeypatch, tmp_path):
-    """npx may come from a version manager only the lead's PATH knows."""
+@pytest.mark.parametrize("engine, base", [("acp:opencode", ACP_RUN), ("codex", None), ("claude", None)])
+def test_dev_finds_the_leads_programs_without_changing_its_identity(acp, settings, monkeypatch, tmp_path, engine, base):
+    """The agent, or npx, may come from a version manager only the lead's PATH knows."""
     launches = []
     for path in ("/one", "/two"):
         monkeypatch.setenv("PATH", path)
-        args = cd.run_args("x", "/work", _spec("acp:opencode", base=ACP_RUN), "Task", "/work")
+        args = cd.run_args("x", "/work", _spec(engine, base=base) if base else _spec(engine), "Task", "/work")
         assert f"DIRECTOR_PATH={path}" in args and path not in cd.preview(args)
         launches.append(next(a for a in args if a.startswith("director.launch=")))
     assert launches[0] == launches[1]
-    shown = REAL_RUN([sys.executable, _PATH, "_feed", "acp:opencode", sys.executable, "-c",
+    shown = REAL_RUN([sys.executable, _PATH, "_feed", engine, sys.executable, "-c",
                       "import os; print(os.environ['PATH'], 'DIRECTOR_PATH' in os.environ)"],
                      env={"PATH": "/core", "DIRECTOR_PATH": "/lead", "HERDR_APP_HOME": str(tmp_path / "app")}, capture_output=True, text=True).stdout
     assert shown == f"{tmp_path}/app/data/director/sign/bin:{_PATH.parent}:/core:/lead False\n"

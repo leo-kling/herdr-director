@@ -663,7 +663,7 @@ for the user.
 `engines --json` lists each added agent: `key: "acp:<id>"`, `support: "acp"`, `installed` (state is not `missing`), `supports` (`model` and `effort` when the agent offers them, `account` false) and
 `acp: {id, version, latest, state, problem, options}`. Settings, `dev.engines`, `dev.agents[<key>]` (`model`, `effort`, `mode` `yolo` or `safe`), `--model`, `--effort`, spread load, slots and
 teammates treat it like a full engine without accounts. An agent in `sign_in`, or `failed` with nothing to run, is passed over when another can run. Its terminal gets the
-lead's `PATH` through `DIRECTOR_PATH`. A first start may download: readiness waits 90 s, and up to 600 s only while the dev reports `working`. Its plan usage is unknown (50) unless the agent reports it. Allowing it stays a choice in Settings → Agents.
+lead's `PATH` through `DIRECTOR_PATH`, like every dev: Herdr's own may lack the folder of mise, nvm or npx. A first start may download: readiness waits 90 s, and up to 600 s only while the dev reports `working`. Its plan usage is unknown (50) unless the agent reports it. Allowing it stays a choice in Settings → Agents.
 
 ### Workflows
 
