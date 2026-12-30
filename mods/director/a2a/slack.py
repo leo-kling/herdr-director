@@ -154,14 +154,17 @@ class Service:
             raise LookupError("the receipt of another channel")
         return str(row["ts"])
 
-    def own(self, channel: str, thread: str, after: str, bot: str) -> list[dict] | None:
-        """What this bot wrote there since then, oldest first. None when it is too much to read."""
-        method, asked = ("conversations.replies", {"ts": thread}) if thread else ("conversations.history", {})
-        page = self.ask(method, channel=channel, limit=200, oldest=after, **asked)
-        if page.get("has_more"):
-            return None
-        return [{"id": r["ts"], "text": self.plain(str(r.get("text") or "")), "reply_to": ""} for r in sorted(page["messages"], key=lambda r: order(r["ts"]))
-                if r.get("user") == bot and order(r["ts"]) > order(after)]
+    def own(self, channel: str, thread: str, after: str, bot: str) -> tuple[list[dict], str]:
+        """What this bot wrote in this thread since then, oldest first, and from where to go on: "" when all was read. A row can name the bot by its app only."""
+        rows, ours = [], {bot, self.bot.get("app") if self.bot.get("id") == bot else ""} - {"", None}
+        for _ in range(5):
+            page = self.ask("conversations.replies", channel=channel, ts=thread, limit=200, oldest=after)
+            new = sorted((r for r in page["messages"] if order(r["ts"]) > order(after)), key=lambda r: order(r["ts"]))
+            rows += [{"id": r["ts"], "text": self.plain(str(r.get("text") or "")), "reply_to": None} for r in new if ours & {r.get("user"), r.get("bot_id")}]
+            if not page.get("has_more"):
+                return rows, ""
+            after = new[-1]["ts"] if new else after
+        return rows, after
 
     @staticmethod
     def quiet(text: str) -> str:

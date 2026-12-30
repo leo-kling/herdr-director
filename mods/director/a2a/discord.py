@@ -223,17 +223,17 @@ class Service:
         """Discord opens one thread for a message, whoever asks first. A Trouble with the code TAKEN: somebody was faster."""
         self.call("POST", f"/channels/{channel}/messages/{ident}/threads", {"name": name})
 
-    def own(self, channel: str, thread: str, after: str, bot: str) -> list[dict] | None:
-        """What this bot wrote there since then, oldest first. None when it is too much to read."""
+    def own(self, channel: str, thread: str, after: str, bot: str) -> tuple[list[dict], str]:
+        """What this bot wrote there since then, oldest first, and from where to go on: "" when all was read."""
         rows, last = [], int(after)
         for _ in range(5):
             page = self.call("GET", f"/channels/{thread or channel}/messages?limit=100&after={last}")
-            rows += page
+            rows += [{"id": str(r["id"]), "text": str(r.get("content") or ""), "reply_to": str((r.get("message_reference") or {}).get("message_id") or "")}
+                     for r in sorted(page, key=lambda r: int(r["id"])) if str(r["author"]["id"]) == bot and r.get("type", 0) in SPOKEN]
             if len(page) < 100:
-                return [{"id": str(r["id"]), "text": str(r.get("content") or ""), "reply_to": str((r.get("message_reference") or {}).get("message_id") or "")}
-                        for r in sorted(rows, key=lambda r: int(r["id"])) if str(r["author"]["id"]) == bot and r.get("type", 0) in SPOKEN]
+                return rows, ""
             last = max(int(r["id"]) for r in page)
-        return None
+        return rows, str(last)
 
     def in_a_row(self, thread: str) -> int:
         """Replies of bots there since a person wrote, all bots together."""
