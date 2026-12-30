@@ -15,7 +15,7 @@ import { viewHeader } from "./shell.js";
 import { ago } from "./terms.js";
 import { addressed, clock, dayName, doingWords, few, foldOf, gist, handlesOf, keptOf, length, listed, MARKS, mentionAt, mentionsIn, oneLine, pieces, pollOf, rowsOf, sections, standing, statusOf, waited, waitsForUser } from "./chat-model.js";
 
-const POLL_MS = 2000, AGENTS_MS = 10000;
+const POLL_MS = 2000, AGENTS_MS = 10000, RETRY_MS = 10000;
 const WIDE = 900, LIST = 340, ROW = 56; // under WIDE, one part at a time
 const MENTION = "chat-mention", INVITE = "chat-invite", TO = "chat-to"; // the menus
 const PAGE = 24, OVERLAP = 4; // messages drawn at once, as Herdr stops a draw at about 50 ms, and how many stay when the page turns
@@ -109,6 +109,7 @@ export class ChatPart {
       try {
         const seen = await this.stamp();
         if (seen !== this.seen) await this.load(cx, seen);
+        else if (this.log && (!this.log.error || now - this.log.failedAt >= RETRY_MS)) await this.loadMessages(cx); // those a read missed
       } finally { this.reading = false; }
     });
   }
@@ -163,7 +164,7 @@ export class ChatPart {
       else this.toEnd(log, cx);
       chat.unread = 0;
       chat.asks = false;
-    } catch (e) { log.error = message(e); }
+    } catch (e) { Object.assign(log, { error: message(e), failedAt: Date.now() }); }
     log.loading = log.follow = false;
     cx.notify();
   }
@@ -673,6 +674,8 @@ export class ChatPart {
           .child(iconButton(t, this, "chat-close", uiIcon(t, "check"), "Close this conversation",
             free ? (_, cx) => this.setMode(this.mode === "close" ? null : "close", cx) : null, { active: this.mode === "close" }))] }))
       .child(this.band(t, chat, log, free))
+      .when(Boolean(log.error && log.last), el => el.child(line(0).flex_none().px(16).pb(8).justify_center()
+        .child(this.notes(t, "chat-log-error", `Showing what was read last. ${log.error}`, t.attention, () => { log.error = null; }))))
       .child(div().relative().flex_1().min_h(0).min_w(0).child(this.messages(t, chat, log)).child(this.logKeys(t, chat, log))
         .when((log.below > 0 || log.from != null) && menuOpen(this) !== MENTION, el => el.child(line(0).absolute().left(0).right(0).bottom(8).justify_center()
           .child(smallButton(t, this, "chat-below", log.below ? `${log.below} new ${log.below > 1 ? "messages" : "message"} ↓` : "Last messages ↓",
@@ -717,7 +720,7 @@ export class ChatPart {
 
   // ── Messages ──
   messages(t, chat, log) {
-    if (log.error) return this.problem(t, "This conversation cannot be read", log.error);
+    if (log.error && !log.last) return this.problem(t, "This conversation cannot be read", log.error);
     const known = handlesOf(chat);
     // Tab reaches the messages as one stop. The keys then go from one to the next and act on it.
     return v_flex().id("chat-messages-" + chat.id).size_full().min_h(0).min_w(0).track_scroll(log.scroll).overflow_y_scrollbar()

@@ -779,6 +779,23 @@ test("disagree asks for the reason first, and what is typed there is never lost"
   assert.ok(!byId(root, "chat-why") && texts(root).includes("You: Too long"));
 });
 
+test("a failed read keeps the messages on screen, says so and tries again by itself", async () => {
+  const h = host(talk()), now = Date.now;
+  await h.tick();
+  h.say("C-1", "two", "One more");
+  h.fail = verb => verb === "read" && "busy";
+  let said = texts(await h.tick());
+  assert.ok(said.includes("Hello") && said.includes("Showing what was read last. busy") && !said.includes("This conversation cannot be read"));
+  h.fail = () => null;
+  await h.tick();
+  assert.equal(h.ran("read").length, 2, "not at once");
+  try {
+    Date.now = () => now() + 10000;
+    said = texts(await h.tick());
+  } finally { Date.now = now; }
+  assert.ok(said.includes("One more") && !said.some(text => /busy/.test(text)));
+});
+
 const question = (extra = {}) => ({ kind: "question", to: ["user"], state: "waiting", answered_by: [], answer: null, ...extra });
 test("a question for the user is answered with yes, no, or words", async () => {
   const h = host({ "C-1": [said(1, "mia", "", { event: "opened" }), said(2, "mia", "Does a coupon pay for shipping?", { ask: question() })] }, { "C-1": { status: waiting([you]), people: [PEOPLE.user, PEOPLE.mia] } });
