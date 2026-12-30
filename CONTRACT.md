@@ -2079,7 +2079,7 @@ engine options of `start`. Repeat `--check` for each command.
   `--check` are kept.
 - A dev that is already open outside the copy, as in the main folder, is refused: its commits would go to the user's branch.
 - It keeps every rule of `run`: assignment, waits, pauses, mandates, the rule of the team and the limit of devs. These refusals come before
-  anything is made. Steps that the ticket would refuse are refused there too. A pause that comes while the dev starts, or a ticket
+  anything is made, and before the ticket gets the slug: the teammate of the ticket counts too. A ticket that changed since `give` read it is left as it is, exit 2. Steps that the ticket would refuse are refused there too. A pause that comes while the dev starts, or a ticket
   that is closed or given to another dev meanwhile, is seen before each try to send the brief. With no free slot the ticket and its copy are made, the ticket stays in `todo` with one comment, and the same command starts
   it later.
 - Exit 0 given or already given, 1 failed, 2 refused, 3 the dev waits for an answer, 75 no free slot.

@@ -2321,10 +2321,10 @@ def is_running(root: str, slug: str) -> bool:
         return False
 
 
-def pick_teammate(root: str, slug: str, wanted: str) -> Teammate:
+def pick_teammate(root: str, slug: str, wanted: str, given: str = "") -> Teammate:
     """--as, else the open dev ticket's teammate, within the project's rule. The rule never touches a running dev."""
     rule = assign_rule(root, slug)
-    named = [] if wanted else ticket_members(root, slug)
+    named = [] if wanted else ticket_members(root, slug, given)
     if rule == "lead" and (named or wanted not in ("", "none")) and not is_running(root, slug):
         if wanted:
             raise TeammateMismatch("Lead decides: new devs in this project run without a teammate. Omit --as. "
@@ -2338,8 +2338,8 @@ def pick_teammate(root: str, slug: str, wanted: str) -> Teammate:
     return choice
 
 
-def ticket_members(root: str, slug: str) -> list[tuple[str, str]]:
-    """(ticket, teammate id) for the open dev tickets of this slug that name one."""
+def ticket_members(root: str, slug: str, given: str = "") -> list[tuple[str, str]]:
+    """(ticket, teammate id) for the open dev tickets of this slug that name one. given: a ticket that is about to get this slug."""
     api = ticket_api()
     try:
         meta = api.Folder.metadata(Path(root), create=False)
@@ -2351,7 +2351,7 @@ def ticket_members(root: str, slug: str) -> list[tuple[str, str]]:
         finally:
             meta.close()
         return [(t["id"], api.member_of(t)) for t in ticket_rows(root)
-                if t.get("dev") == slug and t.get("assignee") == "dev" and api.member_of(t)]
+                if (t.get("dev") == slug or t["id"] == given) and t.get("assignee") == "dev" and api.member_of(t)]
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return []  # check_dispatch reports unreadable tickets
 
@@ -4166,12 +4166,12 @@ def refuse_main_folder(name: str, cwd: str, root: Path) -> None:
 
 def start(name: str, cwd: str, task: str = "", effort: str | None = None, model: str | None = None,
           engine: str = "", mode: str = "", dry_run: bool = False, account: str | None = None,
-          mandate: str = "", teammate: str = "") -> DevTerminal | str:
-    """Return a verified terminal, or a redacted command preview for --dry-run."""
+          mandate: str = "", teammate: str = "", given: str = "") -> DevTerminal | str:
+    """Return a verified terminal, or a redacted command preview for --dry-run. given: the ticket that this dev is about to get."""
     cwd = str(Path(cwd).resolve())
     root = project_root(cwd)
     lead = lead_terminal(root)  # refused before anything starts
-    choice = pick_teammate(root, name, teammate)
+    choice = pick_teammate(root, name, teammate, given)
     agents = choice.runs_on(engine)
     crew = teammate_crew(choice, agents, root, cwd, mode, model, effort, account) if agents else None
     if crew:
@@ -5266,12 +5266,12 @@ def give(a: argparse.Namespace) -> int:
             check_dispatch(dev, a.mandate, items=[item])
         if copy and not record and not (item and item.get("dev") == name) and (dirty(work) or commits_only_in(root, copy["HEAD"], [copy_record(root, name)["base"]])):
             raise NotReady(f"A copy named {name} already holds other work. Use another name.")
-        if item:
-            change_ticket(root, "set", item["id"], "--dev", name, *([] if item.get("estimate_min") and not (a.size or a.estimate) else announced),
-                          "--if-ready", "--if-assignee", "dev")
         options = (known["title"], a.effort, a.model, a.engine, a.mode)
         if info is None:
-            start(name, str(root), *options, True, a.account, a.mandate, a.teammate)
+            start(name, str(root), *options, True, a.account, a.mandate, a.teammate, item["id"] if item else "")
+        if item:  # only as it was read: somebody can give it to another dev while the agents are looked at
+            change_ticket(root, "set", item["id"], "--dev", name, *([] if item.get("estimate_min") and not (a.size or a.estimate) else announced),
+                          "--if-ready", "--if-assignee", "dev", "--if-revision", item["revision"])
 
         record.update(known)
         save()
