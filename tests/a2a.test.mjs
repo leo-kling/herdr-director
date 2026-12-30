@@ -86,7 +86,13 @@ function host({ connections = [], items = {}, env = { path: ROOT + "/.env", stat
     if (verb === "add") { const made = bot("new", { provider: id, name: value("name"), channels: [], allowed: [], state: "unchecked", ...JSON.parse(value("config")) }); h.file.connections.push(made); return out(made); }
     if (verb === "rm") h.file.connections = h.file.connections.filter(entry => entry.id !== id);
     if (verb === "on" || verb === "off") find(id).enabled = verb === "on";
-    if (verb === "set") Object.assign(find(id), JSON.parse(value("config") ?? "{}"), value("name") && { name: value("name") });
+    if (verb === "set") {
+      Object.assign(find(id), JSON.parse(value("config") ?? "{}"), value("name") && { name: value("name") });
+      if (args.includes("--secrets-file")) {
+        const { instructions } = JSON.parse(h.given.at(-1));
+        if (instructions != null) find(id).instructions = instructions;
+      }
+    }
     if (verb === "pin") Object.assign(find(id).pins[0], args.includes("--drop") ? { accepted: "", state: "new" } : { accepted: find(id).pins[0].text, state: "accepted", changes: [] });
     if (verb === "send") Object.assign(h.file.items[id], { state: "sent", draft: null, sent: [{ id: "s1", text: h.given.at(-1) ?? h.file.items[id].draft.text, at: "2026-01-05T10:06:00Z" }] });
     if (verb === "discard") Object.assign(h.file.items[id], { state: "new", draft: null });
@@ -644,6 +650,9 @@ test("the instructions are saved when the field is left, and what the command re
   h.field("instructions").on_.blur(null, cx);
   await settle();
   assert.match(said(h.draw()), /hold a secret of the project/);
+  assert.deepEqual(h.given.map(value => JSON.parse(value).instructions), ["Be short.\nAsk for the order number.", "a secret"]);
+  assert.doesNotMatch(JSON.stringify(h.calls), /order number|a secret/);
+  assert.deepEqual(h.files, {});
 });
 
 test("the green dot: what the page says, and its own file brings a new look", async () => {

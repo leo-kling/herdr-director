@@ -71,7 +71,7 @@ PINS_EVERY, PINS_FULL = 60, 600  # seconds between two looks at the date of the 
 WORDS = 4000  # characters of the instructions
 FREE_AGAIN = "Free again. Another team can take this request."  # how a bot gives one back. Another Director looks for these exact words
 PINNED_FIRST = "How this channel works"  # the first line of the text that the page offers: that message is never a request
-SHOWN = ("id", "provider", "name", "enabled", "token_env", "token_in", "channels", "shared", "instructions", "listen", "people", "allowed", "rights", "limits", "every",
+SHOWN = ("id", "provider", "name", "enabled", "token_env", "token_in", "channels", "shared", "listen", "people", "allowed", "rights", "limits", "every",
          "state", "checked_at", "detail", "error", "bot")
 
 
@@ -469,9 +469,11 @@ def number(what: str, value: object, low: int, high: int) -> int:
     return value
 
 
-def configure(conn: dict, given: object) -> None:
+def configure(conn: dict, given: object, private: dict) -> None:
     """Only the given fields change. The defaults are the safe ones."""
-    fields = {"token_env", "token_in", "channels", "shared", "instructions", "listen", "people", "allowed", "rights", "limits", "every"}
+    fields = {"token_env", "token_in", "channels", "shared", "listen", "people", "allowed", "rights", "limits", "every"}
+    if isinstance(given, dict) and "instructions" in given:
+        raise Invalid("Pass instructions in --secrets-file so they stay out of command arguments.")
     if not isinstance(given, dict) or not given.keys() <= fields:
         unknown = next((clean(k, 40) for k in given if k not in fields), "") if isinstance(given, dict) else ""
         raise Invalid(f"A2A has no setting called {unknown}." if unknown else "--config must be a JSON object.")
@@ -490,10 +492,10 @@ def configure(conn: dict, given: object) -> None:
     if shared and conn["provider"] != "discord":
         raise Invalid("Only a Discord channel can be shared by several teams.")
     conn["shared"] = [i for i in dict.fromkeys(shared) if i in listed]
-    if not isinstance(given.get("instructions", ""), str) or len(given.get("instructions", "")) > WORDS:
+    if not isinstance(private.get("instructions", ""), str) or len(private.get("instructions", "")) > WORDS:
         raise Invalid(f'"instructions" must be a text of at most {WORDS} characters.')
-    if "instructions" in given:
-        conn["instructions"] = sibling("director-chat").clean(given["instructions"], lines=True).strip()
+    if "instructions" in private:
+        conn["instructions"] = sibling("director-chat").clean(private["instructions"], lines=True).strip()
     if "allowed" in given:
         conn["allowed"] = rows(given["allowed"], "allowed", api.PERSON, PEOPLE)
     rights = merged("rights", given.get("rights", {}), conn["rights"])
@@ -520,8 +522,8 @@ def no_secret(store: Store, saved: dict, conn: dict, value: str) -> None:
 
 
 def token_from(given: object, provider: str) -> str:
-    if not isinstance(given, dict) or not given.keys() <= {"token"}:
-        raise Invalid('The secrets must be {"token": "…"}.')
+    if not isinstance(given, dict) or not given.keys() <= {"token", "instructions"}:
+        raise Invalid('The private file takes only "token" and "instructions".')
     value = given.get("token")
     if value in (None, ""):
         return ""
@@ -558,7 +560,8 @@ def put_token(store: Store, box, conn: dict, value: str, args: argparse.Namespac
 
 def add(store: Store, args: argparse.Namespace) -> dict:
     api = service(args.provider)
-    value = token_from(connect.take_secrets(store, args.secrets_file), args.provider)
+    raw = connect.take_secrets(store, args.secrets_file)
+    value = token_from(raw, args.provider)
     with store.edit() as box:
         name = connect.named(args.name or "")
         # The id of a removed connection stays with its conversations: they must never answer through another bot.
@@ -566,7 +569,7 @@ def add(store: Store, args: argparse.Namespace) -> dict:
         conn = {"id": connect.new_id(name, taken, args.provider), "provider": args.provider, "name": name, "enabled": True,
                 "token_env": api.ENV, "token_in": "env_file", "channels": [], "shared": [], "instructions": "", "listen": "mentions", "people": "listed", "allowed": [],
                 "rights": {**RIGHTS, "work": []}, "limits": dict(LIMITS), "every": EVERY, "key": secrets.token_hex(6)}
-        configure(conn, connect.given_json(args.config or "{}", "--config"))
+        configure(conn, connect.given_json(args.config or "{}", "--config"), raw)
         one_reader(box.data, conn)
         unchecked(conn)
         no_secret(store, box.data, conn, value)
@@ -585,7 +588,7 @@ def change(store: Store, args: argparse.Namespace) -> dict:
         value, conn = token_from(raw, before["provider"]), json.loads(json.dumps(before))
         if args.name is not None:
             conn["name"] = connect.named(args.name)
-        configure(conn, connect.given_json(args.config or "{}", "--config"))
+        configure(conn, connect.given_json(args.config or "{}", "--config"), raw)
         one_reader(box.data, conn)
         moved = (conn["token_in"], conn["token_env"]) != (before["token_in"], before["token_env"])
         if value or moved or conn["instructions"] != before["instructions"]:
@@ -695,13 +698,23 @@ def recent(counts: list, now: int, span: int = 3600) -> int:
     return sum(now - span < at for at in counts)
 
 
-def shown(store: Store, saved: dict, conn: dict) -> dict:
+def can_read_instructions(store: Store) -> bool:
+    try:
+        return who(store) in ("lead", "user")
+    except Refused:
+        return False  # public commands also work outside a Director terminal
+
+
+def shown(store: Store, saved: dict, conn: dict, private: bool | None = None) -> dict:
+    if private is None:
+        private = can_read_instructions(store)
     now, counts = stamp(), saved["counts"].get(conn["id"], {})
     midnight = int(datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
     look = ((store.load(".wake") or {}).get("looks") or {}).get(conn["id"], {})
     items = [i for i in saved["items"].values() if i["connection"] == conn["id"]]
     bot, (held, token) = conn.get("bot"), store.held(conn)
     return {**{k: conn.get(k) for k in SHOWN}, "bot": {k: bot[k] for k in ("id", "name")} if bot else None,
+            **({"instructions": conn["instructions"]} if private else {"has_instructions": bool(conn["instructions"])}),
             "token": "missing" if held == "missing" else "saved", "next": missing_step(store, conn, held, token),
             "waiting": sum(i["state"] == "new" for i in items), "drafts": sum(i["state"] == "draft" for i in items),
             "held": len(saved["held"].get(conn["id"], [])),
@@ -794,7 +807,8 @@ def next_step(store: Store, args: argparse.Namespace) -> dict:
 
 def listing(store: Store) -> dict:
     saved = store.read()
-    out = [shown(store, saved, c) for c in saved["connections"]]
+    private = bool(saved["connections"]) and can_read_instructions(store)
+    out = [shown(store, saved, c, private) for c in saved["connections"]]
     for row in out:
         del row["revision"]
     return {"connections": out, "revision": saved["revision"]}
@@ -2336,7 +2350,7 @@ def parser() -> argparse.ArgumentParser:
         if cmd in ("add", "set"):
             p.add_argument("--name")
             p.add_argument("--config", metavar="JSON", help="the fields to change, without any secret")
-            p.add_argument("--secrets-file", metavar="FILE", help='{"token": "…"}: - for the input, or a file of Director\'s drafts folder, deleted once read')
+            p.add_argument("--secrets-file", metavar="FILE", help='token or instructions as JSON: - for the input, or a file of Director\'s drafts folder, deleted once read')
             p.add_argument("--ignore-env", action="store_true", help="add /.env to .git/info/exclude if Git does not ignore it")
             p.add_argument("--replace", action="store_true", help="replace the value that this name already has in .env")
         if cmd in ("set", "rm"):

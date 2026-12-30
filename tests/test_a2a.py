@@ -64,8 +64,11 @@ class Setup:
 
     def add(self, provider="discord", *args, code=0, token=True, name="Team", **config):
         config = {"channels": [{"id": ROOM[provider], "name": "general"}], "allowed": [person(provider)], **config}
+        private = {"token": self.token.get(provider, FAKE.TOKENS[provider])} if token else {}
+        if "instructions" in config:
+            private["instructions"] = config.pop("instructions")
         return self("user", "add", provider, "--name", name, "--config", json.dumps(config), *args,
-                    *(["--secrets-file", "-"] if token else []), text=json.dumps({"token": self.token.get(provider, FAKE.TOKENS[provider])}), code=code)
+                    *(["--secrets-file", "-"] if private else []), text=json.dumps(private), code=code)
 
     def saved(self, suffix=""):
         return json.loads((self.data / "a2a" / f"{self.api.key_of(str(self.root))}{suffix}.json").read_text())
@@ -470,3 +473,19 @@ def test_an_interrupted_save_leaves_only_the_token_name(a2a, monkeypatch, change
         a2a.add(token_env="NEW", code=1)
     assert "NEW" in a2a.api.token_names(a2a.data, str(a2a.root))
     assert a2a.saved()["connections"] == before
+
+
+def test_only_the_user_and_lead_get_the_private_text(a2a):
+    words = "Ask for the order number."
+    a2a.add(instructions=words)
+    for who in ("dev:orders", "lead", "user"):
+        for args in (("list",), ("show", "team"), ("check", "team")):
+            out = a2a(who, *args)
+            row = out["connections"][0] if "connections" in out else out
+            if who == "dev:orders":
+                assert words not in json.dumps(out) and row["has_instructions"]
+            else:
+                assert row["instructions"] == words
+    assert "--secrets-file" in a2a("user", "set", "team", "--config", '{"instructions":"in arguments"}', code=2)
+    a2a("user", "set", "team", "--secrets-file", "-", text='{"instructions":""}')
+    assert not a2a("dev:orders", "show", "team")["has_instructions"]

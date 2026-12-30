@@ -180,8 +180,8 @@ export class A2aPart {
       for (let turn = 0; ; turn++) {
         const now = await readA2a(this.root), saved = now?.connections.find(row => row.id === id), revision = now?.revision;
         if (!saved) throw new Error("This connection was removed meanwhile.");
-        const { name, ...config } = patch(whole(saved)), args = [...(name != null ? [`--name=${name}`] : []), ...(Object.keys(config).length ? [`--config=${JSON.stringify(config)}`] : [])];
-        try { return await a2aCommand(this.root, ["set", id, `--if-revision=${revision}`, ...args]); }
+        const { name, instructions, ...config } = patch(whole(saved)), args = [...(name != null ? [`--name=${name}`] : []), ...(Object.keys(config).length ? [`--config=${JSON.stringify(config)}`] : [])];
+        try { return await a2aCommand(this.root, ["set", id, `--if-revision=${revision}`, ...args], { secrets: instructions == null ? null : { instructions } }); }
         catch (e) { if (e.code !== CHANGED || turn > 2 || (await readA2a(this.root))?.revision === revision) throw e; }
       }
     });
