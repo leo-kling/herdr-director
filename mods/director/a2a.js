@@ -8,7 +8,7 @@ import { div } from "gpui-kit";
 import { v_flex, ScrollHandle } from "gpui-base";
 import { settings } from "herdr";
 import { buttonSize, radius, size } from "./director.js";
-import { button, checkbox, createInput, crumbs, emptyState, iconButton, initControls, input, line, pressable, releaseControls, removeInput, segmented, select, settingGroup, settingRow, smallButton, statusIcon, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
+import { boxRows, button, checkbox, createInput, crumbs, emptyState, iconButton, initControls, input, line, pressable, releaseControls, removeInput, scrollPage, segmented, select, settingRow, settingRows, smallButton, statusIcon, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
 import { pageFrame, viewHeader } from "./shell.js";
 import { CHANGED, GUIDE, PIN_TEXT, SERVICES, a2aCommand, a2aMessage, channelName, lastMessage, liveOf, named, nextOf, readA2a, readLive, requestsOf, rightsLine, rightsOf, safeUrl, service, setupTicket, waitingItems, whole } from "./a2a-model.js";
 import { leaveReply, messageExcerpt, replyBox, replyBusy, replyTexts } from "./a2a-talk.js";
@@ -49,7 +49,7 @@ export class A2aPart {
     this.clearToken();
     releaseControls(this);
     this.scroll.release();
-    this.directorFocus = this.scroll = this.form = this.pick = null;
+    this.directorFocus = this.scroll = this.form = this.fields = this.pick = null;
   }
   get act() { return { root: this.root, gone: () => Boolean(this.closed), done: cx => this.closed ? null : this.read(cx) }; }
   // A project switch waits for this.
@@ -71,11 +71,20 @@ export class A2aPart {
     if (this.view === "list") return false;
     this.back(cx);
   }
-  back(cx) { this.form?.id ? this.openOne(this.form.id, cx) : this.show("list", cx); }
+  back(cx) { this.form?.id ? this.openOne(this.form.id, cx) : this.leaveFields(cx, () => this.show("list", cx)); }
+  // Wait for the save on blur. A conflict keeps the field and the user's words on screen.
+  leaveFields(cx, leave) {
+    const fields = this.fields;
+    if (!fields?.some(f => f.dirty() || f.pending)) return leave();
+    for (const f of fields) f.save(null, cx);
+    cx.spawn(async () => {
+      await this.queue;
+      if (!this.closed && this.fields === fields && !fields.some(f => f.dirty() || f.pending)) leave();
+    });
+  }
   // A page starts at its top, with nothing left from the one before.
   show(view, cx, id = null) {
-    for (const save of this.savers ?? []) save(null, cx); // a field left without Enter
-    this.savers = null;
+    this.fields = null;
     this.clearToken();
     for (const key of [...FIELDS, "pick", "instructions", ...Object.keys(NUMBERS)]) removeInput(this, "a2a-" + key);
     Object.assign(this, { view, openId: id, form: null, pick: null, removing: false, adding: false, wrong: null, asked: this.asked?.sending ? this.asked : null });
@@ -106,6 +115,8 @@ export class A2aPart {
       const [out, log] = some ? await Promise.all([a2aCommand(this.root, ["list"]), a2aCommand(this.root, ["log", "--limit", String(LOG)]).catch(() => null)]) : [];
       if (writes !== this.writes) { this.lastAt = null; return; } // a choice made meanwhile is newer
       this.list = rows(out?.connections).map(whole);
+      this.revision = out?.revision;
+      if (this.entry()) for (const field of this.fields ?? []) field.refresh(this.entry());
       this.log = rows(log?.entries);
       this.error = null;
     } catch (e) { this.error = a2aMessage(e); this.list ??= found ? null : []; }
@@ -176,15 +187,21 @@ export class A2aPart {
   change(cx, id, patch) {
     const entry = this.entry(id);
     Object.assign(entry, whole({ ...entry, ...patch(entry) })); // the control moves now
-    this.write(cx, id, async () => {
-      for (let turn = 0; ; turn++) {
-        const now = await readA2a(this.root), saved = now?.connections.find(row => row.id === id), revision = now?.revision;
-        if (!saved) throw new Error("This connection was removed meanwhile.");
-        const { name, ...config } = patch(whole(saved)), args = [...(name != null ? [`--name=${name}`] : []), ...(Object.keys(config).length ? [`--config=${JSON.stringify(config)}`] : [])];
-        try { return await a2aCommand(this.root, ["set", id, `--if-revision=${revision}`, ...args]); }
-        catch (e) { if (e.code !== CHANGED || turn > 2 || (await readA2a(this.root))?.revision === revision) throw e; }
-      }
-    });
+    this.write(cx, id, () => this.update(id, patch));
+  }
+  async update(id, patch) {
+    for (let turn = 0; ; turn++) {
+      const now = await readA2a(this.root), saved = now?.connections.find(row => row.id === id), revision = now?.revision;
+      if (!saved) throw new Error("This connection was removed meanwhile.");
+      const changes = patch(whole(saved));
+      if (!changes) return false;
+      const { name, instructions, ...config } = changes;
+      const args = [...(name != null ? [`--name=${name}`] : []), ...(Object.keys(config).length ? [`--config=${JSON.stringify(config)}`] : [])];
+      try {
+        await a2aCommand(this.root, ["set", id, `--if-revision=${revision}`, ...args], { secrets: instructions == null ? null : { instructions } });
+        return true;
+      } catch (e) { if (e.code !== CHANGED || turn > 2 || (await readA2a(this.root))?.revision === revision) throw e; }
+    }
   }
   flip(cx, id, on) {
     this.entry(id).enabled = on;
@@ -192,7 +209,6 @@ export class A2aPart {
   }
   remove(cx) {
     const id = this.openId;
-    this.savers = null;
     this.write(cx, id, async cx => { await a2aCommand(this.root, ["rm", id]); this.show("list", cx); });
   }
   // Beside the page, which stays usable. then(step, cx) gets what is missing now.
@@ -238,11 +254,14 @@ export class A2aPart {
 
   // ── The form: a new connection, or another token for one that exists ──
   startForm(provider, cx, entry = null) {
+    this.leaveFields(cx, () => this.openForm(provider, cx, entry));
+  }
+  openForm(provider, cx, entry) {
     this.show(entry ? "one" : "form", cx, entry?.id);
     const at = service(provider), taken = new Set((this.list ?? []).filter(row => row.token_in !== "private").map(row => row.token_env)), used = new Set((this.list ?? []).map(row => row.name));
     const free = (first, sep, all) => { let name = first; for (let n = 2; all.has(name); n++) name = first + sep + n; return name; };
     const start = { name: entry?.name ?? free(at.label, " ", used), token: "", env: entry?.token_env ?? free(at.env, "_", taken) };
-    this.form = { provider, id: entry?.id ?? null, place: entry?.token_in ?? "env_file", start, ignore: false, replace: Boolean(entry), error: null, saving: false, hold: false };
+    this.form = { provider, revision: this.revision, id: entry?.id ?? null, place: entry?.token_in ?? "env_file", start, ignore: false, replace: Boolean(entry), error: null, saving: false, hold: false };
     const make = (key, placeholder) => createInput(this, "a2a-" + key, { value: start[key], placeholder, onChange: () => { if (this.form) this.form.error = this.form.hold = null; }, onSubmit: (_, cx) => this.submit(cx) });
     make("name", "How you and your lead call it");
     make("token", "Paste it here").set_masked(true);
@@ -268,7 +287,7 @@ export class A2aPart {
     if (wrong) { form.error = { field: wrong[0], text: wrong[1] }; cx.notify(); return; }
     const key = rows(this.about(form.provider)?.fields).find(field => field.kind === "secret")?.key ?? "token", used = env.there && !form.replace;
     const place = { token_in: form.place, ...(form.place === "env_file" && { token_env: env.name }) };
-    const args = [...(form.id ? ["set", form.id] : ["add", form.provider, `--name=${name}`]), `--config=${JSON.stringify(place)}`, ...(env.open ? ["--ignore-env"] : []), ...(form.replace ? ["--replace"] : [])];
+    const args = [...(form.id ? ["set", form.id, `--if-revision=${form.revision}`] : ["add", form.provider, `--name=${name}`]), `--config=${JSON.stringify(place)}`, ...(env.open ? ["--ignore-env"] : []), ...(form.replace ? ["--replace"] : [])];
     Object.assign(form, { saving: true, error: null });
     cx.notify();
     cx.spawn(async cx => {
@@ -364,32 +383,67 @@ export class A2aPart {
   mayWork(cx, id, on) { this.change(cx, this.openId, entry => ({ rights: { ...entry.rights, work: [...entry.rights.work.filter(other => other !== id), ...(on ? [id] : [])] } })); }
   // The fields of a connection. Each is saved when it is left, or with Enter.
   startFields(entry) {
-    this.savers = [];
-    for (const [key, [least, most]] of Object.entries(NUMBERS)) {
-      const saved = () => { const now = this.entry(entry.id); return String(key === "every" ? now?.every : now?.limits[key]); };
-      const save = (_, cx) => {
-        const words = this.field(key)?.value().trim();
-        if (words == null || !this.entry(entry.id) || words === saved()) return;
-        const value = Number(words), good = /^\d+$/.test(words) && value >= least && value <= most;
-        this.wrong = good ? null : { key, text: `Use a number from ${least} to ${most}.` };
-        if (good) this.change(cx, entry.id, entry => key === "every" ? { every: value } : { limits: { ...entry.limits, [key]: value } });
-        cx.notify();
+    this.fields = ["name", "instructions", ...Object.keys(NUMBERS)].map(key => {
+      const range = NUMBERS[key], limit = range && key !== "every", instructions = key === "instructions";
+      const read = row => String(limit ? row.limits[key] : row[key]);
+      const field = { key, base: read(entry), dirty: () => input.value().trim() !== field.base };
+      field.refresh = row => {
+        if (field.pending) return;
+        const saved = read(row);
+        if (!field.dirty() || input.value().trim() === saved) {
+          if (field.base !== saved) input.set_value(saved);
+          field.base = saved;
+        }
+        field.other = saved === field.base ? null : saved;
       };
-      createInput(this, "a2a-" + key, { value: saved(), onBlur: save, onSubmit: save });
-      this.savers.push(save);
-    }
-    const save = (_, cx) => { const name = this.field("name")?.value().trim(), now = this.entry(entry.id); if (name && now && name !== now.name) this.change(cx, entry.id, () => ({ name })); };
-    createInput(this, "a2a-name", { value: entry.name, onBlur: save, onSubmit: save });
-    this.savers.push(save);
-    const words = () => this.field("instructions")?.value().trim(), told = (_, cx) => {
-      const now = words(), saved = this.entry(entry.id);
-      if (now == null || !saved || now === saved.instructions.trim()) return;
-      this.wrong = [...now].length > WORDS ? { key: "instructions", text: `Use ${WORDS} characters at most.` } : null;
-      if (!this.wrong) this.change(cx, entry.id, () => ({ instructions: now }));
+      field.save = (_, cx) => {
+        if (!this.fields?.includes(field) || field.other != null) return;
+        if (!field.dirty() && field.pending == null) {
+          if (this.wrong?.key === key) this.wrong = null;
+          return;
+        }
+        const words = input.value().trim();
+        if (field.pending === words) return;
+        const bad = range && (!/^\d+$/.test(words) || +words < range[0] || +words > range[1]);
+        const error = bad ? `Use a number from ${range[0]} to ${range[1]}.` : instructions && [...words].length > WORDS ? `Use ${WORDS} characters at most.` : null;
+        this.wrong = error ? { key, text: error } : null;
+        if (key === "name" && !words) { input.set_value(field.base); return; }
+        if (error) { cx.notify(); return; }
+        const value = range ? Number(words) : words;
+        field.pending = words;
+        this.write(cx, entry.id, async () => {
+          try {
+            const saved = await this.update(entry.id, row => {
+              if (read(row) !== field.base) return null; // refresh will show both versions
+              return limit ? { limits: { [key]: value } } : { [key]: value };
+            });
+            if (saved) {
+              field.base = String(value);
+              if (!this.closed && input.value().trim() === words && words !== field.base) input.set_value(field.base);
+            }
+          } finally { if (field.pending === words) field.pending = null; }
+        });
+      };
+      const input = createInput(this, "a2a-" + key, { value: field.base, onBlur: field.save, ...(instructions
+        ? { placeholder: "Answer in English, in a few sentences. Ask for the order number when it is missing.", rows: [3, 12] }
+        : { onSubmit: field.save }) });
+      return field;
+    });
+  }
+  conflict(t, field) {
+    const { key, other, save } = field;
+    const choose = mine => (_, cx) => {
+      field.base = other;
+      field.other = null;
+      if (mine) save(null, cx);
+      else this.field(key).set_value(other);
       cx.notify();
     };
-    createInput(this, "a2a-instructions", { value: entry.instructions, placeholder: "Answer in English, in a few sentences. Ask for the order number when it is missing.", rows: [3, 12], onBlur: told });
-    this.savers.push(told);
+    const label = { name: "Name", instructions: "Instructions", tickets_hour: "New tickets", replies_hour: "Replies", requests_open: "Open requests", every: "Time between looks" }[key];
+    return v_flex().w_full().gap(6).child(this.note(t, label + " changed in another window. Your edit is still in the field.", t.attention).role("alert"))
+      .child(this.note(t, "Saved value · " + (other || "(empty)"), t.text, "control"))
+      .child(line(8).child(smallButton(t, this, `a2a-${key}-saved`, "Use saved", choose(false)))
+        .child(smallButton(t, this, `a2a-${key}-mine`, "Save mine", choose(true))));
   }
   openOne(id, cx) {
     this.show("one", cx, id);
@@ -412,13 +466,12 @@ export class A2aPart {
   again(t) { return smallButton(t, this, "a2a-again", "Try again", (_, cx) => this.retry(cx)); }
   note(t, words, color = t.muted, step = "small") { return text(t, words, step, color).min_w(0).whitespace_normal(); }
   body(t, narrow, children) {
-    return v_flex().id("a2a-scroll").flex_1().w_full().min_h(0).track_scroll(this.scroll).overflow_y_scrollbar()
-      .child(v_flex().w_full().max_w(size.readMax + 64).mx("auto").flex_none().px(narrow ? 16 : 32).pt(narrow ? 16 : 24).pb(32).gap(28).children(children.filter(Boolean)));
+    return scrollPage("a2a-scroll", this.scroll, children, { max: size.readMax, pad: narrow ? 16 : 32, top: narrow ? 16 : 24, gap: 28 });
   }
+  // A list for body: the title, then its rows.
   section(t, title, hint, children, action) {
-    return v_flex().w_full().min_w(0).flex_none().child(line(12).w_full().items_end().pb(8).border_b_1().border_color(t.divider)
-      .child(v_flex().flex_1().min_w(0).gap(4).child(text(t, title, "section", t.text).font_semibold().role("heading")).when(hint, el => el.child(this.note(t, hint)))).when(action, el => el.child(action)))
-      .children(children.filter(Boolean));
+    return [line(12).w_full().items_end().pb(8).border_b_1().border_color(t.divider)
+      .child(v_flex().flex_1().min_w(0).gap(4).child(text(t, title, "section", t.text).font_semibold().role("heading")).when(hint, el => el.child(this.note(t, hint)))).when(action, el => el.child(action)), ...children.flat().filter(Boolean)];
   }
   guideButton(t, id, label = "Guide") {
     const url = this.guide(id);
@@ -463,7 +516,8 @@ export class A2aPart {
     return v_flex().id("a2a-row-" + id).w_full().gap(8).pt(12).pb(4).child(this.from(t, id, item)).child(messageExcerpt(t, item, true)).child(replyBox(t, this, id, item, this.act, { main: first }));
   }
   waitingRow(t, id, item, last) {
-    return v_flex().id("a2a-row-" + id).w_full().gap(2).py(8).when(!last, el => el.border_b_1().border_color(t.divider)).child(this.from(t, id, item)).child(messageExcerpt(t, item));
+    return v_flex().id("a2a-row-" + id).w_full().gap(2).py(8).when(!last, el => el.border_b_1().border_color(t.divider)).child(this.from(t, id, item)).child(messageExcerpt(t, item))
+      .when(item.draft?.stale, el => el.child(replyBox(t, this, id, item, this.act)));
   }
   // One connection in words. The color only repeats them.
   stateOf(entry) {
@@ -518,7 +572,7 @@ export class A2aPart {
     const back = cx => this.escape(cx);
     return { header: viewHeader(t, this, { title: crumbs(t, this, "a2a-back", "A2A", `Connect ${at.label}`, back), back, right: [this.guideButton(t, at.id, narrow ? "Guide" : `How to make a ${at.label} bot`)] }),
       body: this.body(t, narrow, [this.needs(t, at), this.ways(t, at, narrow),
-        v_flex().w_full().gap(20).child(this.section(t, "2. Give its token to Director", "", [this.tokenFields(t, narrow)])).child(this.formEnd(t, "Save and check"))]) };
+        [...this.section(t, "2. Give its token to Director", "", [this.tokenFields(t, narrow)]), this.formEnd(t, "Save and check").pt(20)]]) };
   }
   needs(t, at) {
     const rights = this.about(at.id)?.rights;
@@ -529,7 +583,7 @@ export class A2aPart {
   // The two ways to make a bot. Each says what happens before it starts.
   ways(t, at, narrow) {
     const create = this.about(at.id)?.create, url = safeUrl(create?.url);
-    return this.section(t, "1. Make the bot", "Skip this if you have its token.", [settingGroup(t, null, [
+    return this.section(t, "1. Make the bot", "Skip this if you have its token.", [settingRows(t, null, [
       settingRow(t, { label: "With your lead", narrow, control: this.askButton(t, at.id),
         hint: "It opens each page in your browser and fills in what it can, after your yes. It stops where only you can act: sign in, copy the token, authorize the bot. "
           + "Without a browser tool, it guides you one step at a time. This uses your plan.", error: this.askedLine(t) }),
@@ -566,7 +620,7 @@ export class A2aPart {
   tokenFields(t, narrow) {
     const { form } = this, wrong = key => form.error?.field === key && form.error.text, env = this.envNow(), wide = el => narrow ? el.w_full() : el.w(CONTROL), used = env.there && !form.replace, found = this.found();
     const box = (key, label, look) => wide(line(0)).child(input(t, this, "a2a-" + key, { label, error: Boolean(wrong(key)), ...look }));
-    return settingGroup(t, null, [
+    return settingRows(t, null, [
       !form.id && settingRow(t, { label: "Name", narrow, error: wrong("name"), control: box("name", "Name") }),
       !used && settingRow(t, { label: "Token of the bot", hint: "Director never shows it again.", narrow, error: wrong("token"), control: box("token", "Token of the bot") }),
       this.choice(t, narrow, "a2a-place", { label: "Keep the token", value: form.place, disabled: form.saving, options: PLACES, error: env.shut || wrong("place"),
@@ -592,7 +646,7 @@ export class A2aPart {
 
   // ── One connection: where it listens, to whom, and what they may do ──
   one(t, narrow) {
-    const entry = this.entry(), at = service(entry.provider), { id } = entry, checking = this.checking.has(id), name = named(entry.name) || id, back = cx => this.form ? this.escape(cx) : this.show("list", cx);
+    const entry = this.entry(), at = service(entry.provider), { id } = entry, checking = this.checking.has(id), name = named(entry.name) || id, back = cx => this.form ? this.escape(cx) : this.back(cx);
     const header = viewHeader(t, this, { title: crumbs(t, this, "a2a-back", "A2A", name, back), back, right: [!narrow && this.guideButton(t, entry.provider),
       button(t, this, "a2a-check", "Check", checking || !entry.enabled ? null : (_, cx) => this.check(cx, id), "ghost", null, { loading: checking, tip: "Try the token and each channel now" }),
       toggle(t, "a2a-on", `${name}, on`, entry.enabled, (on, cx) => this.flip(cx, id, on), false, true)] });
@@ -604,18 +658,18 @@ export class A2aPart {
       card,
       this.chosen(t, entry, "channels", "Channels", entry.provider === "discord" ? "Other channels are never handled. In a channel shared by teams, the first free team takes each request." : "Other channels are never handled."),
       ...entry.pins.map(pin => this.pinned(t, pin)),
-      settingGroup(t, null, [
+      settingRows(t, null, [
         this.choice(t, narrow, "a2a-listen", { label: "It reads", value: entry.listen, options: LISTEN,
           hint: entry.shared.length ? "In a shared channel, a request needs no mention." : entry.listen === "all" ? "Each message of these channels can become a ticket." : "The other messages are left alone." }, (listen, cx) => this.change(cx, id, () => ({ listen }))),
         this.choice(t, narrow, "a2a-people", { label: "Who may write", value: entry.people, options: PEOPLE,
           hint: entry.people === "anyone" ? "Everyone who can write in these channels reaches your lead." : "A message from someone else is left alone." }, (people, cx) => this.change(cx, id, () => ({ people })))]),
       this.chosen(t, entry, "allowed", "People", "Asking for changes means that your lead can have code written for them, within your Autonomy settings."),
-      settingGroup(t, "Your lead", [
+      settingRows(t, "Your lead", [
         this.choice(t, narrow, "a2a-reply", { label: "May reply", hint: REPLY_HINT[entry.rights.reply], value: entry.rights.reply, options: REPLIES }, (reply, cx) => this.right(cx, "reply", reply)),
         this.flag(t, narrow, "a2a-post", { label: "May start a message", hint: "In these channels, without being asked there.", on: entry.rights.post }, (on, cx) => this.right(cx, "post", on)),
         this.flag(t, narrow, "a2a-react", { label: "Marks the messages it took", hint: "With a reaction, and another one when the ticket is done.", on: entry.rights.react },
           (on, cx) => this.right(cx, "react", on))]),
-      this.told(t), this.summary(t, entry), this.limits(t, narrow, entry), this.rest(t, entry, narrow)]) };
+      this.told(t), ...this.fields.filter(f => f.other != null).map(f => this.conflict(t, f)), this.summary(t, entry), this.limits(t, narrow, entry), this.rest(t, entry, narrow)]) };
   }
   // The same rights, as sentences: what this connection may do now.
   summary(t, entry) {
@@ -636,16 +690,16 @@ export class A2aPart {
     const said = { none: `No pinned message in ${room} from somebody of your list. One can say how the channel works, to people and to agents.`, new: `Pinned by ${who}. Your lead follows it only if you accept it.`,
       changed: `${who} changed it. Until you accept the new text, your lead follows the one from before.`, accepted: `Your lead follows this text, pinned by ${who}.`, gone: "It is no longer pinned. Your lead still follows the text that you accepted." }[state] ?? "";
     const act = (key, label, run, variant = "secondary") => smallButton(t, this, `${id}-${key}`, label, (_, cx) => run(cx), variant);
-    return v_flex().id(id).w_full().flex_none().gap(8).p(12).rounded(radius.card).border_1().border_color(t.divider)
-      .child(line(8).w_full().child(uiIcon(t, "pin", 16, waits ? t.action : t.secondary)).child(text(t, `Pinned message of ${room}`, "control", t.text).font_medium().flex_1().min_w(0).truncate())
-        .when(url, el => el.child(smallButton(t, this, id + "-open", "Open in Discord", (_, cx) => cx.open_url(url), "ghost", uiIcon(t, "external", 12, t.muted), { tip: url }))))
-      .child(this.note(t, said, waits ? t.text : t.muted))
-      .children(state === "changed" ? rows((pin.changes ?? []).map(([sign, words]) => ({ sign, words }))).map(({ sign, words }) => line(8).w_full().items_start()
+    // A long message makes it higher than the window: each line is a row, so that Tab can reach the buttons under it.
+    return boxRows(t, [line(8).id(id).w_full().px(12).pt(12).child(uiIcon(t, "pin", 16, waits ? t.action : t.secondary)).child(text(t, `Pinned message of ${room}`, "control", t.text).font_medium().flex_1().min_w(0).truncate())
+        .when(url, el => el.child(smallButton(t, this, id + "-open", "Open in Discord", (_, cx) => cx.open_url(url), "ghost", uiIcon(t, "external", 12, t.muted), { tip: url }))),
+      this.note(t, said, waits ? t.text : t.muted).px(12).pt(8),
+      ...(state === "changed" ? rows((pin.changes ?? []).map(([sign, words]) => ({ sign, words }))).map(({ sign, words }) => line(8).w_full().items_start()
         .child(text(t, { "+": "New", "-": "Before" }[sign] ?? "", "small", t.muted).flex_none().w(44)).child(this.note(t, words || " ", sign === " " ? t.muted : t.text, "control").flex_1().when(sign === "-", el => el.line_through())))
-        : lines(state === "gone" ? pin.accepted : pin.text, t.secondary))
-      .child(line(8).flex_wrap().when(waits, el => el.child(act("use", state === "changed" ? "Use the new text" : "Use this text", cx => this.followPin(cx, pin, pin.mark))))
+        : lines(state === "gone" ? pin.accepted : pin.text, t.secondary)).map(el => div().w_full().px(12).pt(8).child(el)),
+      line(8).flex_wrap().px(12).pt(8).pb(12).when(waits, el => el.child(act("use", state === "changed" ? "Use the new text" : "Use this text", cx => this.followPin(cx, pin, pin.mark))))
         .when(pin.accepted, el => el.child(act("stop", "Stop following it", cx => this.followPin(cx, pin, null), "ghost")))
-        .when(state === "none", el => el.child(act("copy", this.copied === channel ? "Copied" : "Copy a text to pin", cx => { cx.write_to_clipboard(PIN_TEXT); this.copied = channel; cx.notify(); }))));
+        .when(state === "none", el => el.child(act("copy", this.copied === channel ? "Copied" : "Copy a text to pin", cx => { cx.write_to_clipboard(PIN_TEXT); this.copied = channel; cx.notify(); })))]);
   }
   chosen(t, entry, key, title, hint) {
     const channels = key === "channels", kind = channels ? "channels" : "people", picking = this.pick?.kind === kind, list = entry[key];
@@ -682,13 +736,13 @@ export class A2aPart {
   limits(t, narrow, entry) {
     const number = (key, label, hint, unit) => settingRow(t, { label, hint, narrow, error: this.wrong?.key === key && this.wrong.text,
       control: line(8).child(line(0).w(64).child(input(t, this, "a2a-" + key, { label, error: this.wrong?.key === key }))).child(text(t, unit, "small", t.muted).flex_none()) });
-    return settingGroup(t, "Limits", [number("tickets_hour", "New tickets", "More messages wait for the next hour.", "an hour"), number("replies_hour", "Replies", "Your lead waits after that.", "an hour"),
+    return settingRows(t, "Limits", [number("tickets_hour", "New tickets", "More messages wait for the next hour.", "an hour"), number("replies_hour", "Replies", "Your lead waits after that.", "an hour"),
       entry.shared.length > 0 && number("requests_open", "Open requests", "In each shared channel. Your team takes no other one until it closes a ticket.", "at once"),
       number("every", "Looks for messages every", "Only while Director is open on this project.", "seconds")]);
   }
   rest(t, entry, narrow) {
     const { id } = entry, name = named(entry.name) || id, saving = this.writing > 0;
-    return settingGroup(t, "This connection", [settingRow(t, { label: "Name", narrow, control: line(0).w(narrow ? "100%" : CONTROL).child(input(t, this, "a2a-name", { label: "Name" })) }),
+    return settingRows(t, "This connection", [settingRow(t, { label: "Name", narrow, control: line(0).w(narrow ? "100%" : CONTROL).child(input(t, this, "a2a-name", { label: "Name" })) }),
       settingRow(t, { label: "Token", hint: entry.token_in === "private" ? "In Director's private store on this computer." : `${entry.token_env} in ${this.root}/.env`, narrow, error: entry.token === "missing" && "It is missing.",
         control: smallButton(t, this, "a2a-token-new", entry.token === "missing" ? "Add the token" : "Replace", (_, cx) => this.startForm(entry.provider, cx, entry)) }),
       this.removing ? settingRow(t, { label: `Remove ${name}?`, hint: "Its tickets stay. A token in .env stays there too.", narrow, control: line(8)

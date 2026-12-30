@@ -2116,3 +2116,17 @@ test("a model list being read moves no row, and says so in its menu", async () =
   assert.ok(!after.includes("Loading…"));
   assert.equal(after.length, before.length);
 });
+
+test("Tab brings each setting into view: its row is a direct child of what scrolls", async () => {
+  const s = await settingsHost({ section: "autonomy" }), { h, popup } = s, went = [];
+  popup.pageScroll = { scroll_to_item: i => went.push(i), release() {} };
+  for (const [section, least] of [["autonomy", 12], ["requests", 8], ["dev", 7], ["agents", 3]]) {
+    s.go(section);
+    h.keyUps = [];
+    s.render();
+    went.length = 0;
+    for (const up of h.keyUps) up({ key: "tab" }, h.cx);
+    assert.ok(went.length >= least, `${section}: ${went.length} rows`);
+    assert.deepEqual(went, went.map((_, i) => i), section);
+  }
+});

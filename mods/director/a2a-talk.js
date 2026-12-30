@@ -29,7 +29,7 @@ export const replyBusy = view => [...view.a2aEdits?.entries() ?? []].some(([id, 
 function startEdit(view, id, draft, act, cx) {
   const field = createInput(view, REPLY + id, { value: draft.text, placeholder: "Your reply", rows: [3, 14], onChange: () => change(view, id, { error: null }) });
   field.on("submit", (e, cx) => { if (e?.secondary) send(view, id, act, cx); });
-  change(view, id, { editing: true, draft, error: null, discarding: false });
+  change(view, id, { editing: true, draft, error: null, discarding: null });
   field.focus();
   cx.notify();
 }
@@ -53,7 +53,7 @@ function run(view, id, word, act, cx, work) {
       drop(view, id);
     } catch (e) {
       await keepWords(view, id, act);
-      change(view, id, { busy: null, error: a2aMessage(e) });
+      change(view, id, { busy: null, discarding: null, error: a2aMessage(e) });
     }
     cx.notify();
   });
@@ -83,6 +83,7 @@ function bubble(t, provider, message) {
 export function replyBox(t, view, id, item, act, { main = true } = {}) {
   act = { ...act, provider: item.provider, unsure: item.unsure };
   const edit = editOf(view, id), { busy } = edit, { draft } = item, name = "a2a-" + id, typed = typedIn(view, id), now = typed ?? draft.text, parts = partsOf(item.provider, now);
+  if (draft.stale) return v_flex().w_full().gap(6).child(text(t, draft.stale, "small", t.attention).whitespace_normal()).child(words(t, draft.text, t.secondary));
   const moved = edit.editing && edit.draft.revision !== draft.revision, on = click => busy ? null : (_, cx) => click(cx);
   const long = parts > PARTS ? `Too long for ${service(item.provider)?.label ?? "this service"}: ${PARTS} messages at most.` : parts > 1 ? `Goes out as ${parts} messages.` : "";
   const box = v_flex().id(name + "-draft").w_full().flex_none().gap(8).p(12).rounded(radius.card).border_1().border_color(t.divider)
@@ -92,14 +93,14 @@ export function replyBox(t, view, id, item, act, { main = true } = {}) {
     .when(item.unsure, el => el.child(text(t, "The connection was cut while this left. Look at the conversation first: send it again only if it is not there.", "small", t.attention).whitespace_normal()))
     .when(moved, el => el.child(text(t, "This conversation changed meanwhile. Cancel your edit to read it again.", "small", t.attention).whitespace_normal()))
     .when(edit.error, el => el.child(text(t, edit.error, "small", t.danger).role("alert").whitespace_normal()));
-  if (edit.discarding) return box.child(line(8).flex_wrap().child(text(t, "Discard this reply? Nothing is sent.", "control", t.text).min_w(0).whitespace_normal())
-    .child(smallButton(t, view, name + "-keep", "Keep", on(cx => { change(view, id, { discarding: false }); cx.notify(); }), "ghost"))
-    .child(smallButton(t, view, name + "-drop", "Discard", on(cx => run(view, id, "drop", act, cx, () => a2aCommand(act.root, ["discard", id]))), "danger", null, { loading: busy === "drop" })));
+  if (edit.discarding != null) return box.child(line(8).flex_wrap().child(text(t, "Discard this reply? Nothing is sent.", "control", t.text).min_w(0).whitespace_normal())
+    .child(smallButton(t, view, name + "-keep", "Keep", on(cx => { change(view, id, { discarding: null }); cx.notify(); }), "ghost"))
+    .child(smallButton(t, view, name + "-drop", "Discard", on(cx => run(view, id, "drop", act, cx, () => a2aCommand(act.root, ["discard", id, `--if-revision=${edit.discarding}`]))), "danger", null, { loading: busy === "drop" })));
   return box.child(line(8).flex_wrap()
     .child(button(t, view, name + "-send", item.unsure ? "Send again" : edit.editing ? "Send my version" : "Send", !now.trim() || parts > PARTS || moved ? null : on(cx => send(view, id, act, cx, edit.editing ? edit.draft : draft)),
       main ? "primary" : "secondary", null, { loading: busy === "send", tip: `Goes to ${item.channel} on ${service(item.provider)?.label ?? "the service"}${edit.editing ? ` (${keyText("mod-enter")})` : ""}` }))
     .child(edit.editing ? button(t, view, name + "-cancel", "Cancel", on(cx => { drop(view, id); cx.notify(); }), "ghost") : button(t, view, name + "-edit", "Edit", on(cx => startEdit(view, id, draft, act, cx)), "ghost"))
-    .when(!edit.editing, el => el.child(button(t, view, name + "-discard", "Discard", on(cx => { change(view, id, { discarding: true }); cx.notify(); }), "ghost"))));
+    .when(!edit.editing, el => el.child(button(t, view, name + "-discard", "Discard", on(cx => { change(view, id, { discarding: draft.revision }); cx.notify(); }), "ghost"))));
 }
 
 // A message on the page: who, where, and its first words. The whole of it is on the ticket.
@@ -119,5 +120,5 @@ export function ticketTalk(t, view, id, a2a, item, act, { read, main }) {
   const talk = talkOf(item), hidden = view.current?.wholeTalk ? 0 : Math.max(0, talk.length - AT_FIRST);
   return el.when(hidden, el => el.child(line(0).child(smallButton(t, view, "ticket-a2a-earlier", `Show ${hidden} earlier`, (_, cx) => { view.current.wholeTalk = true; cx.notify(); }, "ghost").text_color(t.secondary))))
     .children(talk.slice(hidden).map(message => bubble(t, item.provider, message)))
-    .when(item.draft && item.state === "draft", el => el.child(replyBox(t, view, id, item, act, { main })));
+    .when(item.draft && (item.state === "draft" || item.draft.stale && item.state === "new"), el => el.child(replyBox(t, view, id, item, act, { main })));
 }

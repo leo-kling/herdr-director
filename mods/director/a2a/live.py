@@ -17,11 +17,12 @@ import re
 import runpy
 import signal
 import socket
+import stat
 import struct
 import subprocess
 import sys
 import time
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -64,10 +65,39 @@ def home(data: Path) -> Path:
     return data / "a2a" / "live"
 
 
+@contextmanager
+def directory(data: Path, create: bool = False):
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent = os.open(home(data).parent, flags)
+    try:
+        if create:
+            with suppress(FileExistsError):
+                os.mkdir("live", 0o700, dir_fd=parent)
+        folder = os.open("live", flags, dir_fd=parent)
+    finally:
+        os.close(parent)
+    try:
+        yield folder
+    finally:
+        os.close(folder)
+
+
+def regular(data: Path, name: str, flags: int = os.O_RDONLY) -> int:
+    with directory(data) as folder:
+        fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=folder)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        os.close(fd)
+        raise OSError("Expected a regular file without links")
+    return fd
+
+
 def read(data: Path, bot: str) -> dict:
     """What the process of this bot wrote last, or {}."""
+    if not re.fullmatch(BOT, bot):
+        return {}
     try:
-        with open(home(data) / f"{bot}.json", "rb", opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as file:
+        with os.fdopen(regular(data, f"{bot}.json"), "rb") as file:
             found = json.loads(file.read(1 << 16))
     except (OSError, ValueError, RecursionError):
         return {}
@@ -80,20 +110,19 @@ def read(data: Path, bot: str) -> dict:
 
 def write(data: Path, name: str, text: str) -> None:
     """Replace the whole file. Each one has a single writer, so a file left by a crash is taken again."""
-    folder = os.open(home(data), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        fd = os.open(f".{name}.tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+    with directory(data) as folder:
+        with suppress(FileNotFoundError):
+            os.unlink(f".{name}.tmp", dir_fd=folder)
+        fd = os.open(f".{name}.tmp", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
         with os.fdopen(fd, "w", encoding="utf-8") as file:
             file.write(text)
         os.replace(f".{name}.tmp", name, src_dir_fd=folder, dst_dir_fd=folder)
-    finally:
-        os.close(folder)
 
 
 def running(data: Path, bot: str) -> bool:
     """Whether a process holds this bot. The system frees the lock however it ended."""
     try:
-        fd = os.open(home(data) / f"{bot}.lock", os.O_RDONLY | os.O_NOFOLLOW)
+        fd = regular(data, f"{bot}.lock")
     except FileNotFoundError:
         return False
     try:
@@ -127,10 +156,9 @@ def keep(api: SimpleNamespace, store, enabled: bool = True) -> dict:
     """Hold a lease on each bot of this project that must be online, start its process, and give back the others.
 
     `api` is director-a2a: it alone knows the connections and reads the tokens. <key>.live.json tells director-watch when to come back."""
-    now, folder, name = time.time(), home(store.data), f"{store.name}.live.json"
+    now, name = time.time(), f"{store.name}.live.json"
     if store.load() is None:
         return {"bots": {}}
-    folder.mkdir(mode=0o700, exist_ok=True)
     old = store.load(".live") or {}
     known = old["bots"] if old.get("root") == store.root and isinstance(old.get("bots"), dict) else {}
     # Before anything is read: what changes from here on brings another look.
@@ -144,20 +172,22 @@ def keep(api: SimpleNamespace, store, enabled: bool = True) -> dict:
             bot = str((conn.get("bot") or {}).get("id") or "")  # known once the token was accepted, so none is tried here first
             if conn["provider"] == "discord" and conn["enabled"] and not conn.get("stopped") and re.fullmatch(BOT, bot):
                 wanted.setdefault(bot, []).append(conn)
-        for lease in folder.glob(f"*.{store.name}.lease"):
-            if lease.name.partition(".")[0] not in wanted:
-                lease.unlink()
+        with directory(store.data, create=True) as folder:
+            for lease in os.listdir(folder):
+                if lease.endswith(f".{store.name}.lease") and lease.partition(".")[0] not in wanted:
+                    os.unlink(lease, dir_fd=folder)
         for bot, conns in wanted.items():
             try:
                 token = next(filter(None, map(store.token, conns)), "")
             except (OSError, ValueError) as exc:
                 token, _ = "", trouble.append(api.clean(exc))
+            lease = f"{bot}.{store.name}.lease"
             if not token:
-                with suppress(FileNotFoundError):
-                    (folder / f"{bot}.{store.name}.lease").unlink()
+                with directory(store.data) as folder, suppress(FileNotFoundError):
+                    os.unlink(lease, dir_fd=folder)
                 continue
-            os.close(os.open(folder / f"{bot}.{store.name}.lease", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600))
-            os.utime(folder / f"{bot}.{store.name}.lease")
+            with os.fdopen(regular(store.data, lease, os.O_WRONLY | os.O_CREAT), "wb") as file:
+                os.utime(file.fileno())
             before = known.get(bot) if isinstance(known.get(bot), dict) else {}
             box["bots"][bot] = {"mark": api.mark_of(conns[0], token), "again": now + AGAIN}
             box["bots"][bot]["again"] = held(store.data, bot, token, now, new=before.get("mark", box["bots"][bot]["mark"]) != box["bots"][bot]["mark"],
@@ -171,6 +201,11 @@ def keep(api: SimpleNamespace, store, enabled: bool = True) -> dict:
         finally:
             private.close()
     return {"bots": out, **({"trouble": trouble} if trouble else {})}
+
+
+def recent(starts: list[int], now: float) -> list[int]:
+    """A clock that went back cannot give the bot more starts."""
+    return [min(at, int(now)) for at in starts if now - DAY < at]
 
 
 def held(data: Path, bot: str, token: str, now: float, *, new: bool, asked: bool) -> float:
@@ -189,7 +224,18 @@ def held(data: Path, bot: str, token: str, now: float, *, new: bool, asked: bool
             time.sleep(0.1)
         if running(data, bot):
             return now
-    if found and found["state"] == "stopped" and now < found["next_at"] <= now + DAY + 60 and (found["why"] == "limit" or (same and not asked)):
+    if found and found["state"] == "stopped" and now < found["next_at"] and (found["why"] == "limit" or (same and not asked)):
+        if found["next_at"] > now + DAY:  # bound the wait once, also for the next window
+            lock = alone(data, bot)
+            if lock is None:
+                return now + AGAIN
+            try:
+                if read(data, bot) != found:
+                    return now + AGAIN
+                found.update(next_at=int(now) + DAY, starts=recent(found["starts"], now))
+                write(data, f"{bot}.json", json.dumps(found))
+            finally:
+                os.close(lock)
         return found["next_at"]
     start(data, bot, token)
     return now + AGAIN
@@ -197,8 +243,12 @@ def held(data: Path, bot: str, token: str, now: float, *, new: bool, asked: bool
 
 def start(data: Path, bot: str, token: str) -> None:
     """The process outlives this command. The token goes through a pipe: arguments and variables can be read by others."""
+    keys = ("HOME", "XDG_CACHE_HOME", "SSL_CERT_FILE", "SSL_CERT_DIR", "DIRECTOR_A2A_DISCORD_URL")
+    env = {key: os.environ[key] for key in keys if key in os.environ}
+    if env.get("DIRECTOR_A2A_DISCORD_URL") and "LIVE_CLOCK" in os.environ:
+        env["LIVE_CLOCK"] = os.environ["LIVE_CLOCK"]
     process = subprocess.Popen([*command(), "--data", str(data), "--bot", bot], stdin=subprocess.PIPE,  # pylint: disable=consider-using-with
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, cwd="/")
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, cwd="/", env=env)
     with suppress(BrokenPipeError), process.stdin as pipe:
         pipe.write(token.encode())
 
@@ -385,7 +435,7 @@ class Live:
         self.local, self.tls = bool(base), None
         self.session = self.url = self.seq = None  # what Discord needs to go on with a session
         old, now = read(data, bot), time.time()
-        self.starts = [at for at in old.get("starts", []) if now - DAY < at <= now + 60]
+        self.starts = recent(old.get("starts", []), now)
         crashed = bool(old) and old["state"] != "stopped"
         self.fails = min(max(old["fails"], 0), 20) + 1 if crashed else 0  # each crash waits longer than the one before
         self.first = min(LONGEST, 2 ** self.fails) if crashed else 0
@@ -424,24 +474,27 @@ class Live:
             return
         self.next_look = now + LOOK
         seen = {}
-        with os.scandir(home(self.data)) as entries:
+        with directory(self.data) as folder, os.scandir(folder) as entries:
             for entry in entries:
                 if re.fullmatch(rf"{self.bot}\.[0-9a-f]{{64}}\.lease", entry.name):
                     with suppress(FileNotFoundError):
+                        if not entry.is_file(follow_symlinks=False):
+                            continue
                         stamp = entry.stat(follow_symlinks=False).st_mtime_ns
                         old = self.leases.get(entry.name)
                         seen[entry.name] = old if old and old[0] == stamp else (stamp, now)
         for name in [name for name, (_, at) in seen.items() if now - at > LEASE]:
             del seen[name]
-            with suppress(FileNotFoundError):
-                os.unlink(home(self.data) / name)
+            with directory(self.data) as folder, suppress(FileNotFoundError):
+                os.unlink(name, dir_fd=folder)
         self.leases = seen
         if not seen:
             raise End("closed", "No open project uses this bot.")
-        stop = home(self.data) / f"{self.bot}.stop"
-        with suppress(OSError):
-            if os.lstat(stop).st_size < 100 and stop.read_text(encoding="utf-8") == mark(self.salt, self.token):
-                stop.unlink()
+        stop = f"{self.bot}.stop"
+        with suppress(OSError), os.fdopen(regular(self.data, stop), "rb") as file:
+            if file.read(100) == mark(self.salt, self.token).encode():
+                with directory(self.data) as folder:
+                    os.unlink(stop, dir_fd=folder)
                 raise End("replaced", "The token changed.")
         if self.version() != self.code:
             raise End("updated", "Director was updated.")
@@ -515,7 +568,7 @@ class Live:
     def gateway(self) -> str:
         """Where to connect, once it is sure that one more session is allowed today."""
         now = time.time()
-        self.starts = [at for at in self.starts if now - DAY < at <= now + 60]
+        self.starts = recent(self.starts, now)
         if len(self.starts) >= STARTS:
             raise End("limit", "The bot connected too many times today. Director waits.", self.starts[-STARTS] + DAY)
         import http.client  # pylint: disable=import-outside-toplevel  # director-watch never needs it from here
@@ -632,7 +685,7 @@ class Live:
 
 def alone(data: Path, bot: str) -> int | None:
     """The lock of this bot, held until the process ends. director-watch takes it for an instant to see whether somebody has it: try again."""
-    fd = os.open(home(data) / f"{bot}.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    fd = regular(data, f"{bot}.lock", os.O_RDWR | os.O_CREAT)
     for _ in range(5):
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

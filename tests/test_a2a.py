@@ -72,8 +72,11 @@ class Setup:
 
     def add(self, provider="discord", *args, code=0, token=True, name="Team", **config):
         config = {"channels": [{"id": ROOM[provider], "name": "general"}], "allowed": [person(provider)], **config}
+        private = {"token": self.token.get(provider, FAKE.TOKENS[provider])} if token else {}
+        if "instructions" in config:
+            private["instructions"] = config.pop("instructions")
         return self("user", "add", provider, "--name", name, "--config", json.dumps(config), *args,
-                    *(["--secrets-file", "-"] if token else []), text=json.dumps({"token": self.token.get(provider, FAKE.TOKENS[provider])}), code=code)
+                    *(["--secrets-file", "-"] if private else []), text=json.dumps(private), code=code)
 
     def saved(self, suffix=""):
         return json.loads((self.data / "a2a" / f"{self.api.key_of(str(self.root))}{suffix}.json").read_text())
@@ -450,3 +453,86 @@ def test_a_connection_says_whether_its_bot_is_online(a2a):
     assert a2a("lead", "show", "team")["live"]["state"] == "online"
     assert a2a("lead", "list")["connections"][0]["live"]["since"] == 5
     assert a2a("user", "off", "team")["live"] is None
+
+
+@pytest.mark.parametrize("instructions", ["-----BEGIN PRIVATE KEY-----", "use fake-discord-token"])
+def test_check_instructions_before_writing_a_token(a2a, instructions):
+    a2a.add(instructions=instructions, code=2)
+    assert not (a2a.root / ".env").exists()
+    assert not a2a.api.token_names(a2a.data, str(a2a.root))
+
+
+@pytest.mark.parametrize("change", [False, True])
+def test_an_interrupted_save_leaves_only_the_token_name(a2a, monkeypatch, change):
+    if change:
+        a2a.add(token=False)
+    before = a2a.saved()["connections"] if change else []
+    write = a2a.api.ticket.Folder.write
+
+    def stop_after_env(folder, name, *args, **kwargs):
+        write(folder, name, *args, **kwargs)
+        if name == ".env":
+            raise OSError("interrupted")
+
+    monkeypatch.setattr(a2a.api.ticket.Folder, "write", stop_after_env)
+    if change:
+        a2a("user", "set", "team", "--name", "Other", "--config", '{"token_env":"NEW"}', "--secrets-file", "-", text='{"token":"fake-discord-token"}', code=1)
+    else:
+        a2a.add(token_env="NEW", code=1)
+    assert "NEW" in a2a.api.token_names(a2a.data, str(a2a.root))
+    assert a2a.saved()["connections"] == before
+
+
+def test_only_the_user_and_lead_get_the_private_text(a2a):
+    words = "Ask for the order number."
+    a2a.add(instructions=words)
+    for who in ("dev:orders", "lead", "user"):
+        for args in (("list",), ("show", "team"), ("check", "team")):
+            out = a2a(who, *args)
+            row = out["connections"][0] if "connections" in out else out
+            if who == "dev:orders":
+                assert words not in json.dumps(out) and row["has_instructions"]
+            else:
+                assert row["instructions"] == words
+    assert "--secrets-file" in a2a("user", "set", "team", "--config", '{"instructions":"in arguments"}', code=2)
+    a2a("user", "set", "team", "--secrets-file", "-", text='{"instructions":""}')
+    assert not a2a("dev:orders", "show", "team")["has_instructions"]
+
+
+@pytest.mark.parametrize("linked", ["info", "exclude"])
+def test_ignore_env_never_appends_through_a_link(a2a, linked):
+    (a2a.root / ".gitignore").write_text("")
+    path = a2a.root / ".git/info"
+    if linked == "exclude":
+        path = path / "exclude"
+    target = a2a.root / "elsewhere"
+    path.rename(target)
+    path.symlink_to(target)
+    exclude = a2a.root / ".git/info/exclude"
+    before = exclude.read_bytes()
+    a2a.add("discord", "--ignore-env", code=4)
+    assert exclude.read_bytes() == before and not (a2a.root / ".env").exists()
+
+
+@pytest.mark.parametrize("linked", ["worktrees", "copy", ".env"])
+def test_check_never_reads_a_link_in_a_dev_copy(a2a, linked):
+    a2a.add()
+    path = a2a.root / ".director/worktrees/copy/.env"
+    path.parent.mkdir(parents=True)
+    path.write_text("DISCORD_BOT_TOKEN=stand-in")
+    assert "copy" in str(a2a("lead", "check", "team")["problems"])
+    link = next(p for p in (path, *path.parents) if p.name == linked)
+    target = a2a.root / "elsewhere"
+    link.rename(target)
+    link.symlink_to(target)
+    assert not a2a("lead", "check", "team")["problems"]
+
+
+@pytest.mark.parametrize("endpoint, field", [("users", "username"), ("applications", "id")])
+def test_a_token_echo_is_never_saved(a2a, endpoint, field):
+    marker = "sample-identifier-only"
+    a2a.world.tokens["discord"] = a2a.token["discord"] = marker
+    a2a.add()
+    a2a.world.fail(f"/{endpoint}/@me$", 200, body={"id": FAKE.BOTS["discord"], field: marker})
+    a2a("lead", "check", "team")
+    assert marker not in json.dumps(a2a.saved())

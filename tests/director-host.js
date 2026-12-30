@@ -98,7 +98,7 @@ export function directorHost(element, shared = () => null, viewport = { height: 
   const agents = load("agents", "({ AgentsPart, acpCatalog, acpDefaults, addRows, agentsCommand, asksModel, hostedModel, splitCommand })", {
     ...tokens, ...components, ...terms, ...local, div: element, h_flex: element, v_flex: element, v_virtual_list: (id, count, sizes, key, render) =>
       element().id(id).children(render({ start: 0, end: count })), Scrollbar: { vertical: () => element() }, Input: { new: element },
-    VirtualListScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) }, InputState: { new: () => ({ on() {}, value: () => "", blur() {}, release() {} }) },
+    ScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) }, VirtualListScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) }, InputState: { new: () => ({ on() {}, value: () => "", blur() {}, release() {} }) },
     settings: () => ({ zoom: viewport.zoom }), exec: async () => ({ code: 1 }), appHome: () => "/app", ...host });
   const connections = load("connections", "({ ConnectionsPart, connectCommand, connectionState, passPrivately })", {
     ...tokens, ...components, ...agents, ...terms, div: element, h_flex: element, v_flex: element, Input: { new: element }, ScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) },

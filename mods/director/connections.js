@@ -9,7 +9,7 @@ import { appHome, exec, writeTextFile } from "herdr";
 import { ago } from "./terms.js";
 import { buttonSize, radius, toolError } from "./director.js";
 import { splitCommand } from "./agents.js";
-import { button, createInput, data, emptyState, focusKey, iconButton, initControls, input, line, releaseControls, removeInput, segmented, select, settingGroup, settingRow, smallButton, syncControls, text, toggle, uiIcon, statusIcon } from "./components.js";
+import { button, createInput, data, emptyState, focusKey, iconButton, initControls, input, line, releaseControls, removeInput, scrollPage, segmented, select, settingRow, settingRows, smallButton, syncControls, text, toggle, uiIcon, statusIcon } from "./components.js";
 
 const CHECK_MS = 120000; // an MCP server can download itself at its first start
 const COLUMN = 640, CONTROL = 300; // the same column as the other pages of Settings
@@ -357,11 +357,11 @@ export class ConnectionsPart {
 
   // ── Drawing ──
   note(t, words, color = t.muted, step = "small") { return text(t, words, step, color).min_w(0).whitespace_normal(); }
-  // Rows under a title: a mark, a name and a line of help, then the controls.
+  // Rows under a title, as a list for scrollPage: a mark, a name and a line of help, then the controls.
   section(t, title, hint, children, action) {
-    return v_flex().w_full().min_w(0).child(line(12).w_full().items_end().pb(8).border_b_1().border_color(t.divider)
+    return [line(12).w_full().items_end().pb(8).border_b_1().border_color(t.divider)
       .child(v_flex().flex_1().min_w(0).gap(4).child(text(t, title, "section", t.text).font_semibold()).when(hint, el => el.child(this.note(t, hint))))
-      .when(action, el => el.child(action))).children(children);
+      .when(action, el => el.child(action)), ...children];
   }
   row(t, last) { return line(12).w_full().min_h(52).py(8).when(!last, el => el.border_b_1().border_color(t.divider)); }
 
@@ -374,8 +374,7 @@ export class ConnectionsPart {
         cx.stop_propagation();
         this.escape(cx);
       })
-      .child(v_flex().id("connections-scroll").flex_1().min_h(0).track_scroll(this.scroll).overflow_y_scrollbar().items_center().px(narrow ? 16 : 32)
-        .child(v_flex().w_full().max_w(COLUMN).flex_none().pt(24).pb(32).gap(24).children(page)));
+      .child(scrollPage("connections-scroll", this.scroll, page, { max: COLUMN, pad: narrow ? 16 : 32 }));
     syncControls(this, cx);
     return root;
   }
@@ -491,7 +490,7 @@ export class ConnectionsPart {
     const page = [
       v_flex().w_full().gap(12).child(this.back(t, "Connections")).child(line(12).w_full().items_start()
         .child(div().flex_none().pt(2).child(icon(t, provider.icon, t.text, 24))).child(this.title(t, title, provider.hint).flex_1().min_w(0))),
-      settingGroup(t, null, [settingRow(t, { label: "Name", narrow, error: wrong("name"), control: wide(line(0)).child(this.box(t, "name", "Name", { wrong: wrong("name") })) }), ...fields.map(field)]),
+      settingRows(t, null, [settingRow(t, { label: "Name", narrow, error: wrong("name"), control: wide(line(0)).child(this.box(t, "name", "Name", { wrong: wrong("name") })) }), ...fields.map(field)]),
       v_flex().w_full().gap(12)
         .when(fields.some(isSecret), el => el.child(this.note(t, "Keys and passwords are stored only on this computer. Director never shows them again.")))
         .when(general, el => el.child(this.note(t, general, t.danger, "control").role("alert")))

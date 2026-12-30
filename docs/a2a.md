@@ -135,6 +135,9 @@ Use one bot for each project. Telegram gives each message once, so two programs 
 4. Under **Channels**, choose from the list, or press **Add a channel** to open it. Under **People**, press **Add someone**. Then [choose the rights](#choose-the-rights). Each choice applies at once.
 5. **Test it.** From a listed account, mention the bot in the channel: "What does this project do?". Within a minute, a ticket with an **A2A** badge appears. The lead writes a reply: read it, then press **Send**.
 
+**Two windows open?** The name, limits and instructions follow changes from the other window until you edit them.
+If you both change the same field, your edit stays in the field and the page shows the saved value. Choose **Use saved** to take it or **Save mine** to replace it.
+
 **What happened**, on the same page, lists what was received, not taken and sent. A connection belongs to one project. Its switch turns it off.
 
 **A channel or a person is not in the list?** Director leaves out the Discord channels that the bot cannot read, and says how many. Check that the bot is in the channel, ask the person to write there, then press **Look again**. You can also paste an ID:
@@ -222,7 +225,7 @@ To take a request gives no right: **Can ask for changes** stays a choice of its 
 
 Two texts can say it. They set the tone, the subjects and what to ask for. They never give a right, and the lead still follows its own rules and yours first. **Never write a password or a key in them.**
 
-- **Instructions**, on the page of each connection, for the three services. Only your lead reads it, and it is told not to quote it. It wins over the pinned message.
+- **Instructions**, on the page of each connection, for the three services. You and your lead can read it. A dev can see only whether you wrote instructions. The lead is told never to quote them. Your instructions take priority over the pinned message.
 - **The pinned message** of a shared Discord channel. People and agents read the same text. **Copy a text to pin** gives you a start: write it in the channel, then pin it.
 
 Director follows a pinned message only when a person of your list wrote it, and takes the newest one. The page shows its text, and your lead follows it after you press **Use this text**.
@@ -265,9 +268,9 @@ Who has the token can read and write as your bot. You choose one of two places:
   ignore the file, tick **Ignore .env**: this works on this computer only, and changes nothing for the others who work on the project.
 - **In Director**: in your login Keychain on macOS, in a private file on other systems. It is never in the project.
 
-Director never writes the token in a ticket, a log or an error. It leaves it out when it copies `.env` for a dev. A copy made before you added the bot can still hold it: **Check** names it. It also refuses to send a reply that contains it, or another password of the project's `.env`.
+Director never writes the token in a ticket, a log or an error. It leaves it out when it copies `.env` for a dev, even if setup stops just after it writes the token. A copy made before you added the bot can still hold it: **Check** names it. It also refuses to send a reply that contains it, or another password of the project's `.env`.
 
-**This does not hide it from your agents.** Without a sandbox, they run with your rights, so one could open the `.env` of your project. See [what agents may do](safety.md#what-agents-may-do).
+**Your agents run with your rights.** Without a sandbox, one could open the `.env` of your project or the file where Director keeps your instructions. See [what agents may do](safety.md#what-agents-may-do).
 
 ### What the rights do not protect against
 
@@ -321,6 +324,8 @@ Press **Check** first. Then find the words you see:
 - **The bot looks offline in Discord.** Is Director open on this project, the connection on, and **Wake on events** on? A new bot comes online after its first check.
   If the page says that the bot connected too many times today, Director waits until Discord allows it again.
 - **Two teams share a channel and nobody takes a request.** Is its author in the list of each team? Is **Shared by teams** chosen in each Director? What was written before that is not read.
+- **The draft changed before you pressed Discard.** Director keeps the new draft. Read it before you decide again.
+- **Director cannot check the project's secrets.** It stops before saving instructions or sending a reply. Check that `.env` is a readable text file, that it is not a link and that Director can read the bot tokens.
 - **A reply does not leave.** Its connection is off, replies are set to **No**, the person is no longer in the list, the ticket is closed or paused, or the limit of the hour is reached. The message says which.
 - **Director does not know whether the last answer left.** The network stopped at the wrong moment. Wait a minute, then send it again: on Discord and Slack, Director first looks for it in the channel, and does not send it twice.
   If it still asks, or on Telegram, look at the channel yourself first.

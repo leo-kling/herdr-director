@@ -396,7 +396,7 @@ def test_a_discarded_draft_wakes_the_lead_each_time(a2a):
     for _ in range(3):
         a2a("lead", "reply", "T-1", "--text", "Draft")
         assert a2a.saved(".wake")["wakes"] == {}
-        a2a("user", "discard", "T-1")
+        a2a("user", "discard", "T-1", "--if-revision", a2a.saved()["items"]["T-1"]["revision"])
         seen.append(a2a.saved(".wake")["wakes"]["T-1"])
     assert len(set(seen)) == 4, "director-watch tells the lead when this number changes"
 
@@ -407,7 +407,7 @@ def test_a_draft_that_had_left_is_not_discarded(a2a, monkeypatch):
     with monkeypatch.context() as patch:
         no_receipt(patch, a2a.world)
         a2a("user", "send", "T-1", code=5)
-    assert a2a("user", "discard", "T-1")["result"] == "sent"
+    assert a2a("user", "discard", "T-1", "--if-revision", a2a.saved()["items"]["T-1"]["revision"])["result"] == "sent"
     assert tickets(a2a)[0]["status"] == "done" and a2a.saved(".wake")["wakes"] == {}
 
 

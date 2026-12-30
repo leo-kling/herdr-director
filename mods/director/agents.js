@@ -4,12 +4,12 @@
  * Changes here apply at once, to every project. What a project allows and its defaults are saved by settings.js.
  */
 import { div } from "gpui-kit";
-import { v_flex, v_virtual_list, Scrollbar, VirtualListScrollHandle } from "gpui-base";
+import { v_flex, v_virtual_list, Scrollbar, ScrollHandle, VirtualListScrollHandle } from "gpui-base";
 import { appHome, closeOverlay, exec, props, run as herdr, settings } from "herdr";
 import { ago, dateTime } from "./terms.js";
 import { LOCAL, LocalPart, megabytes, sizeSoFar, toolCommand } from "./local.js";
 import { buttonSize, radius } from "./director.js";
-import { acpAgents, badge, button, createInput, data, emptyState, engineIcon, initControls, input, line, progressBar, releaseControls, row, rowText, rowTitle, segmented, select, settingGroup, settingRow, smallButton, syncControls, text, toggle, uiIcon, statusIcon } from "./components.js";
+import { acpAgents, badge, button, createInput, data, emptyState, engineIcon, initControls, input, line, progressBar, releaseControls, row, rowText, rowTitle, scrollPage, segmented, select, settingRow, settingRows, smallButton, syncControls, text, toggle, uiIcon, statusIcon } from "./components.js";
 
 const ROW = 44, HEADING = 36, COLUMN = 640, FIRST_START_MS = 600000; // the first start can download the agent
 const PLAN_MS = 120000, FOLLOW_MS = 600; // npm lists the dependencies of an agent for its plan
@@ -97,6 +97,7 @@ export class AgentsPart {
 
   init(cx) {
     this.scroll = VirtualListScrollHandle.new();
+    this.formScroll = ScrollHandle.new();
     initControls(this, cx, [], true);
     this.localModel.watch(cx);
     const custom = placeholder => ({ placeholder, onChange: () => { this.error = null; }, onSubmit: (_, cx) => this.addCustom(cx) });
@@ -111,6 +112,7 @@ export class AgentsPart {
     if (!this.directorFocus) return;
     releaseControls(this);
     this.scroll.release();
+    this.formScroll.release();
     this.directorFocus = null;
   }
 
@@ -363,7 +365,7 @@ export class AgentsPart {
     if (list) root.child(page(v_flex().flex_1().min_h(0).gap(16), head, this.browse(t)));
     else {
       const { body, foot } = this.view === "confirm" ? this.confirm(t) : this.view === "local" ? this.localModel.render(t) : { body: this.custom(t) };
-      root.child(v_flex().id("agents-form").w_full().flex_1().min_h(0).overflow_y_scrollbar().items_center().child(page(v_flex().flex_none().pb(32).gap(20), head, ...body)));
+      root.child(scrollPage("agents-form", this.formScroll, [head, ...body], { max: COLUMN, pad, gap: 20 }));
       // What goes on, what failed and the button stay on screen, however long the page is.
       if (foot) root.child(v_flex().id("agents-foot").w_full().flex_none().items_center().border_t_1().border_color(t.divider)
         .child(v_flex().w_full().max_w(COLUMN + 2 * pad).px(pad).py(16).gap(12).children(foot)));
@@ -610,8 +612,8 @@ export class AgentsPart {
   // What belongs to the agent itself, whatever the project.
   about(t, key, name, acp, narrow, isDefault) {
     const row = this.added(key), id = key.slice(4), known = this.known(id), busy = Boolean(this.busy), { version, latest } = { ...acp, ...row };
-    const box = v_flex().w_full().child(text(t, "In every project", "section", t.text).font_semibold().pb(4));
-    if (!row) return box.child(this.failed ? this.note(t, this.failed, t.danger) : this.note(t, "Loading…"));
+    const title = "In every project";
+    if (!row) return settingRows(t, title, [this.failed ? this.note(t, this.failed, t.danger) : this.note(t, "Loading…")]);
     const set = (...args) => cx => this.run(cx, key, "set", ["set", id, ...args]), local = key === LOCAL, waits = dateTime(row.waits_until);
     const source = { local: "Your copy on this machine", custom: "Your command" }[row.source] || (known?.outside ? "From its publisher" : "From the registry");
     const rows = [...local ? this.localModel.rows(t, narrow) : [], settingRow(t, { label: local ? "Version of its agent" : "Version", narrow,
@@ -639,6 +641,6 @@ export class AgentsPart {
         } }), "danger-solid")) }));
     else rows.push(settingRow(t, { label: "Remove", hint: isDefault ? "Choose another default agent first." : `Takes ${name} out of Director, in every project.${freed ? " " + freed : ""}`, narrow,
       control: button(t, this, "agents-remove", "Remove", busy || isDefault ? null : (_e, cx) => { this.removing = key; cx.notify(); }, "danger") }));
-    return box.child(settingGroup(t, null, rows));
+    return settingRows(t, title, rows);
   }
 }
