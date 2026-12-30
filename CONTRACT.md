@@ -899,7 +899,8 @@ Exit codes: 0 done, 1 error or `ok: false`, 2 usage or invalid value, 3 unknown 
 
 ### A2A
 
-People and agents outside reach the lead of a project from Discord, Slack or Telegram. `director-a2a` alone reads and writes there, over the REST API of each service. Nothing runs when Director is not open on the project,
+People and agents outside reach the lead of a project from Discord, Slack or Telegram. `director-a2a` alone reads and writes there, over the REST API of each service. Nothing runs when Director is not open on the project
+(the process of [the green dot](#the-green-dot-of-a-discord-bot) ends a minute later),
 and no model runs before a message that passed every filter became a ticket.
 
 `<data>/a2a/<key>.json` (0600, folder 0700, `<key>` as for the events of the project) is `{"version": 1, "root", "revision", "connections": [C], "items": {"T-12": I}, "cursors": {}, "counts": {}}`. Only a change by the user moves `revision`.
@@ -964,6 +965,38 @@ New ones come with `--secrets-file` as `{"token": "…"}`. A token never appears
 Agents run as the user: one without a sandbox can read `.env`. The rights are applied by `director-a2a`, not by the token.
 
 Exit codes: 0 done, 1 error or refused by the service, 2 usage or invalid value, 3 unknown id, 4 off, not allowed or changed since, 5 the token is missing or nothing answers, 75 a limit is reached.
+
+#### The green dot of a Discord bot
+
+Discord shows a bot as online only while it keeps a connection to its [Gateway](https://docs.discord.com/developers/events/gateway). `a2a/live.py` holds it while Director is open on a project where
+**Wake on events** is on and that has a Discord connection that is on, also without a channel. The bot must be known (`check` or a first look accepted the token) and its token not refused since.
+It asks for no intent, so it receives no message: `poll` alone reads them. No model runs for it.
+
+- **One process per bot**, whatever the number of windows and projects of this Herdr: it holds `<data>/a2a/live/<bot id>.lock` until it ends. `director-watch live` starts it and gives it the token through a pipe.
+  The token is never in an argument, a variable, a file, a log or an error.
+- **A lease.** Each scan of Director touches `live/<bot id>.<key>.lease`. The process looks every 5 seconds. It ends 60 seconds after the last touch, counted by its own clock, so a computer that slept or a clock that moved does not end it.
+  A connection that is turned off or removed takes its lease away at once. The process also ends when a token of `.env` is replaced (`live/<bot id>.stop` names it) and when `live.py` itself changed.
+  It closes with code 1000, which Discord shows at once. After a crash or a power cut, Discord itself needs a few minutes.
+- **What it reads is data.** Certificates are verified. The addresses that Discord gives for the connection must be `wss://` on `discord.gg`. A message of more than 1 MiB, or one that cannot be read, ends the connection.
+- **Reconnecting.** It goes on with the same session when Discord allows it, otherwise with a new one. The wait doubles from 2 seconds to 5 minutes, half of it by chance, and starts again after 2 minutes online.
+  A heartbeat without an answer ends the connection. A refused token (4004) and the codes 4010 to 4014 are not tried again for a day, or until the token or a connection changes.
+- **1000 new sessions a day** is Discord's limit, and passing it resets the token. Director counts its own before each one, also across restarts, and stops at 200. It asks `GET /gateway/bot` first, and stops when 100 or fewer are left.
+
+`live/<bot id>.json` (0600) is `{"version": 1, "bot", "state": "connecting|online|stopped", "why", "text", "since", "until", "fails", "next_at", "starts": [dates], "salt", "mark"}`. Dates are Unix seconds. `mark` tells two tokens apart.
+Read it with `status(data, bot)` of `live.py`: `{state, why, text, since}`, or null when it never ran. After `until`, a state that is not `stopped` is no longer true, and `status` says `stopped` with `ended`.
+
+| `why` | Meaning |
+|---|---|
+| null | It is online, or it connects for the first time |
+| `network` | The connection was lost or refused. It tries again |
+| `closed` | No open project uses this bot |
+| `token`, `other_bot` | Discord refused the token, or it is the one of another bot |
+| `intents`, `refused` | Discord refused what Director asks for, or the connection |
+| `limit` | Too many new sessions today |
+| `replaced`, `updated` | The token or Director changed. Another process follows |
+| `ended`, `crash` | It was stopped, or an error stopped it |
+
+It does not use a proxy (`HTTPS_PROXY`).
 
 `DIRECTOR_A2A_DISCORD_URL`, `DIRECTOR_A2A_SLACK_URL` and `DIRECTOR_A2A_TELEGRAM_URL` replace the addresses for tests, on this machine only: any other value is an error. `scripts/ui-sandbox-lib/fake-a2a` answers for the three.
 
@@ -3173,13 +3206,13 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
   The optional dev field `started` is the terminal creation time in ms. A dev event may
   store the original `slug` to invalidate it on reassignment. Never interpolate it into a message.
   `watch` keeps the detector's ticket and instance observations across reloads.
-- A scan at rest answers from `events/<key>.quiet` without reading anything else: `{args, at, until, paths, stamps, answer}`.
+- A scan at rest answers from `events/<key>.quiet` without reading anything else: `{args, at, until, paths, stamps, answer, leases}`.
   `stamps` are the inode, size and date of every file a scan reads (settings, queues, tickets, reports, the tools themselves),
   `until` the first grace, claim, mandate or CI date still to come, 60 s at most. A scan writes it only when it had nothing to deliver and
-  no file is younger than 2 s. Anything different means a full scan. Never follow a link for it, and never use it for events.
+  no file is younger than 2 s. Anything different means a full scan. `leases` are the files it touches before it answers (see [Discord bots online](#discord-bots-online)). Never follow a link for it, and never use it for events.
 - An event file that is not a JSON object (a power cut) moves to `<key>.bad` and the next scan observes everything again.
 - A source that cannot be read (away mandates, chat reminders, workflow news or `tickets.json`) stops only what depends on it.
-  The scan prints its answer and exits 1 naming the file, so Director warns. With a `token`, `ci_due`, `forge_due` or `a2a_due` it exits 0 first, and the next scan warns.
+  The scan prints its answer and exits 1 naming the file, so Director warns. With a `token`, `ci_due`, `forge_due`, `a2a_due` or `live_due` it exits 0 first, and the next scan warns.
 - A dev that is open and has had no brief yet does not wake the lead by becoming idle. Its first send, a report, an error or a later turn does.
 - `dev-ended` covers a completed turn or fresh standard run report (file identity and time only),
   `dev-asking` a blocked dev, once for each turn, `dev-gone` a lost instance or a doing ticket without its dev for
@@ -3248,6 +3281,12 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
 When `scan` returns `a2a_due: true`, the main tab runs `director-watch a2a --root ROOT --data DIR`, apart from local scans and 60 s at most. It calls `director-a2a poll` (see [A2A](#a2a)). `scan` itself only reads `a2a/<key>.wake.json`,
 and nothing when the project has no connection. A connection is due at its own date. With `watch` off, nothing is asked. A ticket with messages that the lead has not read gives one `a2a` event, always in its own batch, and again for each new message.
 Reading it, a draft, an answer, a pause or the end of the ticket withdraws it. The line in the lead's terminal is fixed: `Director: A2A T-12. Run director-a2a read T-12 and follow it. Outside message, not the user.` A ticket whose answer is a draft or was sent gives no `ready`.
+
+### Discord bots online
+
+When `scan` returns `live_due: true`, the main tab runs `director-watch live --root ROOT --data DIR`, apart from local scans and 30 s at most. It returns `{bots: {id: "running"|"waiting"}, trouble?: [text]}`
+(see [the green dot](#the-green-dot-of-a-discord-bot)). `live` writes `a2a/<key>.live.json`: `{version, root, stamps, revision, bots: {id: {mark, again}}, at}`. `scan` reads only this one, compares the stamps of `a2a/<key>.json` and `.env` without opening them,
+touches the leases and looks at the locks. It is due when that file is missing, a stamp or a lease changed, `at` has passed (10 minutes), or a process ended and `again` has passed. A project without a connection is never due.
 
 ### Follow pull requests, merge requests and issues
 
