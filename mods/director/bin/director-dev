@@ -5657,19 +5657,42 @@ def land(a: argparse.Namespace) -> int:
         return send_back(root, ticket_api().validate_slug(a.name), failure, a.mandate)
 
 
+def serves_again(root: Path, name: str, record: dict, mine: set[str]) -> bool:
+    """Was this name given to another task since its merge, with run and not with give? mine: its open tickets."""
+    if not (record.get("landed") or record.get("merge")):
+        return False
+    if mine:
+        return mine.isdisjoint(record["tickets"])
+    dev = DevTerminal(name, str(root))  # run needs no ticket: the dev whose work was read is known
+    return bool(record.get("closed") and dev.poll() and record.get("left") and dev.instance != record["left"][0])
+
+
+def refuse_newer(name: str, record: dict, mine: set[str]) -> None:
+    """The end of a landing closes the dev and its copy: not while they also serve a newer ticket."""
+    if newer := sorted(mine - set(record["tickets"])):
+        raise NotReady(f"{name} is merged already, and {some(newer)} has the same dev since. Nothing was changed. Take it off this dev: "
+                       f"director-ticket set {newer[0]} --dev none\nThen run director-dev land {name} again, and give {newer[0]} another name.")
+
+
 def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
     """Test, show, merge, test again, then close the dev, its copy and its ticket. Stopped half-way, it goes on when called again."""
     name = ticket_api().validate_slug(a.name)
     with task_record(root, ".land", LAND_WAIT_S if short else 0), task_record(root, name) as (record, save):
+        mine = {row["id"] for row in ticket_rows(str(root)) if row.get("dev") == name}
+        if serves_again(root, name, record, mine):
+            record.clear()  # nothing of the old task counts: this work is tested and shown first
         if record.get("landed"):
             again = [row["id"] for row in ticket_rows(str(root)) if row["id"] in record["tickets"] and reopened(root, record, row["status"])]
             if again:
                 raise NotReady(f"{name} is merged already, and the user opened {some(again)} again. Nothing was changed. {correct_it(name)}")
+            refuse_newer(name, record, mine)
             return close_task(root, name, record, save, short)
         if short:
             replace_checks(root, record, a.check)
         merge, tested = record.get("merge"), record.get("tested") or ["", []]
         merged = bool(merge) and not git_run(root, "merge-base", "--is-ancestor", merge["tip"], "HEAD")[0]
+        if merged:
+            refuse_newer(name, record, mine)
         # What this very code passed stays required: the command that land prints does not repeat it. A short lead replaces its command instead.
         passed = tested[1] if not short and tested[0] == (merge["tip"] if merged else commit_of(root, copy_ref(root, name))) else []
         checks = list(dict.fromkeys([*record.get("checks", []), *passed, *a.check]))

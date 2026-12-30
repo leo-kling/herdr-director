@@ -2106,6 +2106,9 @@ engine options of `start`. Repeat `--check` for each command.
    again after that is refused, and stays open: `give` with the same slug makes a new copy for it. A copy that changed after the merge stays, as with a new stash in a
    submodule, and the lead is told where it is and to tell the user. This is read last, once Herdr has said that no dev runs there. When Herdr cannot say it, the copy stays too. A commit
    that comes while Git removes the copy stays on its branch.
+6. **A name that serves again.** When the open tickets of the slug are all newer than the ones that were merged, nothing of the old task counts: the work of the new dev is tested and shown from
+   step 1, with checks of its own. When the slug has both, from a landing that was interrupted, it refuses before it stops anything, with the command that takes the newer ticket off.
+   A dev of `run` without a ticket is not stopped either: no open ticket belongs to it.
 
 **A lead on a short playbook merges only after the user's yes on the Board**, for each version of the code. The other leads merge at step 4 as above.
 

@@ -665,6 +665,53 @@ def test_an_added_check_that_failed_is_not_kept(w):
     assert w.reviewed()[0] == 0
 
 
+# ---- a name that serves again
+
+
+def test_a_dev_started_with_run_on_a_name_that_served_is_reviewed_too(w):
+    w.give()
+    assert w.reviewed()[0] == 0
+    w.dev("worktree", "add", "cart")
+    w.ticket("add", "New work", "--assignee", "dev", "--dev", "cart", "--status", "doing")
+    w.turns["cart"] = [w.work(name="second.py", code="x = 2\n", check=None)]
+    w.write("brief.md", "# New work\n", w.run_folder())
+    w.dev("run", "cart", "--cwd", w.copy(), "--file", w.run_folder() / "brief.md", "--expect", w.run_folder() / "report.json", "--keep")
+    assert "Which command runs the tests?" in w.land()[1] and w.terminal()  # nothing of the old task counts
+    seen = shown(w, "--check", TEST)
+    assert w.terminal() and w.tickets()["T-2"]["status"] == "review" and not (w.root / "second.py").exists()
+    code, said = w.land("cart", "--reviewed", seen)
+    assert code == 0 and "T-2 is done" in said and (w.root / "second.py").exists() and not w.copy().exists(), said
+
+
+def test_a_dev_without_a_ticket_on_a_name_that_served_is_not_stopped(w):
+    w.give()
+    assert w.reviewed()[0] == 0
+    w.dev("worktree", "add", "cart")
+    w.dev("start", "cart", "--cwd", w.copy())
+    code, said = w.land("cart", "--check", TEST)
+    assert code == 2 and "No open ticket belongs to cart" in said and w.terminal() and w.copy().exists(), said
+
+
+@pytest.mark.parametrize("branches", [False, True])
+def test_a_ticket_added_before_the_end_of_a_landing_stops_it(w, monkeypatch, branches):
+    w.settings(branches=branches)
+    w.give()
+    seen = shown(w)
+
+    def dies(*_):
+        raise SystemExit(143)
+    with monkeypatch.context() as patch:
+        patch.setattr(dd, "close_task", dies)
+        assert w.land("cart", "--reviewed", seen)[0] == 143
+    w.ticket("add", "New work", "--assignee", "dev", "--dev", "cart", "--status", "doing")
+    code, said = w.land()
+    assert code == 2 and "T-2 has the same dev since. Nothing was changed." in said and w.terminal() and w.copy().exists(), said
+    assert w.tickets()["T-2"]["status"] == "doing"
+    w.ticket(*re.search(r"director-ticket (set T-2 --dev none)", said)[1].split())
+    code, said = w.land()
+    assert code == 0 and not w.copy().exists() and w.tickets()["T-1"]["status"] == ("review" if branches else "done"), said
+
+
 # ---- the tests count only on the branch that has the merge
 
 
