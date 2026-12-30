@@ -85,6 +85,7 @@ const shown = value => value == null ? "" : typeof value === "object" ? JSON.str
 // A number field also takes an n8n expression. Returns { value } or { error }.
 function readField(field, text) {
   if (field.kind !== "number" || text.trim().startsWith("=")) return { value: text };
+  if (/,\d{3}(?:[eE][+-]?\d+)?$/.test(text.trim())) return { error: "Enter a number." };
   const value = Number(text.trim().replace(",", "."));
   return text.trim() && Number.isFinite(value) ? { value } : { error: "Enter a number." };
 }
@@ -327,6 +328,7 @@ export class WorkflowsPart {
   }
   upload(paths, cx) {
     if (!paths?.length) return;
+    if (paths.length > 1) { this.failed = "Upload one workflow file at a time."; cx.notify(); return; }
     this.write(cx, "upload", async () => this.added(await this.command(["save", "--file", paths[0]])));
   }
   pick(cx) {

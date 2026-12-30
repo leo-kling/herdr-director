@@ -121,7 +121,8 @@ test("words: times, durations, waits and requests", t => {
   assert.match(host.askTicket("x".repeat(300)).title, /^Create a workflow that x{89}…$/);
   assert.deepEqual([host.readField({ kind: "number" }, "2,5"), host.readField({ kind: "number" }, "={{ $json.n }}"), host.readField({ kind: "text" }, "7")],
     [{ value: 2.5 }, { value: "={{ $json.n }}" }, { value: "7" }]);
-  assert.ok(host.readField({ kind: "number" }, "").error);
+  for (const text of ["", "1,000", " 2,500 ", "-3,123", "1,000e2"]) assert.equal(host.readField({ kind: "number" }, text).error, "Enter a number.");
+  assert.equal(host.readField({ kind: "number" }, "1.005").value, 1.005);
 });
 
 test("without n8n the page offers both ways in, and names what is missing", async t => {
@@ -220,6 +221,10 @@ test("a file is uploaded and opened, and a wrong one is refused in words", async
   writeFileSync(good, JSON.stringify({ name: "From the web", nodes: [{ id: "a", name: "Start", type: "n8n-nodes-base.webhook", position: [0, 0] }], connections: {} }));
   writeFileSync(bad, "{}");
   await p.read("status", "list");
+  byId(p.draw(), "workflows-page").calls.on_drop[0]({ paths: [good, bad] }, p.cx);
+  await p.settle();
+  assert.ok(texts(p.draw()).includes("Upload one workflow file at a time."));
+  assert.equal(last(p.calls, "save"), undefined);
   p.part.upload([bad], p.cx);
   await p.settle();
   assert.ok(texts(p.draw()).includes("This file is not an n8n workflow."));
