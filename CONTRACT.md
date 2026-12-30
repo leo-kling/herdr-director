@@ -3234,7 +3234,8 @@ Status cache and snapshot writes use private, unique files in the destination di
 The first snapshot of a terminal deletes the snapshots unwritten for 30 days and temporary files over a day old.
 Parallel calls merge their changes to the caches under `status-cache.lock`, and skip saving when it stays busy.
 The cache keeps the last 128 transcripts, 128 rollouts and 256 entries of each other kind. A cached transcript or
-rollout is read only from where it stopped. Earlier releases can read the file and ignore what they do not know.
+rollout is read only from where it stopped. A transcript is read 64 MB at a time, one step for each call, so the status of a very long one
+that Director sees for the first time follows it for a few calls. Earlier releases can read the file and ignore what they do not know.
 
 - Claude `context.used` comes from the snapshot, else from the transcript: the last answer's prompt, or the size
   recorded by a compaction with no answer since.

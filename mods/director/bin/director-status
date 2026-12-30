@@ -87,6 +87,8 @@ CACHE_VERSION = 1
 CACHE_MAX = {"claude": 128, "rollout": 128}  # parsed transcripts and rollouts: long to read again
 CACHE_MAX_OTHER = 256  # each other kind of entry: small and quick to rebuild
 TAIL_CHUNK = 256 * 1024
+READ_STEP = 64 << 20  # a long transcript is read in several calls: Director gives each one five seconds
+EFFORT_BYTES = 4 << 20  # how far back to look for an effort once the model is known
 SNAPSHOT_SLACK_S = 10  # a snapshot older than the terminal (minus this) belongs to an earlier terminal
 PROC_SLACK_S = 2  # a snapshot older than the running Claude process (minus this) belongs to an earlier session
 ROLLOUT_SLACK_S = 120  # a Codex session that started up to this before hc saw the terminal is still its own
@@ -802,7 +804,9 @@ def parse_transcript(path: str, cache: Cache) -> dict:
     try:
         with open(path, "rb") as fh:
             fh.seek(offset)
-            data = fh.read()
+            data = fh.read(READ_STEP)
+            if len(data) == READ_STEP and b"\n" not in data:
+                data += fh.readline()  # one line longer than a step: without its end, no call would get past it
     except OSError:
         return state
     end = data.rfind(b"\n")
@@ -1971,8 +1975,13 @@ def _snapshot_model(snap: dict) -> str | None:
 
 
 def _last_claude_turn(path: Path) -> tuple[str | None, str | None]:
+    """Some sessions never write an effort: look for it only near the end, not through the whole file at each call."""
     model = effort = None
+    left = EFFORT_BYTES
     for line in _tail_lines(path):
+        left -= len(line)
+        if model and left < 0:
+            break
         if b'"assistant"' not in line and b"local-command-stdout" not in line:
             continue
         try:
