@@ -64,12 +64,12 @@ test("a folder that is gone is said, for a space and for a group", () => {
   assert.equal(arrange({ spaces: [space("b", "/code/old", { machine: "vps" })], scan: scan({ gone: ["/code/old"] }) }).open[0].gone, false);
 });
 
-test("agents of all groups by project, the most urgent first, and who waits in each tab", () => {
+test("agents of all groups by project, the most urgent first and helpers last, and who waits in each tab", () => {
   const seen = arrange({ groups, scan: scan({ here: ["/code"], children: ["/code/shop"] }), spaces: [space("web", "/code/shop/web", { active: true }), space("api", "/code/shop/api"), space("x", "/code/lab/x"), space("home", "/home")],
     agents: [agent("t1", "web"), agent("t2", "api", "done"), agent("t3", "x", "blocked"), agent("t4", "home", "working"), agent("t5", "web", "working"), agent("t6", "gone", "idle", { space_name: "Old" })],
     helpers: [{ address: "h2", parent: "h1", status: "idle" }, { address: "h1", parent: "t3", status: "error" }, { address: "d1", folder: "/code/shop", status: "blocked" }, { address: "lost", parent: "nobody", status: "blocked" }] });
-  assert.deepEqual(seen.projects.map(({ name, group, status, agents }) => [name, group, status, agents.map(({ address }) => address).join(" ")]), [
-    ["shop", "w", "blocked", "d1 t2 t5 t1"], ["x", "l", "blocked", "t3 h1 h2"], ["home", OTHER, "working", "t4"], ["Old", OTHER, "idle", "t6"]]);
+  assert.deepEqual(seen.projects.map(({ name, group, agents }) => [name, group, agents.map(({ address }) => address).join(" ")]), [
+    ["shop", "w", "t2 t5 t1 d1"], ["x", "l", "t3 h1 h2"], ["home", OTHER, "t4"], ["Old", OTHER, "t6"]]);
   assert.deepEqual(seen.tabs.map(({ name, waiting, finished }) => [name, waiting.length, finished.length]), [["Work", 1, 1], ["Lab", 2, 0], ["Other", 0, 0]]);
   assert.deepEqual(seen.agents.length, 9, "one whose parent is gone is not drawn");
 });

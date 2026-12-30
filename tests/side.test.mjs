@@ -1,6 +1,7 @@
 // node --test tests/side.test.mjs — the left sidebar with groups, drawn with stand-in elements: what it shows and what a click or a key does.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
 import vm from "node:vm";
 import { palette } from "../mods/director/director.js";
 import * as model from "../mods/director/side-model.js";
@@ -33,13 +34,13 @@ const claude = { key: "claude", name: "Claude Code", agent: true };
 const space = (id, folder, more) => ({ id, name: id, folder, machine: null, active: false, status: null, branch: null, tabs: [{ id: "tab-" + id }], ...more });
 const agent = (address, space, status, more) => ({ address, space, status, pane: "p-" + address, tab: "tab-" + space, title: "✳ Task " + address, program: claude, focused: false, ...more });
 
-function sidebar({ groups, file = groups && JSON.stringify({ version: 1, groups }), list = "spaces", width = 268, disk = "", mode = "dark", ...now } = {}) {
+function sidebar({ groups, file = groups && JSON.stringify({ version: 1, groups }), list = "spaces", width = 268, disk = "", mode = "dark", older, ...now } = {}) {
   const h = { files: file == null ? {} : { [FILE]: file }, shared: {}, ran: [], execs: [], opened: [], timers: [], tasks: [], spaces: [], agents: [], terms: [], disk, visible: true, ...now };
   const cx = h.cx = { notify() {}, stop_propagation() {}, sleep: async ms => { h.now = (h.now ?? 0) + ms; await new Promise(setImmediate); }, spawn: fn => { h.tasks.push(fn(cx)); },
     focus_handle: () => ({ focus() { h.focused = true; }, release() {}, is_focused: () => false }), timer: { every: (ms, fn) => h.timers.push({ ms, fn }), after: (ms, fn) => h.timers.push({ ms, fn, once: true }) } };
   const Field = { new: ({ value = "" }) => ({ value: () => value, set_value(next) { value = next; this.change?.({}, cx); }, on(event, fn) { this[event] = fn; }, focus() {}, blur() {}, release() {} }) };
   const host = directorHost(element, key => h.shared[key], undefined, { ui: { InputState: Field, TextareaState: Field, Popup: { new: (id, trigger) => { const el = element(trigger); return el; } } } });
-  const context = { ...host, ...model, Date: class extends Date { static now() { return h.now ?? 0; } }, div: element, v_flex: element, MOD: "director", ROLE: "director.role", PROJECT: "director.project", console,
+  const context = { ...host, ...model, Date: class extends Date { static now() { return h.now ?? 0; } }, div: element, v_flex: element, MOD: "director", HEAD: { lead: "Tech lead" }, ROLE: "director.role", PROJECT: "director.project", console,
     base: path => path.split("/").pop(), dialogBox: (t, el) => el, devLabel: term => "Dev #1 · " + term.labels["director.task"], devSlug: term => term.labels?.["director.slug"], localTerminal: term => !term.address.includes("/"), stateOf: term => term.status ?? null,
     once: read => read(), redraw: () => { h.redraws = (h.redraws ?? 0) + 1; }, settingsDir: () => "/app/data/director", toolPath: name => "/bin/" + name, appHome: () => "/app",
     spaces: () => h.spaces, agents: () => h.agents, terminals: () => h.terms, props: () => h.props, checking: () => false, theme: () => ({ chrome: "#101010" }), window: () => ({ visible: h.visible }), settings: () => ({ zoom: 1 }),
@@ -48,7 +49,10 @@ function sidebar({ groups, file = groups && JSON.stringify({ version: 1, groups 
     readTextFile: async path => h.files[path] ?? null, writeTextFile: async (path, words, before) => { h.beforeWrite?.(); h.beforeWrite = null; if ((h.files[path] ?? null) !== before) throw new Error("changed"); h.files[path] = words; },
     hc: async args => { h.execs.push(["hc", ...args]); return h.hc?.(args) ?? { code: 1, stdout: "" }; },
     exec: async (cmd, args, options) => { h.execs.push([cmd, ...plain(args)]); h.onExec?.(cmd, args); return cmd === "sh" && args[1] === model.SCAN ? { code: 0, stdout: h.disk } : { code: 0, stdout: h.answer ?? "" }; } };
-  const api = vm.runInNewContext(moduleSource("side") + "\n" + moduleSource("side-groups") + "\n({ initSide, renderSide, initSideGroups, renderSideGroups })", context);
+  vm.createContext(context);
+  if (older) vm.runInContext(`globalThis[Symbol.for("director.side")] = ${older}`, context);
+  const api = vm.runInContext(moduleSource("side") + "\n" + moduleSource("side-groups") + "\n({ initSide, renderSide, initSideGroups, renderSideGroups })", context);
+  h.END_IN_SCRIPT = vm.runInContext("END_IN_SCRIPT", context);
   const t = h.t = palette(mode, true);
   h.settle = async () => { for (let i = 0; i < 80; i++) await new Promise(setImmediate); };
   h.start = async (props = { part: "side", list }) => {
@@ -178,10 +182,10 @@ test("a folded project still shows who waits", async () => {
 
 test("a dev of Director and a helper are listed without a pane, and a click peeks at them", async () => {
   const terms = [{ address: "d1", state: "live", status: "working", labels: { "director.role": "dev", "director.project": "/lab", "director.task": "Export", "director.slug": "export" } },
-    { address: "h1", state: "live", status: "idle", parent: "t1", name: "scout", labels: {} }, { address: "x", state: "live", labels: {} }, { address: "old", state: "dead", status: "idle", parent: "t1", labels: {} }];
+    { address: "h1", state: "live", status: "idle", parent: "t1", name: "scout", labels: {} }, { address: "x", state: "live", labels: {} }, { address: "w1", state: "live", status: "working", parent: "t1", labels: { "director.role": "activity" } }, { address: "t1", state: "live", labels: { "director.marker": "director-lead-1-a" } }, { address: "old", state: "dead", status: "idle", parent: "t1", labels: {} }];
   const h = await sidebar({ list: "agents", spaces: [space("lab", "/lab", { active: true })], agents: [agent("t1", "lab", "idle")], terms }).start();
-  assert.deepEqual(h.rows().slice(1), ["side-r-a:d1", "side-r-a:t1", "side-r-a:h1"]);
-  assert.ok(texts(h.page).includes("Dev #1 · Export") && texts(h.page).includes("scout"));
+  assert.deepEqual(h.rows().slice(1), ["side-r-a:t1", "side-r-a:d1", "side-r-a:h1"]);
+  assert.ok(texts(h.page).includes("Dev #1 · Export") && texts(h.page).includes("scout") && texts(h.page).includes("Tech lead"));
   await h.click("ra:h1");
   assert.deepEqual(h.ran, [["terminal.peek", { terminal: "h1" }]]);
   h.onExec = cmd => { if (cmd === "python3") h.terms = h.terms.filter(term => term.address !== "d1"); };
@@ -205,6 +209,37 @@ test("stop asks once: a second click does it, and the shell under the agent stay
   assert.deepEqual(h.ran, [["terminal.kill", { terminal: "h1" }]], "its helpers end, its terminal stays");
   assert.deepEqual(h.execs.at(-1).slice(-2), ["42", "10"]);
   assert.ok(!h.view.directorToast);
+});
+
+test("Herdr keeps the state of an agent that was stopped: it leaves both lists once its shell is back, and comes back with a new agent", async () => {
+  const h = await sidebar({ ...one(), agents: [agent("t1", "lab", "blocked")], spaces: [space("lab", "/lab", { active: true, status: "blocked" })] }).start(), front = (name, ...argv) => { h.terms[0].foreground = { pid: 42, name, argv }; };
+  front("bash", "bash", "-c", "claude; exec bash"); // a script around it is not a prompt
+  h.hc = () => ({ code: 0, stdout: JSON.stringify({ pid: 10, foreground: h.terms[0].foreground }) });
+  h.onExec = (cmd, args) => { if (args[1]?.includes("kill -TERM")) front("bash", "bash", "-i"); };
+  await h.click("ra:t1", 20);
+  await h.click("ra:t1", 20);
+  assert.ok(!h.view.directorToast);
+  assert.ok(!h.rows().some(id => id.includes("t1")));
+  await h.start({ part: "side", list: "spaces" });
+  assert.ok(!labels(h.draw()).includes("Waits for you"), "nor in the space");
+  front("claude", "claude");
+  assert.ok(labels(h.draw()).includes("Waits for you"));
+});
+
+test("an update of Director finds what the version before kept, with fewer keys", async () => {
+  const h = await sidebar({ ...both(), older: "{ groups: [] }" }).start();
+  assert.equal(h.rows().length, 3);
+});
+
+test("an agent that a script started ends, and the script goes on", { skip: process.platform === "win32" }, async () => {
+  const h = sidebar(one()), child = spawn("bash", ["-c", "(sleep 60; :); echo after"]);
+  let out = "";
+  child.stdout.on("data", data => { out += data; });
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(spawnSync("sh", ["-c", h.END_IN_SCRIPT, "sh", String(child.pid)]).status, 0);
+  await new Promise(resolve => child.on("close", resolve));
+  assert.equal(out, "after\n");
+  assert.equal(spawnSync("sh", ["-c", h.END_IN_SCRIPT, "sh", "99999999"]).status, 3, "no program under it");
 });
 
 test("stop ends the terminal of an agent that runs without a shell, leaves a shell alone, and says what did not stop", async () => {

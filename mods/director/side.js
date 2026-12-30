@@ -5,17 +5,19 @@ import { agents, checking, exec, hc, nextCommand, openOverlay, props, readTextFi
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { cell, createList, iconButton, keyRouter, labelDot, line, menu, openMenu, pressable, rowList, rowText, rowTitle, showToast, statusIcon, text, toastLayer, uiIcon } from "./components.js";
-import { MOD, PROJECT, ROLE, devLabel, devSlug, localTerminal, once, redraw, settingsDir, stateOf, toolPath } from "./common.js";
+import { HEAD, MOD, PROJECT, ROLE, devLabel, devSlug, localTerminal, once, redraw, settingsDir, stateOf, toolPath } from "./common.js";
 import { radius, size } from "./director.js";
-import { OTHER, SCAN, agentName, arrange, clean, parseSide, readScan, waits, withGroup } from "./side-model.js";
+import { OTHER, SCAN, agentName, arrange, clean, parseSide, readScan, urgency, waits, withGroup } from "./side-model.js";
 
 const LOOK_MS = 2000, SCAN_MS = 60000, SURE_MS = 4000, STOP_MS = 8000, RAIL = 160;
 const STOP_ZONE = 44, SURE_ZONE = 84; // from the right edge of a row
 const PICKED = "director.side"; // shared by the two lists, and kept: { group, space, closed, folded }
 const sidePath = () => `${settingsDir()}/side.json`;
 
-// One for the window: the spaces list reads the disk, both draw it. It outlives a reload of the mod.
-const kept = globalThis[Symbol.for("director.side")] ??= { groups: [], problem: "", scan: null };
+// One for the window: the spaces list reads the disk, both draw it. It outlives a reload of the mod, so an update can find one with fewer keys.
+// ended: the agents stopped from here.
+const kept = globalThis[Symbol.for("director.side")] ??= {};
+for (const [key, first] of Object.entries({ groups: [], problem: "", scan: null, ended: new Set() })) kept[key] ??= first;
 export const sideGroups = () => kept.groups;
 const clicks = () => shared(PICKED) ?? {};
 const click = change => setShared(PICKED, { ...clicks(), ...change });
@@ -56,20 +58,36 @@ async function look() {
 export const openGroups = (more = {}) => openOverlay({ mod: MOD, kind: "dialog", frame: "none", width: 520, props: { part: "side-groups", ...more } });
 
 // ── What Herdr says now ──
+// Herdr keeps the last state of an agent that was stopped, with the shell under it. This terminal shows a shell that waits for a command.
+const isShell = name => /^-?(?:ba|z|fi|da|k|tc|c|nu)?sh$|^nu$|^pwsh$/.test((name ?? "").split("/").pop());
+const atPrompt = front => isShell(front?.name) && (front.argv ?? []).slice(1).every((arg, i, args) => arg.startsWith("-") ? !/^-[a-z]*c/.test(arg) : /^--(?:rcfile|init-file)$/.test(args[i - 1]));
 function sideNow() {
-  const live = once(agents), seen = new Set(live.map(agent => agent.address)), tabs = new Map(once(spaces).flatMap(space => space.tabs ?? []).map(tab => [tab.id, tab]));
-  const helpers = once(terminals).filter(term => term.state === "live" && !seen.has(term.address) && (term.labels?.[ROLE] === "dev" || (term.parent && stateOf(term))))
-    .map(term => ({ address: term.address, status: stateOf(term) || "idle", parent: term.parent, program: term.program, labels: term.labels, created_ms: term.created_ms,
-      folder: term.labels?.[ROLE] === "dev" && localTerminal(term) ? term.labels[PROJECT] : "", name: term.labels?.[ROLE] === "dev" ? devLabel(term) : agentName({ name: term.name || term.template, title: term.title, program: term.program }) }));
+  const all = once(terminals), fronts = new Map(all.map(term => [term.address, term.foreground])), listed = once(agents), live = listed.filter(({ address }) => !kept.ended.has(address) || !atPrompt(fronts.get(address)));
+  const left = new Set(listed.filter(agent => !live.includes(agent)).map(agent => agent.space));
+  const open = once(spaces).map(space => left.has(space.id) ? { ...space, status: live.filter(agent => agent.space === space.id).sort((a, b) => urgency(b.status) - urgency(a.status))[0]?.status ?? null } : space);
+  const seen = new Set(listed.map(agent => agent.address)), tabs = new Map(once(spaces).flatMap(space => space.tabs ?? []).map(tab => [tab.id, tab]));
+  // Director's leads have a mark of their own. What it starts beside a dev, to follow it, is no agent.
+  const leads = new Set(all.filter(term => term.labels?.["director.marker"]?.startsWith("director-lead-")).map(term => term.address));
+  const helpers = all.filter(term => term.state === "live" && !seen.has(term.address)).map(term => {
+    const role = term.labels?.[ROLE], dev = role === "dev", status = stateOf(term);
+    if (!dev && (role || !term.parent || !status)) return null;
+    return { address: term.address, status: status || "idle", parent: term.parent, program: term.program, folder: dev && localTerminal(term) ? term.labels[PROJECT] : "",
+      name: dev ? devLabel(term) : agentName({ name: term.name || term.template, title: term.title, program: term.program }) };
+  }).filter(Boolean);
   const { group, space } = clicks();
-  return arrange({ groups: kept.groups, scan: kept.scan, helpers, spaces: once(spaces), picked: group && { group, space },
-    agents: live.map(agent => ({ ...agent, name: agentName({ ...agent, tab_named: tabs.get(agent.tab)?.named }) })) });
+  return arrange({ groups: kept.groups, scan: kept.scan, helpers, spaces: open, picked: group && { group, space },
+    agents: live.map(agent => ({ ...agent, name: leads.has(agent.address) ? HEAD.lead : agentName({ ...agent, tab_named: tabs.get(agent.tab)?.named }) })) });
 }
 
 // ── Stop ──
-// An agent often runs in a shell that stays after it: then only its own processes are asked to end, and the terminal is kept. $1: the agent, $2: the shell.
-const END = 'g=$(ps -o pgid= -p "$1" | tr -d " "); s=$(ps -o pgid= -p "$2" | tr -d " "); if [ -n "$g" ] && [ "$g" != "$s" ]; then kill -TERM -- "-$g"; else kill -TERM "$1"; fi';
-const isShell = name => /^-?(?:ba|z|fi|da|k|tc|c|nu)?sh$|^nu$|^pwsh$/.test((name ?? "").split("/").pop());
+// An agent often runs in a shell that stays after it: then only its own processes are asked to end, and the terminal is kept.
+const END = 'g=$(ps -o pgid= -p "$1" | tr -d " "); s=$(ps -o pgid= -p "$2" | tr -d " "); if [ -n "$g" ] && [ "$g" != "$s" ]; then kill -TERM -- "-$g"; else kill -TERM "$1"; fi'; // $1: the agent, $2: the shell
+// A script can start it, as Director does for its lead: the first programs under the script end, and the script goes on to its last lines. 3: there is none.
+const END_IN_SCRIPT = `list=$(ps -A -o pid=,ppid=,comm= | awk -v top="$1" '
+  { up[$1] = $2; name = $3; sub(/.*\\//, "", name); sub(/^-/, "", name); shell[$1] = name ~ /^(ba|z|fi|da|k|tc|c|nu)?sh$/ }
+  END { for (i in up) if (!shell[i] && i != top) { for (q = up[i]; q != top && (q in up) && shell[q]; q = up[q]); if (q == top) print i } }')
+[ -n "$list" ] || exit 3
+kill -TERM $list`;
 async function stopOne({ address, pane }) {
   const all = terminals(), term = all.find(term => term.address === address);
   if (!term || term.state !== "live") return;
@@ -80,23 +98,25 @@ async function stopOne({ address, pane }) {
   for (const helper of all) if (helper.parent === address && helper.state === "live" && !helper.labels?.["herdr.space"]) run("terminal.kill", { terminal: helper.address });
   if (pane && localTerminal(term)) {
     const r = await hc(["get", address, "--json"]), about = r.code === 0 ? JSON.parse(r.stdout) : {}, front = about.foreground?.pid;
+    if (atPrompt(about.foreground)) return; // it has just ended by itself: this is the person's shell
+    if (front && isShell(about.foreground.name) && (await exec("sh", ["-c", END_IN_SCRIPT, "sh", String(front)])).code === 0) return;
     if (about.pid && front && front !== about.pid) return exec("sh", ["-c", END, "sh", String(front), String(about.pid)]);
-    if (front && isShell(about.foreground?.name)) return; // it has just ended by itself: this is the person's shell
   }
   run("terminal.kill", { terminal: address });
 }
 function stopAgents(view, cx, list) {
   view.sideSure = null;
   const wanted = new Set(list.map(({ address }) => address)), left = () => sideNow().agents.filter(({ address }) => wanted.has(address));
-  for (const address of wanted) view.sideEnding.add(address);
+  for (const address of wanted) { view.sideEnding.add(address); kept.ended.add(address); }
   cx.notify();
   cx.spawn(async cx => {
     await Promise.all(list.map(agent => stopOne(agent).catch(() => {}))); // what is still there below says that it was refused
     for (const end = Date.now() + STOP_MS; left().length && Date.now() < end;) await cx.sleep(200);
-    for (const address of wanted) view.sideEnding.delete(address);
     const still = left();
+    for (const address of wanted) view.sideEnding.delete(address);
+    for (const { address } of still) kept.ended.delete(address);
     if (still.length) showToast(view, cx, { failed: true, text: `${still.length === 1 ? still[0].name : `${still.length} agents`} did not stop.` });
-    cx.notify();
+    redraw(); // the other list counts them too
   });
 }
 // The first click asks, the second one does it. The question goes away by itself.

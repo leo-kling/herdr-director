@@ -83,7 +83,7 @@ function projectsIn(folder, scan) {
 
 // ── What the sidebar shows ──
 const RANK = { blocked: 4, error: 4, done: 3, working: 2, idle: 1 };
-const urgency = status => RANK[status] ?? 0;
+export const urgency = status => RANK[status] ?? 0;
 export const waits = status => urgency(status) === 4;
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
 const EMPTY = readScan("");
@@ -130,8 +130,8 @@ export function arrange({ groups = [], spaces = [], agents = [], helpers = [], s
   const order = new Map([...groups.map(group => group.id), OTHER].map((id, i) => [id, i]));
   const byProject = [...projects.values()].sort((a, b) => order.get(a.group) - order.get(b.group) || byName(a, b));
   for (const project of byProject) {
-    project.agents.sort((a, b) => urgency(b.status) - urgency(a.status)); // equal ones stay in the order of Herdr
-    project.status = project.agents[0].status;
+    // Helpers stay under the agents. In each part, who waits comes first, then who has finished. Equal ones stay in the order of Herdr.
+    project.agents.sort((a, b) => Boolean(a.helper) - Boolean(b.helper) || urgency(b.status) - urgency(a.status));
   }
 
   const shownSpace = open.find(space => space.active), all = byProject.flatMap(project => project.agents);
