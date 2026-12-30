@@ -10,7 +10,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { appHome, exec, pickFiles, readTextFile, settings } from "herdr";
 import { buttonSize, cachedPython, lineHeight, radius, size, toolError, type } from "./director.js";
-import { button, card, cell, createInput, crumbs, createList, emptyState, iconButton, initControls, input, keyRouter, keyText, line, menu, openMenu, popover, propertyRow, releaseControls, removeInput, row, rowList, rowText, rowTitle, settingGroup, settingRow, smallButton, statusIcon, switchMark, syncControls, text, textarea, toggle, uiIcon, typedSince } from "./components.js";
+import { button, card, cell, createInput, crumbs, createList, emptyState, followTab, iconButton, initControls, input, keyRouter, keyText, line, menu, openMenu, popover, propertyRow, releaseControls, removeInput, row, rowList, rowText, rowTitle, scrollPage, settingGroup, settingRow, settingRows, smallButton, spaced, statusIcon, switchMark, syncControls, text, textarea, toggle, uiIcon, typedSince } from "./components.js";
 import { ago } from "./terms.js";
 import { saveArgs, ticketCommand, ticketQueue } from "./ticket-model.js";
 import { History, nodeById, ports, renameError, sameEdge, isMain } from "./flow.js";
@@ -618,8 +618,7 @@ export class WorkflowsPart {
     if (this.notice) notes.push(this.strip(t, "flows-notice", this.notice.text, t.working, { clear: () => { this.notice = null; },
       actions: this.notice.ticket && this.owner.openTicket ? [smallButton(t, this, "flows-notice-open", `Open ${this.notice.ticket}`, (_, cx) => this.owner.openTicket(this.notice.ticket, cx))] : [] }));
     if (notes.length) root.child(this.strips(t, notes));
-    if (!ready) return root.child(v_flex().id("flows-scroll").flex_1().min_w(0).min_h(0).track_scroll(this.scroll).overflow_y_scrollbar().items_center()
-      .child(v_flex().flex_none().w_full().max_w(960 + (narrow ? 24 : 32)).px(narrow ? 12 : 16).py(16).child(this.setupPage(t, Math.min(960, width - (narrow ? 24 : 32))))));
+    if (!ready) return root.child(scrollPage("flows-scroll", this.scroll, this.setupPage(t, Math.min(960, width - (narrow ? 24 : 32))), { max: 960, pad: narrow ? 12 : 16, top: 16, bottom: 16, gap: 12 }));
     root.child(this.composer(t, width));
     if (!list) root.child(this.waits(t, "Reading your workflows…"));
     else if (!list.length) root.child(this.center(emptyState(t, { icon: "workflow", title: "No workflow yet", text: "Tell the lead what you want above, or start from an example.",
@@ -627,18 +626,19 @@ export class WorkflowsPart {
     else root.child(this.table(t, width));
   }
 
+  // The parts of the page before n8n answers.
   setupPage(t, width) {
     const { status } = this, wide = width >= 680, say = (words, color = t.secondary) => text(t, words, "control", color).whitespace_normal(), title = words => text(t, words, "section", t.text).font_semibold();
     const box = id => card(t).id(id).w_full().gap(8), connections = variant => button(t, this, "flows-connections", "Open Connections", (_, cx) => this.owner.openConnections?.(cx), variant);
-    if (this.working || status.state === "starting") return box("flows-starting").max_w(width)
+    if (this.working || status.state === "starting") return [box("flows-starting").max_w(width)
       .child(line(8).child(runIcon(t, "running", 16)).child(title(status.progress || "Starting n8n…")))
-      .child(say(this.working === "setup" || status.progress ? "The first start downloads n8n once, which can take a few minutes. You can leave this page." : "This takes a few seconds."));
+      .child(say(this.working === "setup" || status.progress ? "The first start downloads n8n once, which can take a few minutes. You can leave this page." : "This takes a few seconds."))];
     const problem = this.setupFailed || (["failed", "stopped"].includes(status.state) && status.problem), stopped = status.state === "stopped";
-    if (stopped || (status.state === "failed" && status.connection)) return box("flows-stopped").max_w(width).child(title(stopped ? "n8n is stopped" : "n8n cannot be reached"))
+    if (stopped || (status.state === "failed" && status.connection)) return [box("flows-stopped").max_w(width).child(title(stopped ? "n8n is stopped" : "n8n cannot be reached"))
       .child(say(problem || (stopped ? "Your workflows are kept. None of them runs until n8n starts again." : "Check that it runs, then try again."), problem ? t.danger : t.secondary))
       .child(line(8).flex_wrap().pt(8)
         .child(!status.local ? button(t, this, "flows-check", "Try again", (_, cx) => this.again(cx), "primary") : button(t, this, "flows-start", "Start n8n", (_, cx) => this.setup("start", cx), "primary"))
-        .child(connections()));
+        .child(connections()))];
     const noDocker = ["stopped", "missing"].includes(status.docker), half = el => wide ? el.flex_1().min_w(0) : el;
     const here = half(box("flows-local")).child(title("Start n8n on this computer"))
       .child(say("Director downloads the official n8n, starts it for you only and connects to it. Your workflows and accounts stay on this computer."))
@@ -650,11 +650,10 @@ export class WorkflowsPart {
     const mine = half(box("flows-own")).child(title("Use an n8n I already have"))
       .child(say("On n8n Cloud, on your server or on this computer. You need its address and an API key from its settings."))
       .child(div().flex_1()).child(line(8).pt(8).child(connections()));
-    return v_flex().gap(12).max_w(width)
-      .child(say("A workflow repeats a job on a schedule, when something happens or when you ask, such as running the tests every night and giving a dev what fails."))
-      .child((wide ? h_flex().items_stretch() : v_flex()).gap(12).child(here).child(mine))
-      .child(line(4).flex_wrap().child(text(t, "n8n is made by n8n GmbH. It is free for your own and your company's internal use.", "small", t.muted).max_w("100%").whitespace_normal())
-        .child(smallButton(t, this, "flows-license", "Read its license", (_, cx) => cx.open_url(LICENSE), "ghost")));
+    return [say("A workflow repeats a job on a schedule, when something happens or when you ask, such as running the tests every night and giving a dev what fails."),
+      ...(wide ? [h_flex().items_stretch().gap(12).child(here).child(mine)] : [here, mine]),
+      line(4).flex_wrap().child(text(t, "n8n is made by n8n GmbH. It is free for your own and your company's internal use.", "small", t.muted).max_w("100%").whitespace_normal())
+        .child(smallButton(t, this, "flows-license", "Read its license", (_, cx) => cx.open_url(LICENSE), "ghost"))];
   }
 
   composer(t, width) {
@@ -709,11 +708,10 @@ export class WorkflowsPart {
     // Its last line: when it runs, and what is left to do before it can.
     const about = item => line(6).pt(2).items_start().when(!item.ready, el => el.child(line(0).flex_none().h(lineHeight.small).child(statusIcon(t, "warning", { size: 12 }))))
       .child(text(t, [...item.ready ? [] : [`Needs: ${item.needs.join(" · ")}`], item.trigger].join(" · "), "small", t.secondary).flex_1().min_w(0).whitespace_normal());
-    const groups = [...new Set((list || []).map(item => item.group))].map(name => settingGroup(t, name, list.filter(item => item.group === name)
+    const groups = [...new Set((list || []).map(item => item.group))].map(name => settingRows(t, name, list.filter(item => item.group === name)
       .map(item => settingRow(t, { label: item.title, hint: item.description, error: about(item), narrow, control: use(item) }))));
-    root.child(v_flex().id("flows-scroll").flex_1().min_h(0).track_scroll(this.scroll).overflow_y_scrollbar().items_center().child(v_flex().flex_none().w_full().max_w(size.readMax + 32).px(16).py(12).gap(24)
-      .child(text(t, "Each example starts turned off. Review the details filled in from your project before you run it.", "control", t.secondary).whitespace_normal())
-      .children(error ? [text(t, error, "control", t.danger).whitespace_normal()] : !list ? [text(t, "Loading the examples…", "control", t.muted)] : groups)));
+    root.child(scrollPage("flows-scroll", this.scroll, [text(t, "Each example starts turned off. Review the details filled in from your project before you run it.", "control", t.secondary).whitespace_normal(),
+      ...(error ? [text(t, error, "control", t.danger).whitespace_normal()] : !list ? [text(t, "Loading the examples…", "control", t.muted)] : groups)], { max: size.readMax, pad: 16, top: 12, bottom: 12 }));
   }
 
   // ── Viewer ──
@@ -823,22 +821,22 @@ export class WorkflowsPart {
       .child(text(t, title, "control", t.text).font_medium().flex_1().min_w(0).truncate())
       .child(this.icon(t, "flow-panel-close", "close", "Close (Esc)", (_, cx) => { if (this.open.panel === "step") this.open.sel = null; this.closePanel(); this.canvasView?.focus(); this.redraw(cx); }, { small: true }));
   }
-  panelBody(id) { return v_flex().id(id).flex_1().min_h(0).track_scroll(this.panelScroll).overflow_y_scrollbar(); }
+  panelBody(id, rows) { return v_flex().id(id).flex_1().min_h(0).track_scroll(this.panelScroll).overflow_y_scrollbar().children(followTab(this.panelScroll, rows)); }
   runsPanel(t) {
-    const o = this.open, body = this.panelBody("flow-runs").py(6);
-    if (o.errors.runs) body.child(text(t, o.errors.runs, "control", t.danger).px(16).py(8).whitespace_normal());
-    else if (!o.runs) body.child(this.waits(t, "Reading the runs…"));
-    else if (!o.runs.length) body.child(emptyState(t, { icon: "history", title: "No run yet", text: "Press Run to try it now." }));
+    const o = this.open, rows = [];
+    if (o.errors.runs) rows.push(text(t, o.errors.runs, "control", t.danger).px(16).py(8).whitespace_normal());
+    else if (!o.runs) rows.push(this.waits(t, "Reading the runs…"));
+    else if (!o.runs.length) rows.push(emptyState(t, { icon: "history", title: "No run yet", text: "Press Run to try it now." }));
     for (const run of o.runs || []) {
       const how = run.retry_of ? "retried" : ["trigger", "webhook"].includes(run.mode) ? "by its trigger" : "by hand";
-      body.child(row(t, this, "flow-run-" + run.id, { selected: o.shown === run.id, label: `Run ${run.id}, ${runName(run.status)}, ${when(run.started_at)}, ${how}`, onOpen: (_, cx) => {
+      rows.push(row(t, this, "flow-run-" + run.id, { selected: o.shown === run.id, label: `Run ${run.id}, ${runName(run.status)}, ${when(run.started_at)}, ${how}`, onOpen: (_, cx) => {
         o.pinned = true;
         this.showRun(run.id);
         if (this.width < NARROW) this.closePanel(); // the drawing shows it
         this.redraw(cx);
       } }).child(cell(16, "center").child(runIcon(t, run.status))).child(rowTitle(t, when(run.started_at))).child(rowText(t, how)).child(cell(76, "right").child(rowText(t, took(elapsed(run))))));
     }
-    return v_flex().size_full().min_h(0).child(this.panelHead(t, "Runs", "history")).child(body);
+    return v_flex().size_full().min_h(0).child(this.panelHead(t, "Runs", "history")).child(this.panelBody("flow-runs", rows).py(6));
   }
 
   // A setting beside its name, as propertyRow draws one. A long name or a long value goes on two lines.
@@ -850,11 +848,12 @@ export class WorkflowsPart {
   stepPanel(t) {
     const o = this.open, { step } = this, graph = o.history.graph, node = nodeById(graph, step.id), busy = Boolean(this.saving), ran = o.shown && ranSteps(o.run).find(n => n.id === step.id);
     if (!node) return div();
-    const section = (title, children, first) => v_flex().flex_none().w_full().px(16).py(12).gap(6).when(!first, el => el.border_t_1().border_color(t.divider))
-      .when(title, el => el.child(text(t, title, "control", t.text).font_medium())).children(children);
-    const wrong = words => text(t, words, "small", t.danger).whitespace_normal(), body = this.panelBody("flow-step");
-    if (node.problem) body.child(this.strips(t, [this.strip(t, "flow-step-problem", node.problem, t.attention)]).pb(4));
-    if (ran) body.child(this.ranSection(t, ran, section));
+    // A list of rows: the panel holds them directly.
+    const section = (title, children, first) => spaced(6, [title && text(t, title, "control", t.text).font_medium(), ...children])
+      .map((el, i, all) => el.px(16).when(!i, el => el.pt(12).when(!first, el => el.border_t_1().border_color(t.divider))).when(i === all.length - 1, el => el.pb(12)));
+    const wrong = words => text(t, words, "small", t.danger).whitespace_normal(), rows = [];
+    if (node.problem) rows.push(this.strips(t, [this.strip(t, "flow-step-problem", node.problem, t.attention)]).pb(4));
+    if (ran) rows.push(...this.ranSection(t, ran, section));
     const fields = (node.fields || []).flatMap(field => {
       const id = "flow-field-" + field.path, set = (value, cx) => this.edit([{ op: "set", node: node.id, path: field.path, value }], null, cx), error = step.wrong[field.path];
       if (field.kind === "toggle") return [line(8).flex_none().w_full().min_h(size.property).justify_between().child(text(t, field.label, "small", t.muted).flex_1().min_w(0).whitespace_normal())
@@ -871,12 +870,12 @@ export class WorkflowsPart {
     });
     if (!fields.length) fields.push(text(t, "Nothing to change here. Open it in n8n for the rest.", "small", t.muted).whitespace_normal());
     if (node.credentials?.length) fields.push(this.prop(t, "Account", line(6).h(size.property).px(8).child(uiIcon(t, "shield", buttonSize.smallIcon)).child(text(t, node.credentials.join(", "), "control", t.text).truncate())));
-    body.child(section(null, [this.prop(t, "Name", input(t, this, "flow-step-name", { label: "Name", error: step.wrong.name })), ...(step.wrong.name ? [wrong(step.wrong.name)] : []), ...fields], !ran));
-    body.child(section("Links", this.stepLinks(t, graph, node)));
-    body.child(section(null, [line(8).justify_between()
+    rows.push(...section(null, [this.prop(t, "Name", input(t, this, "flow-step-name", { label: "Name", error: step.wrong.name })), ...(step.wrong.name ? [wrong(step.wrong.name)] : []), ...fields], !ran));
+    rows.push(...section("Links", this.stepLinks(t, graph, node)));
+    rows.push(...section(null, [line(8).justify_between()
       .child(toggle(t, "flow-step-on", node.disabled ? "Off: this step is skipped" : "On", !node.disabled, (value, cx) => this.edit([{ op: "disable", node: node.id, value: !value }], null, cx), busy))
       .child(smallButton(t, this, "flow-step-delete", "Delete", busy ? null : (_, cx) => this.remove(cx), "danger", null, { tip: "Delete this step (⌫). Undo brings it back." }))]));
-    return v_flex().size_full().min_h(0).child(this.panelHead(t, node.label || node.name, nodeIcon(node))).child(body);
+    return v_flex().size_full().min_h(0).child(this.panelHead(t, node.label || node.name, nodeIcon(node))).child(this.panelBody("flow-step", rows));
   }
   stepLinks(t, graph, node) {
     const known = ports(graph), { outputs } = known.get(node.id), busy = Boolean(this.saving), name = id => nodeById(graph, id)?.name || id, out = [];

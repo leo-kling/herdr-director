@@ -707,3 +707,38 @@ test("only the examples Back button promises Escape", async t => {
   assert.equal(p.part.open.id, "wNightly");
   assert.equal(byId(p.draw(), "flow-back").calls.tooltip[0], "Back to Workflows");
 });
+
+// What scrolls, the handle of its view, and the controls that Tab reaches, in order: each one is in its own child of what scrolls, or shares it with the one before.
+const follows = (area, scroll, ids) => {
+  const found = ids.map(id => area.kids.findIndex(row => byId(row, id))), went = [];
+  scroll.scroll_to_item = i => went.push(i);
+  assert.ok(found.every((row, i) => row >= (found[i - 1] ?? 0)), `${ids}: ${found}`);
+  for (const row of found) area.kids[row].calls.on_key_up[0]({ key: "tab" }, page.cx);
+  assert.deepEqual(went, found);
+  return new Set(found).size;
+};
+
+test("Tab brings each control of the Workflows pages into view: its row is a direct child of what scrolls", async t => {
+  const p = open(t), { part } = p;
+  await p.read("status", "list");
+  await p.click("flows-examples");
+  let area = byId(p.draw(), "flows-scroll");
+  const uses = walk(area).map(node => node?.calls?.id?.[0]).filter(id => id?.startsWith("flow-example-use-") && !id.endsWith("-key"));
+  assert.equal(follows(area, part.scroll, [...new Set(uses)]), 15);
+  part.examples = null;
+  const { status } = part;
+  part.status = { state: "off", docker: "running" };
+  part.width = 500;
+  assert.equal(follows(byId(p.draw(), "flows-scroll"), part.scroll, ["flows-setup", "flows-connections", "flows-license"]), 3);
+  Object.assign(part, { status, width: 1200 });
+  await p.view("wNightly");
+  part.select({ node: "n5" }, p.cx);
+  const ids = ["flow-step-name", "flow-field-member", "flow-field-title", "flow-field-task", "flow-in-0", "flow-out-0-0", "flow-step-delete"];
+  assert.equal(follows(byId(p.draw(), "flow-step"), part.panelScroll, ids), ids.length);
+  await p.click("flow-runs");
+  await p.read("runs");
+  area = walk(p.draw()).find(node => node?.calls?.id?.[0] === "flow-runs" && node.calls.track_scroll);
+  const runs = part.open.runs.map(run => "flow-run-" + run.id);
+  assert.ok(runs.length > 1);
+  assert.equal(follows(area, part.panelScroll, runs), runs.length);
+});

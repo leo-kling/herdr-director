@@ -10,7 +10,7 @@ import { v_flex, ScrollHandle } from "gpui-base";
 import { createHash } from "crypto";
 import { appHome, exec, pickFiles, readTextFile, settings } from "herdr";
 import { buttonSize, cachedPython, radius, size, toolError } from "./director.js";
-import { avatar, avatarColor, avatarColors, avatarFile, avatarIds, button, cell, checkMark, createInput, crumbs, createList, emptyState, engineIcon, iconButton, initControls, input, keyText, line, menu, openMenu, popover, pressable, releaseControls, removeInput, row, rowText, rowTitle, showToast, statusIcon, statusName, smallButton, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
+import { avatar, avatarColor, avatarColors, avatarFile, avatarIds, button, cell, checkMark, createInput, crumbs, createList, emptyState, engineIcon, followTab, iconButton, initControls, input, keyText, line, menu, openMenu, popover, pressable, releaseControls, removeInput, row, rowText, rowTitle, showToast, statusIcon, statusName, smallButton, spaced, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
 import { untouched } from "./controls.js";
 import { pageFrame, viewHeader } from "./shell.js";
 
@@ -221,6 +221,7 @@ export class TeamPart {
 
   init(cx) {
     this.scroll = ScrollHandle.new();
+    this.importScroll = ScrollHandle.new();
     initControls(this, cx, [], true);
     this.list = createList(this, "team-list");
   }
@@ -230,7 +231,8 @@ export class TeamPart {
     if (!this.directorFocus) return;
     releaseControls(this);
     this.scroll.release();
-    this.directorFocus = this.scroll = this.list = null;
+    this.importScroll.release();
+    this.directorFocus = this.scroll = this.importScroll = this.list = null;
   }
   // A project switch waits for this, as it waits for an open ticket.
   get busy() { return Boolean(this.saving || (this.form && this.dirty)); }
@@ -343,7 +345,7 @@ export class TeamPart {
     const form = this.form = { lead: Boolean(lead), id: member?.id ?? null, name: member?.name, base, avatar: source?.avatar ?? null,
       // A copy is worth saving as it is, and nothing typed is lost by closing it.
       blank: member || lead ? null : { ...base }, agents: JSON.parse(base.agents),
-      active: base.active, reusable: base.reusable, conflicts: new Set(), scroll: ScrollHandle.new(), input: {} };
+      active: base.active, reusable: base.reusable, conflicts: new Set(), scroll: ScrollHandle.new(), sideScroll: ScrollHandle.new(), input: {} };
     const make = (key, options) => {
       form.input[key] = createInput(this, "team-" + key, { value: base[key], ...options, onChange: () => { form.error = form.hold = null; } });
     };
@@ -375,6 +377,7 @@ export class TeamPart {
     if (!form) return;
     for (const [key, field] of Object.entries(form.input)) { field.blur(); removeInput(this, "team-" + key); }
     form.scroll.release();
+    form.sideScroll.release();
     this.form = null;
   }
   leave(cx) {
@@ -521,6 +524,7 @@ export class TeamPart {
   startImport(cx) {
     if (this.held(cx)) return;
     this.closeForm();
+    this.importScroll.scroll_to_item(0);
     this.importing = {};
     cx.notify();
     if (this.others?.length === 1) this.openSource(this.others[0], cx);
@@ -593,10 +597,8 @@ export class TeamPart {
     const filters = this.searching && line(8).w_full().child(input(t, this, "team-search", { label: "Search teammates", icon: "search", bare: true }))
       .child(iconButton(t, this, "team-search-close", uiIcon(t, "close", buttonSize.smallIcon), "Close (Esc)", (_, cx) => this.endSearch(cx), { small: true }));
     const body = v_flex().id("team-scroll").flex_1().w_full().min_h(0).track_scroll(this.scroll).overflow_y_scrollbar().px(narrow ? 0 : 4).py(8)
-      .children(notices.map(el => this.column().child(el)))
-      .children(shown.map(m => this.column().child(m ? this.memberRow(t, m, work(m.id), rules, narrow) : this.leadRow(t, rules, narrow))));
-    if (!some) body.child(this.column().child(this.welcome(t, narrow)));
-    else if (search && !found.length) body.child(this.column().child(text(t, `No teammate matches “${search}”.`, "control", t.muted).px(12).py(8)));
+      .children(followTab(this.scroll, [...notices, ...shown.map(m => m ? this.memberRow(t, m, work(m.id), rules, narrow) : this.leadRow(t, rules, narrow)), ...(some ? [] : this.welcome(t, narrow)),
+        some && search && !found.length && text(t, `No teammate matches “${search}”.`, "control", t.muted).px(12).py(8)].filter(Boolean).map(el => this.column().child(el))));
     return { header, filters, body };
   }
   notices(t) {
@@ -701,14 +703,13 @@ export class TeamPart {
 
   welcome(t, narrow) {
     const names = people => people.map(m => m.name).join(", ").replace(/, ([^,]*)$/, " and $1");
-    return v_flex().w_full().pt(24).gap(8)
-      .child(v_flex().px(12).pb(8).gap(4).child(text(t, "Build your team", "section", t.text).font_semibold())
-        .child(text(t, "Give your devs a name, a role and a way of working. Start with one of these, or with a new teammate, and change anything later.", "control", t.secondary).max_w(560).whitespace_normal()))
-      .children(READY_TEAMS.map(({ id, title, hint, members }) => line(12).id(`team-ready-${id}-row`).w_full().min_h(ROW).px(12).py(8)
+    return spaced(8, [v_flex().pt(24).px(12).pb(8).gap(4).child(text(t, "Build your team", "section", t.text).font_semibold())
+        .child(text(t, "Give your devs a name, a role and a way of working. Start with one of these, or with a new teammate, and change anything later.", "control", t.secondary).max_w(560).whitespace_normal()),
+      ...READY_TEAMS.map(({ id, title, hint, members }) => line(12).id(`team-ready-${id}-row`).w_full().min_h(ROW).px(12).py(8)
         .child(line(0).flex_none().w(72).children(members.map((m, i) => div().flex_none().when(i, el => el.ml(-6)).rounded_full().border_2().border_color(t.panel).child(avatar(t, m, 24)))))
         .child(v_flex().flex_1().min_w(0).child(text(t, title, "control", t.text).font_medium().truncate())
           .child(text(t, narrow ? hint : `${hint} ${names(members)}, ${members.length > 1 ? "with their roles" : members[0].role.toLowerCase()}.`, "small", t.muted).when(!narrow, el => el.truncate()).when(narrow, el => el.whitespace_normal())))
-        .child(button(t, this, "team-ready-" + id, members.length > 1 ? "Create this team" : `Add ${members[0].name}`, this.saving ? null : (_, cx) => this.createTeam({ members }, cx)).flex_none())));
+        .child(button(t, this, "team-ready-" + id, members.length > 1 ? "Create this team" : `Add ${members[0].name}`, this.saving ? null : (_, cx) => this.createTeam({ members }, cx)).flex_none()))]);
   }
 
   // ── The page of a teammate, or of the lead ──
@@ -727,13 +728,15 @@ export class TeamPart {
       (fresh || dirty) && button(t, this, "team-cancel", "Cancel", this.saving ? null : (_, cx) => this.leave(cx), "ghost"),
       button(t, this, "team-save", fresh ? "Add" : "Save", fresh || dirty ? (_, cx) => this.submit(cx) : null, "primary", null, { loading: this.saving, tip: `${fresh ? "Add" : "Save"} (${keyText("mod-enter")})` })] });
     const side = this.side(t, cx, rules, form.id ? work(form.id) : [], who), pad = narrow ? 16 : 32;
-    const body = v_flex().id("team-form").flex_1().w_full().min_h(0).track_scroll(form.scroll).overflow_y_scrollbar()
-      .child(this.column(size.readMax + 2 * pad).px(pad).py(narrow ? 16 : 24).gap(24).child(this.identity(t))
-        .when(form.lead, el => el.child(text(t, "The lead splits the work, briefs the devs and reviews what they do. The name and the picture show wherever it speaks.", "control", t.secondary).whitespace_normal()))
-        .when(!form.lead, el => el.child(this.area(t, "focus", "What to give them", "Your lead reads this to pick someone.")).child(this.area(t, "instructions", "How they work", "They read this before each task."))))
-      .when(narrow, el => el.child(side.border_t_1().border_color(t.divider)));
+    const above = narrow ? 16 : 24, texts = [this.identity(t), ...(form.lead
+      ? [text(t, "The lead splits the work, briefs the devs and reviews what they do. The name and the picture show wherever it speaks.", "control", t.secondary).whitespace_normal()]
+      : [this.area(t, "focus", "What to give them", "Your lead reads this to pick someone."), this.area(t, "instructions", "How they work", "They read this before each task.")])];
+    // In a narrow page the properties go under the texts and scroll with them.
+    const body = v_flex().id("team-form").flex_1().w_full().min_h(0).track_scroll(form.scroll).overflow_y_scrollbar().children(followTab(form.scroll, [
+      ...texts.map((el, i) => this.column(size.readMax + 2 * pad).px(pad).pt(i ? 24 : above).when(i === texts.length - 1, el => el.pb(above)).child(el)),
+      ...(narrow ? side.map((el, i) => el.when(!i, el => el.border_t_1().border_color(t.divider))) : [])]));
     return { header, filters: notices.length > 0 && v_flex().flex_1().min_w(0).children(notices), body,
-      side: !narrow && side.id("team-side").w(size.properties).h_full().overflow_y_scrollbar() };
+      side: !narrow && v_flex().flex_none().id("team-side").w(size.properties).h_full().track_scroll(form.sideScroll).overflow_y_scrollbar().children(followTab(form.sideScroll, side)) };
   }
   problem(t, key) {
     const [name, words] = this.form.error || [];
@@ -773,19 +776,19 @@ export class TeamPart {
           .when(kind, el => el.child(smallButton(t, this, "team-picture-none", "Use initials", (_, cx) => pick(null, cx), "ghost")))) });
   }
 
-  // What is not text: where they run, how they get work, what they do now.
+  // What is not text: where they run, how they get work, what they do now. A list of rows: what scrolls holds them directly.
   side(t, cx, rules, work, who) {
-    const form = this.form, group = (title, ...kids) => v_flex().w_full().gap(8).child(text(t, title, "small", t.muted)).children(kids.filter(Boolean));
-    const el = v_flex().flex_none().p(16).gap(24);
-    if (form.lead) return el.child(group("Runs on", rules?.lead && line(8).child(engineIcon(t, rules.lead.engine, 16)).child(text(t, rules.lead.label, "control", t.text).min_w(0).whitespace_normal()),
-      line(0).child(this.settingsButton(t, "team-form-lead-settings", "Change in Settings", "lead").ml(-8))));
+    const form = this.form, group = (title, ...kids) => spaced(8, [text(t, title, "small", t.muted), ...kids]);
+    const rows = groups => groups.flatMap((group, i) => group.map((el, j) => v_flex().w_full().flex_none().px(16).pt(j ? 0 : i ? 24 : 16).when(i === groups.length - 1 && j === group.length - 1, el => el.pb(16)).child(el)));
+    if (form.lead) return rows([group("Runs on", rules?.lead && line(8).child(engineIcon(t, rules.lead.engine, 16)).child(text(t, rules.lead.label, "control", t.text).min_w(0).whitespace_normal()),
+      line(0).child(this.settingsButton(t, "team-form-lead-settings", "Change in Settings", "lead").ml(-8)))]);
     const choice = (id, label, hint, value, change) => v_flex().w_full().gap(2)
       .child(line(8).min_h(24).child(text(t, label, "control", t.text).flex_1().min_w(0)).child(toggle(t, id, label, value, change, false, true)))
       .child(text(t, hint, "small", t.muted).whitespace_normal());
-    if (who && work?.length) el.child(group("Now", ...work.map((dev, i) => this.nowText(t, who, [dev], { id: `team-now-${who.id}-${i}`, full: true }))));
-    return el.child(group("Runs on", ...this.runsOn(t, cx, rules)))
-      .child(group("Assignment", choice("team-active", "Gets work", form.active ? "The lead can hand them tasks." : "They stay on the team, but the lead gives them nothing.", form.active, value => { form.active = value; }),
-        choice("team-reusable", "Several tickets at once", form.reusable ? "One dev for each. The project's dev limit still applies." : "One ticket at a time.", form.reusable, value => { form.reusable = value; })));
+    const now = who && work?.length && group("Now", ...work.map((dev, i) => this.nowText(t, who, [dev], { id: `team-now-${who.id}-${i}`, full: true })));
+    return rows([...(now ? [now] : []), group("Runs on", ...this.runsOn(t, cx, rules)),
+      group("Assignment", choice("team-active", "Gets work", form.active ? "The lead can hand them tasks." : "They stay on the team, but the lead gives them nothing.", form.active, value => { form.active = value; }),
+        choice("team-reusable", "Several tickets at once", form.reusable ? "One dev for each. The project's dev limit still applies." : "One ticket at a time.", form.reusable, value => { form.reusable = value; }))]);
   }
   runsOn(t, cx, rules) {
     const { agents } = this.form, quiet = (words, color = t.muted) => text(t, words, "small", color).whitespace_normal();
@@ -828,7 +831,7 @@ export class TeamPart {
     const header = viewHeader(t, this, { title: crumbs(t, this, "team-import-leave", "Team", "Import teammates", cx => this.escape(cx)), back: cx => this.escape(cx), count: source && `from ${name(source.root)}`, right: [
       source && this.others?.length > 1 && button(t, this, "team-import-back", "Other project", (_, cx) => { this.importing = {}; cx.notify(); }, "ghost"),
       source && button(t, this, "team-import-go", picked.size ? `Import ${picked.size}` : "Import", picked.size ? (_, cx) => this.importPicked(cx) : null, "primary", null, { loading: this.saving, tip: keyText("mod-enter") })] });
-    const body = v_flex().id("team-import-list").flex_1().w_full().min_h(0).overflow_y_scrollbar().px(12).py(8), add = el => body.child(this.column().child(el));
+    const rows = [], add = el => rows.push(this.column().child(el));
     const said = (words, color) => text(t, words, "control", color).px(12).py(8).whitespace_normal();
     if (this.failed) add(said(this.failed, t.danger));
     if (!source && !this.others?.length) return { header, body: line(0).flex_1().justify_center().child(emptyState(t, { icon: "team", title: "No teammate to import",
@@ -846,6 +849,6 @@ export class TeamPart {
         .child(v_flex().flex_1().min_w(0).child(text(t, m.name, "control", taken ? t.muted : t.text).font_medium().truncate()).child(text(t, m.role, "small", t.muted).truncate()))
         .when(taken, el => el.child(rowText(t, "Already here"))));
     }
-    return { header, body };
+    return { header, body: v_flex().id("team-import-list").flex_1().w_full().min_h(0).track_scroll(this.importScroll).overflow_y_scrollbar().px(12).py(8).children(followTab(this.importScroll, rows)) };
   }
 }

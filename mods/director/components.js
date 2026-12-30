@@ -2,13 +2,13 @@
 import { div, image, svg } from "gpui-kit";
 import { agentIdentity, dark, type } from "./director.js";
 import { directorIcon, gaugeIcon, modeIcon, modeInk, priorityIcon, priorityName, statusIcon, statusName, uiIcon } from "./icons.js";
-import { boxRows, button, checkbox, checkMark, createInput, emptyState, focusKey, hideToast, hover, iconButton, initControls, input, keycap, keyText, labelChip, labelDot, line, own, pressable, releaseControls, removeInput, runToast, scrollPage, segmented, settingGroup, settingRow, settingRows, showToast, smallButton, switchMark, syncControls, text, textarea, toastLayer, toggle, transition, typedSince, typing, viewport } from "./controls.js";
+import { boxRows, button, checkbox, checkMark, createInput, emptyState, focusKey, followTab, hideToast, hover, iconButton, initControls, input, keycap, keyText, labelChip, labelDot, line, own, pressable, releaseControls, removeInput, runToast, scrollPage, segmented, settingGroup, settingRow, settingRows, showToast, smallButton, spaced, switchMark, syncControls, text, textarea, toastLayer, toggle, transition, typedSince, typing, viewport } from "./controls.js";
 import { closeMenu, closePopover, commandMenu, menu, menuKey, menuOpen, openCommands, openMenu, openPopover, popover, popoverOpen, propertyRow, rank, select, terminalBack } from "./menu.js";
 import { card, cell, createList, groupHeader, row, rowList, rowText, rowTitle } from "./rows.js";
 import { chords, keyRouter } from "./keys.js";
 // One place to import from: each part lives in its own file, and docs/DESIGN.md has an example of each.
 export { directorIcon, gaugeIcon, modeIcon, modeInk, priorityIcon, priorityName, statusIcon, statusName, uiIcon };
-export { boxRows, button, checkbox, checkMark, createInput, emptyState, focusKey, hideToast, hover, iconButton, initControls, input, keycap, keyText, labelChip, labelDot, line, own, pressable, releaseControls, removeInput, runToast, scrollPage, segmented, settingGroup, settingRow, settingRows, showToast, smallButton, switchMark, syncControls, text, textarea, toastLayer, toggle, transition, typedSince, typing, viewport };
+export { boxRows, button, checkbox, checkMark, createInput, emptyState, focusKey, followTab, hideToast, hover, iconButton, initControls, input, keycap, keyText, labelChip, labelDot, line, own, pressable, releaseControls, removeInput, runToast, scrollPage, segmented, settingGroup, settingRow, settingRows, showToast, smallButton, spaced, switchMark, syncControls, text, textarea, toastLayer, toggle, transition, typedSince, typing, viewport };
 export { closeMenu, closePopover, commandMenu, menu, menuKey, menuOpen, openCommands, openMenu, openPopover, popover, popoverOpen, propertyRow, rank, select, terminalBack };
 export { card, cell, createList, groupHeader, row, rowList, rowText, rowTitle };
 export { chords, keyRouter };
