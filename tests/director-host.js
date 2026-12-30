@@ -13,7 +13,7 @@ const PARTS = {
   tickets: ["ticket-request", "ticket-model", "ticket-filters", "ticket-page", "new-ticket", "ticket-actions", "ticket-toolbar", "ticket-board", "tickets"],
   chat: ["chat-model", "chat"],
   notes: ["common", "notes"], // for a side panel loaded on its own
-  main: ["common", "notes", "dialogs", "settings", "pins", "overview", "commands", "proposal", "startup", "offer", "shell", "cover", "ticket-request", "decisions", "main"],
+  main: ["common", "notes", "dialogs", "power-button", "addons", "power", "settings", "pins", "overview", "commands", "proposal", "startup", "offer", "shell", "cover", "ticket-request", "decisions", "main"],
 };
 const read = part => readFileSync(new URL("../mods/director/" + part + ".js", import.meta.url), "utf8");
 // The fakes of exec read the command and its arguments: the launcher that cachedPython puts before some of them is dropped here, once.

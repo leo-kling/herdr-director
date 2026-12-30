@@ -106,6 +106,9 @@ export function host({ startup } = {}) {
       if (["role", "accessibility_label", "checked", "disabled", "on_change", "on_confirm", "on_key_down", "max_h", "max_w", "border_color", "bg",
         "aria_selected", "text_color", "on_open_change", "on_size_change", "on_item_click", "h", "min_w", "hover", "track_focus", "opacity", "w", "rounded_tl", "rounded_br", "tab_index", "tab_stop"].includes(method)) (controls[id] ??= {})[method] = args[0];
       if (["border_1", "flex_none", "flex_wrap", "truncate", "h_auto", "whitespace_normal"].includes(method)) (controls[id] ??= {})[method] = true;
+      // Measured in a real window: an element without an id never hears an action.
+      if (method === "on_action" && !ids.has(el)) assert.fail("on_action needs an id on the element");
+      if (method === "on_action" && args[0] === "overlay.close") (controls[id] ??= {}).on_action = args[1];
       if (method === "id") {
         id = args[0];
         ids.set(el, id);
@@ -148,8 +151,8 @@ export function host({ startup } = {}) {
     openOverlay(options) { h.overlay = options; },
     View: class {}, checking: () => h.checking ?? false, props: () => h.props,
     terminalRows: (...args) => h.rows?.(...args) ?? null,
-    spaces: () => h.spaces, terminals: () => h.terms, panes: () => h.panes, focused: () => h.focus,
-    ...directorHost(element, k => shared[k], undefined, { page: () => h.page, layout: () => h.layout, ui: { InputState: Field, TextareaState: Field } }), settings: () => ({ zoom: h.zoom }), window: () => ({ visible: h.visible ?? true }), Date: class extends Date { static now() { return h.now; } },
+    spaces: () => h.spaces, agents: () => h.running ?? [], terminals: () => h.terms, panes: () => h.panes, focused: () => h.focus,
+    ...directorHost(element, k => shared[k], undefined, { page: () => h.page, layout: () => h.layout, ui: { InputState: Field, TextareaState: Field } }), settings: () => ({ zoom: h.zoom }), window: () => ({ visible: h.visible ?? true, platform: h.platform }), Date: class extends Date { static now() { return h.now; } },
     startupModule: async () => { if (!startup) throw Error("No startup.js"); return startup; }, home: () => "/home/test", appHome: () => "/app", createHash,
     shared: (k) => shared[k], setShared(k, v) { published.push([k, v]); shared[k] = v; },
     localStorage: { getItem: k => store()[k] ?? null, setItem(k, v) { store()[k] = v; } },

@@ -649,6 +649,14 @@ test("New ticket opens over a page without tickets, tells what it created and ke
   };
   const first = await open();
   first.sub.directorInputs.get("ticket-new-title").set_value("Half written");
+  // Herdr closes the dialog on Escape, unless a menu takes it.
+  const escape = () => { for (const id of Object.keys(h.controls)) delete h.controls[id].on_action; first.render(h.cx); return Object.values(h.controls).find(one => one.on_action)?.on_action; };
+  assert.equal(escape(), undefined);
+  h.clicks["ticket-new-status"]({}, h.cx);
+  escape()({}, h.cx);
+  assert.equal(first.sub.directorMenu.open, null);
+  assert.equal(first.sub.directorInputs.get("ticket-new-title").value(), "Half written");
+  assert.ok(first.sub.draft && !h.closed && !escape(), "only the menu closed, and the next one closes the dialog");
   await first.close(h.cx);
   const again = await open();
   assert.ok(h.labels.some(label => label.includes("Not created yet: Half written")));

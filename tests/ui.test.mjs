@@ -59,6 +59,18 @@ function press(w, key, mods, char) {
   }
   return false;
 }
+// Escape in a dialog, as Herdr sends it: its own action first. The page hears the key only if nothing takes that. True: the dialog closes.
+function escapeDialog(w) {
+  const at = nodes(w.tree).find(({ el }) => w.focused && el.attrs.track_focus === w.focused);
+  assert.ok(at, "something has the keyboard");
+  w.stopped = false;
+  for (const el of [at.el, ...at.above]) {
+    const [name, take] = el.attrs.on_action || [];
+    if (name === "overlay.close") take({ action: name }, w.cx);
+    if (w.stopped) return false;
+  }
+  return true;
+}
 const click = (w, el) => el.attrs.on_click({}, w.cx);
 
 test("each state and priority has its own name and, without color, its own shape", () => {
@@ -259,6 +271,79 @@ test("a menu inside a popover closes alone, and both close on Esc in turn", asyn
   press(w, "escape"); await draw();
   assert.equal(w.popoverOpen(w.view), null);
   assert.equal(w.focused, w.view.directorFocus.get("display"));
+});
+
+test("in a dialog, Escape closes the menu, then the popover, then the dialog, whoever holds them", async () => {
+  const w = world(), items = Array.from({ length: 9 }, (_, i) => ({ id: "i" + i, label: "Item " + i, items: () => [{ id: "in", label: "Inside" }] })), part = {};
+  let back = null, went = 0;
+  w.initControls(part, w.cx, ["long"]);
+  const draw = () => w.draw(() => w.escapeMenus(w.line().id("dialog"), [w.view, null, part], back)
+    .child(w.popover(w.t, w.view, "display", { label: "Display", trigger: toggle => w.button(w.t, w.view, "display", "Display", toggle),
+      content: () => w.select(w.t, w.view, "group", { label: "Group by", value: "s", items: [{ id: "s", label: "Status" }], onPick() {} }) }))
+    .child(w.menu(w.t, part, "long", { label: "Search", items, onPick() {}, trigger: toggle => w.button(w.t, part, "long", "Search", toggle) })));
+  await draw(); click(w, find(w.tree, "display")); await draw(); click(w, find(w.tree, "group")); await draw();
+  assert.equal(escapeDialog(w), false); await draw();
+  assert.deepEqual([w.popoverOpen(w.view), w.menuOpen(w.view)], ["display", null]);
+  assert.equal(w.focused, w.view.directorFocus.get("group"), "the keyboard is back on what opened the menu");
+  assert.equal(escapeDialog(w), false); await draw();
+  assert.equal(w.popoverOpen(w.view), null);
+  assert.equal(w.focused, w.view.directorFocus.get("display"));
+  // A menu of a page inside the dialog, with the keyboard in its search field.
+  click(w, find(w.tree, "long")); await draw();
+  assert.equal(w.focused, part.directorMenu.input);
+  assert.equal(escapeDialog(w), false); await draw();
+  assert.deepEqual([w.menuOpen(part), w.focused], [null, part.directorFocus.get("long")]);
+  assert.equal(escapeDialog(w), true, "nothing is open any more: Herdr closes the dialog");
+  // The second level of a menu goes back to the first.
+  click(w, find(w.tree, "long")); await draw(); press(w, "down"); part.directorMenu.input.submit(); await draw();
+  assert.ok(words(w.tree).includes("Inside"));
+  assert.equal(escapeDialog(w), false); await draw();
+  assert.ok(w.menuOpen(part) && words(w.tree).includes("Item 1"));
+  // On a page that is not the first one, it goes back once no menu is open.
+  back = () => { went++; }; await draw();
+  assert.equal(escapeDialog(w), false); await draw();
+  assert.deepEqual([w.menuOpen(part), went], [null, 0]);
+  assert.equal(escapeDialog(w), false);
+  assert.equal(went, 1);
+});
+
+test("a control that goes while it has the keyboard gives it to the page", async () => {
+  const w = world(), { t, view } = w, keys = w.keyRouter(view, w.cx, {});
+  let shown = true;
+  const draw = () => w.draw(() => keys.root(w.line().id("page")).children(["open", "other"].filter(id => shown || id === "other").map(id => w.button(t, view, id, id, () => {}))));
+  await draw(); view.directorFocus.get("open").focus();
+  shown = false; await draw();
+  assert.equal(w.focused, keys.handle);
+  shown = true; await draw(); view.directorFocus.get("other").focus();
+  shown = false; await draw();
+  assert.equal(w.focused, view.directorFocus.get("other"), "the keyboard was elsewhere");
+});
+
+test("a button that turns off while it waits keeps the keyboard, does nothing, and works again after", async () => {
+  for (const quiet of [false, true]) for (const off of ["loading", "disabled"]) {
+    const w = world(), { t, view } = w;
+    let waits = false, ran = 0;
+    const go = () => { ran++; };
+    const draw = () => w.draw(() => w.line().child(w.button(t, view, "check", "Check again", waits && off === "disabled" ? null : go, "secondary", null, { quiet, loading: waits && off === "loading" }))
+      .child(w.button(t, view, "other", "Other", waits ? null : go)));
+    await draw();
+    const handle = view.directorFocus.get("check"), at = () => nodes(w.tree).find(({ el }) => el.attrs.track_focus === handle)?.el, name = `${off}${quiet ? ", quiet" : ""}`;
+    handle.focus();
+    press(w, "enter");
+    waits = true; await draw();
+    assert.ok(at() && !handle.released, `${name}: it still has the keyboard`);
+    press(w, "enter"); press(w, "space");
+    assert.equal(ran, 1, `${name}: Enter does nothing while it waits`);
+    assert.ok(!find(w.tree, "check").attrs.on_click && !find(w.tree, "check").attrs.cursor_pointer, name);
+    assert.ok(!view.directorFocus.has("other"), "one without the keyboard is no tab stop");
+    waits = false; await draw();
+    assert.equal(w.focused, handle);
+    press(w, "enter");
+    assert.equal(ran, 2, name);
+    // The keyboard went elsewhere meanwhile: off, it is no tab stop.
+    waits = true; view.directorFocus.get("other").focus(); await draw();
+    assert.ok(!view.directorFocus.has("check"), name);
+  }
 });
 
 test("commands rank a prefix first, then a word, then letters in order, and remember the last ones", async () => {

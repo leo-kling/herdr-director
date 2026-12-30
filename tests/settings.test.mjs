@@ -14,7 +14,7 @@ const answer = value => ({ code: 0, stdout: JSON.stringify(value) });
 // ── Sections ──
 test("Settings opens on the section and the agent it is asked for, and on General otherwise", async () => {
   for (const [section, title] of [[undefined, "General"], ["nothing", "General"], ["lead", "Tech lead"], ["autonomy", "Autonomy"], ["requests", "Pull requests and issues"], ["automation", "Automation"],
-    ["dev", "Dev team"], ["agents", "Agents"], ["disk", "Disk"], ["a2a", "A2A"], ["appearance", "Appearance"], ["connections", "Connections"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]) {
+    ["dev", "Dev team"], ["agents", "Agents"], ["disk", "Disk"], ["a2a", "A2A"], ["appearance", "Appearance"], ["addons", "Add-ons"], ["connections", "Connections"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]) {
     const s = await settingsHost({ section }), labels = s.render();
     assert.equal(labels.filter(label => label === title).length, 2, `${section}: in the list and as the title`);
     assert.equal(Object.keys(s.h.controls).filter(id => id.startsWith("s-section-") && s.h.controls[id].aria_selected === true).length, 1);
@@ -49,10 +49,10 @@ test("the section list is one tab stop with arrows, and a menu in the header und
 // ── The categories ──
 const EVERYWHERE = "Every project", HERE = "This project · project";
 const CATEGORIES = [["Projects", ["General", "Startup"]], ["Lead", ["Tech lead", "Autonomy", "Automation"]], ["Devs", ["Dev team", "Agents", "Disk"]],
-  ["Remote & A2A", ["A2A", "Connections", "Pull requests and issues"]], ["Director", ["Appearance", "Keyboard", "Changelog"]]];
+  ["Remote & A2A", ["A2A", "Connections", "Pull requests and issues"]], ["Director", ["Appearance", "Add-ons", "Keyboard", "Changelog"]]];
 test("each page with something to change says once, at its top, what it applies to", async () => {
   const s = await settingsHost({ h: host({ startup: standIn().tools }) });
-  const pages = { [HERE]: ["general", "lead", "autonomy", "automation", "dev", "agents", "a2a", "requests"], [EVERYWHERE]: ["startup", "disk", "connections", "appearance"], none: ["keyboard", "changelog"] };
+  const pages = { [HERE]: ["general", "lead", "autonomy", "automation", "dev", "agents", "a2a", "requests"], [EVERYWHERE]: ["startup", "disk", "connections", "appearance", "addons"], none: ["keyboard", "changelog"] };
   s.render();
   assert.deepEqual(Object.keys(s.h.controls).filter(id => id.startsWith("s-section-") && id !== "s-section-key").map(id => id.slice(10)).sort(), Object.values(pages).flat().sort());
   for (const [line, sections] of Object.entries(pages)) for (const section of sections) {
@@ -135,6 +135,50 @@ test("/ opens the search, but not from a field of Connections or of Add agent", 
     press();
     assert.ok(!popup.directorMenu.open, section);
   }
+});
+
+test("Escape closes an open menu of any page of Settings, and Settings itself only when nothing is open", async () => {
+  const s = await settingsHost(), { popup, h } = s, { connections, agentsPart } = popup;
+  // Herdr hears Escape before the page and closes the dialog, unless the page takes that action.
+  const taken = () => { s.render(); const take = h.controls["director-settings"].on_action; take?.({ action: "overlay.close" }, h.cx); return Boolean(take); };
+  assert.equal(taken(), false);
+  agentsPart.view = "list";
+  for (const [section, part, name, id] of [["general", popup, "directorMenu", "s-find"], ["appearance", popup, "directorPopover", "s-accent-picker"], ["connections", connections, "directorMenu", "x"], ["agents", agentsPart, "directorMenu", "x"]]) {
+    popup.section = section;
+    let back = 0;
+    Object.assign(part[name], { open: id, back: { focus() { back++; } } });
+    assert.equal(taken(), true, section);
+    assert.deepEqual([part[name].open, back], [null, 1], section);
+    assert.equal(taken(), section === "agents", `${section}: the next one closes Settings, or goes back from Add agent`);
+  }
+});
+
+test("Escape goes back from each page that says Back (Esc), then closes Settings from the first one", async () => {
+  const s = await settingsHost({ section: "agents", target: "codex", engines: [CODEX, CLAUDE] }), { popup, h } = s, { connections, agentsPart } = popup;
+  let page = 0;
+  popup.keys.focus = () => { page++; };
+  const escape = () => { s.render(); const back = h.tips["s-back"] ?? h.tips["agents-back"] ?? h.tips["connections-back"], take = h.controls["director-settings"].on_action; take?.({}, h.cx); return [Boolean(take), back]; };
+  assert.deepEqual([escape(), popup.agentPage, page], [[true, "Back (Esc)"], null, 1], "an agent's page");
+  assert.deepEqual(escape(), [false, undefined]);
+  // Add agent: from an agent to the list, then to Agents.
+  agentsPart.open(h.cx);
+  await h.drain();
+  agentsPart.show(h.cx, "nobody");
+  assert.equal(page, 2, "the search field had the keyboard");
+  agentsPart.busy = { label: "remove" };
+  escape();
+  assert.equal(agentsPart.view, "confirm", "a short change ends first, and Settings stays open");
+  agentsPart.busy = null;
+  assert.equal(escape()[0], true);
+  assert.equal(agentsPart.view, "list");
+  assert.deepEqual(escape(), [true, "Back (Esc)"]);
+  assert.deepEqual([agentsPart.view, page], [null, 3]);
+  assert.equal(escape()[0], false);
+  s.go("connections");
+  assert.equal(escape()[0], false, "the first page of Connections");
+  connections.show("add");
+  assert.deepEqual(escape(), [true, "Back (Esc)"]);
+  assert.deepEqual([connections.view, page], ["list", 4]);
 });
 
 test("the search knows the rows that the pages draw", async () => {

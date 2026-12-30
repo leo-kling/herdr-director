@@ -78,10 +78,14 @@ export function syncControls(view, cx) {
       cx.notify();
     }
     // Another render can have come meanwhile. Only the latest one counts.
+    let held = false;
     for (const id of gone()) {
+      held ||= Boolean(focus.get(id).is_focused?.());
       focus.get(id).release();
       focus.delete(id);
     }
+    // What had the keyboard is gone, such as the row that opened this page: the page has it now, or no key would reach it.
+    if (held) (view.directorKeys ?? view.owner?.keys)?.focus();
     const fresh = added();
     for (const id of fresh) focus.set(id, cx.focus_handle());
     if (fresh.length) cx.notify();
@@ -143,7 +147,11 @@ function control(t, view, id, click, variant, { small = false, square = false, l
   if (primary) el.bg(t.primary);
   if (solid) el.bg(t.danger);
   if (variant === "secondary") el.bg(t.raised);
-  if (!click) return loading ? el : el.opacity(0.6);
+  if (!click) {
+    if (!loading) el.opacity(0.6);
+    // Off while it has the keyboard: it keeps it, with the ring, and does nothing. Without this, no key would reach the page any more.
+    return view?.directorFocus?.get(id)?.is_focused?.() ? el.relative().child(focusKey(t, view, id, () => {}, name || "")) : el;
+  }
   if (!solid) hover(t, el, view, id, primary ? t.primaryHover : t.hover);
   if (quiet) return pressable(t, view, el, id, click, name);
   // The ring is 1 px thicker than the border: take it off the padding, so nothing moves.

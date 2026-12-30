@@ -6,7 +6,7 @@ import { appHome, exec, readTextFile, writeTextFile } from "herdr";
 import { createHash } from "crypto";
 import { v_flex } from "gpui-base";
 import { radius, size } from "./director.js";
-import { button, createInput, iconButton, keyText, line, menu, removeInput, smallButton, text, textarea, toggle, typedSince, uiIcon } from "./components.js";
+import { button, createInput, escapeMenus, iconButton, keyText, line, menu, removeInput, smallButton, text, textarea, toggle, typedSince, uiIcon } from "./components.js";
 import { commentError, message, needsReason, saveTicket, writtenSince } from "./ticket-model.js";
 import { PROPERTY_LABEL, keysOf, propertyMenu } from "./ticket-actions.js";
 import { MENU_WIDTH, propertyValue } from "./ticket-page.js";
@@ -180,7 +180,7 @@ export function draftForm(t, view, { back, project } = {}) {
     .when(!back && project, el => el.child(text(t, project, "control", t.secondary).min_w(0).truncate()).child(uiIcon(t, "chevron-right", 12, t.muted)))
     .child(text(t, "New ticket", "control", t.text).font_medium().role("heading")).child(div().flex_1())
     .when(!back, el => el.child(iconButton(t, view, "ticket-new-close", uiIcon(t, "close"), "Close (Esc). What you typed is kept.", (_, cx) => closeDraft(view, cx))));
-  const form = v_flex().w_full().min_h(0).child(head)
+  const form = v_flex().id("ticket-new-form").w_full().min_h(0).child(head)
     .when(offer, el => el.child(line(8).id("ticket-new-kept").flex_none().mx(pad).mt(back ? 12 : 0).mb(8).min_h(36).pl(12).pr(6).rounded(radius.card).bg(t.tile).child(uiIcon(t, "note", 14, t.muted))
       .child(text(t, `Not created yet: ${offer.title || offer.detail}`, "control", t.secondary).flex_1().min_w(0).truncate())
       .child(smallButton(t, view, "ticket-new-continue", "Continue", (_, cx) => takeKept(view, cx))).child(smallButton(t, view, "ticket-new-discard", "Discard", (_, cx) => dropKept(view, cx), "ghost"))))
@@ -189,7 +189,7 @@ export function draftForm(t, view, { back, project } = {}) {
     .child(line(12).flex_none().px(pad).py(12).border_t_1().border_color(t.divider)
       .child(text(t, error || (values.status === "backlog" ? "Your lead is not told about the backlog" : values.assignee === "user" ? "" : "Your lead is told"), "small", error ? t.danger : t.muted).flex_1().min_w(0).whitespace_normal().when(error, el => el.role("alert")))
       .child(toggle(t, "ticket-new-again", "Create more", draft.more, (on, cx) => { draft.more = on; cx.notify(); })).child(create));
-  return form;
+  return escapeMenus(form, [view]);
 }
 export function draftDialog(t, view, { height = 600, project }) {
   return line(0).id("ticket-new").absolute().inset_0().justify_center().items_start().pt(Math.round(height * 0.12)).px(16).bg(t.scrim ?? "#00000080")

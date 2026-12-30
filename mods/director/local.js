@@ -86,6 +86,7 @@ export class LocalPart {
   // change: another model in place of the one set up.
   open(cx, change = false) {
     this.page.view = "local";
+    this.page.owner.keys?.focus(); // the search field is gone
     Object.assign(this, { change, pick: null, plan: null, error: null, warning: null, others: false, mine: false });
     cx.notify();
     cx.spawn(async cx => { await this.look(cx); await this.choose(cx); });

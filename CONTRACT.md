@@ -2471,6 +2471,31 @@ An error there offers nothing, says nothing and keeps no answer. The offer lives
 logo** saves `yes`, then runs `enable` with whatever layout is active. If that fails or its view closes, `status` says what Herdr has, and undoes a
 switch that was cut short. `layout.js` stays free of this code: each copy holds that file, and a change to it marks every copy stale.
 
+### Add-ons, and the power button in the sidebar
+
+`data/director/addons.json` holds the extra parts that are on: `{"version": 1, "on": ["power"]}`. Without the file, all are off. Director keeps the ids and keys it does not know, and never
+writes over a file it cannot read. `addons.js` has one line per add-on (`ADDONS`): Settings → Add-ons draws a row for each. Being on and having a place are two things: an add-on stays on
+when its part cannot be put in the window, and its row says why.
+
+**One copied layout for all.** `layout.py HOME ACTION [SOURCE] [PART]` takes a part: `icon` (the default: the tab and pane renderers) or `power` (the sidebar). `layout.json` lists them in
+`parts`. A record without it, from an earlier version, is `["icon"]`. A second part is added to the copy in place: no space changes layout. `disable` takes out its own part only, and the last
+one restores the person's layout. A change that was cut short is undone by the next command. `refresh` renews every part, and `uninstall` takes them all.
+
+**The sidebar.** Only Herdr's own `sheet-side` is copied, checked by its hash like the other renderers, with `power-button.js` beside it. A layout with another left sidebar is refused with its name:
+Director never edits a sidebar of the person. The copy keeps its own memory of what is folded in it, so that starts fresh. No button is drawn while the sidebar is hidden, or folded on macOS under the
+window's own buttons.
+
+**The dialog** is Director's part `power`. It needs no space or project. A person can open it from their own sidebar:
+
+```js
+openOverlay({ mod: "director", kind: "dialog", frame: "none", width: 480, props: { part: "power" } });
+```
+
+It counts the agents of this computer (`agents()`, and the terminals with `director.role=dev`, which have no tab). **Quit only** runs `window.close`, or `app.quit` on macOS: herdr-core keeps
+the terminals. **Close all tabs and quit** runs `space.close` with `confirmed` on each space of this computer, then `director-dev stop` for each dev, then `terminal.kill` for what is left of the list made
+before, helpers included. A terminal is known by its address and `created_ms`. What is still there after that keeps Herdr open and is named. Terminals that are in no space and belong to no dev are left
+alone. Escape ends the dialog and its task: nothing quits after it.
+
 ### Director with each project (a window that Herdr keeps)
 
 Off without `data/director/startup.json`: `{"version": 1, "every": bool, "asked": "yes" | "no" | "settings"}`. `every` is the choice for every project. `asked` says how

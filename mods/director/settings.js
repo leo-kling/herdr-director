@@ -4,13 +4,14 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
 import { engineReview, modelPicker, dateTime } from "./terms.js";
 import { closeOverlay, exec, props, readTextFile, setShared, settings, shared, writeTextFile } from "herdr";
-import { acpAgents, button, createInput, data, engineIcon, focusKey, groupHeader, iconButton, input, keycap, keyRouter, line, menu, modeInk, openMenu, popover, row, rowText, rowTitle, segmented, select, settingGroup, settingRow, smallButton, text, toggle, typing, uiIcon, viewport } from "./components.js";
+import { acpAgents, button, createInput, data, engineIcon, escapeMenus, focusKey, groupHeader, iconButton, input, keycap, keyRouter, line, menu, modeInk, openMenu, popover, row, rowText, rowTitle, segmented, select, settingGroup, settingRow, smallButton, text, toggle, typing, uiIcon, viewport } from "./components.js";
 import { buttonSize, radius } from "./director.js";
 import { dialogBox } from "./dialogs.js";
 import { accentHex, accentHSV, accentKey, defaultAccent, parseAccent, presets } from "./accent.js";
 import { accentPicker } from "./picker.js";
 import { layoutAction } from "./layout.js";
 import { answerOffer } from "./offer.js";
+import { ADDONS, addonState, changeAddon, refreshAddons } from "./addons.js";
 import { A2aPart } from "./a2a.js";
 import { named, rightsLine, service } from "./a2a-model.js";
 import { acpCatalog, asksModel, hostedModel } from "./agents.js";
@@ -30,9 +31,9 @@ export const SECTIONS = [
   ["Lead", [["lead", "Tech lead"], ["autonomy", "Autonomy"], ["automation", "Automation"]]],
   ["Devs", [["dev", "Dev team"], ["agents", "Agents"], ["disk", "Disk"]]],
   ["Remote & A2A", [["a2a", "A2A"], ["connections", "Connections"], ["requests", "Pull requests and issues"]]],
-  ["Director", [["appearance", "Appearance"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]],
+  ["Director", [["appearance", "Appearance"], ["addons", "Add-ons"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]],
 ];
-const EVERY_PROJECT = ["startup", "disk", "appearance", "connections"], TO_READ = ["keyboard", "changelog"];
+const EVERY_PROJECT = ["startup", "disk", "appearance", "addons", "connections"], TO_READ = ["keyboard", "changelog"];
 // What the search finds beside the names of the pages: the words on their rows. A test compares it with what they draw.
 const findable = () => ({ // a function: common.js may load after this file
   general: ["Project tag", "Auto issue", "Open Director with this project"],
@@ -46,6 +47,7 @@ const findable = () => ({ // a function: common.js may load after this file
   a2a: ["Discord", "Slack", "Telegram"],
   requests: ["When to open a PR/MR", "Answer and correct on its own PR/MR", "Handle PR/MR from others", "Handle new issues", ...LEAD_DECISIONS.filter(d => ["pull_requests", "issues"].includes(d.key)).map(d => d.label)],
   appearance: ["Accent color", "Director icon in tabs"],
+  addons: ADDONS.map(({ label }) => label),
   changelog: ["Check for updates", "Report a problem"],
 });
 const sectionName = Object.fromEntries(SECTIONS.flatMap(([, items]) => items));
@@ -305,13 +307,22 @@ export async function finishSettings(view, cx) {
 }
 
 // ── Going from section to section ──
+// The page that holds its own fields and menus, while it is on screen.
+const partOf = view => view.section === "connections" ? view.connections : view.section === "agents" && view.agentsPart?.view ? view.agentsPart : null;
+// Where Escape goes from a page that says Back (Esc). Null on a first page: Escape closes Settings.
+function backOf(view) {
+  const part = partOf(view);
+  if (part && part === view.connections) return part.view === "list" ? null : cx => part.escape(cx);
+  if (part) return cx => { if (!part.held()) part.leave(cx); };
+  return view.section === "agents" && view.agentPage ? cx => leaveAgent(view, cx) : null;
+}
 export function initSettings(view, cx) {
   const P = props() || {};
-  // part: Connections and Add agent hold their own fields and menus. A letter typed there is not a shortcut.
+  // part: a letter typed in a field of Connections or Add agent is not a shortcut.
   // Before anything has the keyboard, an arrow goes to the list of pages.
   const enter = () => view.keys.handle.is_focused() && view.directorFocus?.has("s-section") ? view.directorFocus.get("s-section").focus() : false;
   view.keys = keyRouter(view, cx, { page: { escape: cx => leaveAgent(view, cx), "/": cx => openMenu(view, "s-find", cx, { back: view.keys.handle }), up: enter, down: enter },
-    part: () => view.section === "connections" ? view.connections : view.section === "agents" && view.agentsPart?.view ? view.agentsPart : null });
+    part: () => partOf(view) });
   createInput(view, "s-dev-max", { placeholder: "No limit", onSubmit: (_, cx) => saveLimit(view, cx), onBlur: (_, cx) => { if (!view.closed) saveLimit(view, cx); } });
   createInput(view, "s-dev-caches", { placeholder: "build, web/.next", onSubmit: (_, cx) => saveCaches(view, cx), onBlur: (_, cx) => { if (!view.closed) saveCaches(view, cx); } });
   createInput(view, "s-disk-free", { onSubmit: (_, cx) => saveKeepFree(view, cx), onBlur: (_, cx) => { if (!view.closed) saveKeepFree(view, cx); } });
@@ -338,11 +349,13 @@ function openSection(view, cx, section, target) {
   if (key === "startup") refreshStartup(view, cx);
   if (key === "disk") refreshKeepFree(view, cx);
   if (key === "a2a") pollA2a(view, cx);
+  if (key === "addons") refreshAddons(view, cx);
   view.pageScroll?.scroll_to_item(0);
   cx.notify();
 }
 export function showAgent(view, cx, key) {
   const typing = view.commandKey === key && view.directorTyping === "s-dev-command"; // the list was read again meanwhile
+  if (view.agentPage !== key) view.keys.focus(); // what opened the page is gone
   view.section = "agents";
   view.selectedAgent = view.agentPage = key;
   view.commandKey = key && !fullEngine(key) && !acpEngine(key) ? key : null;
@@ -361,6 +374,7 @@ function leaveAgent(view, cx) {
   if (view.section !== "agents" || view.agentsPart?.view || !view.agentPage) return false;
   saveTyped(view, cx);
   view.agentPage = null;
+  view.keys.focus();
   cx.notify();
 }
 
@@ -832,7 +846,7 @@ function agentPage(view, t, cx, about) {
   return { back: ["Agents", cx => leaveAgent(view, cx)], icon: agentIcon(view, t, about, 24), title: name, mixed: acp, about: `${kind}${acp ? "" : installed ? " · installed" : " · not installed"}`, tip,
     parts: [acp ? view.agentsPart.status(t, key, name, about.acp) : !fullEngine(key) && view.agentsPart?.basic(t, key, name), group(t, acp ? "In this project" : null, rows), ...acp ? [view.agentsPart.about(t, key, name, about.acp, view.pageNarrow, isDefault)] : []].filter(Boolean) };
 }
-function agents(view, t, cx) {
+function agentsPage(view, t, cx) {
   const about = view.agentPage && view.engines.find(row => row.key === view.agentPage);
   return about ? agentPage(view, t, cx, about) : agentsList(view, t);
 }
@@ -894,6 +908,17 @@ function layoutRow(view, t) {
   return settingRow(t, { label: "Director icon in tabs", hint: words, control: actions, narrow: view.pageNarrow, error: layout.tabsOnly && note(t, "Tabs only: your pane header is customised.") });
 }
 
+// ── Add-ons ──
+function addonRow(view, t, { id, label }) {
+  const { on, busy, hint, caution: words, problem, again } = addonState(id, view.chrome?.enabled), act = action => (_, cx) => changeAddon(view, cx, id, action);
+  return settingRow(t, { label, hint, narrow: view.pageNarrow,
+    error: (words || problem) && v_flex().gap(4).children([words && caution(t, words), problem && note(t, problem, t.danger).role("alert")].filter(Boolean)),
+    control: line(12).when(again && !busy, el => el.child(button(t, view, `s-addon-${id}-again`, again[0], act(again[1]))))
+      .when(busy, el => el.child(note(t, "Working…"))).child(toggle(t, "s-addon-" + id, label, on, (value, cx) => act(value ? "enable" : "disable")(null, cx), busy, true)) });
+}
+const addonsPage = (view, t) => ({ about: "Extra parts of Director. Each one is off until you turn it on.",
+  parts: [view.addonsProblem ? note(t, view.addonsProblem, t.danger) : group(t, null, ADDONS.map(about => addonRow(view, t, about)))] });
+
 // ── Keyboard. The keys themselves live in each page (keyRouter) ──
 // A test compares it with the keys the pages listen to.
 const SHORTCUTS = [
@@ -939,7 +964,7 @@ function changelog(view, t) {
 }
 
 // ── The dialog ──
-const PAGES = { general, lead: techLead, autonomy, a2a: a2aPage, requests, automation, dev: devTeam, agents, startup, disk: diskPage, keyboard, changelog,
+const PAGES = { general, lead: techLead, autonomy, a2a: a2aPage, requests, automation, dev: devTeam, agents: agentsPage, startup, disk: diskPage, addons: addonsPage, keyboard, changelog,
   appearance: (view, t) => ({ parts: [group(t, null, [accentRow(view, t), layoutRow(view, t)])] }) };
 const NEEDS_FILE = ["general", "lead", "autonomy", "a2a", "requests", "automation", "dev", "agents", "startup", "disk"], NEEDS_AGENTS = ["dev", "agents"];
 
@@ -1011,5 +1036,5 @@ export function renderSettings(view, t, cx) {
       if (Math.abs((view.sw || 0) - s.width) > 4 || Math.abs((view.sh || 0) - s.height) > 4) { view.sw = s.width; view.sh = s.height; cx.notify(); }
     }).child(head).child(h_flex().flex_1().min_h(0).items_stretch().when(!narrow, el => el.child(sectionList(view, t))).child(content));
   // No stop itself, but with a place in the order: the first Tab goes to the first button here, not to the window behind.
-  return view.keys.root(root).tab_index(0).tab_stop(false);
+  return escapeMenus(view.keys.root(root), [view, partOf(view)], backOf(view)).tab_index(0).tab_stop(false);
 }

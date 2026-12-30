@@ -13,6 +13,25 @@ export { closeMenu, closePopover, commandMenu, menu, menuKey, menuOpen, openComm
 export { card, cell, createList, groupHeader, row, rowList, rowText, rowTitle };
 export { chords, keyRouter };
 
+/* Draw the root of a dialog in it: escapeMenus(root, [view, part], back). Herdr hears Escape before the page and closes the dialog with its
+ * action overlay.close. The root needs an id, or it never hears that action. While one of these views has a menu or a popover open, Escape
+ * closes that one only, the menu first, and a second level goes back to the first. back(cx): what Escape does then, on a page that is not
+ * the first one. Without it, the dialog closes. */
+export function escapeMenus(el, views, back) {
+  const open = views.filter(view => view && (menuOpen(view) || popoverOpen(view))), view = open.find(menuOpen);
+  return el.when(open.length > 0 || Boolean(back), el => el.on_action("overlay.close", (_, cx) => {
+    cx.stop_propagation();
+    if (view?.directorMenu.path.length) {
+      view.directorMenu.path.pop();
+      view.directorMenu.at = null;
+      view.directorMenu.input.set_value("");
+      cx.notify();
+    } else if (view) closeMenu(view, cx);
+    else if (open.length) closePopover(open[0], cx);
+    else back(cx);
+  }));
+}
+
 // For a notice alone: Herdr draws it with image() at 18 px, which is the width the file says.
 export const directorMarkPath = "mods/director/brand/Director.svg";
 // Always svg(): image() makes one large picture from the file and shrinks it without smoothing, so a small D has steps at scale 1.

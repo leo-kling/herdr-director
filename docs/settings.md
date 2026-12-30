@@ -17,7 +17,7 @@ The list on the left has five categories:
 - **Lead**: **Tech lead**, **Autonomy** and **Automation**. The lead is the agent you talk to.
 - **Devs**: **Dev team**, **Agents** and **Disk**. The devs are the agents the lead gives work to.
 - **Remote & A2A**: **A2A**, **Connections** and **Pull requests and issues**. This is what reaches outside your computer.
-- **Director**: **Appearance**, **Keyboard** and **Changelog**.
+- **Director**: **Appearance**, **Add-ons**, **Keyboard** and **Changelog**.
 
 **Before you change something, look under the title of the page.** It says what the change applies to: **This project**, with its name, or **Every project**.
 
@@ -34,12 +34,13 @@ The list on the left has five categories:
 | Turn a Discord, Slack or Telegram bot on or off | **A2A** | [Below](#a2a) |
 | Connect a database or another tool | **Connections** | [Connections](connections.md) |
 | Change the accent color | **Appearance** | [Below](#appearance) |
+| Quit Herdr from a button, with or without its agents | **Add-ons** | [Below](#add-ons) |
 | See every shortcut | **Keyboard** | [Below](#keyboard) |
 | Choose how much of the disk stays free | **Disk** | [Below](#disk) |
 | Read what changed, or report a problem | **Changelog** | [Below](#changelog) |
 | Open Director by itself when you open a project | **Startup** | [Below](#startup) |
 
-**Startup**, **Disk**, **Connections** and **Appearance** are the same in every project. The other pages belong to one project. **Agents** has a part of each. You add an agent once, for every project. Then each project chooses to use it or not. On the page of an agent you added, the rows are under **In this project** and **In every project**.
+**Startup**, **Disk**, **Connections**, **Appearance** and **Add-ons** are the same in every project. The other pages belong to one project. **Agents** has a part of each. You add an agent once, for every project. Then each project chooses to use it or not. On the page of an agent you added, the rows are under **In this project** and **In every project**.
 
 ## What you start with
 
@@ -135,6 +136,27 @@ switches every space to a copy of your current layout. It asks you to confirm. *
 The bar also offers it, once for this computer: **Put the Director logo on this tab?** Click **Add the logo** or **No thanks**. If you do neither, it stays in the bar. It never comes back
 after your answer, or after a change you make here. If your version of Herdr or your tabs cannot show the logo, nothing is offered.
 
+### Add-ons
+
+Extra parts of Director. Each one is off until you turn it on, for every project.
+
+**Power button** puts an on/off sign at the top of Herdr's left sidebar. A click never quits at once. It first says how many agents work now, then asks:
+
+![Quit Herdr: how many agents work, what each choice does, then Cancel, Close all tabs and quit, and Quit only](screenshots/power.png)
+
+- **Close all tabs and quit** stops the agents and terminals of every tab on this computer, and Director's devs. What a program has not saved is lost. Your files, worktrees
+  and tickets stay. If something does not stop, Herdr stays open and says what.
+- **Quit only** closes Herdr. The agents go on in the background, and you find them when you open Herdr again.
+- **Cancel**, or Esc, changes nothing. The keyboard starts on **Quit only**, which stops no agent.
+
+Spaces on other machines are never touched.
+
+To show the button, Director switches every space to a copy of your current layout, as for **Director icon in tabs**. Both use the same copy: turning one off keeps the other, and turning
+off the last one brings your own layout back.
+
+If you changed your left sidebar yourself, Director leaves it alone and the page says why. You can still turn the add-on on: **Quit Herdr** is then in the command menu (⌘K). Use it too when
+the sidebar is hidden, or folded on macOS, where the button has no room.
+
 ### Keyboard
 
 The list of shortcuts, also [at the end of this page](#every-shortcut). These five are enough to start:
@@ -147,7 +169,7 @@ The list of shortcuts, also [at the end of this page](#every-shortcut). These fi
 | ⌘Enter | Send, create or save |
 | Esc | Close or go back |
 
-Outside macOS, use Ctrl in place of ⌘. While you type in a terminal, such as the lead's, every key goes to that terminal. Click outside it first. The shortcuts cannot be changed.
+In Settings, Esc first closes an open menu, then leaves a page that says **Back**, then closes Settings. Outside macOS, use Ctrl in place of ⌘. While you type in a terminal, such as the lead's, every key goes to that terminal. Click outside it first. The shortcuts cannot be changed.
 
 ### Changelog
 

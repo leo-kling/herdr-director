@@ -229,6 +229,7 @@ export class ConnectionsPart {
     if (this.form?.saving) return;
     this.closeForm();
     this.show("list");
+    this.owner.keys?.focus();
     cx.notify();
   }
   // Escape never drops typed text.
