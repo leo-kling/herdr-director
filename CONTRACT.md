@@ -984,7 +984,8 @@ The page, the guide and the lead that helps the user all use it. No model runs f
 - `Nothing was sent` is said only when the service refused the message, or was never reached: it then leaves the limit of the hour. Any other end is not known: a cut, an answer without the id of the message, a local file that cannot be written.
   Director then says so (exit 5, or 1 for the file) and sends nothing again by itself. After 75 seconds, the same command first looks for the message, on Discord and Slack: there, it is noted as sent; not there, it leaves.
   On Telegram, or when a message of the bot there looks different, `--again` is needed after a look at the conversation.
-- The first look only notes the newest message. A service that asks to wait is obeyed. When it does not answer, the wait doubles up to 15 minutes. A refused token is not used again until it changes or `check` accepts it.
+- The first look only notes the newest message. After `off` then `on`, a channel that is added, or a change of `shared`, the channel starts again like this, with its threads and the messages that waited for the next hour.
+  A service that asks to wait is obeyed. When it does not answer, the wait doubles up to 15 minutes. A refused token is not used again until it changes or `check` accepts it.
 - Discord makes a role with the name of the bot in each server. A mention of that role (`tags.bot_id` is the bot) counts as a mention of the bot. Any other role and `@everyone` do not.
 - Slack: a thread is followed once its first message mentions the bot. Discord: a thread is a channel of its own, to be listed, except those of a shared channel. Telegram: one connection per bot, and messages older than a day are lost.
 
@@ -996,16 +997,19 @@ Each team has its own bot, Director and data. Nothing passes between them but Di
   A mention of other bots only leaves it to them. A mention of this one needs only `tickets_hour`.
 - **The claim is the thread of the message.** `POST /channels/C/messages/M/threads` succeeds once for a message. Discord answers 160004 to every other bot, which forgets the request. `open` (private) holds what waits, without its text.
   An intent is saved before the claim leaves. After a cut, `owner_id` of the thread says whether it was ours: then the ticket is made, once.
+  This comes before the look reads anything, and the thread is read only after it. The intent takes its place in `tickets_hour`, and gives it back when the claim fails.
 - **Free** means: `rights.reply` is not `off`, the limits hold, no mandate of `director-ticket away` is open or waits for the user's return, and the lead is running. The oldest request goes first, 5 in one look, for 24 hours. It is read again just before the claim, and just before the ticket.
 - **The item** has `claim` (the thread) and `request` (the message). Its `may` comes from `rights.work`, as for any message. The answer goes in the thread.
 - **The threads** of the channel are read with it: one request to `GET /guilds/G/threads/active` for each look, then only the threads with a new message. There, a message counts when it mentions this bot, or when it is in the thread of a request of this team and comes from `allowed`.
 - **The stop:** a reply is refused with 75 after 6 in a row without a person, all bots together. Several messages of one bot in a row count as one.
+  The last one is kept for the team that has the request: the others are refused after 5. The number is read just before a reply leaves, not locked: bots that write in the same second can pass it by one each.
 - **Give back:** a thread cannot be undone. The bot answers the request with a fixed text, `FREE_AGAIN` of `director-a2a`, and the thread of that message is the next claim. Only a bot of `allowed` can say it, about a request of a person that a team had. The text and the rights are read again on the request itself.
+  The message that gives it back is read again too, just before the claim: changed, deleted, or its author no longer in `allowed`, it counts for nothing.
   A team that had a request never takes it again. Who it was that had the request is not checked: a listed bot that says these words wrongly can make two teams answer one person, with the rights of that person and no more.
   While its end is not known, this team cannot reply. The next look after 75 seconds reads the channel: there, the ticket is canceled; not there, it leaves if it still may, or the request stays with this team.
 
 `pins` is `[{channel, name, state, text, accepted, accepted_at, changes, author, url, mark}]`, one for each shared channel. The pin that counts is the newest one of a person of `allowed`. `state` is `none`, `new`, `accepted`, `changed` or `gone`. `changes` is `[[" "|"-"|"+", line]]`.
-`last_pin_timestamp` is read every minute and the pins when it moved, or every 10 minutes, because an edit does not move it. The lead gets `accepted` only, and nothing when its author left `allowed`.
+`last_pin_timestamp` is read every minute and the pins when it moved, or every 10 minutes, because an edit does not move it. The lead gets `accepted` only. When its author leaves `allowed`, it is deleted: the user accepts it again if the author comes back.
 `read --json` gives `instructions: {own, pinned}`, `taken`, `in_thread`, `left` (replies before the stop) and `bots` (those that may be asked).
 
 **The token** goes to `.env` at the root of the main checkout by default, on the line `NAME=value`. Every other line, the comments and the file mode stay, and a new file is 0600. Director refuses a `.env` that is tracked or is a link. If Git does not

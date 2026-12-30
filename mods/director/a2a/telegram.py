@@ -75,17 +75,20 @@ class Service:
     # -------- a look
 
     def scopes(self, conn: dict, _follow: list, _cursors: dict) -> list[dict]:
-        return [{"key": "*", "channel": ""}] if conn["channels"] else []
+        return [{"key": "*", "channel": "", "rooms": [c["id"] for c in conn["channels"]]}] if conn["channels"] else []
 
-    def look(self, _scope: dict, cursor: dict | None) -> dict:
-        """Asking from an offset forgets what comes before it: a cursor is saved with its messages, so nothing is lost."""
+    def look(self, scope: dict, cursor: dict | None) -> dict:
+        """Asking from an offset forgets what comes before it: a cursor is saved with its messages, so nothing is lost.
+
+        rooms, in a cursor: the groups whose messages count. One that was just listed joins them once everything that waited was read."""
         if not cursor:
             rows = self.ask("getUpdates", offset=-1, timeout=0)
-            return {"messages": [], "cursor": {"after": str(rows[-1]["update_id"] + 1) if rows else "0"}, "skipped": 0}
+            return {"messages": [], "cursor": {"after": str(rows[-1]["update_id"] + 1) if rows else "0", "rooms": scope["rooms"]}, "skipped": 0}
         after = int(cursor["after"])
-        rows = self.ask("getUpdates", offset=after, limit=100, timeout=0, allowed_updates=["message"])
-        return {"messages": [self.message(r["message"]) for r in rows if self.spoken(r)], "skipped": 0, "more": len(rows) >= 100,
-                "cursor": {"after": str(rows[-1]["update_id"] + 1) if rows else str(after)}}
+        rows, rooms = self.ask("getUpdates", offset=after, limit=100, timeout=0, allowed_updates=["message"]), cursor.get("rooms", scope["rooms"])
+        more = len(rows) >= 100
+        return {"messages": [m for m in (self.message(r["message"]) for r in rows if self.spoken(r)) if m["channel"] in rooms], "skipped": 0, "more": more,
+                "cursor": {"after": str(rows[-1]["update_id"] + 1) if rows else str(after), "rooms": rooms if more else scope["rooms"]}}
 
     @staticmethod
     def spoken(update: dict) -> bool:

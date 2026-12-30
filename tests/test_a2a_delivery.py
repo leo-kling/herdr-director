@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent))
 from test_a2a import OTHER, PROVIDERS, ROOM, Setup, a2a, person  # noqa: E402,F401
 from test_a2a_messages import look, pinged, ready, tickets  # noqa: E402
-from test_a2a_shared import BOT, CHANNEL, TOKEN, Crash, close, setting, teams  # noqa: E402,F401
+from test_a2a_shared import BOT, CHANNEL, TOKEN, Crash, close, look_again, pins, setting, teams  # noqa: E402,F401
 
 SENDS = {"discord": "/messages", "slack": "/chat.postMessage", "telegram": "/sendMessage"}
 
@@ -435,3 +435,196 @@ def test_the_name_of_a_bot_is_kept_without_a_secret(a2a):
     a2a.world.fail("/users/@me$", 200, body={"id": BOT["red"], "username": "fake-discord-token"})
     look(a2a)
     assert a2a.saved()["connections"][0]["bot"] == {"id": BOT["red"], "name": "•••"}
+
+
+# ---------------------------------------------------------------- what was written before
+
+
+@pytest.mark.parametrize("provider", ["slack", "telegram"])
+def test_what_was_written_while_it_was_off_is_not_read(a2a, provider):
+    ready(a2a, provider)
+    first = a2a.world.say(provider, ROOM[provider], "First", ping=True)
+    look(a2a)
+    where = {"thread": first} if provider == "slack" else {"reply_to": first}
+    a2a("user", "off", "team")
+    a2a.world.say(provider, ROOM[provider], "while off", ping=True, **where)
+    a2a("user", "on", "team")
+    look(a2a)
+    look(a2a)
+    assert len(a2a("lead", "read", "T-1")["messages"]) == 1 and len(tickets(a2a)) == 1
+    a2a.world.say(provider, ROOM[provider], "now it is on", ping=True, **where)
+    look(a2a)
+    assert [m["text"].split()[-1] for m in a2a("lead", "read", "T-1")["messages"]] == ["First", "on"]
+
+
+@pytest.mark.parametrize("steps", [(("off", "team"), ("on", "team")), (("set", "team", "--config", '{"shared": []}'), ("set", "team", "--config", json.dumps({"shared": [CHANNEL]})))])
+@pytest.mark.parametrize("archived", [False, True])
+def test_a_thread_starts_from_the_moment_of_the_change(teams, steps, archived):
+    root, blue = teams.say(), teams["blue"]
+    teams.look("red")
+    blue("user", *steps[0])
+    teams.world.say("discord", root, "while off", ping="otherbot")
+    if archived:
+        teams.world.opened[root]["archived"] = True
+        time.sleep(1.1)  # the date of an answer has whole seconds
+    blue("user", *steps[1])
+    teams.look("blue", "blue")
+    assert teams.took() == {"red": ["T-1"]}
+    teams.world.opened[root]["archived"] = False
+    teams.world.say("discord", root, "after", ping="otherbot")
+    teams.look("blue")
+    assert "after" in blue("lead", "read", "T-1")["messages"][0]["text"] and len(tickets(blue)) == 1
+
+
+def test_a_group_that_is_added_starts_from_that_moment(a2a):
+    ready(a2a, "telegram")
+    room = "-1001234567891"
+    a2a.world.rooms["telegram"][room] = {"name": "second", "messages": []}
+    for n in range(120):  # more than one look can take
+        a2a.world.say("telegram", room, f"before {n}", ping=True)
+    a2a.world.say("telegram", ROOM["telegram"], "in the first group", ping=True)
+    setting(a2a, channels=[{"id": ROOM["telegram"]}, {"id": room}])
+    assert [look(a2a)["received"] for _ in range(2)] == [0, 1]
+    a2a.world.say("telegram", room, "after", ping=True)
+    assert look(a2a)["received"] == 1
+    setting(a2a, channels=[{"id": ROOM["telegram"]}])
+    a2a.world.say("telegram", room, "not listed", ping=True)
+    setting(a2a, channels=[{"id": ROOM["telegram"]}, {"id": room}])
+    assert look(a2a)["received"] == 0
+
+
+def test_a_cursor_of_an_earlier_version_of_telegram_keeps_its_groups(a2a):
+    ready(a2a, "telegram")
+    path = a2a.data / "a2a" / f"{a2a.api.key_of(str(a2a.root))}.json"
+    saved = a2a.saved()
+    del saved["cursors"]["team"]["*"]["rooms"]
+    path.write_text(json.dumps(saved))
+    a2a.world.say("telegram", ROOM["telegram"], "hello", ping=True)
+    assert look(a2a)["received"] == 1
+
+
+def test_a_message_that_waits_is_no_request_once_the_channel_is_shared(a2a):
+    ready(a2a, limits={"tickets_hour": 1})
+    for n in range(2):
+        a2a.world.say("discord", CHANNEL, str(n), ping=True)
+    assert look(a2a)["held"] == 1
+    setting(a2a, shared=[CHANNEL])
+    assert a2a("lead", "show", "team")["held"] == 0 and "sharing changed" in a2a("lead", "log")["entries"][0]["why"]
+    look(a2a)
+    assert look(a2a, seconds=3700)["failed"] == 0 and len(tickets(a2a)) == 1
+
+
+def test_a_message_kept_by_an_earlier_version_does_not_stop_the_looks(a2a):
+    ready(a2a, limits={"tickets_hour": 1})
+    for n in range(2):
+        a2a.world.say("discord", CHANNEL, str(n), ping=True)
+    look(a2a)
+    path = a2a.data / "a2a" / f"{a2a.api.key_of(str(a2a.root))}.json"
+    saved = a2a.saved()
+    saved["connections"][0]["shared"] = [CHANNEL]
+    path.write_text(json.dumps(saved))
+    assert look(a2a)["failed"] == 0 and a2a.saved()["held"] == {}
+
+
+def test_a_pin_ends_for_good_when_its_author_leaves(teams):
+    red = teams["red"]
+    teams.world.pin(CHANNEL, teams.say("First"))
+    look_again(red)
+    red("user", "pin", "team", "--channel", CHANNEL, "--accept", pins(red)["mark"])
+    assert pins(red)["accepted"] == "First"
+    setting(red, allowed=[person("discord", "lin")])
+    setting(red, allowed=[person("discord"), person("discord", "lin")])
+    assert not pins(red)["accepted"]
+
+
+# ---------------------------------------------------------------- claims
+
+
+def claimed(teams, monkeypatch):
+    """Red opened the thread, then stopped before its ticket."""
+    def crash(*_):
+        raise Crash
+    root = teams.say()
+    with monkeypatch.context() as patch:
+        patch.setattr(teams["red"].api.Requests, "make", crash)
+        with pytest.raises(Crash):
+            look(teams["red"])
+    return root
+
+
+@pytest.mark.parametrize("ping", [False, True])
+def test_what_is_written_before_the_ticket_is_made_joins_it(teams, monkeypatch, ping):
+    red = teams["red"]
+    setting(red, limits={"tickets_hour": 1})
+    root = claimed(teams, monkeypatch)
+    assert len(red.saved()["counts"]["team"]["tickets"]) == 1, "its place in the hour is taken with the claim"
+    teams.world.say("discord", root, "The red one", ping=ping)
+    teams.look("red", "green", "blue", "red")
+    assert teams.took() == {"red": ["T-1"]} and len(red.saved()["counts"]["team"]["tickets"]) == 1
+    assert [m["text"].split()[-1] for m in red("lead", "read", "T-1")["messages"]] == ["broken", "one"]
+
+
+def test_a_thread_waits_while_its_claim_cannot_be_looked_for(teams, monkeypatch):
+    red = teams["red"]
+    root = claimed(teams, monkeypatch)
+    teams.world.say("discord", root, "Are you there?", ping=True)
+    teams.world.fail(f"{CHANNEL}/messages/{root}$", 403, body={"code": 50001})
+    look(red)
+    assert tickets(red) == []
+    look(red)
+    assert teams.took() == {"red": ["T-1"]} and len(red("lead", "read", "T-1")["messages"]) == 2
+
+
+def test_a_claim_that_fails_gives_its_place_back(teams):
+    red = teams["red"]
+    setting(red, limits={"tickets_hour": 1})
+    teams.say()
+    teams.world.fail("/threads$", 403, body={"code": 50013})
+    look(red)
+    assert red.saved()["counts"]["team"]["tickets"] == []
+
+
+@pytest.mark.parametrize("how", ["edited", "unlisted"])
+def test_a_request_is_not_taken_once_its_hand_over_is_withdrawn(teams, how):
+    teams.say()
+    teams.look("red")
+    red, blue = teams["red"], teams["blue"]
+    red("lead", "give-back", "T-1")
+    blue.runs = False
+    teams.look("blue")
+    assert len(blue.saved()["open"]["team"]) == 1
+    if how == "edited":
+        teams.world.edit(CHANNEL, teams.world.sent[0]["id"], "Withdrawn")
+    else:
+        setting(blue, allowed=[person("discord")])
+    blue.runs = True
+    teams.look("blue")
+    assert teams.took() == {"red": ["T-1"]} and blue.saved()["open"]["team"] == {}
+
+
+def test_the_last_reply_before_the_stop_is_for_the_team_that_has_the_request(teams):
+    from test_a2a_shared import NAMES, ask_blue
+    ask_blue(teams, "1")
+    teams.look("blue")
+    teams["blue"]("lead", "reply", "T-1", "--ask", NAMES["green"], "--text", "2")
+    teams.look("green", "red")
+    for name in ("green", "red", "blue"):
+        teams[name]("lead", "reply", "T-1", "--text", name)
+        teams.look()
+    assert [teams[n]("lead", "read", "T-1")["left"] for n in ("red", "blue", "green")] == [1, 0, 0]
+    assert "Only the team that has the request" in teams["green"]("lead", "reply", "T-1", "--text", "6", code=75)
+    teams["red"]("lead", "reply", "T-1", "--text", "6")
+    assert len(teams.world.sent) == 6
+
+
+@pytest.mark.parametrize("steps", [(("off", "team"), ("on", "team")), (("set", "team", "--config", '{"channels": []}'), ("set", "team", "--config", json.dumps({"channels": [{"id": CHANNEL}], "shared": [CHANNEL]})))])
+def test_the_thread_of_a_ticket_starts_from_the_change_too(teams, steps):
+    root, red = teams.say(), teams["red"]
+    teams.look("red")
+    red("user", *steps[0])
+    teams.world.say("discord", root, "while off", ping=True)
+    red("user", *steps[1])
+    teams.look("red", "red")
+    teams.world.say("discord", root, "after")
+    teams.look("red")
+    assert [m["text"].split()[-1] for m in red("lead", "read", "T-1")["messages"]] == ["broken", "after"] and len(tickets(red)) == 1

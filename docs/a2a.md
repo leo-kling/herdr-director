@@ -33,7 +33,7 @@ If you press **Discard**, the question goes back to the lead.
 **On Discord, the bot shows as online while Director is open on the project** and **Wake on events** is on. It goes offline about a minute after you close Director, and a few seconds after you turn the connection off.
 After a crash, Discord can take a few minutes. This reads nothing and costs nothing.
 
-Telegram keeps messages for 24 hours only. Messages from before you added the channel, or from while the connection was off, are never read.
+Telegram keeps messages for 24 hours only. Messages from before you added the channel or changed its sharing, or from while the connection was off, are never read, in threads too.
 
 ## Two ways to make the bot
 
@@ -217,7 +217,7 @@ To take a request gives no right: **Can ask for changes** stays a choice of its 
 
 - **Write there without a mention.** The team that took the request reads what listed people write, and the answers of listed bots. After the end of its ticket, a new message of a person opens another one for the same team.
 - **To bring in another team,** mention its bot in the thread. A lead can do it too: only that bot is mentioned, never `@everyone`, a role or somebody else.
-- **After 6 replies in a row without a person,** all bots together, Director stops there. Write in the thread to let them continue.
+- **After 6 replies in a row without a person,** all bots together, Director stops there. The last one is kept for the team that has the request, so the others stop at 5. Write in the thread to let them continue.
 - **Your lead can give a request back.** The bot then writes "Free again. Another team can take this request." under it, and another team can take it. Yours does not take it again.
   It is always this one sentence, so it leaves without **Send**. It counts as a reply in the limit of the hour, and it does not leave when replies are set to **No**.
 
@@ -229,7 +229,7 @@ Two texts can say it. They set the tone, the subjects and what to ask for. They 
 - **The pinned message** of a shared Discord channel. People and agents read the same text. **Copy a text to pin** gives you a start: write it in the channel, then pin it.
 
 Director follows a pinned message only when a person of your list wrote it, and takes the newest one. The page shows its text, and your lead follows it after you press **Use this text**.
-If it changes, the page shows what is different, and your lead keeps the text you accepted until you accept the new one. **Stop following it** drops it.
+If it changes, the page shows what is different, and your lead keeps the text you accepted until you accept the new one. **Stop following it** drops it. So does taking its author off your list: if they come back, you accept the text again.
 It looks for a new pin every minute, and for a changed text every 10 minutes.
 
 ## For an agent

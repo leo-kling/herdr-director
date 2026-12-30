@@ -86,7 +86,7 @@ class Service:
 
     def look(self, scope: dict, cursor: dict | None) -> dict:
         thread = scope.get("thread")
-        after = cursor["after"] if cursor else scope.get("after")
+        after, start = cursor["after"] if cursor else scope.get("after"), bool(cursor and cursor.get("start"))
         method, asked = ("conversations.replies", {"ts": thread}) if thread else ("conversations.history", {})
         asked = {**asked, "channel": scope["channel"], "limit": 100}
         if not after:
@@ -101,8 +101,10 @@ class Service:
                 break
         rows = sorted({r["ts"]: r for r in rows if order(r["ts"]) > order(after)}.values(), key=lambda r: order(r["ts"]))
         kept = rows[-100:]
-        return {"messages": [self.message(r, scope["channel"]) for r in kept if self.spoken(r)], "skipped": len(rows) - len(kept),
-                "cursor": {"after": kept[-1]["ts"] if kept else after}}
+        cursor = {"after": kept[-1]["ts"] if kept else after, **({"start": True} if more and start else {})}
+        if start:  # the first look at a thread that was there before: only its end is noted
+            return {"messages": [], "skipped": 0, "cursor": cursor}
+        return {"messages": [self.message(r, scope["channel"]) for r in kept if self.spoken(r)], "skipped": len(rows) - len(kept), "cursor": cursor}
 
     @staticmethod
     def spoken(row: dict) -> bool:

@@ -125,6 +125,7 @@ def test_all_look_at_the_same_moment(teams):
 
 def test_a_channel_is_not_shared_unless_the_user_says_so(teams):
     setting(teams["red"], shared=[])
+    teams.look("red")  # a change of sharing starts from now
     teams.say()
     teams.say("hello", ping=True)
     teams.look("red")
@@ -673,7 +674,7 @@ def test_the_stop_counts_all_the_bots_of_a_thread(teams):
     teams.look("blue")
     teams["blue"]("lead", "reply", "T-1", "--ask", NAMES["green"], "--text", "two")
     teams.look("green", "red")
-    for n, name in enumerate(["green", "red", "blue", "green"], 3):
+    for n, name in enumerate(["green", "red", "blue", "red"], 3):
         teams[name]("lead", "reply", "T-1", "--text", f"{n}")
         teams.look()
     assert len(teams.world.sent) == 6

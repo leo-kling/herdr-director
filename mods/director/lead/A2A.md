@@ -33,7 +33,7 @@ In a shared Discord channel, Director took the request for your team, before any
 - **You need another team:** `director-a2a reply T-n --file F --ask NAME`, without `--done`. NAME is a bot that `read` lists. Ask one clear question, and give what it needs: it reads
   only that message. Its answer comes back on your ticket. Then answer the person, with `--done`.
 - **Another team asks you:** an ordinary A2A ticket. Answer in the same thread, once.
-- 6 replies in a row without a person, all bots together, and Director stops there. `read` says how many are left: keep one for the answer.
+- 6 replies in a row without a person, all bots together, and Director stops there. The last one is for the team that has the request: the others stop at 5. `read` says how many are left: keep one for the answer.
 
 ## Write it
 

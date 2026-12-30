@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from email.utils import parsedate_to_datetime
 
 URL = "https://discord.com/api/v10"
 LABEL, ENV, LIMIT, LOOKS = "Discord", "DISCORD_BOT_TOKEN", 2000, 25  # LOOKS: calls of one look at most
@@ -73,7 +74,7 @@ class Service:
         """The channels, and the threads of the shared ones where somebody wrote: one more call for a server."""
         listed = [c["id"] for c in conn["channels"]]
         known = {c: cursors[c] for c in conn["shared"] if c in listed and cursors.get(c)}
-        out = [{"key": c, "channel": c} for c in listed]
+        out = [{"key": c, "channel": c, "shared": c in conn["shared"]} for c in listed]
         for guild in sorted({at["guild"] for at in known.values() if at.get("guild")}):
             for room in self.active(guild):
                 home, ident = str(room.get("parent_id")), str(room["id"])
@@ -109,7 +110,7 @@ class Service:
         return sorted(rows, key=lambda r: int(r["id"])), skipped
 
     def look(self, scope: dict, cursor: dict | None) -> dict:
-        """since, in a cursor: when this channel was first read. A thread with nothing read yet starts there."""
+        """since, in a cursor: the moment of the first look at this channel. A thread with nothing read yet starts there."""
         channel, thread = scope["channel"], scope.get("thread", "")
         if thread:
             cursor = cursor or {"after": scope["after"], "guild": scope["guild"], "runs": 0, "last": ""}
@@ -117,7 +118,9 @@ class Service:
             guild = str(self.call("GET", f"/channels/{channel}").get("guild_id") or "")
             rows = self.call("GET", f"/channels/{channel}/messages?limit=1")
             after = str(rows[0]["id"]) if rows else "0"
-            return {"messages": [], "cursor": {"after": after, "guild": guild, "since": after}, "skipped": 0}
+            # Threads can have newer messages than the channel, also those that Discord put away: its own clock counts for them.
+            threads = [int(r.get("last_message_id") or 0) for r in self.active(guild) if str(r.get("parent_id")) == channel] if scope.get("shared") and guild else []
+            return {"messages": [], "cursor": {"after": after, "guild": guild, "since": str(max(int(after), first_id(self.call.headers.get("Date")), *threads))}, "skipped": 0}
         after, guild = int(cursor["after"]), cursor.get("guild", "")
         rows, skipped = self.newer(thread or channel, after)
         now, messages = {**cursor, "after": str(rows[-1]["id"]) if rows else str(after)}, []
@@ -347,6 +350,11 @@ def either(bits) -> int:
     for b in bits:
         out |= b
     return out
+
+
+def first_id(date: str | None) -> int:
+    """The first id that Discord can give at this date of an answer: ids hold their time."""
+    return max(0, int(parsedate_to_datetime(date).timestamp() * 1000) - 1420070400000) << 22 if date else 0
 
 
 def threaded(row: dict) -> bool:
