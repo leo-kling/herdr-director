@@ -18,7 +18,8 @@ description: Use when changing Director's own code, screens, commands, hooks or 
    | A ready-made workflow | The table in `docs/workflows.md` |
    | A new file | `covers` of a page in `docs/docs.json`, or `code_without_a_page` with the reason |
    | What a picture shows | The picture: see the `retake-pictures` skill |
-   | What the lead or a dev must do | `mods/director/lead/LEAD.md`, or the chapter beside it |
+   | What the lead must do | `mods/director/lead/LEAD.md` or the chapter beside it, and `SHORT.md` if a lead on the short playbook must do it too |
+   | The brief of a dev | Part 4 of `LEAD.md` and `brief_text` in `director-dev`: the same sentences in both |
 
 4. For a typo, follow [the short path](../../../CONTRIBUTING.md#a-typo-or-one-wrong-word) and stop here. Otherwise, add a test that fails without your change. Run the files you touched first, then everything with `mise run ready`.
 5. Look at a screen in `scripts/ui-sandbox`, never in the user's own Herdr window. `mise run link` changes that window: run it only if the user asks.
