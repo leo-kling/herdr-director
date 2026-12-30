@@ -27,7 +27,7 @@ def person(provider, name="ada"):
 class Setup:
     """A project, the stand-in services and the command, run in this process as the user, the lead or somebody else."""
 
-    reads = True  # the lead reads a ticket before it answers. False: a test says itself when it does
+    reads = True  # the lead reads a conversation before it answers. False: a test says itself when it does
 
     def __init__(self, tmp, monkeypatch, capsys, caplog, beside=None):
         """beside: another Setup, whose services this one shares."""
@@ -122,9 +122,9 @@ def test_a_connection_lives_through_every_command(a2a, provider):
     row = a2a.add(provider)
     assert row == {"id": "team", "provider": provider, "name": "Team", "enabled": True, "token_env": A2A.service(provider).ENV, "token_in": "env_file",
                    "channels": [{"id": ROOM[provider], "name": "general"}], "listen": "mentions", "people": "listed", "allowed": [person(provider)],
-                   "rights": {"react": True, "reply": "ask", "post": False, "work": []}, "limits": {"tickets_hour": 10, "replies_hour": 20, "requests_open": 1}, "every": 10,
+                   "rights": {"react": True, "reply": "ask", "post": False, "work": []}, "limits": {"messages_hour": 30, "replies_hour": 20, "requests_open": 1}, "every": 10,
                    "shared": [], "instructions": "", "requests": {"waiting": 0, "why": None}, "pins": [], "live": None, "state": "unchecked", "checked_at": None, "detail": None, "error": None, "bot": None, "token": "saved", "waiting": 0, "drafts": 0, "held": 0,
-                   "today": {"tickets": 0, "replies": 0}, "looked_at": None, "next_at": row["next_at"], "revision": 1,
+                   "today": {"messages": 0, "replies": 0}, "looked_at": None, "next_at": row["next_at"], "revision": 1,
                    "next": {"step": "unchecked", "text": row["next"]["text"], "link": None, "guide": f"{A2A.GUIDE}#{provider}"}}
     checked = a2a("dev:orders", "check", "team")
     assert (checked["state"], checked["error"], checked["problems"], checked["revision"]) == ("ok", None, [], 1), checked
@@ -169,7 +169,7 @@ def test_the_terminal_says_who_runs_it(a2a, monkeypatch):
 
 @pytest.mark.parametrize("config, words", [
     ({"listen": "everything"}, "listen"), ({"people": True}, "people"), ({"rights": {"admin": True}}, "rights"), ({"rights": {"reply": True}}, "reply"),
-    ({"rights": {"work": ["100000000000000009"]}}, "allowed"), ({"limits": {"tickets_hour": 0}}, "tickets_hour"), ({"limits": {"replies_hour": "9"}}, "replies_hour"),
+    ({"rights": {"work": ["100000000000000009"]}}, "allowed"), ({"limits": {"messages_hour": 0}}, "messages_hour"), ({"limits": {"replies_hour": "9"}}, "replies_hour"),
     ({"every": 1}, "every"), ({"channels": [{"id": "general"}]}, "channels"), ({"allowed": [{"id": "Ada"}]}, "allowed"), ({"token_env": "a b"}, "token_env"),
     ({"token": "x"}, "no setting called token"), ([], "JSON object")])
 def test_a_wrong_setting_changes_nothing(a2a, config, words):

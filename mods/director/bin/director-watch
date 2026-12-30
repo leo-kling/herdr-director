@@ -186,8 +186,7 @@ def observe_tickets(data, now, meta, tickets, awaited=()):
         if old.get("waiting") and not waiting:
             enqueue(data, now, "unblocked", id_)
         age = ticket.elapsed(item.get("updated_at"), index.stamp)
-        outside = item.get("a2a") if isinstance(item.get("a2a"), dict) else {}
-        if not waiting and item["status"] == "todo" and outside.get("state") not in ("draft", "sent"):  # a draft waits for the user
+        if not waiting and item["status"] == "todo":
             # A dependency may have just cleared on a ticket that was created weeks ago.
             since = min(now, max(old.get("since", now if old else now - age), now - age))
             current["since"] = since
@@ -391,7 +390,7 @@ def observe_chat(data, now, mentions):
 
 
 def a2a_news(directory, root):
-    """When director-a2a looks next, and what the lead has not read of it: {"due": date or None, "wakes": {ticket: messages}}.
+    """When director-a2a looks next, and what the lead has not read of it: {"due": date or None, "wakes": {conversation: [connection, read generation]}}.
 
     It keeps both in a small file of its own. That file is missing when a change was cut short: look now."""
     name = ticket.event_path(directory, root).stem
@@ -403,16 +402,17 @@ def a2a_news(directory, root):
     return {"due": min(dates, default=None), "wakes": box["wakes"]}
 
 
-def observe_a2a(data, now, wakes, tickets):
-    """One event per ticket with messages from outside to read. Reading them, a pause or the end of the ticket withdraws it."""
-    open_ = {t["id"] for t in tickets if active(t)}
-    wakes, seen = {id_: n for id_, n in wakes.items() if id_ in open_}, data["watch"].get("a2a", {})
-    data["events"] = [e for e in data["events"] if e["kind"] != "a2a" or e["id"] in wakes]
-    for id_, n in wakes.items():
-        if seen.get(id_) != n:
-            enqueue(data, now, "a2a", id_)
-    if wakes or seen:
-        data["watch"]["a2a"] = wakes
+def observe_a2a(data, now, wakes):
+    """Announce a batch once. Further arrivals on that connection wait until the lead reads the earlier ones."""
+    seen = {key: value for key, value in data["watch"].get("a2a", {}).items() if wakes.get(key) == value}
+    busy = {value[0] for value in seen.values()}
+    data["events"] = [e for e in data["events"] if e["kind"] != "a2a" or e["id"] in seen]
+    for key, value in wakes.items():
+        if value[0] not in busy:
+            enqueue(data, now, "a2a", key)
+            seen[key] = value
+    if seen or "a2a" in data["watch"]:
+        data["watch"]["a2a"] = seen
 
 
 def live_news(directory, root):
@@ -467,7 +467,7 @@ def keep_live(args, root):
 
 
 def poll_a2a(args, root):
-    """director-a2a does all of it: the look, the rights and the tickets."""
+    """director-a2a does all of it: the look, the rights and the conversations."""
     a2a = ticket.sibling("director-a2a")
     return a2a["poll"](a2a["Store"](args.data.absolute(), root))
 
@@ -950,7 +950,7 @@ def update(args):
             follow_ci = items is not None and full and settings.get("follow_ci") is True
             wants = forge_wants(settings, items) if items is not None and full else None
             if items is not None and full and (a2a or "a2a" in data["watch"]):
-                observe_a2a(data, now, a2a["wakes"] if a2a else {}, items)
+                observe_a2a(data, now, a2a["wakes"] if a2a else {})
             if items is not None and full:
                 data["events"] = [e for e in data["events"] if forge_event_wanted(e, settings)]
             if args.claim and full:

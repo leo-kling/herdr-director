@@ -904,10 +904,10 @@ People and agents outside reach the lead of a project from Discord, Slack or Tel
 and no model runs before a message that passed every filter reached a conversation.
 
 `<data>/a2a/<key>.json` (0600, folder 0700, `<key>` as for the events of the project) is `{"version": 2, "root", "revision", "last": 12, "connections": [C], "items": {"A-12": I}, "cursors": {}, "counts": {}}`. Only a change by the user moves `revision`.
-`<key>.wake.json` holds the next look of each connection and what the lead has not read: `wakes` is `{conversation: connection}`, one reminder per connection until read. `<key>.lock` is the lock of both. The first file makes the second one again when it is missing.
+`<key>.wake.json` holds the next look of each connection and what the lead has not read: `wakes` is `{conversation: [connection, read generation]}`, one reminder per connection until read. `<key>.lock` is the lock of both. The first file makes the second one again when it is missing.
 
 C is `{"id": "team-discord", "provider": "discord|slack|telegram", "name", "enabled", "token_env": "DISCORD_BOT_TOKEN", "token_in": "env_file|private", "channels": [{"id", "name"}], "listen": "mentions|all", "people": "listed|anyone",
-"allowed": [{"id", "name", "bot"?: true}], "rights": {"react": true, "reply": "ask", "post": false, "work": []}, "limits": {"messages_hour": 10, "replies_hour": 20, "requests_open": 1}, "shared": [], "instructions": "", "every": 10, "state": "unchecked|ok|failed", "checked_at", "detail", "error", "bot": {"id", "name"}}`,
+"allowed": [{"id", "name", "bot"?: true}], "rights": {"react": true, "reply": "ask", "post": false, "work": []}, "limits": {"messages_hour": 30, "replies_hour": 20, "requests_open": 1}, "shared": [], "instructions": "", "every": 10, "state": "unchecked|ok|failed", "checked_at", "detail", "error", "bot": {"id", "name"}}`,
 with private fields beside them. The defaults are the safe ones.
 Only the user and the lead get `instructions` in a connection row. Other callers get `has_instructions` (a boolean) in its place, including in `list`, `show` and `check`.
 
@@ -970,7 +970,7 @@ Example of a connection row from `show team-discord --json`
   "token_env":"DISCORD_BOT_TOKEN","token_in":"env_file","token":"saved",
   "channels":[{"id":"10","name":"support"}],"shared":[],"listen":"all","people":"listed",
   "allowed":[{"id":"20","name":"Ada"}],"mode":"work","rights":{"react":true,"reply":"on","post":false,"work":["20"]},
-  "limits":{"messages_hour":10,"replies_hour":20,"requests_open":1},"every":10,"instructions":"",
+  "limits":{"messages_hour":30,"replies_hour":20,"requests_open":1},"every":10,"instructions":"",
   "bot":{"id":"30","name":"Shop"},"state":"ok","checked_at":"2026-03-01T10:00:00Z","detail":"Ready.","error":null,
   "waiting":1,"drafts":0,"held":0,"today":{"messages":1,"replies":0},"requests":{"waiting":0,"why":null},
   "looked_at":"2026-03-01T10:01:00Z","next_at":"2026-03-01T10:01:10Z","live":null,"revision":2,
@@ -1018,7 +1018,7 @@ Example of I as returned by `read A-12 --json`. A draft holds `text`, `at`, `see
 {
   "id":"A-12","connection":"team-discord","connection_name":"Team","provider":"discord","channel":"10","channel_name":"support","thread":"",
   "may":"work","state":"answered","revision":2,"reply":"on","unread":0,"unknown":false,"draft":null,"tickets":["T-7"],
-  "messages":[{"id":"40","author":{"id":"20","name":"Ada","bot":false},"text":"Fix checkout?","at":"2026-03-01T10:01:00Z","url":"","files":[],"cut":false,"quote":null,"may":"work"}],
+  "messages":[{"n":1,"id":"40","author":{"id":"20","name":"Ada","bot":false},"text":"Fix checkout?","at":"2026-03-01T10:01:00Z","url":"","files":[],"cut":false,"quote":null,"may":"work"}],
   "sent":[{"id":"41","text":"We will look.","at":"2026-03-01T10:03:00Z","got":1772359380,"reply":"a145"}],
   "instructions":{"own":"","pinned":null},"taken":false,"in_thread":false,"left":null,"bots":[]
 }
@@ -1040,10 +1040,10 @@ A failed `check` still returns a row with e.g. `{"state":"failed","error":"Disco
 - A draft belongs to the messages that were there and to one bot. A new message, or a token of another bot, writes the reason in `draft.stale`: `send` refuses it with that sentence, the state is `new` again, and the lead is told. A new token of the same bot changes nothing.
 - The identity of a bot goes with the token that was checked, not with the connection. When the value in `.env` changes, by hand or through another connection, nothing leaves before `check` or the next look asked the service whose token it is. Replacing a token clears its proof. The previous bot and cursors stay until the service identifies the bot. Only a different bot resets the cursors and unclaimed requests.
 - Each message in `held` keeps the receiving bot ID in `bot`. A changed token pauses delivery until verified, even after the hour. A missing or different ID drops the message with a `refused` log entry. The connection reports it in `error` until the next successful check.
-- Files are named, never fetched. A text is cut at 8,000 characters. A conversation holds 50 incoming messages, and the 500 last closed conversations are kept.
+- Files are named, never fetched. A text is cut at 8,000 characters. A conversation holds its last 50 incoming messages with permanent numbers `n`, and the 500 last closed conversations are kept.
 - Every right is read again just before something leaves: each message, each part of a long one, each mark, a second try, and what is finished after a cut. One function, `may_leave`, asks for the connection and its bot,
   the channel (for a thread, only while its channel is shared), the last author, the bot of `--ask`, the rights, the conversation and the limit. For a claim: who asks, who gave the request back, and whether this team is still free. What was refused halfway stays as a draft. What left cannot be called back.
-- Over `messages_hour`, up to 100 messages wait for the next hour. Follow-ups on open conversations have a limit of the same size. Over `replies_hour`, `reply` exits 75. After 6 answers in a row to bots without a person, Director stops there.
+- Over `messages_hour`, up to 100 messages wait for the next hour. The same limit (1 to 200, default 30) counts follow-ups and claims too. Each unlisted person may use five places per hour and five in the waiting list. At 100 open requests, drop the oldest unclaimed one and log why. Over `replies_hour`, `reply` exits 75. After 6 answers in a row to bots without a person, Director stops there.
 - An answer that holds a secret of `.env` or the shape of one is refused. It mentions nobody but the bot of `--ask`. It is split at the limit of the service, in 4 messages at most.
 - `Nothing was sent` is said only when the service refused the message, or was never reached: it then leaves the limit of the hour. Any other end is not known: a cut, an answer without the id of the message, a local file that cannot be written.
   Director then says so (exit 5, or 1 for the file) and sends nothing again by itself.

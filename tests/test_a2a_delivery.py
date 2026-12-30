@@ -8,8 +8,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_a2a import OTHER, PROVIDERS, ROOM, Setup, a2a, person  # noqa: E402,F401
-from test_a2a_messages import look, pinged, ready, tickets  # noqa: E402
-from test_a2a_shared import BOT, CHANNEL, TOKEN, Crash, close, look_again, pins, setting, teams  # noqa: E402,F401
+from test_a2a_messages import age, look, pinged, ready, conversations  # noqa: E402
+from test_a2a_shared import BOT, CHANNEL, TOKEN, Crash, look_again, pins, setting, teams  # noqa: E402,F401
 
 SENDS = {"discord": "/messages", "slack": "/chat.postMessage", "telegram": "/sendMessage"}
 
@@ -58,15 +58,15 @@ def test_an_answer_without_a_receipt_is_never_called_unsent(a2a, monkeypatch, pr
     pinged(a2a, provider, rights={"reply": "on"})
     with monkeypatch.context() as patch:
         no_receipt(patch, a2a.world, answer if provider != "telegram" or b"ok" in answer else b'{"ok": true, "result": true}')
-        said = a2a("lead", "reply", "T-1", "--text", "Hello", code=5)
+        said = a2a("lead", "reply", "A-1", "--text", "Hello", code=5)
     assert "may have left" in said and "Nothing was sent" not in said
-    assert "--again" in a2a("lead", "reply", "T-1", "--text", "Hello", code=4)
+    assert "--again" in a2a("lead", "reply", "A-1", "--text", "Hello", code=4)
     later(monkeypatch)
     if provider == "telegram":  # it does not give back what a bot wrote
-        assert "--again" in a2a("lead", "reply", "T-1", "--text", "Hello", code=4)
+        assert "--again" in a2a("lead", "reply", "A-1", "--text", "Hello", code=4)
     else:
-        assert a2a("lead", "reply", "T-1", "--text", "Hello")["result"] == "sent"
-        assert tickets(a2a)[0]["a2a"]["state"] == "sent"
+        assert a2a("lead", "reply", "A-1", "--text", "Hello")["result"] == "sent"
+        assert conversations(a2a)[0]["state"] == "answered"
     assert len(a2a.world.sent) == 1
 
 
@@ -74,19 +74,19 @@ def test_another_text_does_not_pass_for_the_one_that_had_left(a2a, monkeypatch):
     pinged(a2a, rights={"reply": "on"})
     with monkeypatch.context() as patch:
         no_receipt(patch, a2a.world)
-        a2a("lead", "reply", "T-1", "--text", "Hello", code=5)
+        a2a("lead", "reply", "A-1", "--text", "Hello", code=5)
     later(monkeypatch)
-    assert "had left after all" in a2a("lead", "reply", "T-1", "--text", "Something else", code=4)
-    assert [s["text"] for s in a2a("lead", "read", "T-1")["sent"]] == ["Hello"]
+    assert "had left after all" in a2a("lead", "reply", "A-1", "--text", "Something else", code=4)
+    assert [s["text"] for s in a2a("lead", "read", "A-1")["sent"]] == ["Hello"]
 
 
 @pytest.mark.parametrize("provider", ["discord", "slack"])
 def test_an_answer_that_is_not_there_can_leave_again(a2a, monkeypatch, provider):
     pinged(a2a, provider, rights={"reply": "on"})
     a2a.fail_send(SENDS[provider] + "$", 502)
-    a2a("lead", "reply", "T-1", "--text", "Hello", code=5)
+    a2a("lead", "reply", "A-1", "--text", "Hello", code=5)
     later(monkeypatch)
-    a2a("lead", "reply", "T-1", "--text", "Hello, again")
+    a2a("lead", "reply", "A-1", "--text", "Hello, again")
     assert [s["text"] for s in a2a.world.sent] == ["Hello, again"]
 
 
@@ -94,10 +94,10 @@ def test_words_that_look_changed_are_for_a_person_to_judge(a2a, monkeypatch):
     pinged(a2a, "slack", rights={"reply": "on"})
     with monkeypatch.context() as patch:
         no_receipt(patch, a2a.world)
-        a2a("lead", "reply", "T-1", "--text", "Hello 😀", code=5)
+        a2a("lead", "reply", "A-1", "--text", "Hello 😀", code=5)
     a2a.world.rooms["slack"][ROOM["slack"]]["messages"][-1]["text"] = "Hello :grinning:"
     later(monkeypatch)
-    assert "--again" in a2a("lead", "reply", "T-1", "--text", "Hello 😀", code=4)
+    assert "--again" in a2a("lead", "reply", "A-1", "--text", "Hello 😀", code=4)
     assert len(a2a.world.sent) == 1
 
 
@@ -105,7 +105,7 @@ def test_words_that_look_changed_are_for_a_person_to_judge(a2a, monkeypatch):
 def test_slack_says_that_it_does_not_know(a2a, error):
     pinged(a2a, "slack", rights={"reply": "on"})
     a2a.world.fail("/chat.postMessage$", 200, body={"ok": False, "error": error})
-    assert "may have left" in a2a("lead", "reply", "T-1", "--text", "Hello", code=5)
+    assert "may have left" in a2a("lead", "reply", "A-1", "--text", "Hello", code=5)
 
 
 @pytest.mark.parametrize("times", [1, 99])
@@ -122,14 +122,14 @@ def test_a_disk_that_refuses_after_the_message_left(a2a, monkeypatch, times):
     with monkeypatch.context() as patch:
         patch.setattr(folder, "write", refuse)
         if times == 1:
-            assert a2a("lead", "reply", "T-1", "--text", "Hello")["result"] == "sent"
+            assert a2a("lead", "reply", "A-1", "--text", "Hello")["result"] == "sent"
         else:
-            said = a2a("lead", "reply", "T-1", "--text", "Hello", code=1)
+            said = a2a("lead", "reply", "A-1", "--text", "Hello", code=1)
             assert "could not save" in said and "Nothing was sent" not in said
-    assert len(a2a.saved()["items"]["T-1"]["sent"]) == (times == 1)
+    assert len(a2a.saved()["items"]["A-1"]["sent"]) == (times == 1)
     if times > 1:
         later(monkeypatch)
-        assert "--again" in a2a("lead", "reply", "T-1", "--text", "Hello", code=4)
+        assert "--again" in a2a("lead", "reply", "A-1", "--text", "Hello", code=4)
     assert len(a2a.world.sent) == 1
 
 
@@ -142,13 +142,13 @@ def test_a_kill_after_the_first_part_leaves_only_the_rest_to_send(a2a, monkeypat
         raise Crash
     with monkeypatch.context() as patch, pytest.raises(Crash):
         after_first(patch, a2a, killed)
-        a2a("lead", "reply", "T-1", "--text", text)
+        a2a("lead", "reply", "A-1", "--text", text)
     later(monkeypatch)
     if by == "lead":
-        assert a2a("lead", "reply", "T-1", "--text", text)["result"] == "sent"
+        assert a2a("lead", "reply", "A-1", "--text", text)["result"] == "sent"
     else:
-        assert a2a("user", "send", "T-1", "--file", "-", text=text)["result"] == "sent"
-    assert [s["text"][0] for s in a2a.world.sent] == ["x", "y"] and a2a.saved()["items"]["T-1"]["draft"] is None
+        assert a2a("user", "send", "A-1", "--file", "-", text=text)["result"] == "sent"
+    assert [s["text"][0] for s in a2a.world.sent] == ["x", "y"] and a2a.saved()["items"]["A-1"]["draft"] is None
 
 
 def test_a_message_that_the_lead_starts_is_not_doubled(a2a, monkeypatch):
@@ -194,56 +194,56 @@ def second_part_fails(patch, a2a, status, body=""):
 @pytest.mark.parametrize("status, body, code", [(502, "", 5), (200, {"ok": False, "error": "is_archived"}, 1)])
 def test_the_same_command_sends_only_the_parts_that_are_not_there(a2a, monkeypatch, status, body, code):
     pinged(a2a, "slack", rights={"reply": "on"}, limits={"replies_hour": 1})
-    args = ("lead", "reply", "T-1", "--text", TWO, "--done")
+    args = ("lead", "reply", "A-1", "--text", TWO)
     with monkeypatch.context() as patch:
         second_part_fails(patch, a2a, status, body)
         said = a2a(*args, code=code)
     assert "1 of 2 parts left" in said and ("may have left" in said) == (status == 502)
     later(monkeypatch)
     assert a2a(*args)["result"] == "sent"
-    assert [s["text"][0] for s in a2a.world.sent] == ["x", "y"] and tickets(a2a)[0]["status"] == "done"
+    assert [s["text"][0] for s in a2a.world.sent] == ["x", "y"] and conversations(a2a)[0]["state"] == "answered"
     assert len(a2a.saved()["counts"]["team"]["replies"]) == 1, "one answer, one place"
 
 
 def test_the_rest_of_an_answer_is_a_draft_when_the_user_sends_them(a2a, monkeypatch):
     pinged(a2a, "slack")
-    a2a("lead", "reply", "T-1", "--text", TWO)
+    a2a("lead", "reply", "A-1", "--text", TWO)
     with monkeypatch.context() as patch:
         second_part_fails(patch, a2a, 502)
-        a2a("user", "send", "T-1", code=5)
+        a2a("user", "send", "A-1", code=5)
     later(monkeypatch)
-    assert a2a("lead", "reply", "T-1", "--text", TWO)["result"] == "draft"
-    assert a2a.saved()["items"]["T-1"]["draft"]["text"] == "y" * 100
-    a2a("user", "send", "T-1")
+    assert a2a("lead", "reply", "A-1", "--text", TWO)["result"] == "draft"
+    assert a2a.saved()["items"]["A-1"]["draft"]["text"] == "y" * 100
+    a2a("user", "send", "A-1")
     assert [s["text"][0] for s in a2a.world.sent] == ["x", "y"]
 
 
-def test_an_answer_that_left_is_sent_even_when_its_ticket_cannot_be_written(a2a, monkeypatch):
+def test_an_answer_that_left_is_sent_even_when_its_conversation_cannot_be_written(a2a, monkeypatch):
     pinged(a2a, "slack", rights={"reply": "on"})
     folder = a2a.api.ticket.Folder
     write = folder.write
 
     def refuse(self, name, *args, **more):
-        if name == "tickets.json" and a2a.world.sent:
+        if a2a.world.sent and any(i["state"] == "answered" for i in json.loads(args[0]).get("items", {}).values()):
             raise OSError("no space left")
         return write(self, name, *args, **more)
     with monkeypatch.context() as patch:
         patch.setattr(folder, "write", refuse)
-        assert a2a("lead", "reply", "T-1", "--text", "Hi", "--done")["result"] == "sent"
-    item = a2a.saved()["items"]["T-1"]
-    assert (item["sending"], item["draft"], tickets(a2a)[0]["status"]) == (None, None, "todo")
+        assert a2a("lead", "reply", "A-1", "--text", "Hi")["result"] == "sent"
+    item = a2a.saved()["items"]["A-1"]
+    assert (item["sending"], item["draft"], conversations(a2a)[0]["state"]) == (None, None, "new")
     look(a2a)
-    assert tickets(a2a)[0]["status"] == "done", "the next look ends it"
+    assert conversations(a2a)[0]["state"] == "answered", "the next look ends it"
 
 
 def test_the_same_words_elsewhere_are_not_taken_for_the_answer(a2a, monkeypatch):
     pinged(a2a, rights={"reply": "on", "post": True})
     a2a("lead", "post", "team", "--channel", "general", "--file", "-", text="Done")
-    args = ("lead", "reply", "T-1", "--text", "Done", "--done")
+    args = ("lead", "reply", "A-1", "--text", "Done")
     a2a.fail_send(f"{CHANNEL}/messages$", 502)
     a2a(*args, code=5)
     later(monkeypatch)
-    assert "--again" in a2a(*args, code=4) and tickets(a2a)[0]["status"] == "todo"
+    assert "--again" in a2a(*args, code=4) and conversations(a2a)[0]["state"] not in ("answered", "closed")
     a2a(*args, "--again")
     assert [bool(s["body"].get("message_reference")) for s in a2a.world.sent] == [False, True]
 
@@ -251,55 +251,55 @@ def test_the_same_words_elsewhere_are_not_taken_for_the_answer(a2a, monkeypatch)
 def test_an_answer_to_another_question_is_no_doubt(a2a, monkeypatch):
     pinged(a2a, rights={"reply": "on"})
     a2a.fail_send(f"{CHANNEL}/messages$", 502)
-    a2a("lead", "reply", "T-1", "--text", "Hello", code=5)
+    a2a("lead", "reply", "A-1", "--text", "Hello", code=5)
     room = a2a.world.rooms["discord"][CHANNEL]["messages"]
     room.append({**room[-1], "id": a2a.world.number("discord"), "content": "Hello", "author": a2a.world.user(BOT["red"], "x", True), "message_reference": {"message_id": "5"}})
     later(monkeypatch)
-    assert a2a("lead", "reply", "T-1", "--text", "Hello")["result"] == "sent" and len(a2a.world.sent) == 1
+    assert a2a("lead", "reply", "A-1", "--text", "Hello")["result"] == "sent" and len(a2a.world.sent) == 1
 
 
 def test_slack_can_name_the_bot_by_its_app_only(a2a, monkeypatch):
     pinged(a2a, "slack", rights={"reply": "on"})
     with monkeypatch.context() as patch:
         no_receipt(patch, a2a.world)
-        a2a("lead", "reply", "T-1", "--text", "Hello", code=5)
+        a2a("lead", "reply", "A-1", "--text", "Hello", code=5)
     del a2a.world.rooms["slack"][ROOM["slack"]]["messages"][-1]["user"]
     later(monkeypatch)
-    assert a2a("lead", "reply", "T-1", "--text", "Hello")["result"] == "sent" and len(a2a.world.sent) == 1
+    assert a2a("lead", "reply", "A-1", "--text", "Hello")["result"] == "sent" and len(a2a.world.sent) == 1
 
 
 def test_a_discard_drops_the_words_and_keeps_the_doubt(a2a, monkeypatch):
     pinged(a2a, "telegram")
-    a2a("lead", "reply", "T-1", "--text", "Hello")
+    a2a("lead", "reply", "A-1", "--text", "Hello")
     with monkeypatch.context() as patch:
         no_receipt(patch, a2a.world)
-        a2a("user", "send", "T-1", code=5)
-    a2a("user", "discard", "T-1", "--if-revision", a2a.saved()["items"]["T-1"]["revision"])
+        a2a("user", "send", "A-1", code=5)
+    a2a("user", "discard", "A-1", "--if-revision", a2a.saved()["items"]["A-1"]["revision"])
     assert "whether the last answer left" in a2a("user", "show", "team")["error"], "the user sees it on the page"
     later(monkeypatch)
     look(a2a)
-    assert a2a("lead", "read", "T-1")["unknown"] and "does not know whether your last answer left" in a2a.run("lead", "read", "T-1")[1]
-    assert "--again" in a2a("lead", "reply", "T-1", "--text", "Hello", code=4)
-    a2a("lead", "reply", "T-1", "--text", "Hello", "--again")
-    assert "--again" in a2a("user", "send", "T-1", code=4) and len(a2a.world.sent) == 1, "a draft says nothing either"
-    a2a("user", "send", "T-1", "--again")
+    assert a2a("lead", "read", "A-1")["unknown"] and "does not know whether your last answer left" in a2a.run("lead", "read", "A-1")[1]
+    assert "--again" in a2a("lead", "reply", "A-1", "--text", "Hello", code=4)
+    a2a("lead", "reply", "A-1", "--text", "Hello", "--again")
+    assert "--again" in a2a("user", "send", "A-1", code=4) and len(a2a.world.sent) == 1, "a draft says nothing either"
+    a2a("user", "send", "A-1", "--again")
     assert len(a2a.world.sent) == 2 and a2a("user", "show", "team")["error"] is None
 
 
 def test_a_cut_is_said_on_the_page(a2a, monkeypatch):
     pinged(a2a, "telegram")
-    a2a("lead", "reply", "T-1", "--text", "Hello")
+    a2a("lead", "reply", "A-1", "--text", "Hello")
 
     def cut(*_):
         raise Crash
     with monkeypatch.context() as patch, pytest.raises(Crash):
         patch.setattr(a2a.api.service("telegram").Service, "send", cut)
-        a2a("user", "send", "T-1")
+        a2a("user", "send", "A-1")
     look(a2a)
-    assert a2a.saved()["items"]["T-1"]["sending"]["unknown"] is None, "it can still be leaving"
+    assert a2a.saved()["items"]["A-1"]["sending"]["unknown"] is None, "it can still be leaving"
     later(monkeypatch)
     look(a2a)
-    assert a2a.saved()["items"]["T-1"]["sending"]["unknown"] is True, "the page then offers Send again"
+    assert a2a.saved()["items"]["A-1"]["sending"]["unknown"] is True, "the page then offers Send again"
 
 
 def test_a_place_is_released_by_the_message_that_holds_it(a2a, monkeypatch):
@@ -307,7 +307,7 @@ def test_a_place_is_released_by_the_message_that_holds_it(a2a, monkeypatch):
     now, ticks = int(time.time()), iter(range(10 ** 6))
     monkeypatch.setitem(a2a.globals, "stamp", lambda: now + next(ticks))
     a2a.fail_send("/messages$", 403, body={"code": 50013})
-    a2a("lead", "reply", "T-1", "--text", "Hi", code=1)
+    a2a("lead", "reply", "A-1", "--text", "Hi", code=1)
     assert a2a.saved()["counts"]["team"]["replies"] == []
 
 
@@ -319,7 +319,7 @@ def test_one_bot_in_two_projects_sends_two_messages(a2a, tmp_path, monkeypatch, 
         ready(project, channels=[{"id": room}], rights={"reply": "on"})
         project.world.say("discord", room, "Question", ping=True)
         look(project)
-        project("lead", "reply", "T-1", "--text", "Thanks", "--done")
+        project("lead", "reply", "A-1", "--text", "Thanks")
     assert [s["channel"] for s in a2a.world.sent] == [CHANNEL, OTHER["discord"]]
 
 
@@ -334,16 +334,16 @@ def test_the_next_part_stays_when_the_user_changes_their_mind(a2a, monkeypatch, 
     pinged(a2a, rights={"reply": "on"})
     with monkeypatch.context() as patch:
         after_first(patch, a2a, lambda: by_user(a2a, *change))
-        said = a2a("lead", "reply", "T-1", "--text", "x" * 1990 + "\n\nthe end of it", code=4)
+        said = a2a("lead", "reply", "A-1", "--text", "x" * 1990 + "\n\nthe end of it", code=4)
     assert words in said and "1 of 2 parts left" in said and len(a2a.world.sent) == 1
-    assert a2a.saved()["items"]["T-1"]["draft"]["text"] == "the end of it"
+    assert a2a.saved()["items"]["A-1"]["draft"]["text"] == "the end of it"
 
 
 def test_a_second_try_asks_again_whether_it_may(a2a, monkeypatch):
     pinged(a2a, rights={"reply": "on"})
     a2a.fail_send(r"/messages$", 429, {"Retry-After": "1"}, {"retry_after": 1})
     monkeypatch.setattr(a2a.api.time, "sleep", lambda _: by_user(a2a, "off", "team"))
-    assert "is off" in a2a("lead", "reply", "T-1", "--text", "Hello", code=4) and a2a.world.sent == []
+    assert "is off" in a2a("lead", "reply", "A-1", "--text", "Hello", code=4) and a2a.world.sent == []
 
 
 def test_a_channel_that_is_no_longer_shared_closes_its_threads(teams):
@@ -352,34 +352,34 @@ def test_a_channel_that_is_no_longer_shared_closes_its_threads(teams):
     red = teams["red"]
     red.world.marks.clear()
     with red.api.Store(red.data, str(red.root)).edit(quiet=True) as box:
-        item = box.data["items"]["T-1"]
+        item = box.data["items"]["A-1"]
         item["messages"].append({**item["messages"][0], "id": "5", "thread": item["thread"]})
         item["marks"].append({"id": "5", "mark": "seen", "tries": 0})
     setting(red, shared=[])
-    assert "no longer shared" in red("lead", "reply", "T-1", "--text", "Reply", code=4)
-    assert "no longer shared" in red("lead", "give-back", "T-1", code=4)
+    assert "no longer shared" in red("lead", "reply", "A-1", "--text", "Reply", code=4)
+    assert "no longer shared" in red("lead", "give-back", "A-1", code=4)
     look(red)
-    assert teams.world.sent == [] and teams.world.marks == [] and red.saved()["items"]["T-1"]["marks"] == []
+    assert teams.world.sent == [] and teams.world.marks == [] and red.saved()["items"]["A-1"]["marks"] == []
 
 
 def test_a_refusal_does_not_use_the_limit(a2a):
     pinged(a2a, rights={"reply": "on"}, limits={"replies_hour": 1})
     for _ in range(2):
         a2a.fail_send("/messages$", 403, body={"code": 50013})
-        assert "Nothing was sent" in a2a("lead", "reply", "T-1", "--text", "Hello", code=1)
+        assert "Nothing was sent" in a2a("lead", "reply", "A-1", "--text", "Hello", code=1)
     a2a.fail_send("/messages$", 502)
-    a2a("lead", "reply", "T-1", "--text", "Hello", code=5)
-    assert "limit" in a2a("lead", "reply", "T-1", "--text", "Hello", "--again", code=75), "it may have left, so it counts"
+    a2a("lead", "reply", "A-1", "--text", "Hello", code=5)
+    assert "limit" in a2a("lead", "reply", "A-1", "--text", "Hello", "--again", code=75), "it may have left, so it counts"
 
 
 def test_a_clock_set_back_does_not_block_for_longer_than_an_hour(a2a, monkeypatch):
     pinged(a2a, limits={"replies_hour": 1}, rights={"reply": "on"})
-    a2a("lead", "reply", "T-1", "--text", "First")
+    a2a("lead", "reply", "A-1", "--text", "First")
     now = int(time.time())
     monkeypatch.setitem(a2a.globals, "stamp", lambda: now - 7200)
-    assert "limit" in a2a("lead", "reply", "T-1", "--text", "Again", code=75)
+    assert "limit" in a2a("lead", "reply", "A-1", "--text", "Again", code=75)
     monkeypatch.setitem(a2a.globals, "stamp", lambda: now - 3500)
-    a2a("lead", "reply", "T-1", "--text", "Again")
+    a2a("lead", "reply", "A-1", "--text", "Again")
 
 
 # ---------------------------------------------------------------- whose token this is
@@ -389,7 +389,7 @@ def test_a_clock_set_back_does_not_block_for_longer_than_an_hour(a2a, monkeypatc
 @pytest.mark.parametrize("how", ["line", "connection"])
 def test_a_draft_does_not_leave_through_a_token_that_changed_in_env(a2a, how, looked):
     pinged(a2a)
-    a2a("lead", "reply", "T-1", "--text", "From Red")
+    a2a("lead", "reply", "A-1", "--text", "From Red")
     if how == "line":
         env = a2a.root / ".env"
         env.write_text(env.read_text().replace(TOKEN["red"], TOKEN["blue"]))
@@ -398,22 +398,22 @@ def test_a_draft_does_not_leave_through_a_token_that_changed_in_env(a2a, how, lo
         a2a.add("discord", "--replace", name="Other", channels=[{"id": OTHER["discord"]}])
     if looked:
         look(a2a)
-        assert a2a.saved()["connections"][0]["bot"]["id"] == BOT["blue"] and "another bot" in a2a.saved()["items"]["T-1"]["draft"]["stale"]
-    said = a2a("user", "send", "T-1", "--if-revision", a2a.saved()["items"]["T-1"]["revision"], code=4)
+        assert a2a.saved()["connections"][0]["bot"]["id"] == BOT["blue"] and "another bot" in a2a.saved()["items"]["A-1"]["draft"]["stale"]
+    said = a2a("user", "send", "A-1", "--if-revision", a2a.saved()["items"]["A-1"]["revision"], code=4)
     assert ("another bot" if looked else "was not checked") in said and a2a.world.sent == []
     if looked:
-        a2a("lead", "reply", "T-1", "--text", "From Blue")
-        a2a("user", "send", "T-1")
+        a2a("lead", "reply", "A-1", "--text", "From Blue")
+        a2a("user", "send", "A-1")
         assert [(s["text"], s["by"]) for s in a2a.world.sent] == [("From Blue", BOT["blue"])]
 
 
 def test_check_takes_the_new_bot_of_a_token(a2a):
     pinged(a2a)
-    a2a("lead", "reply", "T-1", "--text", "From Red")
+    a2a("lead", "reply", "A-1", "--text", "From Red")
     env = a2a.root / ".env"
     env.write_text(env.read_text().replace(TOKEN["red"], TOKEN["blue"]))
     assert a2a("user", "check", "team")["bot"]["id"] == BOT["blue"]
-    assert "another bot" in a2a("user", "send", "T-1", code=4) and a2a.world.sent == []
+    assert "another bot" in a2a("user", "send", "A-1", code=4) and a2a.world.sent == []
 
 
 def test_a_token_that_changes_between_two_parts_stops_the_rest(a2a, monkeypatch):
@@ -421,7 +421,7 @@ def test_a_token_that_changes_between_two_parts_stops_the_rest(a2a, monkeypatch)
     env = a2a.root / ".env"
     with monkeypatch.context() as patch:
         after_first(patch, a2a, lambda: env.write_text(env.read_text().replace(TOKEN["red"], TOKEN["blue"])))
-        assert "was not checked" in a2a("lead", "reply", "T-1", "--text", "x" * 1990 + "\n\nthe end of it", code=4)
+        assert "was not checked" in a2a("lead", "reply", "A-1", "--text", "x" * 1990 + "\n\nthe end of it", code=4)
     assert len(a2a.world.sent) == 1
 
 
@@ -448,12 +448,12 @@ def test_a_claim_asks_again_about_its_author_and_the_rights(teams, monkeypatch, 
         patch.setattr(red.api.Requests, "put", meanwhile)
         look(red)
     if ping and "rights" in change:  # the person asked this team by its name
-        assert teams.took() == {"red": ["T-1"]}
+        assert teams.took() == {"red": ["A-1"]}
         return
-    assert teams.world.opened == {} and not red.saved()["counts"].get("team", {}).get("tickets")
+    assert teams.world.opened == {} and not red.saved()["counts"].get("team", {}).get("messages")
     if not ping:
         teams.look("green", "blue")
-        assert teams.took() == {"green": ["T-1"]} and teams.world.opened[root]["owner"] == BOT["green"]
+        assert teams.took() == {"green": ["A-1"]} and teams.world.opened[root]["owner"] == BOT["green"]
 
 
 # ---------------------------------------------------------------- give back
@@ -464,16 +464,16 @@ def test_a_give_back_follows_the_rules_of_a_reply(teams):
     teams.say()
     teams.look("red")
     setting(red, rights={"reply": "off"})
-    assert "Answers are off" in red("lead", "give-back", "T-1", code=4)
+    assert "Answers are off" in red("lead", "give-back", "A-1", code=4)
     setting(red, rights={"reply": "ask"}, limits={"replies_hour": 1})
     teams["red"].fail_send(f"{CHANNEL}/messages$", 403, body={"code": 50013})
-    red("lead", "give-back", "T-1", code=1)
-    assert teams.world.sent == [] and tickets(red)[0]["status"] == "todo"
-    red("lead", "give-back", "T-1")  # one fixed sentence: no Send
+    red("lead", "give-back", "A-1", code=1)
+    assert teams.world.sent == [] and conversations(red)[0]["state"] not in ("answered", "closed")
+    red("lead", "give-back", "A-1")  # one fixed sentence: no Send
     assert len(teams.world.sent) == 1 and len(red.saved()["counts"]["team"]["replies"]) == 1
     teams.say("Another one", ping=True)
     teams.look("red")
-    assert "limit" in red("lead", "give-back", "T-2", code=75)
+    assert "limit" in red("lead", "give-back", "A-2", code=75)
 
 
 def test_a_give_back_without_a_receipt_leaves_one_team_with_the_request(teams, monkeypatch):
@@ -482,13 +482,13 @@ def test_a_give_back_without_a_receipt_leaves_one_team_with_the_request(teams, m
     teams.look("red")
     with monkeypatch.context() as patch:
         no_receipt(patch, teams.world)
-        assert "Nothing was sent" not in red("lead", "give-back", "T-1", code=5)
+        assert "Nothing was sent" not in red("lead", "give-back", "A-1", code=5)
     teams.look("blue", "green", "red")
-    red("lead", "reply", "T-1", "--text", "red", code=4)
-    teams["blue"]("lead", "reply", "T-1", "--text", "blue")
+    red("lead", "reply", "A-1", "--text", "red", code=4)
+    teams["blue"]("lead", "reply", "A-1", "--text", "blue")
     later(monkeypatch)
     teams.look("red")
-    assert tickets(red)[0]["status"] == "canceled" and len(teams.world.sent) == 2
+    assert conversations(red)[0]["state"] == "closed" and len(teams.world.sent) == 2
 
 
 @pytest.mark.parametrize("change", [{"channels": [{"id": OTHER["discord"]}], "shared": [OTHER["discord"]]}, {"shared": []}, {"rights": {"reply": "off"}}])
@@ -507,12 +507,12 @@ def test_what_a_crash_left_is_finished_only_with_the_rights_of_now(teams, monkey
     with monkeypatch.context() as patch:
         patch.setattr(service, "send", crash)
         with pytest.raises(Crash):
-            red("lead", "give-back", "T-1")
+            red("lead", "give-back", "A-1")
     setting(red, **change)
     later(monkeypatch)
     teams.look("red")
     assert len(teams.world.sent) == left, "nothing new leaves"
-    assert tickets(red)[0]["status"] == ("canceled" if left else "todo"), "and the request has one team"
+    assert conversations(red)[0]["state"] == ("closed" if left else "new"), "and the request has one team"
 
 
 def test_a_give_back_that_nobody_can_look_for_stays_open(teams, monkeypatch):
@@ -521,16 +521,16 @@ def test_a_give_back_that_nobody_can_look_for_stays_open(teams, monkeypatch):
     teams.look("red")
     with monkeypatch.context() as patch:
         no_receipt(patch, teams.world)
-        red("lead", "give-back", "T-1", code=5)
+        red("lead", "give-back", "A-1", code=5)
     later(monkeypatch)
     real = teams.world.answer
     with monkeypatch.context() as patch:
         patch.setattr(teams.world, "answer", lambda method, path, query, *more: (403, {}, b'{"code": 50001}')
-                      if path.endswith(f"{CHANNEL}/messages") and query.get("after") == red.saved()["items"]["T-1"]["request"] else real(method, path, query, *more))
+                      if path.endswith(f"{CHANNEL}/messages") and query.get("after") == red.saved()["items"]["A-1"]["request"] else real(method, path, query, *more))
         teams.look("red")
-    assert red.saved()["items"]["T-1"]["giving"], "not known is not unsent"
+    assert red.saved()["items"]["A-1"]["giving"], "not known is not unsent"
     teams.look("red")
-    assert tickets(red)[0]["status"] == "canceled"
+    assert conversations(red)[0]["state"] == "closed"
 
 
 def test_a_second_give_back_that_cannot_start_does_not_take_the_request_back(teams, monkeypatch):
@@ -539,17 +539,17 @@ def test_a_second_give_back_that_cannot_start_does_not_take_the_request_back(tea
     teams.look("red")
     with monkeypatch.context() as patch:
         no_receipt(patch, teams.world)
-        red("lead", "give-back", "T-1", code=5)
+        red("lead", "give-back", "A-1", code=5)
     teams.look("blue")
     env = red.root / ".env"
     kept = env.read_text()
     env.write_text("")
-    assert "Nothing was sent" not in red("lead", "give-back", "T-1", code=5)
+    assert "Nothing was sent" not in red("lead", "give-back", "A-1", code=5)
     env.write_text(kept)
-    assert "given back" in red("lead", "reply", "T-1", "--text", "Red", code=4)
+    assert "given back" in red("lead", "reply", "A-1", "--text", "Red", code=4)
     later(monkeypatch)
     teams.look("red")
-    assert tickets(red)[0]["status"] == "canceled" and teams.took() == {"red": ["T-1"], "blue": ["T-1"]}
+    assert conversations(red)[0]["state"] == "closed" and teams.took() == {"red": ["A-1"], "blue": ["A-1"]}
 
 
 @pytest.mark.parametrize("left", [False, True])
@@ -564,14 +564,14 @@ def test_a_give_back_is_looked_for_through_a_long_history(teams, monkeypatch, le
             no_receipt(patch, teams.world)
         else:
             teams["red"].fail_send(CHANNEL + "/messages$", 502)
-        red("lead", "give-back", "T-1", code=5)
+        red("lead", "give-back", "A-1", code=5)
     for _ in range(0 if left else 600):
         teams.say("background", who="otherbot")
     later(monkeypatch)
     look(red)
-    assert red.saved()["items"]["T-1"]["giving"] and "whether this request was given back" in red("user", "show", "team")["error"]
+    assert red.saved()["items"]["A-1"]["giving"] and "whether this request was given back" in red("user", "show", "team")["error"]
     look(red)
-    assert tickets(red)[0]["status"] == "canceled" and len(teams.world.sent) == 1 and red("user", "show", "team")["error"] is None
+    assert conversations(red)[0]["state"] == "closed" and len(teams.world.sent) == 1 and red("user", "show", "team")["error"] is None
 
 
 @pytest.mark.parametrize("status, code", [(502, ""), (403, {"code": 50013})])
@@ -580,29 +580,29 @@ def test_a_give_back_that_fails_later_goes_on_or_wakes_the_lead(teams, monkeypat
     root = teams.say()
     teams.look("red")
     teams["red"].fail_send(CHANNEL + "/messages$", 502)
-    red("lead", "read", "T-1")
-    red("lead", "give-back", "T-1", code=5)
+    red("lead", "read", "A-1")
+    red("lead", "give-back", "A-1", code=5)
     later(monkeypatch)
     teams.world.fail(f"{CHANNEL}/messages/{root}$", status, body=code)
     look(red)
     if status == 502:
-        assert red.saved()["items"]["T-1"]["giving"] and red.saved(".wake")["wakes"] == {}
+        assert red.saved()["items"]["A-1"]["giving"] and red.saved(".wake")["wakes"] == {}
         look(red)
-        assert tickets(red)[0]["status"] == "canceled" and len(teams.world.sent) == 1
+        assert conversations(red)[0]["state"] == "closed" and len(teams.world.sent) == 1
     else:
-        assert red.saved(".wake")["wakes"] and not red.saved()["items"]["T-1"]["giving"], "the request is still for this lead"
+        assert red.saved(".wake")["wakes"] and not red.saved()["items"]["A-1"]["giving"], "the request is still for this lead"
 
 
 def test_a_new_draft_is_not_dropped_when_the_old_answer_is_found_late(a2a, monkeypatch):
     pinged(a2a)
-    a2a("lead", "reply", "T-1", "--text", "First")
+    a2a("lead", "reply", "A-1", "--text", "First")
     with monkeypatch.context() as patch:
         no_receipt(patch, a2a.world)
-        a2a("user", "send", "T-1", code=5)
+        a2a("user", "send", "A-1", code=5)
     a2a.world.fail(f"{CHANNEL}/messages$", 502)  # nobody can look for it now
-    a2a("lead", "reply", "T-1", "--text", "Second", "--again")
-    assert "had left after all" in a2a("user", "send", "T-1", "--again", code=4)
-    now = a2a("user", "read", "T-1")
+    a2a("lead", "reply", "A-1", "--text", "Second", "--again")
+    assert "had left after all" in a2a("user", "send", "A-1", "--again", code=4)
+    now = a2a("user", "read", "A-1")
     assert (now["state"], now["draft"]["text"], [s["text"] for s in now["sent"]]) == ("draft", "Second", ["First"])
 
 
@@ -612,10 +612,10 @@ def test_a_give_back_holds_its_own_place_in_the_limit(teams, monkeypatch):
     teams.say()
     teams.look("red")
     teams["red"].fail_send(CHANNEL + "/messages$", 502)
-    red("lead", "give-back", "T-1", code=5)
+    red("lead", "give-back", "A-1", code=5)
     later(monkeypatch, 3700)
     look(red)
-    assert tickets(red)[0]["status"] == "canceled"
+    assert conversations(red)[0]["state"] == "closed"
     assert "limit" in red(*args, text="Second", code=75), "it left now, so it counts now"
 
 
@@ -623,7 +623,7 @@ def test_a_give_back_of_a_deleted_request_costs_nothing(teams):
     red = teams["red"]
     setting(red, limits={"replies_hour": 1}, rights={"post": True})
     teams.world.delete("discord", CHANNEL, (teams.say(), teams.look("red"))[0])
-    assert red("lead", "give-back", "T-1")["result"] == "deleted"
+    assert red("lead", "give-back", "A-1")["result"] == "deleted"
     red("lead", "post", "team", "--channel", CHANNEL, "--file", "-", text="Hi")
 
 
@@ -631,39 +631,39 @@ def test_a_give_back_of_a_deleted_request_costs_nothing(teams):
 
 
 def test_a_reply_waits_until_the_lead_read_the_question(a2a):
-    pinged(a2a, rights={"reply": "on"})
+    pinged(a2a, rights={"reply": "on"}, listen="all")
     a2a.reads = False
-    assert "nobody read yet" in a2a("lead", "reply", "T-1", "--text", "Hello", code=4)
-    first = a2a("lead", "read", "T-1")["messages"][0]["id"]
+    assert "nobody read yet" in a2a("lead", "reply", "A-1", "--text", "Hello", code=4)
+    first = a2a("lead", "read", "A-1")["messages"][0]["id"]
     a2a.world.say("discord", CHANNEL, "And another thing", reply_to=first)
     look(a2a)
-    assert "nobody read yet" in a2a("lead", "reply", "T-1", "--text", "Hello", code=4) and a2a.world.sent == []
-    a2a("lead", "read", "T-1")
-    a2a("lead", "reply", "T-1", "--text", "Hello", "--done")
-    assert tickets(a2a)[0]["status"] == "done"
+    assert "nobody read yet" in a2a("lead", "reply", "A-1", "--text", "Hello", code=4) and a2a.world.sent == []
+    a2a("lead", "read", "A-1")
+    a2a("lead", "reply", "A-1", "--text", "Hello")
+    assert conversations(a2a)[0]["state"] == "answered"
 
 
 @pytest.mark.parametrize("own", [False, True])
 def test_a_new_message_makes_a_draft_stale(a2a, own):
-    pinged(a2a)
-    first = a2a("lead", "read", "T-1")["messages"][0]["id"]
-    a2a("lead", "reply", "T-1", "--text", "For question one", "--done")
+    pinged(a2a, listen="all")
+    first = a2a("lead", "read", "A-1")["messages"][0]["id"]
+    a2a("lead", "reply", "A-1", "--text", "For question one")
     assert a2a.saved(".wake")["wakes"] == {}
     a2a.world.say("discord", CHANNEL, "Second question", reply_to=first)
     look(a2a)
-    now = a2a("user", "read", "T-1")
+    now = a2a("user", "read", "A-1")
     assert (now["state"], now["draft"]["text"], now["draft"]["stale"], now["unread"]) == ("new", "For question one", "A new message came after this reply.", 2)
-    assert "A new message came" in a2a("user", "send", "T-1", "--if-revision", now["revision"], *(["--file", "-"] if own else []), text="My words", code=4)
-    assert a2a.saved(".wake")["wakes"] and tickets(a2a)[0]["a2a"]["state"] == "new" and tickets(a2a)[0]["status"] == "todo"
-    assert "cannot leave any more" in a2a.run("lead", "read", "T-1")[1]
-    a2a("lead", "reply", "T-1", "--text", "For both", "--done")
-    a2a("user", "send", "T-1")
-    assert [s["text"] for s in a2a.world.sent] == ["For both"] and tickets(a2a)[0]["status"] == "done"
+    assert "A new message came" in a2a("user", "send", "A-1", "--if-revision", now["revision"], *(["--file", "-"] if own else []), text="My words", code=4)
+    assert a2a.saved(".wake")["wakes"] and conversations(a2a)[0]["state"] == "new" and conversations(a2a)[0]["state"] not in ("answered", "closed")
+    assert "cannot leave any more" in a2a.run("lead", "read", "A-1")[1]
+    a2a("lead", "reply", "A-1", "--text", "For both")
+    a2a("user", "send", "A-1")
+    assert [s["text"] for s in a2a.world.sent] == ["For both"] and conversations(a2a)[0]["state"] == "answered"
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)
 def test_a_message_that_comes_while_an_answer_leaves_stays_open(a2a, monkeypatch, provider):
-    ready(a2a, provider, rights={"reply": "on"})
+    ready(a2a, provider, rights={"reply": "on"}, listen="all")
     first = a2a.world.say(provider, ROOM[provider], "First", ping=True)
     look(a2a)
     service = a2a.api.service(provider).Service
@@ -673,15 +673,15 @@ def test_a_message_that_comes_while_an_answer_leaves_stays_open(a2a, monkeypatch
         a2a.world.say(provider, ROOM[provider], "Second", **({"thread": first} if provider == "slack" else {"reply_to": first}))
         a2a.api.poll(a2a.api.Store(a2a.data, str(a2a.root)))
         return send(self, *args)
-    a2a("lead", "read", "T-1")
+    a2a("lead", "read", "A-1")
     wake = a2a.data / "a2a" / f"{a2a.api.key_of(str(a2a.root))}.wake.json"
     wake.write_text(wake.read_text().replace('"at": ', '"at": 0'))
     with monkeypatch.context() as patch:
         patch.setattr(service, "send", meanwhile)
-        a2a("lead", "reply", "T-1", "--text", "For the first", "--done")
-    item = a2a.saved()["items"]["T-1"]
-    assert (len(item["messages"]), item["answered"], item["state"], tickets(a2a)[0]["status"]) == (2, 1, "new", "todo")
-    assert a2a.saved(".wake")["wakes"] == {"T-1": 2}
+        a2a("lead", "reply", "A-1", "--text", "For the first")
+    item = a2a.saved()["items"]["A-1"]
+    assert (len(item["messages"]), item["answered"], item["state"], conversations(a2a)[0]["state"]) == (2, 1, "new", "new")
+    assert a2a.saved(".wake")["wakes"] == {"A-1": ["team", 1]}
     if provider != "slack":
         body = a2a.world.sent[0]["body"]
         assert str((body.get("message_reference") or body["reply_parameters"])["message_id"]) == first
@@ -689,57 +689,57 @@ def test_a_message_that_comes_while_an_answer_leaves_stays_open(a2a, monkeypatch
 
 def test_a_draft_belongs_to_one_bot(a2a):
     pinged(a2a)
-    a2a("lead", "reply", "T-1", "--text", "From the first bot")
+    a2a("lead", "reply", "A-1", "--text", "From the first bot")
 
     def token(value):
         a2a("user", "set", "team", "--secrets-file", "-", "--replace", text=json.dumps({"token": value}))
     token(TOKEN["blue"])
-    assert "was not checked" in a2a("user", "send", "T-1", code=4)
+    assert "was not checked" in a2a("user", "send", "A-1", code=4)
     token(TOKEN["red"])
     a2a("user", "check", "team")
     look(a2a)
-    assert a2a("user", "read", "T-1")["state"] == "draft", "a new token of the same bot changes nothing"
+    assert a2a("user", "read", "A-1")["state"] == "draft", "a new token of the same bot changes nothing"
     token(TOKEN["blue"])
     look(a2a)
-    now = a2a("user", "read", "T-1")
+    now = a2a("user", "read", "A-1")
     assert (now["state"], now["draft"]["stale"]) == ("new", "This connection has another bot now.") and a2a.saved(".wake")["wakes"]
-    assert "another bot" in a2a("user", "send", "T-1", code=4) and a2a.world.sent == []
-    a2a("lead", "reply", "T-1", "--text", "From the second bot")
-    a2a("user", "send", "T-1")
+    assert "another bot" in a2a("user", "send", "A-1", code=4) and a2a.world.sent == []
+    a2a("lead", "reply", "A-1", "--text", "From the second bot")
+    a2a("user", "send", "A-1")
     assert [(s["text"], s["by"]) for s in a2a.world.sent] == [("From the second bot", BOT["blue"])]
 
 
 def test_a_discarded_draft_wakes_the_lead_each_time(a2a):
     pinged(a2a)
-    seen = [a2a.saved(".wake")["wakes"]["T-1"]]
+    seen = [a2a.saved(".wake")["wakes"]["A-1"]]
     for _ in range(3):
-        a2a("lead", "reply", "T-1", "--text", "Draft")
+        a2a("lead", "reply", "A-1", "--text", "Draft")
         assert a2a.saved(".wake")["wakes"] == {}
-        a2a("user", "discard", "T-1", "--if-revision", a2a.saved()["items"]["T-1"]["revision"])
-        seen.append(a2a.saved(".wake")["wakes"]["T-1"])
-    assert len(set(seen)) == 4, "director-watch tells the lead when this number changes"
+        a2a("user", "discard", "A-1", "--if-revision", a2a.saved()["items"]["A-1"]["revision"])
+        seen.append(a2a.saved(".wake")["wakes"]["A-1"])
+    assert len(set(map(tuple, seen))) == 4, "director-watch tells the lead when this number changes"
 
 
 def test_a_draft_that_had_left_is_not_discarded(a2a, monkeypatch):
     pinged(a2a)
-    a2a("lead", "reply", "T-1", "--text", "Hello", "--done")
+    a2a("lead", "reply", "A-1", "--text", "Hello")
     with monkeypatch.context() as patch:
         no_receipt(patch, a2a.world)
-        a2a("user", "send", "T-1", code=5)
-    assert a2a("user", "discard", "T-1", "--if-revision", a2a.saved()["items"]["T-1"]["revision"])["result"] == "sent"
-    assert tickets(a2a)[0]["status"] == "done" and a2a.saved(".wake")["wakes"] == {}
+        a2a("user", "send", "A-1", code=5)
+    assert a2a("user", "discard", "A-1", "--if-revision", a2a.saved()["items"]["A-1"]["revision"])["result"] == "sent"
+    assert conversations(a2a)[0]["state"] == "answered" and a2a.saved(".wake")["wakes"] == {}
 
 
-def test_a_message_that_waited_never_joins_a_closed_ticket(a2a):
-    ready(a2a, limits={"tickets_hour": 1})
+def test_a_message_that_waited_never_joins_a_closed_conversation(a2a):
+    ready(a2a, limits={"messages_hour": 2})
     root = a2a.world.say("discord", CHANNEL, "First", ping=True)
     look(a2a)
     for words in ("second", "third"):
         a2a.world.say("discord", CHANNEL, words, reply_to=root, ping=True)
     assert look(a2a)["held"] == 1
-    close(a2a)
-    assert look(a2a, seconds=3700)["tickets"] == ["T-2"]
-    assert a2a.saved(".wake")["wakes"] == {"T-2": 1} and "third" in a2a("lead", "read", "T-2")["messages"][0]["text"]
+    age(a2a)
+    assert look(a2a, seconds=3700)["conversations"] == ["A-2"]
+    assert a2a.saved(".wake")["wakes"] == {"A-2": ["team", 0]} and "third" in a2a("lead", "read", "A-2")["messages"][0]["text"]
 
 
 @pytest.mark.parametrize("me", [{"id": "fake-discord-token", "username": "x"}, {"id": None, "username": "x"}])
@@ -761,7 +761,7 @@ def test_the_name_of_a_bot_is_kept_without_a_secret(a2a):
 
 @pytest.mark.parametrize("provider", ["slack", "telegram"])
 def test_what_was_written_while_it_was_off_is_not_read(a2a, provider):
-    ready(a2a, provider)
+    ready(a2a, provider, listen="all")
     first = a2a.world.say(provider, ROOM[provider], "First", ping=True)
     look(a2a)
     where = {"thread": first} if provider == "slack" else {"reply_to": first}
@@ -770,10 +770,10 @@ def test_what_was_written_while_it_was_off_is_not_read(a2a, provider):
     a2a("user", "on", "team")
     look(a2a)
     look(a2a)
-    assert len(a2a("lead", "read", "T-1")["messages"]) == 1 and len(tickets(a2a)) == 1
+    assert len(a2a("lead", "read", "A-1")["messages"]) == 1 and len(conversations(a2a)) == 1
     a2a.world.say(provider, ROOM[provider], "now it is on", ping=True, **where)
     look(a2a)
-    assert [m["text"].split()[-1] for m in a2a("lead", "read", "T-1")["messages"]] == ["First", "on"]
+    assert [m["text"].split()[-1] for m in a2a("lead", "read", "A-1")["messages"]] == ["First", "on"]
 
 
 @pytest.mark.parametrize("steps", [(("off", "team"), ("on", "team")), (("set", "team", "--config", '{"shared": []}'), ("set", "team", "--config", json.dumps({"shared": [CHANNEL]})))])
@@ -788,11 +788,11 @@ def test_a_thread_starts_from_the_moment_of_the_change(teams, steps, archived):
         time.sleep(1.1)  # the date of an answer has whole seconds
     blue("user", *steps[1])
     teams.look("blue", "blue")
-    assert teams.took() == {"red": ["T-1"]}
+    assert teams.took() == {"red": ["A-1"]}
     teams.world.opened[root]["archived"] = False
     teams.world.say("discord", root, "after", ping="otherbot")
     teams.look("blue")
-    assert "after" in blue("lead", "read", "T-1")["messages"][0]["text"] and len(tickets(blue)) == 1
+    assert "after" in blue("lead", "read", "A-1")["messages"][0]["text"] and len(conversations(blue)) == 1
 
 
 def test_a_group_that_is_added_starts_from_that_moment(a2a):
@@ -813,18 +813,18 @@ def test_a_group_that_is_added_starts_from_that_moment(a2a):
 
 
 def test_a_message_that_waits_is_no_request_once_the_channel_is_shared(a2a):
-    ready(a2a, limits={"tickets_hour": 1})
+    ready(a2a, limits={"messages_hour": 1})
     for n in range(2):
         a2a.world.say("discord", CHANNEL, str(n), ping=True)
     assert look(a2a)["held"] == 1
     setting(a2a, shared=[CHANNEL])
     assert a2a("lead", "show", "team")["held"] == 0 and "sharing changed" in a2a("lead", "log")["entries"][0]["why"]
     look(a2a)
-    assert look(a2a, seconds=3700)["failed"] == 0 and len(tickets(a2a)) == 1
+    assert look(a2a, seconds=3700)["failed"] == 0 and len(conversations(a2a)) == 1
 
 
 def test_a_message_that_waits_in_a_shared_channel_does_not_stop_the_looks(a2a):
-    ready(a2a, limits={"tickets_hour": 1})
+    ready(a2a, limits={"messages_hour": 1})
     for n in range(2):
         a2a.world.say("discord", CHANNEL, str(n), ping=True)
     look(a2a)
@@ -850,7 +850,7 @@ def test_a_pin_ends_for_good_when_its_author_leaves(teams):
 
 
 def claimed(teams, monkeypatch):
-    """Red opened the thread, then stopped before its ticket."""
+    """Red opened the thread, then stopped before its conversation."""
     def crash(*_):
         raise Crash
     root = teams.say()
@@ -862,15 +862,17 @@ def claimed(teams, monkeypatch):
 
 
 @pytest.mark.parametrize("ping", [False, True])
-def test_what_is_written_before_the_ticket_is_made_joins_it(teams, monkeypatch, ping):
+def test_what_is_written_before_the_conversation_is_made_joins_it(teams, monkeypatch, ping):
     red = teams["red"]
-    setting(red, limits={"tickets_hour": 1})
+    setting(red, limits={"messages_hour": 1})
     root = claimed(teams, monkeypatch)
-    assert len(red.saved()["counts"]["team"]["tickets"]) == 1, "its place in the hour is taken with the claim"
+    assert len(red.saved()["counts"]["team"]["messages"]) == 1, "its place in the hour is taken with the claim"
     teams.world.say("discord", root, "The red one", ping=ping)
     teams.look("red", "green", "blue", "red")
-    assert teams.took() == {"red": ["T-1"]} and len(red.saved()["counts"]["team"]["tickets"]) == 1
-    assert [m["text"].split()[-1] for m in red("lead", "read", "T-1")["messages"]] == ["broken", "one"]
+    assert teams.took() == {"red": ["A-1"]} and len(red.saved()["counts"]["team"]["messages"]) == 1
+    assert red("lead", "show", "team")["held"] == 1
+    assert look(red, seconds=3700)["added"] == 1
+    assert [m["text"].split()[-1] for m in red("lead", "read", "A-1")["messages"]] == ["broken", "one"]
 
 
 @pytest.mark.parametrize("how", ["sharing", "bot"])
@@ -885,10 +887,10 @@ def test_a_claim_that_nobody_can_answer_is_a_problem_on_the_page(teams, monkeypa
     put(False)
     teams.look("red", "red")
     said = red("user", "show", "team")["error"]
-    assert tickets(red) == [] and "Nobody answers a request" in said and {"sharing": "no longer shared", "bot": "another bot"}[how] in said
+    assert conversations(red) == [] and "Nobody answers a request" in said and {"sharing": "no longer shared", "bot": "another bot"}[how] in said
     put(True)
     teams.look("red", "red")
-    assert teams.took() == {"red": ["T-1"]} and red.saved()["items"]["T-1"]["claim"] == root and red("user", "show", "team")["error"] is None
+    assert teams.took() == {"red": ["A-1"]} and red.saved()["items"]["A-1"]["claim"] == root and red("user", "show", "team")["error"] is None
 
 
 def test_a_claim_that_nobody_answers_is_forgotten_after_a_day(teams, monkeypatch):
@@ -915,10 +917,10 @@ def test_a_claim_whose_author_left_the_list_goes_back_to_the_others(teams, monke
         assert red.saved(".wake")["wakes"] == {} and red.saved()["counts"]["team"].get("replies", []) == []
         setting(red, rights={"reply": "on"})
     look(red)
-    assert [s["text"] for s in teams.world.sent] == [red.api.FREE_AGAIN] and tickets(red)[0]["status"] == "canceled"
+    assert [s["text"] for s in teams.world.sent] == [red.api.FREE_AGAIN] and conversations(red)[0]["state"] == "closed"
     assert red("user", "show", "team")["error"] is None and [(e["what"], e["why"]) for e in red("lead", "log")["entries"]][0] == ("returned", "")
     teams.look("blue")
-    assert teams.took() == {"red": ["T-1"], "blue": ["T-1"]} and "lamp" in teams["blue"]("lead", "read", "T-1")["messages"][0]["text"]
+    assert teams.took() == {"red": ["A-1"], "blue": ["A-1"]} and "lamp" in teams["blue"]("lead", "read", "A-1")["messages"][0]["text"]
 
 
 @pytest.mark.parametrize("steps", [(["off"], ["on"]), (["set", '{"shared": []}'], ["set", json.dumps({"shared": [CHANNEL]})])])
@@ -947,7 +949,7 @@ def test_what_a_look_read_during_a_change_is_dropped(teams, monkeypatch, steps):
     teams.look("red", "red")
     teams.world.say("discord", root, "after", ping=True)
     look(red)
-    assert [m["text"].split()[-1] for m in red("lead", "read", "T-1")["messages"]] == ["broken", "after"]
+    assert [m["text"].split()[-1] for m in red("lead", "read", "A-1")["messages"]] == ["broken", "after"]
 
 
 def test_a_thread_waits_while_its_claim_cannot_be_looked_for(teams, monkeypatch):
@@ -956,18 +958,18 @@ def test_a_thread_waits_while_its_claim_cannot_be_looked_for(teams, monkeypatch)
     teams.world.say("discord", root, "Are you there?", ping=True)
     teams.world.fail(f"{CHANNEL}/messages/{root}$", 403, body={"code": 50001})
     look(red)
-    assert tickets(red) == []
+    assert conversations(red) == []
     look(red)
-    assert teams.took() == {"red": ["T-1"]} and len(red("lead", "read", "T-1")["messages"]) == 2
+    assert teams.took() == {"red": ["A-1"]} and len(red("lead", "read", "A-1")["messages"]) == 2
 
 
 def test_a_claim_that_fails_gives_its_place_back(teams):
     red = teams["red"]
-    setting(red, limits={"tickets_hour": 1})
+    setting(red, limits={"messages_hour": 1})
     teams.say()
     teams.world.fail("/threads$", 403, body={"code": 50013})
     look(red)
-    assert red.saved()["counts"]["team"]["tickets"] == []
+    assert red.saved()["counts"]["team"]["messages"] == []
 
 
 @pytest.mark.parametrize("how", ["edited", "unlisted"])
@@ -975,7 +977,7 @@ def test_a_request_is_not_taken_once_its_hand_over_is_withdrawn(teams, how):
     teams.say()
     teams.look("red")
     red, blue = teams["red"], teams["blue"]
-    red("lead", "give-back", "T-1")
+    red("lead", "give-back", "A-1")
     blue.runs = False
     teams.look("blue")
     assert len(blue.saved()["open"]["team"]) == 1
@@ -985,26 +987,26 @@ def test_a_request_is_not_taken_once_its_hand_over_is_withdrawn(teams, how):
         setting(blue, allowed=[person("discord")])
     blue.runs = True
     teams.look("blue")
-    assert teams.took() == {"red": ["T-1"]} and blue.saved()["open"]["team"] == {}
+    assert teams.took() == {"red": ["A-1"]} and blue.saved()["open"]["team"] == {}
 
 
 def test_the_last_reply_before_the_stop_is_for_the_team_that_has_the_request(teams):
     from test_a2a_shared import NAMES, ask_blue
     ask_blue(teams, "1")
     teams.look("blue")
-    teams["blue"]("lead", "reply", "T-1", "--ask", NAMES["green"], "--text", "2")
+    teams["blue"]("lead", "reply", "A-1", "--ask", NAMES["green"], "--text", "2")
     teams.look("green", "red")
     for name in ("green", "red", "blue"):
-        teams[name]("lead", "reply", "T-1", "--text", name)
+        teams[name]("lead", "reply", "A-1", "--text", name)
         teams.look()
-    assert [teams[n]("lead", "read", "T-1")["left"] for n in ("red", "blue", "green")] == [1, 0, 0]
-    assert "Only the team that has the request" in teams["green"]("lead", "reply", "T-1", "--text", "6", code=75)
-    teams["red"]("lead", "reply", "T-1", "--text", "6")
+    assert [teams[n]("lead", "read", "A-1")["left"] for n in ("red", "blue", "green")] == [1, 0, 0]
+    assert "Only the team that has the request" in teams["green"]("lead", "reply", "A-1", "--text", "6", code=75)
+    teams["red"]("lead", "reply", "A-1", "--text", "6")
     assert len(teams.world.sent) == 6
 
 
 @pytest.mark.parametrize("steps", [(("off", "team"), ("on", "team")), (("set", "team", "--config", '{"channels": []}'), ("set", "team", "--config", json.dumps({"channels": [{"id": CHANNEL}], "shared": [CHANNEL]})))])
-def test_the_thread_of_a_ticket_starts_from_the_change_too(teams, steps):
+def test_the_thread_of_a_conversation_starts_from_the_change_too(teams, steps):
     root, red = teams.say(), teams["red"]
     teams.look("red")
     red("user", *steps[0])
@@ -1013,19 +1015,19 @@ def test_the_thread_of_a_ticket_starts_from_the_change_too(teams, steps):
     teams.look("red", "red")
     teams.world.say("discord", root, "after")
     teams.look("red")
-    assert [m["text"].split()[-1] for m in red("lead", "read", "T-1")["messages"]] == ["broken", "after"] and len(tickets(red)) == 1
+    assert [m["text"].split()[-1] for m in red("lead", "read", "A-1")["messages"]] == ["broken", "after"] and len(conversations(red)) == 1
 
 
 # ---------------------------------------------------------------- the rest
 
 
-def test_the_rights_of_a_ticket_are_those_of_now(a2a):
+def test_the_rights_of_a_conversation_are_those_of_now(a2a):
     pinged(a2a, rights={"work": [person("discord")["id"]]})
-    assert a2a("lead", "read", "T-1")["may"] == "work"
+    assert a2a("lead", "read", "A-1")["may"] == "work"
     setting(a2a, rights={"work": []})
-    now = a2a("lead", "read", "T-1")
-    assert (now["may"], now["messages"][0]["may"], tickets(a2a)[0]["a2a"]["may"]) == ("answer",) * 3
-    assert "make tickets" not in a2a.run("lead", "read", "T-1")[1]
+    now = a2a("lead", "read", "A-1")
+    assert (now["may"], now["messages"][0]["may"], conversations(a2a)[0]["may"]) == ("answer",) * 3
+    assert "make tickets" not in a2a.run("lead", "read", "A-1")[1]
 
 
 @pytest.mark.parametrize("wrong", [{"timestamp": None}, {"id": None}, {"author": None}, {"id": "x"}])
@@ -1036,10 +1038,10 @@ def test_an_answer_that_cannot_be_read_stops_one_channel_only(a2a, wrong):
     a2a.world.say("discord", OTHER["discord"], "Hello", ping=True)
     was = a2a.saved()["cursors"]["team"][CHANNEL]
     look(a2a)
-    assert "cannot be read" in a2a("lead", "show", "team")["error"] and len(tickets(a2a)) == 1
+    assert "cannot be read" in a2a("lead", "show", "team")["error"] and len(conversations(a2a)) == 1
     assert a2a.saved()["cursors"]["team"][CHANNEL] == was, "nothing is lost"
     look(a2a)
-    assert a2a("lead", "show", "team")["error"] is None and len(tickets(a2a)) == 2
+    assert a2a("lead", "show", "team")["error"] is None and len(conversations(a2a)) == 2
 
 
 def test_a_place_that_cannot_be_one_is_never_kept(a2a):
@@ -1058,10 +1060,10 @@ def test_a_mark_waits_as_long_as_the_service_says(a2a, monkeypatch):
     look(a2a)
     asked = len(a2a.world.marks)
     look(a2a)
-    assert a2a.saved()["items"]["T-1"]["marks"][0]["tries"] == 0 and len(a2a.world.marks) == asked == 0
+    assert a2a.saved()["items"]["A-1"]["marks"][0]["tries"] == 0 and len(a2a.world.marks) == asked == 0
     later(monkeypatch, 130)
     look(a2a)
-    assert len(a2a.world.marks) == 1 and a2a.saved()["items"]["T-1"]["marks"] == []
+    assert len(a2a.world.marks) == 1 and a2a.saved()["items"]["A-1"]["marks"] == []
 
 
 def test_two_channels_of_one_name_are_told_apart(a2a):
@@ -1094,7 +1096,7 @@ def test_a_cut_after_a_receipt_keeps_only_the_users_remaining_words(a2a, monkeyp
     pinged(a2a, provider)
     head = "x" * (a2a.api.service(provider).LIMIT - 10)
     draft = head + "\n\n" + "Friday " * 10
-    a2a("lead", "reply", "T-1", "--text", draft, "--done")
+    a2a("lead", "reply", "A-1", "--text", draft)
     send = a2a.globals["send_part"]
 
     def cut(*args):
@@ -1104,41 +1106,41 @@ def test_a_cut_after_a_receipt_keeps_only_the_users_remaining_words(a2a, monkeyp
 
     with monkeypatch.context() as patch, pytest.raises(Crash):
         patch.setitem(a2a.globals, "send_part", cut)
-        a2a("user", "send", "T-1", "--file", "-", text=draft.replace("Friday", "Monday"))
+        a2a("user", "send", "A-1", "--file", "-", text=draft.replace("Friday", "Monday"))
     rest = ("Monday " * 10).strip()
-    assert a2a.saved()["items"]["T-1"]["draft"]["text"] == rest
+    assert a2a.saved()["items"]["A-1"]["draft"]["text"] == rest
     later(monkeypatch)
     look(a2a)
-    now = a2a("user", "read", "T-1")
+    now = a2a("user", "read", "A-1")
     assert now["unknown"] and now["draft"]["text"] == rest
-    a2a("user", "send", "T-1", "--again", "--if-revision", now["revision"], "--file", "-", text=rest)
+    a2a("user", "send", "A-1", "--again", "--if-revision", now["revision"], "--file", "-", text=rest)
     assert [s["text"] for s in a2a.world.sent] == [head, rest]
-    assert tickets(a2a)[0]["status"] == "done"
+    assert conversations(a2a)[0]["state"] == "answered"
 
 
 @pytest.mark.parametrize("provider", ["discord", "slack"])
 def test_a_recovered_yes_does_not_answer_a_new_question(a2a, monkeypatch, provider):
-    pinged(a2a, provider, rights={"reply": "on"})
+    pinged(a2a, provider, rights={"reply": "on"}, listen="all")
     with monkeypatch.context() as patch:
         no_receipt(patch, a2a.world)
-        a2a("lead", "reply", "T-1", "--text", "Yes", code=5)
-    first = a2a.saved()["items"]["T-1"]["messages"][0]["id"]
+        a2a("lead", "reply", "A-1", "--text", "Yes", code=5)
+    first = a2a.saved()["items"]["A-1"]["messages"][0]["id"]
     a2a.world.say(provider, ROOM[provider], "Tomorrow too?", **({"thread": first} if provider == "slack" else {"reply_to": first}))
     later(monkeypatch)
     assert look(a2a)["added"] == 1
-    a2a("lead", "read", "T-1")
-    args = ("lead", "reply", "T-1", "--text", "Yes", "--done")
+    a2a("lead", "read", "A-1")
+    args = ("lead", "reply", "A-1", "--text", "Yes")
     assert "new answer" in a2a(*args, code=4)
-    assert len(a2a.world.sent) == 1 and tickets(a2a)[0]["status"] == "todo"
+    assert len(a2a.world.sent) == 1 and conversations(a2a)[0]["state"] not in ("answered", "closed")
     a2a(*args)
-    assert len(a2a.world.sent) == 2 and tickets(a2a)[0]["status"] == "done"
+    assert len(a2a.world.sent) == 2 and conversations(a2a)[0]["state"] == "answered"
 
 
 def test_recovery_does_not_confirm_a_request_to_a_different_bot(teams, monkeypatch):
     teams.say()
     teams.look("red")
     red = teams["red"]
-    args = ("lead", "reply", "T-1", "--text", "Can you help?", "--ask")
+    args = ("lead", "reply", "A-1", "--text", "Can you help?", "--ask")
     with monkeypatch.context() as patch:
         no_receipt(patch, red.world)
         red(*args, BOT["blue"], code=5)
@@ -1150,7 +1152,7 @@ def test_recovery_does_not_confirm_a_request_to_a_different_bot(teams, monkeypat
 
 
 def follow_up(a2a, provider, text, **more):
-    first = a2a.saved()["items"]["T-1"]["messages"][0]["id"]
+    first = a2a.saved()["items"]["A-1"]["messages"][0]["id"]
     link = {"thread": first} if provider == "slack" else {"reply_to": first}
     return a2a.world.say(provider, ROOM[provider], text, **link, **more)
 
@@ -1158,51 +1160,51 @@ def follow_up(a2a, provider, text, **more):
 @pytest.mark.parametrize("provider", PROVIDERS)
 @pytest.mark.parametrize("draft", [True, False])
 def test_a_correction_before_sending_stops_the_answer(a2a, provider, draft):
-    pinged(a2a, provider, rights={"reply": "ask" if draft else "on"})
-    args = ("lead", "reply", "T-1", "--text", "Ordering ten", "--done")
+    pinged(a2a, provider, rights={"reply": "ask" if draft else "on"}, listen="all")
+    args = ("lead", "reply", "A-1", "--text", "Ordering ten")
     if draft:
         a2a(*args)
-        args = ("user", "send", "T-1")
+        args = ("user", "send", "A-1")
     follow_up(a2a, provider, "Only two", ping=provider == "slack")
     assert "new message" in a2a(*args, code=4)
-    now = a2a("user", "read", "T-1")
+    now = a2a("user", "read", "A-1")
     assert "Only two" in now["messages"][-1]["text"] and a2a.saved(".wake")["wakes"]
     if draft:
         assert now["draft"]["stale"] and now["draft"]["text"] == "Ordering ten"
-    assert not a2a.world.sent and tickets(a2a)[0]["status"] == "todo"
+    assert not a2a.world.sent and conversations(a2a)[0]["state"] not in ("answered", "closed")
     assert look(a2a)["added"] == 0
-    a2a("lead", "reply", "T-1", "--text", "Ordering two", "--done")
+    a2a("lead", "reply", "A-1", "--text", "Ordering two")
     if draft:
-        a2a("user", "send", "T-1")
-    assert tickets(a2a)[0]["status"] == "done"
+        a2a("user", "send", "A-1")
+    assert conversations(a2a)[0]["state"] == "answered"
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)
 def test_a_failed_last_look_keeps_the_draft_and_costs_no_answer(a2a, provider):
-    pinged(a2a, provider, limits={"replies_hour": 1})
-    a2a("lead", "reply", "T-1", "--text", "Hello", "--done")
+    pinged(a2a, provider, limits={"replies_hour": 1}, listen="all")
+    a2a("lead", "reply", "A-1", "--text", "Hello")
     a2a.world.fail(".", 502)
-    assert "Nothing was sent" in a2a("user", "send", "T-1", code=5)
-    assert not a2a.world.sent and not a2a("user", "read", "T-1")["unknown"]
+    assert "Nothing was sent" in a2a("user", "send", "A-1", code=5)
+    assert not a2a.world.sent and not a2a("user", "read", "A-1")["unknown"]
     follow_up(a2a, provider, "Ignored", who="mallory")
-    a2a("user", "send", "T-1")
-    assert len(a2a.world.sent) == 1 and tickets(a2a)[0]["status"] == "done"
+    a2a("user", "send", "A-1")
+    assert len(a2a.world.sent) == 1 and conversations(a2a)[0]["state"] == "answered"
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)
-def test_a_held_correction_keeps_its_ticket_until_it_can_be_read(a2a, provider):
-    pinged(a2a, provider, limits={"tickets_hour": 1})
+def test_a_held_correction_keeps_its_conversation_until_it_can_be_read(a2a, provider):
+    pinged(a2a, provider, limits={"messages_hour": 2}, listen="all")
     follow_up(a2a, provider, "Friday")
     assert look(a2a)["added"] == 1
-    a2a("lead", "reply", "T-1", "--text", "Ten", "--done")
+    a2a("lead", "reply", "A-1", "--text", "Ten")
     correction = follow_up(a2a, provider, "Only two")
     assert look(a2a)["held"] == 1
-    assert a2a("user", "read", "T-1")["draft"]["stale"] and a2a.saved(".wake")["wakes"]
-    a2a("user", "send", "T-1", code=4)
-    assert "next hour" in a2a("lead", "reply", "T-1", "--text", "Ten", "--done", code=4)
-    assert not a2a.world.sent and tickets(a2a)[0]["status"] == "todo"
+    assert a2a("user", "read", "A-1")["draft"]["stale"] and a2a.saved(".wake")["wakes"]
+    a2a("user", "send", "A-1", code=4)
+    assert "next hour" in a2a("lead", "reply", "A-1", "--text", "Ten", code=4)
+    assert not a2a.world.sent and conversations(a2a)[0]["state"] not in ("answered", "closed")
     assert look(a2a, seconds=3700)["added"] == 1 and a2a.saved(".wake")["wakes"]
-    assert a2a("lead", "read", "T-1")["messages"][-1]["id"] == correction
+    assert a2a("lead", "read", "A-1")["messages"][-1]["id"] == correction
 
 
 @pytest.mark.parametrize("when", ["before", "between", "after"])
@@ -1210,26 +1212,26 @@ def test_a_correction_in_the_first_thread_reaches_the_owner(teams, when):
     red, blue = teams["red"], teams["blue"]
     root = teams.say("Ten")
     teams.look()
-    red("lead", "read", "T-1")
+    red("lead", "read", "A-1")
     if when == "before":
         teams.world.say("discord", root, "Only two")
-        assert "new message" in red("lead", "give-back", "T-1", code=4)
-        assert red.saved(".wake")["wakes"] and not teams.world.sent and not red.saved()["items"]["T-1"]["giving"]
-        assert red("lead", "read", "T-1")["messages"][-1]["text"] == "Only two"
+        assert "new message" in red("lead", "give-back", "A-1", code=4)
+        assert red.saved(".wake")["wakes"] and not teams.world.sent and not red.saved()["items"]["A-1"]["giving"]
+        assert red("lead", "read", "A-1")["messages"][-1]["text"] == "Only two"
         return
-    red("lead", "give-back", "T-1")
+    red("lead", "give-back", "A-1")
     relay = teams.world.sent[0]["id"]
     if when == "between":
         teams.world.say("discord", root, "Only two")
     teams.look("blue", "green", "red")
     if when == "after":
         teams.world.say("discord", root, "Only two")
-        assert "new message" in blue("lead", "reply", "T-1", "--text", "Ten", code=4)
+        assert "new message" in blue("lead", "reply", "A-1", "--text", "Ten", code=4)
     teams.look()
-    assert blue.saved(".wake")["wakes"] and teams.took() == {"red": ["T-1"], "blue": ["T-1"]}
-    assert [m["text"] for m in blue("lead", "read", "T-1")["messages"]] == ["Ten", "Only two"]
+    assert blue.saved(".wake")["wakes"] and teams.took() == {"red": ["A-1"], "blue": ["A-1"]}
+    assert [m["text"] for m in blue("lead", "read", "A-1")["messages"]] == ["Ten", "Only two"]
     teams.world.seen.clear()
-    blue("lead", "reply", "T-1", "--text", "Two", "--done")
+    blue("lead", "reply", "A-1", "--text", "Two")
     assert len(teams.world.sent) == 2 and teams.world.sent[-1]["channel"] == relay
     assert "message_reference" not in teams.world.sent[-1]["body"]
     assert sum(method == "GET" and path.endswith(f"/{relay}/messages") for method, path, *_ in teams.world.seen) == 1
@@ -1237,23 +1239,23 @@ def test_a_correction_in_the_first_thread_reaches_the_owner(teams, when):
 
 @pytest.mark.parametrize("provider", ["discord", "slack"])
 def test_a_busy_conversation_is_checked_once_and_can_be_answered(a2a, provider):
-    pinged(a2a, provider, rights={"reply": "on"})
-    first = a2a("lead", "read", "T-1")["messages"][0]["id"]
+    pinged(a2a, provider, rights={"reply": "on"}, listen="all")
+    first = a2a("lead", "read", "A-1")["messages"][0]["id"]
     follow_up(a2a, provider, "Only two")
     for _ in range(110):
         a2a.world.say(provider, ROOM[provider], "Noise", who="mallory", thread=first if provider == "slack" else "")
-    assert "new message" in a2a("lead", "reply", "T-1", "--text", "Ten", code=4)
-    assert a2a("lead", "read", "T-1")["messages"][-1]["text"] == "Only two"
+    assert "new message" in a2a("lead", "reply", "A-1", "--text", "Ten", code=4)
+    assert a2a("lead", "read", "A-1")["messages"][-1]["text"] == "Only two"
     a2a.world.seen.clear()
-    a2a("lead", "reply", "T-1", "--text", "Two", "--done")
+    a2a("lead", "reply", "A-1", "--text", "Two")
     assert len(a2a.world.seen) == 2 and len(a2a.world.sent) == 1
 
 
 def test_a_correction_while_discord_asks_to_wait_stops_the_retry(a2a, monkeypatch):
-    pinged(a2a, rights={"reply": "on"})
+    pinged(a2a, rights={"reply": "on"}, listen="all")
     a2a.fail_send("/messages$", 429, body={"retry_after": 1})
     monkeypatch.setattr(a2a.api.time, "sleep", lambda _: follow_up(a2a, "discord", "Only two"))
-    assert "new message" in a2a("lead", "reply", "T-1", "--text", "Ten", code=4)
+    assert "new message" in a2a("lead", "reply", "A-1", "--text", "Ten", code=4)
     assert a2a.saved(".wake")["wakes"] and not a2a.world.sent
 
 
@@ -1264,9 +1266,9 @@ def replace_token(a2a, value):
 @pytest.mark.parametrize("provider", PROVIDERS)
 @pytest.mark.parametrize("storage", ["private", "env_file"])
 def test_a_new_token_of_the_same_bot_keeps_unseen_messages(a2a, provider, storage):
-    pinged(a2a, provider, token_in=storage)
+    pinged(a2a, provider, token_in=storage, listen="all")
     before = a2a.saved()["cursors"]
-    a2a("lead", "reply", "T-1", "--text", "Yes", "--done")
+    a2a("lead", "reply", "A-1", "--text", "Yes")
     a2a.world.say(provider, ROOM[provider], "Another request", ping=True)
     correction = follow_up(a2a, provider, "Are you sure?")
     a2a.world.tokens[provider] += "-new"
@@ -1274,17 +1276,17 @@ def test_a_new_token_of_the_same_bot_keeps_unseen_messages(a2a, provider, storag
     a2a.world.fail(".", 502)
     assert a2a("user", "check", "team")["state"] == "failed"
     assert a2a.saved()["cursors"] == before
-    assert "was not checked" in a2a("user", "send", "T-1", code=4)
+    assert "was not checked" in a2a("user", "send", "A-1", code=4)
     assert a2a("user", "check", "team")["state"] == "ok"
-    assert a2a.saved()["cursors"] == before and look(a2a)["tickets"] == ["T-2"]
-    now = a2a("user", "read", "T-1")
+    assert a2a.saved()["cursors"] == before and look(a2a)["conversations"] == (["A-2"] if provider == "slack" else [])
+    now = a2a("user", "read", "A-1")
     assert now["messages"][-1]["id"] == correction and now["draft"]["stale"]
     assert not a2a.world.sent
 
 
 @pytest.mark.parametrize("how", ["replace", "file", "other"])
 def test_held_messages_do_not_change_bots_even_when_their_hour_is_up(a2a, how):
-    ready(a2a, limits={"tickets_hour": 1})
+    ready(a2a, limits={"messages_hour": 1})
     for text in ("First", "For Red"):
         a2a.world.say("discord", CHANNEL, text, ping=True)
     assert look(a2a)["held"] == 1
@@ -1296,25 +1298,25 @@ def test_held_messages_do_not_change_bots_even_when_their_hour_is_up(a2a, how):
         env = a2a.root / ".env"
         env.write_text(env.read_text().replace(TOKEN["red"], TOKEN["blue"]))
         a2a.world.fail(".", 502)
-        assert look(a2a, seconds=3700)["failed"] and not tickets(a2a)[1:]
+        assert look(a2a, seconds=3700)["failed"] and not conversations(a2a)[1:]
     else:
         a2a.token["discord"] = TOKEN["blue"]
         a2a.add("discord", "--replace", name="Other", channels=[{"id": OTHER["discord"]}])
     for _ in range(3):
-        assert not look(a2a, seconds=3700)["tickets"]
+        assert not look(a2a, seconds=3700)["conversations"]
     row = a2a("user", "show", "team")
     assert row["bot"]["id"] == BOT["blue"] and not row["held"] and "waiting messages" in row["error"]
     assert any("another bot" in r["why"] for r in a2a("user", "log")["entries"])
-    assert len(tickets(a2a)) == 1 and not a2a.world.sent
+    assert len(conversations(a2a)) == 1 and not a2a.world.sent
     assert not a2a("user", "check", "team")["error"]
 
 
 def test_a_held_message_survives_renewal_for_the_same_bot(a2a):
-    ready(a2a, limits={"tickets_hour": 1})
+    ready(a2a, limits={"messages_hour": 1})
     for text in ("First", "Second"):
         a2a.world.say("discord", CHANNEL, text, ping=True)
     assert look(a2a)["held"] == 1
     a2a.world.tokens["discord"] += "-new"
     replace_token(a2a, a2a.world.tokens["discord"])
-    assert look(a2a, seconds=3700)["tickets"] == ["T-2"]
-    assert "Second" in a2a("lead", "read", "T-2")["messages"][0]["text"]
+    assert look(a2a, seconds=3700)["added"] == 1
+    assert "Second" in a2a("lead", "read", "A-1")["messages"][1]["text"]
