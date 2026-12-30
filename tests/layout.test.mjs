@@ -15,11 +15,15 @@ test("the D follows registered owners and pinned terminals only, even after rena
   const all = [bar, lead, feed, other, { ...bar, tab: "c", pane: "6" }];
   const owners = [{ ...bar, space: "s", part: "main" }];
   const terms = [lead, feed].map(p => ({ address: p.terminal, created_ms: 10, state: "live", argv: ["pin"] }));
-  let color, tint;
-  const element = () => strict({}, { get: (_, method) => value => {
-    if (method === "text_color") tint = value;
-    return element();
-  } });
+  let color, tint, sizes, files;
+  const element = path => {
+    if (path) files.push(path);
+    return strict({}, { get: (_, method) => value => {
+      if (method === "text_color") tint = value;
+      if (method === "size") sizes.push(value);
+      return element();
+    } });
+  };
   const { picture, registerBar, syncTabs } = vm.runInNewContext(code + "\n({ picture, registerBar, syncTabs })", {
     ...accent, div: element, svg: element, appHome: () => "/app",
     shared: key => key === "director.accent" ? color : null, setShared() {}, terminals: () => terms,
@@ -36,10 +40,12 @@ test("the D follows registered owners and pinned terminals only, even after rena
   assert.ok(icon("a") && icon("a", lead) && icon("a", feed) && icon("a", bar));
   assert.equal(icon("c"), undefined);
   for (const mark of [picture(all, "a"), picture(all, "a", lead)]) {
-    for (color of [null, "#FF7952", "invalid"]) assert.equal(mark.directorIcon(), null);
-    for (color of ["#000000", "#FF8791", "#539BFF"]) {
+    for (color of [null, "#FF7952", "invalid", "#000000", "#FF8791", "#539BFF"]) {
+      [sizes, files] = [[], []];
       mark.directorIcon();
-      assert.equal(tint, palette("dark", false, color).action);
+      assert.equal(tint, palette("dark", false, accent.parseAccent(color) || "#FF7952").action);
+      assert.deepEqual(files, ["mods/director/brand/Director-mono-14.svg"], "drawn, never the large icon made smaller");
+      assert.deepEqual(sizes, [14, 14], "the drawing fills the tile: a margin of 1.5 px would blur each edge");
     }
   }
   for (const p of [other, { ...lead, terminal: "t3" }, { ...lead, pane: "other" }, { ...lead, tab: "b" }])

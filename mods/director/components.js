@@ -13,10 +13,13 @@ export { closeMenu, closePopover, commandMenu, menu, menuKey, menuOpen, openComm
 export { card, cell, createList, groupHeader, row, rowList, rowText, rowTitle };
 export { chords, keyRouter };
 
+// For a notice alone: Herdr draws it with image() at 18 px, which is the width the file says.
 export const directorMarkPath = "mods/director/brand/Director.svg";
+// Always svg(): image() makes one large picture from the file and shrinks it without smoothing, so a small D has steps at scale 1.
+// At 16 px and its multiples, the drawing made on whole pixels.
 export function directorMark(t, { compact = false, size = 28, tint = t.mark } = {}) {
-  const mark = tint ? svg("mods/director/brand/Director-mono.svg").text_color(tint) : image(directorMarkPath);
-  return mark.size(compact ? 16 : size).flex_none();
+  const side = compact ? 16 : size;
+  return svg(`mods/director/brand/Director-mono${side % 16 ? "" : "-16"}.svg`).size(side).flex_none().text_color(tint || dark.action);
 }
 // The title of a page inside another one: "Board › T-11". from: the page that back(cx) returns to.
 export const crumbs = (t, view, id, from, title, back) => line(2).min_w(0)

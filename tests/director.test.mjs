@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { agentIdentity, buttonSize, dark, light, motionMs, palette, radius, resolveType, size, type } from "../mods/director/director.js";
 import { accentHSV, accentHex, mix, presets } from "../mods/director/accent.js";
 import { directorHost } from "./director-host.js";
@@ -251,6 +251,31 @@ test("compact buttons, tabs and popover triggers share desktop sizes and focus r
   assert.equal(small.attrs.h, buttonSize.small);
   assert.equal(small.attrs.px, buttonSize.smallPadding);
   assert.equal(typeof small.attrs.focus, "function");
+});
+
+test("the D is drawn, never a large picture made smaller, and its small drawings are on whole pixels", () => {
+  const made = path => {
+    const el = strict({ path }, { get: (node, key) => node[key] ?? (value => { node[key + "()"] = value; return el; }) });
+    return el;
+  };
+  const { directorMark, directorMarkPath } = directorHost(made);
+  for (const accent of [undefined, "#539BFF"]) for (const look of ["dark", "light"]) {
+    const t = palette(look, false, accent);
+    for (const [options, size, file] of [[{ compact: true }, 16, "Director-mono-16"], [{ size: 16 }, 16, "Director-mono-16"], [{ size: 40 }, 40, "Director-mono"]]) {
+      const mark = directorMark(t, options);
+      assert.deepEqual([mark.path, mark["size()"], mark["text_color()"]], [`mods/director/brand/${file}.svg`, size, accent ? t.action : "#FF7952"]);
+    }
+  }
+  assert.match(readFileSync(new URL("../mods/director/shell.js", import.meta.url), "utf8"), /directorMark\(t, \{ size: 16 \}\)/, "the bar has the size of the small drawing");
+  const file = name => readFileSync(new URL(`../mods/director/brand/${name}.svg`, import.meta.url), "utf8");
+  for (const size of [14, 16]) {
+    const drawing = file(`Director-mono-${size}`), path = drawing.match(/ d="([^"]+)"/)[1];
+    assert.ok(drawing.includes(`width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"`));
+    // Every level edge: where a subpath starts, and each H and V.
+    const edges = [...path.matchAll(/M[\d.]+ ([\d.]+)|V([\d.]+)|[HL][\d.]+(?: ([\d.]+))?/g)].flatMap(m => m.slice(1).filter(Boolean)).map(Number);
+    assert.ok(edges.length >= 5 && edges.every(Number.isInteger), `${size}: ${edges}`);
+  }
+  assert.match(file(directorMarkPath.match(/([^/]+)\.svg$/)[1]), /width="18" height="18"/, "Herdr shrinks a larger picture without smoothing in a notice");
 });
 
 test("activity and hover use native timing only while enabled, focus stays immediate", () => {

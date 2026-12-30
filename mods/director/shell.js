@@ -238,7 +238,7 @@ function barAndPage(view, t, cx) {
     const el = line(8).id("director-project").min_w(0).max_w(200).h(size.barItem).px(6).rounded(radius.action).when(open, el => el.bg(t.selected))
       .tooltip(`${name} · Project, version and Exit`);
     if (!open) hover(t, el, view, "director-project");
-    return pressable(t, view, el, "director-project", toggle, `Project ${name}`).child(directorMark(t, { size: 18 }))
+    return pressable(t, view, el, "director-project", toggle, `Project ${name}`).child(directorMark(t, { size: 16 }))
       .when(!step.bare, el => el.child(text(t, name, "control", t.text).font_medium().min_w(0).truncate())).child(uiIcon(t, "chevron-down", 12, t.muted));
   });
   const modes = autonomyModes(roles), away = view.live?.away;
