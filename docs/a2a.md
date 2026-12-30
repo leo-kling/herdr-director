@@ -20,10 +20,10 @@ You make a bot, give its token to Director, then choose which channels it reads,
 
 1. While Director is open on the project, a small program looks for new messages, every 10 seconds at first. **Looking costs nothing:** no model runs.
 2. It drops each message that your rules do not accept: another channel, somebody who is not in your list, no mention of the bot.
-3. A message that passes makes a **conversation**, `A-1`, `A-2` and so on, or joins the one of the same place if it is less than 24 hours old. **This wakes your lead, and uses your plan.** Your lead is told once, then again only after it has read.
+3. A message that passes makes a **conversation**, `A-1`, `A-2` and so on, or joins the one of the same place while that one is open. **This wakes your lead, and uses your plan.** Your lead is told once, then again only after it has read.
 4. Your lead reads and writes a reply. At first, the reply waits for you: nothing leaves before you press **Send**.
 
-So the people who can wake your lead are those you list, in the channels you list. At first, 10 messages an hour pass, and 10 more that follow up on an open conversation. The others wait for the next hour.
+So the people who can wake your lead are those you list, in the channels you list. At first, 30 messages an hour pass, all of them together. The others wait for the next hour.
 
 A conversation is not a ticket, and is not on the Board. A ticket is made only when somebody you picked [asks for a change](#choose-a-mode).
 
@@ -40,34 +40,38 @@ You need a server where you have the right **Manage Server**. On your own server
 ### Make the bot
 
 1. **Create the application.** Open [this link](https://discord.com/developers/applications?new_application=true) and sign in. Enter a name: people will see it. Accept the terms if Discord asks, then press **Create**. It comes with a bot.
-2. **Let it read messages.** In the menu of the application, open **Bot**. Under **Privileged Gateway Intents**, turn on **Message Content Intent**, and save if Discord asks.
+2. **Keep it for yourself.** A new bot is public: anybody who has its address can add it to a server. In the menu of the application, open **Installation**. Under **Installation Contexts**, untick **User Install** and leave **Guild Install**. Under **Install Link**, choose **None**. Press **Save Changes**.
+   Then open **Bot**. Under **Authorization Flow**, turn off **Public Bot**, and press **Save Changes**. Only you can add it now, with the link of Director too.
+3. **Let it read messages.** On the same **Bot** page, under **Privileged Gateway Intents**, turn on **Message Content Intent**, and press **Save Changes** if it shows.
    Without it, Discord gives the bot an empty text, except when the message mentions it.
-3. **Copy the token.** On the same page, under **Token**, press **Reset Token**, then copy it. Discord shows it once. It is the password of the bot: never paste it in a chat, the one with your lead included.
+4. **Copy the token.** On the same page, under **Token**, press **Reset Token**, then copy it. Discord shows it once. It is the password of the bot: never paste it in a chat, the one with your lead included.
 
 ### Give it to Director
 
-4. Open the **A2A** page in the bar, or press `G` then `A`. Press **Connect** beside **Discord**, paste the token in **Token of the bot** and press **Save and check**. Then close the page with the token. It goes to the `.env` of your project. To choose another place or name, open **Name and storage** first: see [where the token is](#where-the-token-is).
-5. **Invite the bot.** The page says that the bot is in no server yet. Press **Invite the bot**, choose your server and authorize it. Then press **Check again**.
-6. **Choose the channel.** Under **Channels**, press **Add a channel** and pick one. A private channel is not in the list until you add the bot to it, in the settings of the channel in Discord.
-7. **Choose who may write.** Under **People**, press **Add someone** and pick yourself. **Next step** disappears when nothing is missing.
+5. Open the **A2A** page in the bar, or press `G` then `A`. Press **Connect** beside **Discord** (after a first bot, **Add a connection** shows it), paste the token in **Token of the bot** and press **Save and check**. Then close the page with the token. It goes to the `.env` of your project. To choose another place or name, open **Name and storage** first: see [where the token is](#where-the-token-is).
+6. **Invite the bot.** The page says that the bot is in no server yet. Press **Invite the bot**, choose your server and authorize it. Then press **Check again**.
+7. **Choose the channel.** Under **Channels**, press **Add a channel** and pick one. A private channel is not in the list until you add the bot to it, in the settings of the channel in Discord.
+8. **Choose who may write.** Under **People**, press **Add someone** and pick yourself. If the channel has a pinned message, the page also asks you to [read it](#pin-the-rules-of-a-channel).
 
 ### Get the first answer
 
-8. In the channel, write `@`, choose the bot in the list that opens, then ask: "What does this project do?". The bot puts eyes on your message when it takes it.
-9. Within a minute or two, the reply of your lead is on the **A2A** page, under **Replies for you to send**. Read it and press **Send**. It is now in Discord.
+9. In the channel, write `@`, choose the bot in the list that opens, then ask: "What does this project do?". The bot puts eyes on your message when it takes it.
+10. Within a minute or two, the reply of your lead is on the **A2A** page, under **Replies for you to send**. Read it and press **Send**. It is now in Discord.
 
 Nothing came? See [If something goes wrong](#if-something-goes-wrong).
 
 ### Good to know
 
-- **Permissions.** The link of Director asks for these and no other: View Channels, Read Message History, Send Messages, Send Messages in Threads, Create Public Threads, Add Reactions. You do not need the **Installation** page of Discord.
+- **Permissions.** The link of Director asks for these and no other: View Channels, Read Message History, Send Messages, Send Messages in Threads, Create Public Threads, Add Reactions. **Check** complains only of those that your mode needs.
+- **Private messages to the bot are not read.** There is no setting for it.
+- **You already have a bot?** Do step 2 for it too. It stays in its servers and keeps working.
 - **Mentions.** Discord also makes a role with the name of the bot. A mention of that role counts. `@everyone` and other roles do not.
 - **Threads.** A thread is a channel of its own: Director reads it only if you list it. The threads of a [shared channel](#a-channel-with-several-teams) are read with it.
 - **The green dot.** The bot shows as online while Director is open on the project with **Wake on events** on. It goes offline about a minute after you close Director.
 - **To paste an ID** in place of a choice in the list, turn on Developer Mode, then right-click the channel or the person. [Discord shows how](https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID).
 - **To revoke the token,** press **Reset Token** again: the old one stops working. To remove the bot, take it out of your server.
 
-*Read on Dec 30, 2026:* Discord's [first steps](https://docs.discord.com/developers/quick-start/getting-started), [intents](https://docs.discord.com/developers/events/gateway#message-content-intent) and [invite links](https://docs.discord.com/developers/topics/oauth2#bot-users). They do not give the words of the save button, of the terms, or of the buttons that authorize the bot. Yours may differ a little.
+*Read on Dec 30, 2026:* Discord's [first steps](https://docs.discord.com/developers/quick-start/getting-started), [intents](https://docs.discord.com/developers/events/gateway#message-content-intent), [install links](https://docs.discord.com/developers/resources/application#install-links) and [public bots](https://docs.discord.com/developers/topics/oauth2#bot-users). Step 2 was also done on the real page that day. The words of the terms, and of the buttons that authorize the bot, may differ a little.
 
 ## Choose a mode
 
@@ -82,16 +86,16 @@ The mode of a connection says what your lead may do with a message. A new connec
 
 **Custom** shows when your rights fit none of them.
 
-In **Talk and work**, your lead first asks what is unclear. Then it makes the ticket from one message, and Director refuses unless somebody you picked wrote that message. The ticket has an **A2A** badge and lives like any other. Your [decisions](decisions.md) and your [Integration](integration.md) setting still apply. Nobody there can ask for a push, change the rights, or answer a question that waits for you.
+When you choose **Talk and work**, the page asks who can ask for changes. Your lead first asks what is unclear. Then it makes the ticket from one message, and Director refuses unless somebody you picked wrote that message. The ticket has an **A2A** badge and lives like any other. Your [decisions](decisions.md) and your [Integration](integration.md) setting still apply. Nobody there can ask for a push, change the rights, or answer a question that waits for you.
 
 Two other choices say who wakes your lead:
 
 - **It reads**: **Mentions of the bot** at first. With **Every message**, each one of an accepted person uses your plan.
-- **Who may write**: **People I choose** at first, by account and not by name. A bot is never answered unless you add it.
+- **People**: **People I choose** at first, by account and not by name. A bot is never answered unless you add it.
 
-**Anyone there is a risk in a public channel.** Every member can then wake your lead, use your plan up to the limit of the hour, and try to trick it, those who join later too. Keep it for a channel where you trust everybody. For a public one, stay on **You check**. Use **Talk** there only if everything in the project may be public.
+**Anyone there is a risk in a public channel.** Every member can then wake your lead, use your plan and try to trick it, those who join later too. Somebody who is not in your list has 5 messages an hour, and all of them together the limit of the connection. Keep it for a channel where you trust everybody. For a public one, stay on **You check**. Use **Talk** there only if everything in the project may be public.
 
-Under **More** are the limits of the hour (10 messages and 20 replies at first), your [instructions](#pin-the-rules-of-a-channel), the reactions and the token. In **Talk** and **Talk and work**, a switch there lets your lead start a message when nobody asked.
+Under **More** are the limits of the hour (30 messages and 20 replies at first), your [instructions](#pin-the-rules-of-a-channel), the reactions and the token. In **Talk** and **Talk and work**, a switch there lets your lead start a message when nobody asked.
 
 **Two agents that talk to each other?** Each one has its own Director and its own bot. List the channel in both, and add **the other bot** to the people. Keep **Mentions of the bot**, and choose **Talk** on both sides. After 6 replies in a row without a person, Director stops, so that they cannot go on for ever. Write there to let them continue.
 
@@ -104,13 +108,13 @@ Two texts tell your lead how to answer: the tone, the subjects, what to ask for.
 
 To use a pinned message:
 
-1. Write the rules in the channel, then pin the message. Discord asks for the right **Pin Messages**. For a channel with several teams, **Copy a text to pin** gives you a start.
-2. Within a minute, the text shows on the page of the connection, near the channel. To see it at once, press **Check**, under **More**.
-3. Read it, then press **Use this text**. Until then, your lead does not follow it.
+1. Write the rules in the channel, then pin the message. Discord asks for the right **Pin Messages**. Where [the first free team replies](#a-channel-with-several-teams), **Copy a text to pin** gives you a start.
+2. Within a minute, the text shows on the page of the connection, near the channel. To see it at once, press **Check now**, under **More**.
+3. Read it, then press **Accept these rules**. Until then, your lead does not follow it.
 
-The newest pin counts, and the person who wrote it must be in your list. With **Anyone there**, any person can be its author, but never a bot. The page says why a pin is not used: nothing is pinned, its author is not in your list, or the bot lacks **Read Message History**.
+The newest pin counts, and the person who wrote it must be in your list. With **Anyone there**, any person can be its author, but never a bot. The page says why a pin is not used: its author is not in your list or is a bot, or the bot lacks **Read Message History**.
 
-If the text changes, the page shows the difference. Your lead keeps the text you accepted until you accept the new one. **Stop following it** drops it.
+If the text changes, the page shows the difference. Your lead keeps the text you accepted until you press **Accept the new rules**. **Stop following them** drops it.
 
 ## A channel with several teams
 
@@ -137,7 +141,9 @@ In both, Director stops after 6 replies in a row without a person, all bots toge
 
 Open a connection, then look at **Activity**: its conversations, newest first, and what was refused, held or failed, with the reason. Click a conversation to read all of it, with the last answers of your lead. The filter shows **All**, **Conversations** or **Problems**, and the search looks for a person or for words.
 
-A conversation closes after 24 hours without a message, and stays there to read. Director keeps the last 500 closed ones, on this computer. **Forget** deletes one from Director for good. It stays in Discord, Slack or Telegram.
+A conversation closes after 24 hours without a message, and stays there to read. Director keeps the last 500 closed ones, on this computer. **Forget** deletes one from Director for good. What was sent stays in Discord, Slack or Telegram.
+
+Director keeps a message as it was when it read it. If somebody edits or deletes it later, your lead does not see that.
 
 ## Slack
 
@@ -148,7 +154,7 @@ You need a workspace where you may install an app. An administrator may have to 
 2. **Install it.** In the menu of the app, open **Install App**. Press **Install to Workspace**, then **Allow**.
 3. **Copy the token.** Open **OAuth & Permissions**. Under **OAuth Tokens**, take the bot's, which starts with `xoxb-`.
 4. **Give it to Director.** On the **A2A** page, press **Connect** beside **Slack**, paste the token and press **Save and check**.
-5. **Invite the bot.** In each channel, write `/invite @` and the name of your app. Then press **Check again**, and go on as for Discord, from [step 6](#give-it-to-director).
+5. **Invite the bot.** In each channel, write `/invite @` and the name of your app. Then press **Check again**, and go on as for Discord, from [step 7](#give-it-to-director).
 
 The link asks for `channels:read`, `channels:history`, `users:read`, `chat:write` and `reactions:write`, and for private channels `groups:read` and `groups:history`. If you change these scopes, install the app again.
 
@@ -164,7 +170,7 @@ Mention the bot in the channel itself. It then follows the thread of that messag
 2. **Let it see the messages of a group.** Send `/setprivacy`, choose your bot, then **Disable**. Do it before you add the bot to a group. A new bot is in [privacy mode](https://core.telegram.org/bots/features#privacy-mode), where Telegram does not promise it a plain mention.
 3. **Give the token to Director.** On the **A2A** page, press **Connect** beside **Telegram**, paste the token and press **Save and check**.
 4. **Add the bot to your group.** Press **Invite the bot**, then choose the group. If the bot was there before step 2, take it out and add it again.
-5. **Write a message** in the group, then press **Check again**: Telegram gives a bot no list of its groups or their members. Go on as for Discord, from [step 6](#give-it-to-director).
+5. **Write a message** in the group, then press **Check again**: Telegram gives a bot no list of its groups or their members. Go on as for Discord, from [step 7](#give-it-to-director).
 
 Use one bot for one connection of one project, and list all its groups there: Telegram gives each message to a single reader, and keeps it for 24 hours only. A bot that already has a webhook cannot be used. For two bots that talk to each other, turn on [Bot-to-Bot Communication Mode](https://core.telegram.org/bots/features#bot-to-bot-communication) for both.
 
@@ -178,12 +184,12 @@ Use one bot for one connection of one project, and list all its groups there: Te
 
 Who has the token can read and write as your bot. You choose one of two places:
 
-- **In .env** (the choice at first): the `.env` file at the root of the project, on a line such as `DISCORD_BOT_TOKEN=…`. Director refuses a `.env` that is in Git. If Git does not ignore the file, tick **Ignore .env**: it works on this computer only.
+- **In .env** (the choice at first): the `.env` file at the root of the project, on a line such as `DISCORD_BOT_TOKEN=…`. Director refuses a `.env` that is in Git. If Git does not ignore the file, tick **Ignore .env**: it works on this computer only. If the page says that other accounts of this computer can read the file, run `chmod 600 .env`.
 - **In Director**: in your login Keychain on macOS, in a private file on other systems. It is never in the project.
 
 **Your agents can read it.** They run as you: without a sandbox, one can open `.env`, and so can any program you start. Director tells them not to, leaves the token out when it copies `.env` for a dev, and never writes it in a ticket, a log or an error. See [what agents may do](safety.md#what-agents-may-do).
 
-Director refuses to send a reply that contains the token, or another password of the project's `.env`.
+Director refuses to send a reply that contains the token, a password of the project's `.env`, an address with a password in it, what looks like a key, or a path of your home folder or of the project. **It is a net, not a guarantee:** a secret in another form, private code or a plan can pass. For a private project, stay on **You check**.
 
 ### What the rights do not protect against
 
@@ -204,7 +210,7 @@ With a token of the same bot, Director goes on from where it was. With another b
 
 ## If something goes wrong
 
-Open the connection and press **Check** first. It is beside the state when something is wrong, and under **More**. **Next step** says what is missing, with a button for it.
+Open the connection. **Next step** says what is missing, with a button for it. Then press **Check now**, under **More**.
 
 - **Nothing arrives.** Is Director open on this project, the connection on, and **Wake on events** on, in **Settings → Automation**? Then look at **Problems** in **Activity**. It gives the reason: the person or the bot is not in your list, the message had no text, the limit of the hour is reached.
   Nothing there either? The bot does not see the channel, or the mention was not a real one: choose the bot in the list that opens after `@`.
@@ -215,7 +221,8 @@ Open the connection and press **Check** first. It is beside the state when somet
 | --- | --- |
 | **… refused the token** | It was revoked, or not copied whole. Get a new one, then press **Replace** beside **Token** |
 | **… asks to wait** | Nothing. Director waits as long as the service asks |
-| **Message Content Intent is off** | [Discord, step 2](#make-the-bot) |
+| **Message Content Intent is off** | [Discord, step 3](#make-the-bot) |
+| **Anyone can add this bot** | [Discord, step 2](#make-the-bot). The bot works all the same |
 | **… are not listed: the bot cannot read them** | In Discord, give the bot **View Channels** and **Read Message History** there, or add it to the private channel |
 | **the bot lacks …** or **may not open a thread** | Give the role of the bot this permission, in the settings of the server or of the channel |
 | **the app lacks the scope …** | Add it in Slack, under **OAuth & Permissions**, then install the app again |
@@ -223,12 +230,12 @@ Open the connection and press **Check** first. It is beside the state when somet
 | **Group Privacy is on** | [Telegram, step 2](#telegram), then add the bot to the group again |
 | **another program reads the messages of this bot** | One Telegram bot answers for one program. Stop the other one, or make another bot |
 | **… requests wait: …** | No team took them. After the colon, why yours takes none now |
-| **… is tracked by Git** or **is a link** | Under **Name and storage**, choose **In Director** for **Keep the token** |
+| **Git already follows this file** or **This .env is a link** | Under **Name and storage**, choose **In Director** for **Keep the token** |
 | **… is already in …/.env** | Leave the token empty to use the one that is there, or turn on **Replace it** |
 | **… is also in the .env of …** | A dev's copy still holds the token. Remove that line there |
 | **Director does not know whether the last answer left** | The network stopped at the wrong moment. Wait a minute, then send it again: on Discord and Slack, Director looks for it first and does not send it twice. If it still asks, or on Telegram, look at the channel, then press **Send again** only if the reply is not there |
 | **1 of 2 parts left** | A long reply leaves in several messages, and one of them did not. **Send again** sends only the rest |
-| **This text holds a secret of the project** | Nothing was sent. Edit the reply |
+| A reply holds **a secret**, **an address with a password** or **a private file path** | Nothing was sent. Edit the reply |
 
 ## For an agent
 

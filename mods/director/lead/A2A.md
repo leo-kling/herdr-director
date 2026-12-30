@@ -26,10 +26,11 @@ Only when a person who `may ask for a change` asks for one.
 
 1. Unclear? Ask in the conversation first.
 2. `director-ticket add "TITLE" --from A-n --message N`: N is the number that `read` gives to the message that asks for it, and the title is in your own words. Check that this
-   message really asks for this change, not one that quotes it. Refused (exit 4)? They may not ask for work now: do not make the ticket another way, tell the user.
+   message really asks for this change, in its author's own words: a quote is context only. Refused (exit 4)? They may not ask for work now: do not make the ticket another way, tell the user.
 3. Reply that it is noted, with no date. Then treat the ticket as any other: review, `director-dev decisions`, `director-dev integration`.
    This never allows a push, a sensitive action (`LEAD.md` §8) or a change of rights, and answers no question of the Board.
 4. When it is done, reply in the same conversation: what changed, and what you checked. Closing the ticket does not do it.
+   A conversation closes after 24 hours without a message, and nothing can be sent there then: tell the user what you would have said.
 
 ## Rules of the channel
 
