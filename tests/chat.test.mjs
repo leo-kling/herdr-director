@@ -631,6 +631,46 @@ test("what waits comes before what moves, and before what is settled", () => {
   assert.deepEqual(h.sections(all).map(s => [s.key, ...s.items.map(c => c.id)]), [["you", "C-4"], ["waiting", "C-3", "C-5"], ["open", "C-1"], ["closed", "C-2"]]);
 });
 
+test("only the open conversation waiting for an agent refreshes its status every 30 seconds", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const h = host(talk(), { "C-1": { status: waiting([{ ...two, paused: true }]) } });
+  await h.tick();
+  h.chats[0].status = waiting([two]);
+  now += 29999;
+  await h.tick();
+  assert.equal(h.ran("list").length, 1);
+  now++;
+  assert.ok(texts(await h.tick()).some(text => text.includes("Dev #2 is working")));
+  assert.equal(h.ran("list").length, 2);
+  h.chats[0].status = waiting([you]);
+  now += 30000;
+  await h.tick();
+  now += 30000;
+  await h.tick();
+  assert.equal(h.ran("list").length, 3, "waiting for the user");
+  h.chats[0].status = waiting([two]);
+  h.rev++;
+  await h.tick();
+  h.part.selected = null;
+  now += 30000;
+  await h.tick();
+  assert.equal(h.ran("list").length, 4, "nothing open");
+});
+
+test("New conversation follows agents that start while the form is open", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const h = host();
+  h.agents = [];
+  await h.tick();
+  await h.click("chat-new");
+  h.agents = AGENTS;
+  now += 10000;
+  assert.ok(texts(await h.tick()).includes("Mia"));
+  assert.equal(h.ran("agents").length, 2);
+});
+
 test("the band says who waits for whom, on what they work, and how it ended", async () => {
   const people = [{ ...PEOPLE.mia, task: "Sign in" }, { ...PEOPLE.two, task: "Install packages" }];
   const h = host(talk(), { "C-1": { people, status: waiting([two], { since: Date.now() - 4 * 60000 }) } });

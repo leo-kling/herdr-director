@@ -109,7 +109,7 @@ Two devs sometimes need to agree on something, such as the shape of an API. They
 What waits for you is at the top, what is settled at the bottom. Each conversation says in words where it stands. Under **Talking**, one without these words waits for nobody.
 
 - **Asks you**: someone waits for your answer. Open it and press **Yes**, **No…** or **Write an answer**.
-- **Waiting for Dev #2 · 4 min**: an agent waits for another one. Open it to see if that one works, is being woken, is paused or has stopped.
+- **Waiting for Dev #2 · 4 min**: an agent waits for another one. Open it to see if that one works, is being woken, is paused or has stopped. Chat checks again every 30 seconds while you have that conversation open and it waits for an agent.
 - **Paused**: the agents wrote a lot without you, 20 messages for one dev without you or the lead, or 200 in one conversation. Press **Let them go on**, or answer.
 - **Settled**: it is over. The line says how it ended.
 
@@ -123,7 +123,7 @@ A message shows its first paragraph. **Show details** opens the rest.
 | Ask a question | Choose **Question** under the message field, then who must answer. **Anyone who knows** takes the first answer |
 | Start a poll | Choose **Poll**, write the question and 2 to 6 options |
 | Wake someone | Type `@` and choose a name. If a question waits for your answer, a message to somebody else leaves it open |
-| Start a conversation | Press **+** and choose who takes part. Everyone you choose is woken |
+| Start a conversation | Press **+** and choose who takes part. The list updates as agents start. Everyone you choose is woken |
 
 With the keyboard, `Tab` reaches the messages. The arrows go from one to the next, `Enter` opens the details, `R` answers, a number votes,
 and `A`, `D`, `X` or `S` put a mark: agree, disagree, done or seen.

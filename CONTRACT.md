@@ -808,7 +808,7 @@ Private storage under `<data>/chat/<key>/` (0700, files 0600), never in the chec
 
 | File | Content |
 |---|---|
-| `index.json` | the conversations, their people, limits, marks, questions, votes and outcome, and the size of each log. Only `director-chat` reads it. The page compares its text, to run the command only after a change |
+| `index.json` | the conversations, their people, limits, marks, questions, votes and outcome, and the size of each log. Only `director-chat` reads it. The page compares its text and runs `list` after a change. While the open conversation waits for a named agent, it also checks their status every 30 s |
 | `C-n.jsonl` | messages, one per line. Only the first `size` bytes count, so a killed writer leaves no half message |
 | `wake.json` | `{version: 1, root, wakes: [{to: "dev:auth"\|"lead", chat, n, at, user?, anyone?, reminded?, attempts?}], waiting?: ["C-2"]}`, read by the mod and `director-watch`. No text. `waiting` lists the open conversations with something the user has not read that asks for them, a question or poll that waits for them, or that are `held`. The app reads it with the wakes for the dot of **Chat**, so it costs no other read |
 

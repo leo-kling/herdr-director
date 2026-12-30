@@ -2,7 +2,7 @@
  * The Chat page: the conversations of the agents of a project, and the user's place in them. Every read and write goes
  * through director-chat, which knows that the page speaks for the user. See CONTRACT.md, "Agent chat".
  * Keep one ChatPart per bar. Call poll(cx) every 500 ms while the page shows (every 2 s it compares one file and
- * runs the command only when it changed), render(t, cx) and close().
+ * checks a waiting agent every 30 s), render(t, cx) and close().
  * Titles, names and messages are written by agents: they are only ever drawn as text.
  */
 import { div } from "gpui-kit";
@@ -15,7 +15,7 @@ import { viewHeader } from "./shell.js";
 import { ago } from "./terms.js";
 import { addressed, clock, dayName, doingWords, few, foldOf, gist, handlesOf, keptOf, length, listed, MARKS, mentionAt, mentionsIn, oneLine, pieces, pollOf, rowsOf, sections, standing, statusOf, waited, waitsForUser } from "./chat-model.js";
 
-const POLL_MS = 2000, AGENTS_MS = 10000, RETRY_MS = 10000;
+const POLL_MS = 2000, AGENTS_MS = 10000, STATUS_MS = 30000, RETRY_MS = 10000;
 const WIDE = 900, LIST = 340, ROW = 56; // under WIDE, one part at a time
 const MENTION = "chat-mention", INVITE = "chat-invite", TO = "chat-to"; // the menus
 const PAGE = 24, OVERLAP = 4; // messages drawn at once, as Herdr stops a draw at about 50 ms, and how many stay when the page turns
@@ -104,11 +104,15 @@ export class ChatPart {
     if (log?.below && log.pinned) { log.below = 0; cx.notify(); }
     if (this.reading || this.saving || (this.lastAt != null && now - this.lastAt < POLL_MS)) return;
     this.lastAt = now;
+    if (this.mode === "new") cx.spawn(cx => this.loadAgents(cx));
     this.reading = true;
     cx.spawn(async cx => {
       try {
         const seen = await this.stamp();
-        if (seen !== this.seen) await this.load(cx, seen);
+        // The index does not change when a dev resumes work.
+        const status = this.mode !== "new" && this.chat && statusOf(this.chat);
+        const waiting = status?.state === "waiting" && Array.isArray(status.on) && status.on.some(p => p.id !== "user");
+        if (seen !== this.seen || waiting && now >= this.statusAt) await this.load(cx, seen);
         else if (this.log && (!this.log.error || now - this.log.failedAt >= RETRY_MS)) await this.loadMessages(cx); // those a read missed
       } finally { this.reading = false; }
     });
@@ -126,6 +130,7 @@ export class ChatPart {
       if (turn !== this.turn) return; // a write started while this read was in flight
       await readTeam(this.root); // pictures
       this.seen = seen;
+      this.statusAt = Date.now() + STATUS_MS;
       // Marking a conversation read changes the file too, and nothing on screen.
       if (this.chats && !this.error && JSON.stringify(chats) === JSON.stringify(this.chats)) return await this.loadMessages(cx);
       this.chats = chats;
