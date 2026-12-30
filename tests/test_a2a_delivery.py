@@ -1317,3 +1317,64 @@ def test_a_held_message_survives_renewal_for_the_same_bot(a2a):
     replace_token(a2a, a2a.world.tokens["discord"])
     assert look(a2a, seconds=3700)["added"] == 1
     assert "Second" in a2a("lead", "read", "A-1")["messages"][1]["text"]
+
+
+@pytest.mark.parametrize("delay", [0, 3000])
+def test_a_delayed_message_keeps_its_number_but_does_not_replace_the_latest_author(a2a, monkeypatch, delay):
+    ready(a2a, listen="all", people="anyone", mode="talk")
+    for n in range(6):
+        older = a2a.world.say("discord", CHANNEL, str(n), who="mallory")
+    assert look(a2a)["held"] == 1
+    later(monkeypatch, delay)
+    newer = a2a.world.say("discord", CHANNEL, "Latest")
+    assert look(a2a)["received"] == 1
+    summary = a2a("lead", "inbox")["items"][0]
+    later(monkeypatch, 3700 - delay)
+    assert look(a2a)["received"] == 1
+    row = a2a("user", "history")["items"][0]
+    assert (row["at"], row["author"]) == (summary["at"], summary["author"])
+    messages = a2a("lead", "read", "A-1")["messages"]
+    assert [(m["n"], m["id"]) for m in messages[-2:]] == [(6, newer), (7, older)]
+    setting(a2a, people="listed")
+    if delay:
+        later(monkeypatch, 86401 - 3700)
+        assert a2a("lead", "read", "A-1")["state"] == "new"
+    a2a("lead", "reply", "A-1", "--text", "Thanks")
+    assert a2a.world.sent[-1]["body"]["message_reference"]["message_id"] == newer
+
+
+def test_slack_rotates_the_last_twenty_closed_threads_for_a_week(a2a, monkeypatch):
+    room = ROOM["slack"]
+    ready(a2a, "slack", rights={"react": False})
+    threads = [a2a.world.say("slack", room, str(n), ping=True) for n in range(21)]
+    assert look(a2a)["received"] == 21
+    later(monkeypatch, 86401)
+    for thread in threads:
+        a2a.world.say("slack", room, "Just talking", thread=thread)
+    for _ in range(3):
+        a2a.world.seen.clear()
+        assert look(a2a)["received"] == 0
+        assert sum("/conversations." in path for _, path, *_ in a2a.world.seen) <= 8
+    assert {k.split(":")[1] for k in a2a.saved()["cursors"]["team"] if ":" in k} == set(threads[1:])
+    for thread in threads[:2]:
+        a2a.world.say("slack", room, "Another question", ping=True, thread=thread)
+    assert sum(look(a2a)["received"] for _ in range(3)) == 1
+    row, = a2a("lead", "inbox")["items"]
+    assert row["id"] == "A-22" and row["messages"] == 1
+    assert a2a("lead", "read", "A-22")["thread"] == threads[1]
+    later(monkeypatch, 7 * 86400)
+    a2a.world.say("slack", room, "Too late", ping=True, thread=threads[2])
+    assert look(a2a)["received"] == 0
+    assert set(a2a.saved()["cursors"]["team"]) == {room, f"{room}:{threads[1]}"}
+
+
+def test_turning_slack_back_on_skips_mentions_while_off_even_in_closed_threads(a2a, monkeypatch):
+    pinged(a2a, "slack")
+    thread = a2a("lead", "read", "A-1")["thread"]
+    later(monkeypatch, 86401)
+    a2a("user", "off", "team")
+    a2a.world.say("slack", ROOM["slack"], "While off", ping=True, thread=thread)
+    a2a("user", "on", "team")
+    assert look(a2a)["received"] == 0
+    a2a.world.say("slack", ROOM["slack"], "Now", ping=True, thread=thread)
+    assert look(a2a)["conversations"] == ["A-2"]

@@ -186,7 +186,7 @@ class Service:
                 "url": f"https://discord.com/channels/{guild or '@me'}/{thread or channel}/{row['id']}",
                 "files": [str(f.get("filename")) for f in row.get("attachments") or []], "thread": thread,
                 "reply_to": str((row.get("message_reference") or {}).get("message_id") or ""), "ping": self.bot["id"] in named or called or str((about.get("author") or {}).get("id")) == self.bot["id"],
-                "mine": author["id"] == self.bot["id"], "others": bool(others or not called and self.bots_called(row, guild)),
+                "mine": author["id"] == self.bot["id"], "others": bool(others or thread and (about.get("author") or {}).get("bot") or not called and self.bots_called(row, guild)),
                 "threaded": threaded(row), "follows": threaded(about), "pinned": row.get("pinned") is True,
                 "quote": {**person(about["author"]), "text": self.plain(about.get("content"), {})} if about.get("author") else None}
 
@@ -341,7 +341,7 @@ class Service:
             self.unreadable.add(channel)
         name, more = str(room.get("name") or ""), {}
         if shared and room.get("type") not in (0, 5):
-            return {"name": name, "read": True, "write": True, "problem": "only a text channel can be shared: choose For your team"}
+            return {"name": name, "read": True, "write": True, "problem": "only a text channel can be shared: choose Your team replies"}
         if shared and writing and (threads := [name_ for bit, name_ in ((OPEN, "Create Public Threads"), (IN_THREADS, "Send Messages in Threads")) if not can & bit]):
             more = {"lacks": "threads_off", "say": f"The bot lacks {' and '.join(threads)} in #{name}, so it takes no request there. "
                                                    "Give this to its role in the settings of the server, or of the channel."}

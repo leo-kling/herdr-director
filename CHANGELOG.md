@@ -2,6 +2,47 @@
 
 Every push to main bumps the patch version; entries come from commit subjects.
 
+## [0.1.90] - 2026-12-30
+
+Your lead can answer on Discord, Slack and Telegram, with the rights you choose. Settings are in clear groups, the logo is sharp on every screen, and Director asks less of your computer.
+
+### A2A: your lead answers outside
+
+- A new **A2A** page connects a bot of Discord, Slack or Telegram. You choose its channels, who your lead answers, and one mode: **Read only**, **You check**, **Talk**, or **Talk and work** (b1e3555, 87ee97d)
+- A new connection starts with **You check**: nothing leaves before you press **Send**. A reply that is out of date never leaves (0dfd6e6, 787b60d)
+- Looking for messages uses no model. Your lead wakes only for a message that your rules accept (5c39895, bdc8444)
+- Each connection keeps its conversations, with a search, and says why a message was not taken (87ee97d)
+- Only people you pick can ask for a change. It becomes a ticket, and your **Decisions** and **Integration** still apply (9125c81)
+- Your lead can follow the rules pinned in a Discord channel, once you accept their exact text (0131350)
+- Several teams can share one Discord channel: the first free one takes each request and answers in its thread (1cc3c32)
+- A Discord bot shows as online while Director is open. Its private messages are never read (724eb6d, 0131350)
+- A reply with a password of the project, a key or a path of your computer is refused, and a dev's copy does not get the token of the bot (bd69583, a5dd605, 454c787)
+- [The guide](https://leok.dev/director/docs/a2a) goes from no bot to the first answer, or your lead sets it up with you (856cba4, 1606c39)
+
+### Settings and the sidebar
+
+- **Settings** has five groups, each with a line that says what is in it, and a search (47f62ec, f5e7d9b)
+- New **Add-ons**, off at first: a power button that quits Herdr, and groups for the spaces and agents of the left sidebar (0816f42, 926b6f1)
+- **Plan usage** says when an agent is signed out, and gives the command to sign in (c9aaa91)
+- Escape closes one thing at a time, and Tab brings the control it reaches into view (eedd281, fbe35b6, c8a2b45)
+
+### Lighter and sharper
+
+- The logo is sharp at small sizes, on a screen at scale 1 too (a6a480f, bc599d0)
+- Director uses less of the processor: its commands, the Workflows, Team, Agents and Local model pages, and its checks at rest (27055db, e0c0945, aeae3dc, 0f70b79, d2e19d5)
+- The Board and Chat answer sooner (ae8b6fc)
+
+### Corrected
+
+- A dev starts when its agent was installed with mise or nvm (6612f50)
+- You can ask and answer a question in Chat again on Python 3.9 to 3.11 (780bab1)
+- On Fedora, the picture you give a teammate is no longer deleted at once (82a7c8e)
+- What you type in Team and Chat comes back when you return to it (9daf012)
+- A message to somebody else no longer closes the question that waits for you (aa847f1)
+- A workflow with an odd trigger no longer hides the others, and a step renamed twice keeps its links (50f37b7, b106180)
+- After the clock is set back, a click on a dev works at once (5d357ec)
+- An empty `HERDR_APP_HOME` no longer puts a dev's private notes in the project (a3b2359)
+
 ## [0.1.89] - 2026-12-27
 
 Claude Code and Codex read all of Director together, then each checked the corrections of the other. Your text, your files and your answers are safer, and the screens say each thing once.

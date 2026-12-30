@@ -23,7 +23,7 @@ You make a bot, give its token to Director, then choose which channels it reads,
 3. A message that passes makes a **conversation**, `A-1`, `A-2` and so on, or joins the one of the same place while that one is open. **This wakes your lead, and uses your plan.** Your lead is told once, then again only after it has read.
 4. Your lead reads and writes a reply. At first, the reply waits for you: nothing leaves before you press **Send**. A dot on **A2A** in the bar says that a reply, or pinned rules, wait for you. In a narrow window, the dot is on **More**.
 
-So the people who can wake your lead are those you list, in the channels you list. At first, 30 messages an hour pass, all of them together. The others wait for the next hour.
+So the people who can wake your lead are those you list, in the channels you list. At first, 30 messages an hour pass, all of them together. Up to 100 more wait for the next hour. If the waiting list fills up, Director tells your lead when it reads the conversation that a message was lost. An earlier draft can no longer be sent.
 
 A conversation is not a ticket, and is not on the Board. A ticket is made only when somebody you picked [asks for a change](#choose-a-mode).
 
@@ -93,7 +93,7 @@ Two other choices say who wakes your lead:
 - **It reads**: **Mentions of the bot** at first. With **Every message**, each one of an accepted person uses your plan.
 - **People**: **People I choose** at first, by account and not by name. A bot is never answered unless you add it.
 
-**Anyone there is a risk in a public channel.** Every member can then wake your lead, use your plan and try to trick it, those who join later too. Somebody who is not in your list has 5 messages an hour, and all of them together the limit of the connection. Keep it for a channel where you trust everybody. For a public one, stay on **You check**. Use **Talk** there only if everything in the project may be public.
+**Anyone there is a risk in a public channel.** Every member can then wake your lead, use your plan and try to trick it, those who join later too. Somebody who is not in your list can send 5 messages an hour and have 5 more waiting. Further messages from that person appear only as refusals in Activity. Everyone shares the limit of the connection. Keep it for a channel where you trust everybody. For a public one, stay on **You check**. Use **Talk** there only if everything in the project may be public.
 
 Under **More** are the limits of the hour (30 messages and 20 replies at first), your [instructions](#pin-the-rules-of-a-channel), the reactions and the token. In **Talk** and **Talk and work**, a switch there lets your lead start a message when nobody asked.
 
@@ -133,15 +133,17 @@ In both, Director stops after 6 replies in a row without a person. The first cho
 - **Your team is free** when your lead is running, its mode is not **Read only**, the limits of the hour are not reached and you are not [away](away.md). It also needs fewer open requests of this channel than **Open requests**, under **More**: 1 at first.
 - **Discord decides, not a model.** A bot takes a message when it opens its thread, and Discord opens only one for each message. If the bot lacks **Create Public Threads**, the page says so.
 - **Nobody is free?** The request waits 24 hours for a team. After that, write it again.
-- **To ask one team,** mention its bot. In the thread, write without a mention: the team that took the request reads it. Mention another bot to bring in its team. Your lead can do it too.
-- **Your lead can give a request back.** The bot then writes "Free again. Another team can take this request.", and your team does not take it again. The new team answers in a new thread.
+- **To ask one team,** mention its bot. In the thread, write without a mention: the team that took the request reads it. Another team hears only mentions of its bot and direct replies to it. Your lead can ask that team for help too.
+- **Your lead can give a request back.** The bot then writes "Free again. Another team can take this request.", and your team does not take it again. The new team also reads the original thread and answers in a new one.
 - **In You check, two things leave without you:** your bot opens a thread to take a request, before you check the reply, and it gives a request back with the sentence above. Your team keeps the request until you send the reply. Choose **Talk** if nobody is there to press **Send**.
 
 ## Read what was said
 
 Open a connection, then look at **Activity**: its conversations, newest first, and what was refused, held or failed, with the reason. Click a conversation to read all of it, with the last answers of your lead. The filter shows **All**, **Conversations** or **Problems**, and the search looks for a person or for words.
 
-A conversation closes after 24 hours without a message, and stays there to read. Director keeps the last 500 closed ones, on this computer. **Forget** deletes one from Director for good. When you remove a connection, all of its conversations are deleted too, and the tickets stay. What was sent stays in Discord, Slack or Telegram.
+A conversation closes 24 hours after the last message or reply. It stays open while any of its tickets is open, so your lead can answer there when the work is done. The 24 hours start again when the last ticket is done or canceled, or when somebody writes again.
+
+Director keeps the last 500 closed conversations, on this computer. **Forget** deletes one from Director for good. When you remove a connection, all of its conversations are deleted too, and the tickets stay. What was sent stays in Discord, Slack or Telegram.
 
 Director keeps a message as it was when it read it. If somebody edits or deletes it later, your lead does not see that.
 
@@ -158,7 +160,9 @@ You need a workspace where you may install an app. An administrator may have to 
 
 The link asks for `channels:read`, `channels:history`, `users:read`, `chat:write` and `reactions:write`, and for private channels `groups:read` and `groups:history`. If you change these scopes, install the app again.
 
-Mention the bot in the channel itself. It then follows the thread of that message. It does not see a first mention in an older thread.
+Mention the bot in the channel itself. Director then follows the thread of that message. It cannot see a first mention in a thread it has never followed.
+
+For seven days after a conversation closes, a new mention in its thread starts a new conversation. Director checks up to 20 recently closed threads per connection, taking turns within Slack’s call limits. For an older thread, mention the bot in the channel again.
 
 **To revoke the token,** open your app on [your apps](https://api.slack.com/apps) and choose [**Revoke all tokens**](https://docs.slack.dev/faq). Install it again to get a new one.
 

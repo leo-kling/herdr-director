@@ -1071,7 +1071,7 @@ test("a limit edited in two windows stays in conflict through a retry", async ()
   await settle();
   assert.equal(h.file.connections[0].limits.messages_hour, 1);
   assert.equal(h.field("messages_hour").value(), "25");
-  assert.match(said(h.draw()), /another window/);
+  assert.match(said(h.draw()), /Messages changed in another window/);
   await h.press("a2a-messages_hour-saved");
   assert.equal(h.field("messages_hour").value(), "1");
   assert.equal(h.calls.filter(([verb]) => verb === "set").length, 1);

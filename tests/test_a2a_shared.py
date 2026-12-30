@@ -718,6 +718,33 @@ def test_a_person_calls_another_team_into_the_thread(teams):
     assert teams.took() == {"red": ["A-1"], "green": ["A-1"]} and len(teams["red"]("lead", "read", "A-1")["messages"]) == 1
 
 
+@pytest.mark.parametrize("handoff", [False, True])
+def test_a_helper_only_hears_mentions_and_direct_replies(teams, handoff):
+    thread = teams.say()
+    teams.look("red")
+    teams.world.say("discord", thread, "Please help", ping="thirdbot")
+    teams.look()
+    helper = teams["green"]
+    helper("lead", "reply", "A-1", "--text", "What size?")
+    answer = helper.saved()["items"]["A-1"]["sent"][0]["id"]
+    teams.look()
+    if handoff:
+        teams["red"]("lead", "give-back", "A-1")
+        teams.look("blue")
+    owner = teams["blue" if handoff else "red"]
+    skip(owner)
+    teams.world.say("discord", thread, "For the owner")
+    teams.look()
+    assert owner("lead", "read", "A-1")["messages"][-1]["text"] == "For the owner"
+    assert not helper.saved(".wake")["wakes"] and conversations(helper)[0]["state"] == "answered"
+    teams.world.say("discord", thread, "Large", reply_to=answer)
+    teams.look()
+    assert helper("lead", "read", "A-1")["messages"][-1]["text"] == "Large"
+    assert not owner.unread("A-1")
+    if handoff:
+        assert teams.took()["red"] == ["A-1"]
+
+
 @pytest.mark.parametrize("closed", [False, True])
 def test_an_answer_in_the_channel_goes_to_the_team_that_has_the_request(teams, closed):
     asked = teams.say()

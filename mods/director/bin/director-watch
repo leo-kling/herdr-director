@@ -505,10 +505,21 @@ def reserve(data, now, kinds):
     # A reminder of a chat or of outside messages is its own line, so a batch holds only one sort. The oldest goes first.
     def sort(event):
         return event["kind"] if event["kind"] in APART else ""
-    events = [e for e in events if sort(e) == sort(events[0])][:64]
+    events = [e for e in events if sort(e) == sort(events[0])]
+    if events[0]["kind"] == "a2a" and len(events) > 64:
+        # Keep a connection in one reminder. Acknowledge every revision behind its count.
+        groups = {}
+        for event in events:
+            connection = data["watch"]["a2a"][event["id"]][0]
+            groups.setdefault(connection, []).append(event)
+        batch = list(groups.values())[:64]
+        hints = [dict(group[0], count=len(group)) for group in batch]
+        events = [e for group in batch for e in group]
+    else:
+        hints = events = events[:64]
     token = secrets.token_hex(16)
     data["claim"] = {"token": token, "until": now + CLAIM, "events": events}
-    return {"token": token, "events": events}
+    return {"token": token, "events": hints}
 
 
 def finish(data, now, token, delivered):
