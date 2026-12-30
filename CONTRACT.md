@@ -901,13 +901,13 @@ Exit codes: 0 done, 1 error or `ok: false`, 2 usage or invalid value, 3 unknown 
 
 People and agents outside reach the lead of a project from Discord, Slack or Telegram. `director-a2a` alone reads and writes there, over the REST API of each service. Nothing runs when Director is not open on the project
 (the process of [the green dot](#the-green-dot-of-a-discord-bot) ends a minute later),
-and no model runs before a message that passed every filter became a ticket.
+and no model runs before a message that passed every filter reached a conversation.
 
-`<data>/a2a/<key>.json` (0600, folder 0700, `<key>` as for the events of the project) is `{"version": 1, "root", "revision", "connections": [C], "items": {"T-12": I}, "cursors": {}, "counts": {}}`. Only a change by the user moves `revision`.
-`<key>.wake.json` holds the next look of each connection and what the lead has not read: `wakes` is `{ticket: number}`, and another number is another reminder. `<key>.lock` is the lock of both. The first file makes the second one again when it is missing.
+`<data>/a2a/<key>.json` (0600, folder 0700, `<key>` as for the events of the project) is `{"version": 2, "root", "revision", "last": 12, "connections": [C], "items": {"A-12": I}, "cursors": {}, "counts": {}}`. Only a change by the user moves `revision`.
+`<key>.wake.json` holds the next look of each connection and what the lead has not read: `wakes` is `{conversation: connection}`, one reminder per connection until read. `<key>.lock` is the lock of both. The first file makes the second one again when it is missing.
 
 C is `{"id": "team-discord", "provider": "discord|slack|telegram", "name", "enabled", "token_env": "DISCORD_BOT_TOKEN", "token_in": "env_file|private", "channels": [{"id", "name"}], "listen": "mentions|all", "people": "listed|anyone",
-"allowed": [{"id", "name", "bot"?: true}], "rights": {"react": true, "reply": "ask", "post": false, "work": []}, "limits": {"tickets_hour": 10, "replies_hour": 20, "requests_open": 1}, "shared": [], "instructions": "", "every": 10, "state": "unchecked|ok|failed", "checked_at", "detail", "error", "bot": {"id", "name"}}`,
+"allowed": [{"id", "name", "bot"?: true}], "rights": {"react": true, "reply": "ask", "post": false, "work": []}, "limits": {"messages_hour": 10, "replies_hour": 20, "requests_open": 1}, "shared": [], "instructions": "", "every": 10, "state": "unchecked|ok|failed", "checked_at", "detail", "error", "bot": {"id", "name"}}`,
 with private fields beside them. The defaults are the safe ones.
 Only the user and the lead get `instructions` in a connection row. Other callers get `has_instructions` (a boolean) in its place, including in `list`, `show` and `check`.
 
@@ -915,7 +915,7 @@ Only the user and the lead get `instructions` in a connection row. Other callers
 |---|---|
 | `listen` | `mentions`: only a message that mentions the bot or answers it. `all`: every message of the channels |
 | `people` | `listed`: only the ids of `allowed`. `anyone`: everybody except bots |
-| `rights.react` | Mark a message it took with eyes, and with a check mark when its ticket is done (a thumb up on Telegram) |
+| `rights.react` | Mark a message it took with eyes, and with a check mark after answering or skipping it (a thumb up on Telegram) |
 | `rights.reply` | `off`, `ask` (an answer is a draft until the user presses Send) or `on` |
 | `rights.post` | The lead may start a message in a listed channel |
 | `rights.work` | Ids of `allowed` whose message may ask for a change to the project. For everyone else the lead may only answer. Whoever leaves `allowed` leaves this list |
@@ -931,7 +931,7 @@ Only ids count, never names. A bot, a webhook or an anonymous administrator is r
 | Command | Who | Effect |
 |---|---|---|
 | `providers` | anyone | The form of each service, as `director-connect providers`, with `rights: [{name, why}]` that the bot needs. `url` is the part of the guide. `create: {label, url}` opens the page of the service that makes the bot, and for Slack an app with its bot and scopes filled in |
-| `list`, `show ID` | anyone | `{connections: [row], revision}`, or one row with `revision`. A row is C with `token` (`saved` or `missing`), `waiting` (tickets without an answer or a draft), `drafts`, `held` (messages that wait for the next hour), `today: {tickets, replies}`, `looked_at`, `next_at`, `next`, `live` (`{state, why, text, since}` of [the green dot](#the-green-dot-of-a-discord-bot), or null), `requests: {waiting, why}` and `pins` |
+| `list`, `show ID` | anyone | `{connections: [row], revision}`, or one row with `revision`. A row is C with `token` (`saved` or `missing`), `waiting` (conversations awaiting the lead), `drafts`, `held` (messages that wait for the next hour), `today: {messages, replies}`, `looked_at`, `next_at`, `next`, `live` (`{state, why, text, since}` of [the green dot](#the-green-dot-of-a-discord-bot), or null), `requests: {waiting, why}` and `pins` |
 | `next ID\|PROVIDER` | anyone | Asks the service like `check`, then gives one answer: `{connection, provider, step, text, link, guide}`. For a provider: its newest connection, or how to start, with `connection: null`. See below |
 | `env` | anyone | `{path, state, names, fits}` of the `.env` where a token goes. `state` is `ready`, `not_ignored`, `tracked` or `link`. `fits` lists, for each service, the names whose value looks like the token of a bot. Names only, never a value |
 | `add PROVIDER --name N [--config JSON] [--secrets-file F] [--ignore-env] [--replace]` | the user | A connection may have no channel yet. `--config` holds only the fields to change. `rights` and `limits` merge key by key. Only `--secrets-file` takes `token` and `instructions` |
@@ -941,7 +941,7 @@ Only ids count, never names. A bot, a webhook or an anonymous administrator is r
 | `pin ID --channel C --accept MARK\|--drop` | the user | Follow the pinned text whose `mark` is given, or none. Exits 4 when it changed since |
 | `channels ID`, `people ID [--query Q]` | the user | `{channels: [{id, name, place}], hidden}` and `{people: [{id, name, bot}]}`, to pick from. `hidden` counts the Discord channels and threads that the bot cannot read: they are not listed. Telegram only knows who wrote in the last 24 hours |
 
-`next` is the first thing that is missing before a message can become a ticket: `{"step", "text", "link": {"label", "url"} or null, "guide"}`. The rows of `list`, `show` and `check` hold it as the last check saw it, without a request.
+`next` is the first thing that is missing before a conversation can start: `{"step", "text", "link": {"label", "url"} or null, "guide"}`. The rows of `list`, `show` and `check` hold it as the last check saw it, without a request.
 The page, the guide and the lead that helps the user all use it. No model runs for it. The steps, in this order:
 
 | `step` | What is missing |
@@ -955,35 +955,95 @@ The page, the guide and the lead that helps the user all use it. No model runs f
 | `threads_off` | Create Public Threads or Send Messages in Threads, in a shared channel |
 | `no_channel`, `channel_closed` | A channel to read. The bot can read none of those that are listed |
 | `nobody` | A person who may write |
+| `rules_wait` | Read and accept the new or changed pinned rules |
 | `ready` | Nothing |
+
+`mode` in a row comes from the rights. In `--config`, `{"mode":"read"}`, `check` (default) and `talk` set `rights.reply` to `off`, `ask` and `on` respectively, and clear `rights.work`.
+`{"mode":"work","rights":{"work":["20"]}}` sets reply to `on` and needs at least one id in `allowed`, even with `people: anyone`. Choose bots individually and warn the user first.
+Other combinations of rights show as `custom`, which is output only. Only Work allows a ticket. `react` and `post` are independent.
+
+Example of a connection row from `show team-discord --json`
+
+```json
+{
+  "id":"team-discord","provider":"discord","name":"Team","enabled":true,
+  "token_env":"DISCORD_BOT_TOKEN","token_in":"env_file","token":"saved",
+  "channels":[{"id":"10","name":"support"}],"shared":[],"listen":"all","people":"listed",
+  "allowed":[{"id":"20","name":"Ada"}],"mode":"work","rights":{"react":true,"reply":"on","post":false,"work":["20"]},
+  "limits":{"messages_hour":10,"replies_hour":20,"requests_open":1},"every":10,"instructions":"",
+  "bot":{"id":"30","name":"Shop"},"state":"ok","checked_at":"2026-03-01T10:00:00Z","detail":"Ready.","error":null,
+  "waiting":1,"drafts":0,"held":0,"today":{"messages":1,"replies":0},"requests":{"waiting":0,"why":null},
+  "looked_at":"2026-03-01T10:01:00Z","next_at":"2026-03-01T10:01:10Z","live":null,"revision":2,
+  "next":{"step":"rules_wait","text":"Read the pinned rules on the A2A page.","link":null,"guide":"https://leok.dev/director/docs/a2a/#discord"},
+  "pins":[{"channel":"10","name":"support","state":"new","text":"Keep answers short.","accepted":"","accepted_at":null,"changes":[],"author":"Ada","url":"","mark":"ac02e60b399a"}]
+}
+```
 
 **Messages**
 
 | Command | Who | Effect |
 |---|---|---|
-| `poll` | `director-watch a2a` | Looks at each connection that is due: `{looked, received, added, refused, held, skipped, tickets, failed}`. A second one at the same time leaves at once with `busy` |
-| `inbox` | the lead, the user | `{items: [{ticket, connection, provider, channel_name, may, state, unread, revision, author, at, messages}]}`, without the text |
-| `read T-n` | the lead, the user | The messages. Each outside line starts with a bar, between two marks that change each time. The text also says what the lead may do and the next command. Only a read by the lead ends the reminder |
-| `reply T-n --file F [--done] [--again] [--ask BOT]` | the lead | With `ask` a draft, with `on` an answer. `--ask` mentions one bot of `allowed`, by its id or name, on Discord and without `--done`. `--done` closes the ticket once the answer has left, also after Send |
-| `send T-n [--file F] [--if-revision N] [--again]` | the user | Sends the draft, or another text |
-| `discard T-n --if-revision N` | the user | Drops the draft only at the conversation revision shown when confirmation opened. A missing or changed revision exits 4. The message is unread again, and the lead is told once more. When Director did not know whether it left and finds it there, it stays as sent: `result: "sent"`. When it still does not know, only the words go: `unknown` stays |
-| `give-back T-n` | the lead | Lets another team take a request of a shared channel, and cancels the ticket: `{ticket, result: "given_back"\|"deleted"}`. One fixed sentence: it needs no Send, counts in `replies_hour`, and is refused with `rights.reply: off` |
-| `post ID --channel C --file F [--ask BOT] [--again]` | the lead | Starts a message, only with `rights.post`. `C` is the ID of a listed channel, or its name when no other has it. `--ask` is refused in a shared channel. `--again`: the same text when Director does not know whether it left. Another message does not change that |
-| `log [--limit N]` | anyone | `{entries: [{at, connection, what, who, id, channel, ticket, why}]}`, newest first. `what` is `received`, `refused`, `held`, `skipped`, `draft`, `sent`, `post`, `returned` or `failed`. Never the text. The last 300 lines are kept |
+| `poll` | `director-watch a2a` | Looks at each connection that is due. Returns `{looked, received, added, refused, held, skipped, conversations, failed}`. `conversations` lists the new ids. A concurrent look returns `busy` |
+| `inbox` | the lead, the user | Open conversations without the text |
+| `history [--connection ID] [--limit N]` | anyone | Open and closed conversations, newest activity first. Only the user and lead get `first`, the first 120 characters. Default 50 |
+| `read A-n` | the lead, the user | The messages and replies. Each outside line starts with a bar, between two marks that change each time. Only the lead ends the reminder |
+| `skip A-n` | the lead | Mark a read conversation answered without sending anything |
+| `forget A-n` | the user | Delete the conversation. Resolve a pending send or handoff first |
+| `reply A-n --file F [--again] [--ask BOT]` | the lead | With `ask` a draft, with `on` an answer. `--ask` mentions one bot of `allowed`, by id or name on Discord |
+| `send A-n [--file F] [--if-revision N] [--again]` | the user | Sends the draft, or another text |
+| `discard A-n --if-revision N` | the user | Drops a draft only at the given revision. Otherwise exits 4. The message is unread again. A recovered answer gives `result: "sent"`. If still uncertain, `unknown` stays |
+| `give-back A-n` | the lead | Lets another team take a shared request and closes the conversation. One fixed sentence needs no Send, counts in `replies_hour`, and is refused with `rights.reply: off` |
+| `post ID --channel C --file F [--ask BOT] [--again]` | the lead | Starts a message only with `rights.post`. Use a listed channel id or unique name. No `--ask` in a shared channel. `--again` confirms a retry when delivery is uncertain |
+| `log [--connection ID] [--limit N]` | anyone | Newest first, default 50 of the last 300. `what` is `received`, `refused`, `held`, `skipped`, `draft`, `sent`, `post`, `returned` or `failed`. `id` is empty without a conversation. `times` counts repeated refusals |
 
-- A new message that passes the filters becomes one ticket for the lead: `Answer Ada in #support`. Its text is not on the ticket. Later messages of that thread, or an answer to it, go on the same ticket until it is closed.
-- I is `{"connection", "provider", "channel", "channel_name", "thread", "may", "messages": [{"id", "author": {"id", "name", "bot"}, "text", "at", "url", "files"}], "draft": {"text", "at"} or null, "sent": [{"id", "text", "at"}], "state": "new|draft|sent|closed", "revision"}`,
-  with private fields beside them. `may` of the ticket and of each message are the rights of now. `read --json` gives the same with `ticket`, `connection_name`, `reply`, `unread` and `unknown`. `send --if-revision` takes this `revision`.
-- An answer is for what the lead has read. `reply` is refused (exit 4) while a message is unread. It closes the ticket only when nothing came after what it answers.
+A message joins the conversation of its thread, shared request, or otherwise its channel or group. After 24 hours without a message or answer it closes. Keep the last 500 closed conversations. Never reuse an id, even after Forget.
+`new` waits for the lead, `draft` for the user, `answered` follows a send or skip. The summary gives the last author, latest activity date, incoming message count and linked ticket ids.
+`director-ticket add "Fix checkout" --from A-12` is for the lead only. It asks A2A whether a message comes from someone who may request work now (exit 4 otherwise). The ticket and conversation close independently.
+
+Example of `inbox --json`
+
+```json
+{"items":[{"id":"A-12","connection":"team-discord","provider":"discord","channel_name":"support","may":"work","state":"new","unread":1,"revision":1,"author":{"id":"20","name":"Ada","bot":false},"at":"2026-03-01T10:01:00Z","messages":1,"tickets":[]}]}
+```
+
+Example of `history --connection team-discord --json` for the lead
+
+```json
+{"items":[{"id":"A-12","connection":"team-discord","provider":"discord","channel_name":"support","may":"work","state":"closed","unread":0,"revision":3,"author":{"id":"20","name":"Ada","bot":false},"at":"2026-03-01T10:03:00Z","messages":1,"tickets":["T-7"],"first":"Fix checkout?"}]}
+```
+
+Example of I as returned by `read A-12 --json`. A draft holds `text`, `at`, `seen`, `bot` and optionally `ask` and `stale`. Each message has the rights of now. `send --if-revision` takes this revision.
+
+```json
+{
+  "id":"A-12","connection":"team-discord","connection_name":"Team","provider":"discord","channel":"10","channel_name":"support","thread":"",
+  "may":"work","state":"answered","revision":2,"reply":"on","unread":0,"unknown":false,"draft":null,"tickets":["T-7"],
+  "messages":[{"id":"40","author":{"id":"20","name":"Ada","bot":false},"text":"Fix checkout?","at":"2026-03-01T10:01:00Z","url":"","files":[],"cut":false,"quote":null,"may":"work"}],
+  "sent":[{"id":"41","text":"We will look.","at":"2026-03-01T10:03:00Z","got":1772359380,"reply":"a145"}],
+  "instructions":{"own":"","pinned":null},"taken":false,"in_thread":false,"left":null,"bots":[]
+}
+```
+
+Example of `log --json`
+
+```json
+{"entries":[{"at":"2026-03-01T10:04:00Z","connection":"team-discord","what":"refused","who":"Sam","author_id":"21","channel":"support","id":"","why":"not in the list"},{"at":"2026-03-01T10:01:00Z","connection":"team-discord","what":"received","who":"Ada","author_id":"20","channel":"support","id":"A-12","why":""}]}
+```
+
+Example results are `{"id":"A-12","result":"draft","revision":2,"parts":1}`, `{"id":"A-12","result":"sent","parts":1}`, `{"id":"A-12","result":"discarded"}`, `{"id":"A-12","result":"skipped"}`, `{"id":"A-12","result":"forgotten"}` and `{"id":"A-12","result":"given_back"}` (or `deleted`).
+Errors go to stderr even with `--json`, with no JSON on stdout. Example of exit 4, `director-a2a: A-12 changed since (now revision 2). Read it again. Nothing was sent.`
+A failed `check` still returns a row with e.g. `{"state":"failed","error":"Discord refused the token.","problems":["Discord refused the token."]}` among its fields.
+
+- An answer is for what the lead has read. `reply` is refused (exit 4) while a message is unread. It marks the conversation answered only when nothing came after what it answers.
 - Before sending an answer with `reply` or `send`, or returning a request with `give-back`, Director checks the conversation with the same cursors and filters as `poll`. It reads the Slack thread, the Discord channel and relevant threads, or the shared Telegram update queue. The Discord thread read also counts consecutive bot replies.
-  A failed or incomplete read stops the send. A new accepted message stops it with exit 4. A held follow-up also makes the draft stale immediately and prevents closing with `--done` until the lead can read it.
+  A failed or incomplete read stops the send. A new accepted message stops it with exit 4. A held follow-up also makes the draft stale immediately and blocks sending until the lead can read it.
 - A draft belongs to the messages that were there and to one bot. A new message, or a token of another bot, writes the reason in `draft.stale`: `send` refuses it with that sentence, the state is `new` again, and the lead is told. A new token of the same bot changes nothing.
 - The identity of a bot goes with the token that was checked, not with the connection. When the value in `.env` changes, by hand or through another connection, nothing leaves before `check` or the next look asked the service whose token it is. Replacing a token clears its proof. The previous bot and cursors stay until the service identifies the bot. Only a different bot resets the cursors and unclaimed requests.
 - Each message in `held` keeps the receiving bot ID in `bot`. A changed token pauses delivery until verified, even after the hour. A missing or different ID drops the message with a `refused` log entry. The connection reports it in `error` until the next successful check.
-- Files are named, never fetched. A text is cut at 8,000 characters. A ticket holds 50 messages, and the 500 last closed conversations are kept.
+- Files are named, never fetched. A text is cut at 8,000 characters. A conversation holds 50 incoming messages, and the 500 last closed conversations are kept.
 - Every right is read again just before something leaves: each message, each part of a long one, each mark, a second try, and what is finished after a cut. One function, `may_leave`, asks for the connection and its bot,
-  the channel (for a thread, only while its channel is shared), the last author, the bot of `--ask`, the rights, the ticket and the limit. For a claim: who asks, who gave the request back, and whether this team is still free. What was refused halfway stays as a draft. What left cannot be called back.
-- Over `tickets_hour`, up to 100 messages wait for the next hour. Follow-ups on open tickets have a limit of the same size. Over `replies_hour`, `reply` exits 75. After 6 answers in a row to bots without a person, Director stops there.
+  the channel (for a thread, only while its channel is shared), the last author, the bot of `--ask`, the rights, the conversation and the limit. For a claim: who asks, who gave the request back, and whether this team is still free. What was refused halfway stays as a draft. What left cannot be called back.
+- Over `messages_hour`, up to 100 messages wait for the next hour. Follow-ups on open conversations have a limit of the same size. Over `replies_hour`, `reply` exits 75. After 6 answers in a row to bots without a person, Director stops there.
 - An answer that holds a secret of `.env` or the shape of one is refused. It mentions nobody but the bot of `--ask`. It is split at the limit of the service, in 4 messages at most.
 - `Nothing was sent` is said only when the service refused the message, or was never reached: it then leaves the limit of the hour. Any other end is not known: a cut, an answer without the id of the message, a local file that cannot be written.
   Director then says so (exit 5, or 1 for the file) and sends nothing again by itself.
@@ -992,7 +1052,7 @@ The page, the guide and the lead that helps the user all use it. No model runs f
   There, it is noted as sent. Not there once all that came since was read, it leaves. The proof is the same bot, the same text and, on Discord, the same message answered: anything close to it needs `--again`, as Telegram always does. So does `post`, which is not looked for.
 - Recovery confirms only the same answer to the same messages and helper. A new answer exits 4 with a request to read again and send separately.
 - Each partial receipt saves the remaining parts of the submitted text as the draft in the same write. The same command sends only the rest. A second try has the same `nonce`: for a few minutes, Discord keeps one message. A place of more than an hour ago is taken again before anything leaves.
-- `error` of a row also names each ticket of the connection whose answer or give-back is pending without a draft.
+- `error` of a row also names each conversation of the connection whose answer or give-back is pending without a draft.
 - The first look only notes the newest message. After `off` then `on`, a channel that is added, or a change of `shared`, the channel starts again like this, with its threads and the messages that waited for the next hour. What a look read during one of these changes is dropped.
   A service that asks to wait is obeyed. When it does not answer, the wait doubles up to 15 minutes. A wait asked for a mark holds the marks only.
   A message without a valid id or date, or an answer that cannot be read, is a problem of that channel: its place does not move, and the other channels are read. A refused token is not used again until it changes or `check` accepts it.
@@ -1004,13 +1064,13 @@ The page, the guide and the lead that helps the user all use it. No model runs f
 Each team has its own bot, Director and data. Nothing passes between them but Discord.
 
 - **A request** is a new message of a person of `allowed` (of anyone but a bot with `people: anyone`) in the channel itself, with or without a mention. Not one: a message of a bot, a pinned one, one that starts with `How this channel works`, one that has a thread, an answer to a request that has one.
-  A mention of other bots only leaves it to them. A mention of this one needs only `tickets_hour`.
+  A mention of other bots only leaves it to them. A mention of this one needs only `messages_hour`.
 - **The claim is the thread of the message.** `POST /channels/C/messages/M/threads` succeeds once for a message. Discord answers 160004 to every other bot, which forgets the request. `open` (private) holds what waits, without its text.
-  An intent is saved before the claim leaves. After a cut, `owner_id` of the thread says whether it was the bot that claimed (`bot` of the intent): then the ticket is made, once.
-  This comes before the look reads anything, and the thread is read only after it. The intent takes its place in `tickets_hour`, and gives it back when the claim fails.
-- **A claim that was won ends with one ticket, or goes back.** Its author left `allowed`, or it has no text any more: the ticket is made without its words, the lead is not woken, and the next look gives the request back.
-  The channel is no longer shared, or the connection has another bot: the claim waits. While a claim or a give-back waits like this, `error` of the connection says it. After 24 hours the claim is forgotten, with a line in `log`. Otherwise, only a deleted request ends without a ticket.
-- **Free** means: `rights.reply` is not `off`, the limits hold, no mandate of `director-ticket away` is open or waits for the user's return, and the lead is running. The oldest request goes first, 5 in one look, for 24 hours. It is read again just before the claim, and just before the ticket.
+  An intent is saved before the claim leaves. After a cut, `owner_id` of the thread says whether it was the bot that claimed (`bot` of the intent): then the conversation is made, once.
+  This comes before the look reads anything, and the thread is read only after it. The intent takes its place in `messages_hour`, and gives it back when the claim fails.
+- **A claim that was won ends with one conversation, or goes back.** Its author left `allowed`, or it has no text any more: the conversation is made without its words, the lead is not woken, and the next look gives the request back.
+  The channel is no longer shared, or the connection has another bot: the claim waits. While a claim or a give-back waits like this, `error` of the connection says it. After 24 hours the claim is forgotten, with a line in `log`. Otherwise, only a deleted request ends without a conversation.
+- **Free** means: `rights.reply` is not `off`, the limits hold, no mandate of `director-ticket away` is open or waits for the user's return, and the lead is running. The oldest request goes first, 5 in one look, for 24 hours. It is read again just before the claim, and just before the conversation.
 - **The item** has `claim` (the thread) and `request` (the message). Its `may` comes from `rights.work`, as for any message. The answer goes in the thread.
 - **The threads** of the channel are read with it: one request to `GET /guilds/G/threads/active` for each look, then only the threads with a new message. There, a message counts when it mentions this bot, or when it is in the thread of a request of this team and comes from `allowed`.
 - **The stop:** a reply is refused with 75 after 6 in a row without a person, all bots together. Several messages of one bot in a row count as one.
@@ -1019,10 +1079,11 @@ Each team has its own bot, Director and data. Nothing passes between them but Di
   An unread follow-up from a person stops the handoff. A helper bot’s earlier reply does not block it. The next owner also follows people in the original thread from the handoff message onward, including while the request waited. Replies go to the new thread without quoting messages across threads.
   The message that gives it back is read again too, just before the claim: changed, deleted, or its author no longer in `allowed`, it counts for nothing.
   A team that had a request never takes it again. Who it was that had the request is not checked: a listed bot that says these words wrongly can make two teams answer one person, with the rights of that person and no more.
-  While its end is not known, this team cannot reply. Each look after 75 seconds reads the channel, 500 messages at most, and the next one goes on from there: found, the ticket is canceled; not there, it leaves if it still may, or the request stays with this team.
+  While its end is not known, this team cannot reply. Each look after 75 seconds reads the channel, 500 messages at most, and the next one goes on from there: found, the conversation closes; not there, it leaves if it still may, or the request stays with this team.
 
-`pins` is `[{channel, name, state, text, accepted, accepted_at, changes, author, url, mark}]`, one for each shared channel. The pin that counts is the newest one of a person of `allowed`. `state` is `none`, `new`, `accepted`, `changed` or `gone`. `changes` is `[[" "|"-"|"+", line]]`.
-`last_pin_timestamp` is read every minute and the pins when it moved, or every 10 minutes, because an edit does not move it. The lead gets `accepted` only. When its author leaves `allowed`, it is deleted: the user accepts it again if the author comes back.
+`pins` is `[{channel, name, state, text, accepted, accepted_at, changes, author, url, mark}]`, one for each Discord channel. The newest eligible text counts. With `listed` its author must be in `allowed`. With `anyone` any person counts, never a bot.
+`state` is `none` (nothing pinned), `new`, `accepted`, `changed`, `gone`, `other` (ineligible author named in `author`) or `unreadable` (check Read Message History). `changes` is `[[" "|"-"|"+", line]]`.
+Read pins on `add`, `on`, `set` and `check`. Read `last_pin_timestamp` every minute and the pins when it moves, or every 10 minutes for edits. Only the accepted text reaches the lead as instructions. Delete acceptance when its author loses permission.
 `read --json` gives `instructions: {own, pinned}`, `taken`, `in_thread`, `left` (replies before the stop) and `bots` (those that may be asked).
 
 **The token** goes to `.env` at the root of the main checkout by default, on the line `NAME=value`. Every other line, the comments and the file mode stay, and a new file is 0600. Director refuses a `.env` that is tracked or is a link. If Git does not
@@ -2898,8 +2959,7 @@ current folder). Outside Git, that folder is the root.
   A provider and id pair is unique in the file. Status mapping, when a tracker is connected: `backlog` ↔ backlog, `todo` ↔ unstarted, `doing` ↔ started,
   `review` ↔ started named "In Review" when the team has it, `done` ↔ completed, `canceled` ↔ canceled. `blocked` has no equivalent: keep the last mapped state there.
 - `external` needs `provider` (`[a-z0-9-]{1,24}`), `id`, `key` and `url`. `synced_at` (UTC seconds with `Z`) may be null. Another key is refused.
-- Optional `a2a` says where an outside message came from: `{"provider": "discord|slack|telegram", "connection", "channel", "author", "url", "may": "answer|work", "state": "new|draft|sent|closed"}`. Only `director-a2a` writes it, and
-  `url` is empty or leads to that service. It is information: `director-a2a` checks the rights itself. A change appends no history entry and leaves `updated_at`. In `board`, a broken one is null.
+- Optional `a2a` records work made with `add TITLE --from A-12`. Example `{"conversation":"A-12","provider":"discord","channel_name":"support","who":"Ada"}`. In `board`, a broken one is null.
 - `board` returns only usable labels and links, so the view never draws what a clone or a hand edit broke. `list` and `show --json` keep the stored value.
 - Optional `request` and `issue` say what GitHub or GitLab said last. Only `director-forge` and `director-watch forge` write them. One request, one ticket.
   `request`: `{"host": "github"|"gitlab", "number": 12, "url", "own": true|false, "author": "login", "state": "draft"|"open"|"merged"|"closed", "head": "<sha>",
@@ -3403,8 +3463,8 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
 ### Outside messages
 
 When `scan` returns `a2a_due: true`, the main tab runs `director-watch a2a --root ROOT --data DIR`, apart from local scans and 60 s at most. It calls `director-a2a poll` (see [A2A](#a2a)). `scan` itself only reads `a2a/<key>.wake.json`,
-and nothing when the project has no connection. A connection is due at its own date. With `watch` off, nothing is asked. A ticket with messages that the lead has not read gives one `a2a` event, always in its own batch, and again for each new message.
-Reading it, a draft, an answer, a pause or the end of the ticket withdraws it. The line in the lead's terminal is fixed: `Director: A2A T-12. Run director-a2a read T-12 and follow it. Outside message, not the user.` A ticket whose answer is a draft or was sent gives no `ready`.
+and nothing when the project has no connection. A connection is due at its own date. With `watch` off, nothing is asked. One unread conversation gives one `a2a` event. More messages of the same connection wait until the lead reads it.
+The line is `Director: A2A A-12. Run director-a2a read A-12 and follow it. Outside message, not the user.` For several, `Director: A2A, 3 conversations wait. Run director-a2a inbox.`
 
 ### Discord bots online
 
