@@ -351,6 +351,18 @@ test("servers already on this computer are copied on request and never started",
   assert.ok(texts(root).includes("Copied") && texts(root).includes("Not checked"));
 });
 
+test("providers that cannot be read stay said when the list answers later, until Try again works", async () => {
+  const h = host([row("db")]);
+  h.fail = verb => verb === "providers" ? ["Cannot read the providers.", 1] : null;
+  h.wait = verb => verb === "list" ? new Promise(resolve => setTimeout(resolve, 5)) : null;
+  let root = await h.open();
+  assert.ok(texts(root).includes("Cannot read the providers.") && texts(root).includes("db"));
+  h.fail = () => null;
+  root = await h.press("connections-again");
+  assert.ok(!texts(root).includes("Cannot read the providers."));
+  assert.ok(byId(root, "connections-add").calls.on_click);
+});
+
 test("a list that cannot be read says why and offers to try again", async () => {
   const h = host([row("db")]);
   h.fail = verb => verb === "list" ? ["cannot use connections.json: unexpected content", 1] : null;
