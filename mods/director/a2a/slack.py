@@ -80,9 +80,8 @@ class Service:
     # -------- a look
 
     def scopes(self, conn: dict, follow: list, _cursors: dict) -> list[dict]:
-        """The channels, and the threads with an open conversation: their messages are not in the history of the channel."""
-        return [*({"key": c["id"], "channel": c["id"]} for c in conn["channels"]),
-                *({"key": f"{f['channel']}:{f['thread']}", "channel": f["channel"], "thread": f["thread"], "after": f["last"]} for f in follow)]
+        """The channels, and the threads still followed: their messages are not in the history of the channel."""
+        return [{"key": c["id"], "channel": c["id"]} for c in conn["channels"]] + follow
 
     def look(self, scope: dict, cursor: dict | None) -> dict:
         thread = scope.get("thread")
@@ -93,7 +92,7 @@ class Service:
             rows = self.ask(method, **{**asked, "limit": 1})["messages"]
             return {"messages": [], "cursor": {"after": rows[0]["ts"] if rows else "0"}, "skipped": 0}
         rows, more = [], ""
-        for _ in range(9):  # to count what a long pause leaves out
+        for _ in range(1 if scope.get("closed") else 9):  # a closed thread gets one page per turn
             page = self.ask(method, **asked, oldest=after, **({"cursor": more} if more else {}))
             rows += page["messages"]
             more = (page.get("response_metadata") or {}).get("next_cursor") if page.get("has_more") else ""

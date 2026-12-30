@@ -495,7 +495,7 @@ export class A2aPart {
       else this.field(key).set_value(other);
       cx.notify();
     };
-    const label = { name: "Name", instructions: "Instructions", tickets_hour: "New tickets", replies_hour: "Replies", requests_open: "Open requests", every: "Time between looks" }[key];
+    const label = { name: "Name", instructions: "Instructions", messages_hour: "Messages", replies_hour: "Replies", requests_open: "Open requests", every: "Time between looks" }[key];
     return v_flex().w_full().gap(6).child(this.note(t, label + " changed in another window. Your edit is still in the field.", t.attention).role("alert"))
       .child(this.note(t, "Saved value · " + (other || "(empty)"), t.text, "control"))
       .child(line(8).child(smallButton(t, this, `a2a-${key}-saved`, "Use saved", choose(false)))

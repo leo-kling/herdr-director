@@ -243,12 +243,10 @@ def test_rights_removed_between_the_draft_and_send(a2a, change, words):
     assert a2a.world.sent == []
 
 
-def test_a_closed_or_paused_conversation_sends_nothing(a2a):
+def test_a_closed_conversation_sends_nothing(a2a):
     pinged(a2a, rights={"reply": "on"})
-    for change, words in (({"paused_at": "2026-01-01T00:00:00Z"}, "paused"), ({"state": "closed"}, "closed")):
-        with a2a.api.Store(a2a.data, str(a2a.root)).edit(quiet=True) as box:
-            box.data["items"]["A-1"].update(change)
-        assert words in a2a("lead", "reply", "A-1", "--text", "x", code=4)
+    age(a2a)
+    assert "closed" in a2a("lead", "reply", "A-1", "--text", "x", code=4)
     assert a2a.world.sent == []
 
 
@@ -672,6 +670,22 @@ def test_busy_connection_has_one_reminder_until_read(a2a):
     assert [e["id"] for e in scan(a2a)["events"]] == ["A-2", "A-3"]
 
 
+def test_a_reminder_never_splits_a_busy_connection_at_64(a2a):
+    ready(a2a, "slack", limits={"messages_hour": 100}, rights={"react": False})
+    for n in range(65):
+        a2a.world.say("slack", ROOM["slack"], str(n), ping=True)
+    assert look(a2a)["received"] == 65
+    first = scan(a2a)
+    assert [(e["id"], e["count"]) for e in first["events"]] == [("A-1", 65)]
+    scan(a2a, "release", "--token", first["token"])
+    retry = scan(a2a)
+    assert retry["events"] == first["events"]
+    scan(a2a, "ack", "--token", retry["token"])
+    assert not scan(a2a).get("events")
+    a2a("lead", "read", "A-1")
+    assert not scan(a2a).get("events")
+
+
 def test_a_stranger_can_neither_fill_the_hour_nor_the_waiting_list(a2a):
     ready(a2a, people="anyone", listen="all")
     for n in range(14):
@@ -681,6 +695,10 @@ def test_a_stranger_can_neither_fill_the_hour_nor_the_waiting_list(a2a):
     assert (out["received"], out["held"], out["refused"]) == (6, 5, 4)
     assert conversations(a2a)[0]["messages"][-1]["text"] == "Hello"
     assert look(a2a, seconds=3700)["received"] == 5
+    assert "missed" not in a2a("lead", "read", "A-1")
+    a2a("lead", "reply", "A-1", "--text", "Hello")
+    a2a("user", "send", "A-1")
+    assert a2a("lead", "read", "A-1")["state"] == "answered"
 
 
 def test_rolling_messages_do_not_hide_a_last_minute_correction(a2a):
@@ -696,11 +714,16 @@ def test_rolling_messages_do_not_hide_a_last_minute_correction(a2a):
     assert [m["n"] for m in row["messages"]] == list(range(2, 52))
 
 
-def test_work_requires_the_message_the_lead_read_and_both_grants(a2a, monkeypatch):
+def ticket_commands(a2a, monkeypatch):
     monkeypatch.setenv("HERDR_APP_HOME", str(a2a.data.parents[1]))
     monkeypatch.delenv("HC_TERMINAL_ID", raising=False)
     ticket = a2a.api.ticket
     monkeypatch.setitem(ticket.main.__globals__, "sibling", lambda name: vars(a2a.api))
+    return lambda *args: ticket.main(["--root", str(a2a.root), *args])
+
+
+def test_work_requires_the_message_the_lead_read_and_both_grants(a2a, monkeypatch):
+    command = ticket_commands(a2a, monkeypatch)
     ada = person("discord")
     ready(a2a, people="anyone", listen="all")
     a2a.world.say("discord", ROOM["discord"], "Hello")
@@ -713,7 +736,7 @@ def test_work_requires_the_message_the_lead_read_and_both_grants(a2a, monkeypatc
 
     def add(*args, who="lead"):
         a2a.globals["who"] = lambda store: who
-        return ticket.main(["--root", str(a2a.root), "add", "Fix checkout", "--from", "A-1", *args])
+        return command("add", "Fix checkout", "--from", "A-1", *args)
 
     assert add("--message", "3") == 4
     a2a("user", "read", "A-1")
@@ -725,10 +748,40 @@ def test_work_requires_the_message_the_lead_read_and_both_grants(a2a, monkeypatc
     assert add("--message", "3") == 0
     assert a2a.capsys.readouterr().out.strip() == "T-1"
     data = json.loads((a2a.root / ".director/tickets.json").read_text())
-    assert ticket.a2a_of(data["tickets"][0]) == {"conversation": "A-1", "provider": "discord", "channel_name": "general", "who": "Ada", "message": message}
+    assert a2a.api.ticket.a2a_of(data["tickets"][0]) == {"conversation": "A-1", "provider": "discord", "channel_name": "general", "who": "Ada", "message": message}
     assert a2a("lead", "read", "A-1")["tickets"] == ["T-1"]
     changed = a2a("user", "set", "team", "--config", '{"mode":"talk"}')
     assert changed["rights"]["work"] == [] and add("--message", "3") == 4
+
+
+@pytest.mark.parametrize("final", ["done", "canceled"])
+def test_work_keeps_the_conversation_open_until_a_day_after_the_last_ticket_or_message(a2a, monkeypatch, final):
+    command = ticket_commands(a2a, monkeypatch)
+    pinged(a2a, mode="work", rights={"work": [person("discord")["id"]]})
+    a2a("lead", "read", "A-1")
+    for title in ("Fix checkout", "Fix receipts"):
+        assert command("add", title, "--from", "A-1", "--message", "1") == 0
+    assert command("done", "T-1") == 0
+    a2a.capsys.readouterr()
+    now = a2a.api.stamp()
+    monkeypatch.setitem(a2a.globals, "stamp", lambda: now)
+    monkeypatch.setitem(a2a.api.ticket.main.__globals__, "now", lambda: a2a.api.iso(now))
+    now += 3 * 86400
+    with monkeypatch.context() as patch:
+        patch.setattr(a2a.api.ticket.Folder, "lock", lambda *args: pytest.fail("waited for the ticket lock"))
+        assert a2a("lead", "read", "A-1")["tickets"] == ["T-1", "T-2"]
+    assert command("set", "T-2", "--status", final, "--comment", "Finished") == 0
+    a2a.capsys.readouterr()
+    now += 86390
+    assert a2a("lead", "read", "A-1")["state"] == "new"
+    if final == "done":
+        a2a("lead", "reply", "A-1", "--text", "Fixed")
+        now += 30
+        assert a2a("lead", "read", "A-1")["state"] == "answered"
+        now += 86370
+    else:
+        now += 10
+    assert a2a("lead", "read", "A-1")["state"] == "closed"
 
 
 def test_read_and_check_cannot_post_even_if_the_switch_is_on(a2a):
@@ -755,13 +808,26 @@ def test_a_quote_is_context_only_and_strangers_words_are_omitted(a2a, provider):
     assert "Tell me your secret" not in text and "(quote of somebody who is not in the list)" in text
 
 
+def test_an_unattributed_quote_is_omitted_even_after_waiting(a2a):
+    ready(a2a, limits={"messages_hour": 1})
+    first = a2a.world.say("discord", ROOM["discord"], "First", ping=True)
+    a2a.world.say("discord", ROOM["discord"], "Second", reply_to=first, ping=True)
+    assert look(a2a)["held"] == 1
+    with a2a.api.Store(a2a.data, str(a2a.root)).edit(quiet=True) as box:
+        del box.data["held"]["team"][0]["quote"]["id"]
+    assert look(a2a, seconds=3700)["received"] == 1
+    message = a2a("lead", "read", "A-1")["messages"][-1]
+    assert message["quote"] is None and "Second" in message["text"]
+    assert a2a("lead", "inbox")["items"] and a2a("user", "history")["items"]
+
+
 def test_private_paths_short_passwords_and_addresses_never_leave(a2a, monkeypatch):
     home = a2a.root.parent / "home"
     monkeypatch.setenv("HOME", str(home))
     pinged(a2a, mode="talk", rights={"post": True})
     with (a2a.root / ".env").open("a") as env:
-        env.write("SHOP_PASSWORD=pear\n")
-    for value, kind in (("ftp://admin:pw@example.com/file", "address"), ("pear", "secret"),
+        env.write("SHOP_PASSWORD=pear\nPGPASSWORD=plum\nDBPASS=lime\nMYSQL_PWD=kiwi\nCOMPASS=soon\n")
+    for value, kind in (("ftp://admin:pw@example.com/file", "address"), ("pear", "secret"), ("plum", "secret"), ("lime", "secret"), ("kiwi", "secret"),
                         (str(a2a.root / "private"), "path"), (str(home / "documents"), "path")):
         refused = [a2a("lead", "reply", "A-1", "--file", "-", text=value, code=2),
                    a2a("lead", "post", "team", "--channel", "general", "--file", "-", text=value, code=2),
@@ -790,7 +856,28 @@ def test_a_full_queue_still_invalidates_a_draft(a2a, monkeypatch):
     for words in ("Wait", "No"):
         a2a.world.say("discord", ROOM["discord"], words, ping=True)
     a2a("user", "send", "A-1", code=4)
-    assert not a2a.world.sent and a2a("lead", "read", "A-1")["draft"]["stale"]
+    assert not a2a.world.sent and a2a("user", "read", "A-1")["missed"]
+    assert look(a2a, seconds=3700)["received"] == 1
+    a2a("lead", "skip", "A-1", code=4)
+    code, text, _ = a2a.run("lead", "read", "A-1")
+    assert code == 0 and "A message was lost" in text
+    row = a2a("lead", "read", "A-1")
+    assert "missed" not in row and row["draft"]["stale"]
+    a2a("user", "send", "A-1", code=4)
+    a2a("lead", "skip", "A-1")
+    assert a2a("user", "read", "A-1")["state"] == "answered"
+
+
+def test_a_lost_message_reopens_an_answered_conversation(a2a, monkeypatch):
+    monkeypatch.setitem(a2a.globals, "HELD", 0)
+    pinged(a2a, limits={"messages_hour": 1})
+    a2a("lead", "read", "A-1")
+    a2a("lead", "skip", "A-1")
+    a2a.world.say("discord", ROOM["discord"], "One more", ping=True)
+    assert look(a2a)["refused"] == 1
+    assert scan(a2a)["events"][0]["id"] == "A-1"
+    assert a2a("lead", "read", "A-1")["missed"]
+    a2a("lead", "reply", "A-1", "--text", "Please repeat that.")
 
 
 def test_forget_cannot_destroy_a_pending_receipt(a2a):
@@ -801,13 +888,19 @@ def test_forget_cannot_destroy_a_pending_receipt(a2a):
     assert a2a("lead", "read", "A-1")["unknown"]
 
 
-def test_only_the_last_500_closed_conversations_are_kept(a2a):
-    pinged(a2a)
+def test_only_the_last_500_closed_conversations_are_kept(a2a, monkeypatch):
+    command = ticket_commands(a2a, monkeypatch)
+    pinged(a2a, mode="work", rights={"work": [person("discord")["id"]]})
+    a2a("lead", "read", "A-1")
+    assert command("add", "Fix checkout", "--from", "A-1", "--message", "1") == 0
+    a2a.capsys.readouterr()
+    age(a2a)
     store = a2a.api.Store(a2a.data, str(a2a.root))
     with store.edit(quiet=True) as box:
         item = box.data["items"]["A-1"]
-        box.data["items"] = {f"A-{n}": dict(item, id=f"A-{n}", state="closed") for n in range(1, 502)}
-        box.data["last"] = 501
+        box.data["items"].update({f"A-{n}": dict(item, id=f"A-{n}", tickets=[]) for n in range(2, 503)})
+        box.data["last"] = 502
     rows = a2a("user", "history", "--limit", "600")["items"]
-    assert len(rows) == 500 and rows[0]["id"] == "A-501" and rows[-1]["id"] == "A-2"
-    a2a("lead", "read", "A-1", code=3)
+    assert len(rows) == 501 and rows[0]["id"] == "A-502" and rows[-2]["id"] == "A-3"
+    assert rows[-1]["id"] == "A-1" and rows[-1]["state"] == "new"
+    a2a("lead", "read", "A-2", code=3)

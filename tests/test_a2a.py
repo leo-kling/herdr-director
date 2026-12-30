@@ -592,6 +592,13 @@ def test_direct_messages_are_never_read(a2a, kind):
     assert not any("/messages" in path for _, path, *_ in a2a.world.seen)
 
 
+def test_discord_points_to_the_current_choice_for_a_channel_that_cannot_be_shared(a2a):
+    channel = ROOM["discord"]
+    a2a.world.rooms["discord"][channel]["type"] = 11
+    a2a.add(shared=[channel])
+    assert "choose Your team replies" in " ".join(a2a("user", "check", "team")["problems"])
+
+
 def test_discord_check_reports_only_needed_rights_and_non_blocking_notices(a2a):
     world = a2a.world
     world.permissions, world.public = 1 << 10 | 1 << 16, True
