@@ -104,6 +104,7 @@ Not tried for real: the database report, a Linear account, Docker on Linux, n8n 
 
 - **"n8n is stopped".** Nothing runs until you start it from the page.
 - **Docker is not found.** Press **Get Docker**, start it, then **Check again**.
+- **n8n refuses a change.** The page shows the reason that n8n gives, and keeps your changes. Correct what it names, then save again.
 - **You want to remove it.** Ask the lead, or run `director-workflow remove`: it keeps your workflows. With `--data-too`, it deletes them for good.
 
 Next: [Connections](connections.md), to let your agents use a database or another tool.

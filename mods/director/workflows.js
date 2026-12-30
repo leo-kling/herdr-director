@@ -510,7 +510,11 @@ export class WorkflowsPart {
       return true;
     } catch (e) {
       if (e.code !== 4) throw e;
-      o.conflict = {};
+      // n8n also refuses an edit it cannot take: only another revision means that the workflow changed.
+      const graph = await this.command(["show", o.id]).catch(() => null);
+      if (this.open !== o) return false;
+      if (!graph || graph.revision === history.base.revision) throw e;
+      o.conflict = { graph };
       return false;
     }
   }

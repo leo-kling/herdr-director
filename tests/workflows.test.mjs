@@ -394,6 +394,21 @@ test("a wrong number or a name already used is marked and is not saved", async t
   assert.match(p.part.failed, /Correct the marked setting/);
 });
 
+test("an edit that n8n refuses says why and keeps the edits", async t => {
+  let refused = true;
+  const p = open(t, { fail: args => refused && args.includes("edit") && ["Unrecognized node type: acme.warehouse", 4] });
+  await p.view("wNightly");
+  p.part.edit([{ op: "set", node: "n2", path: "run", value: "npm run ci" }], null, p.cx);
+  await p.click("flow-save");
+  const said = texts(p.draw());
+  assert.ok(said.includes("Unrecognized node type: acme.warehouse") && !said.some(text => /^Changed in n8n/.test(text)), said.join(" | "));
+  assert.equal(p.part.open.history.ops.length, 1);
+  refused = false;
+  await p.click("flow-save");
+  assert.equal(nodeById(p.part.graph, "n2").fields[0].value, "npm run ci");
+  assert.equal(p.part.open.history.dirty, false);
+});
+
 test("changed in n8n meanwhile: the edits are kept, and the page says what met", async t => {
   const p = open(t);
   await p.view("wNightly");
