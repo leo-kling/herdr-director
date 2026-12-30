@@ -219,7 +219,13 @@ class Store:
         try:
             names = os.listdir(images.fd)
             if names:
-                used = "\n".join(folder.read(n) or "" for n in os.listdir(folder.fd) if n.endswith(".json"))
+                # Opened again: on btrfs, a folder that was open before a file was written can be listed without it.
+                here = os.open(".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=folder.fd)
+                try:
+                    teams = [n for n in os.listdir(here) if n.endswith(".json")]
+                finally:
+                    os.close(here)
+                used = "\n".join(folder.read(n) or "" for n in teams)
             for name in names:
                 match = PICTURE.fullmatch(name)
                 if PICTURE_TMP.fullmatch(name) or (match and match[1] not in used):
