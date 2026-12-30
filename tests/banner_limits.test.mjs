@@ -452,3 +452,16 @@ test("planUsage lists each polled account with usage once, then the lead's own a
   assert.equal(JSON.stringify(shared.map(r => r.roles)), '[["devs","lead"]]');
   assert.equal(usage({ status: { ...lead, limits: null }, profiles: {} }).length, 0);
 });
+
+test("a signed-out account has its row in planUsage without limits, and the Dev team menu says it", () => {
+  const out = { ...codexProfile, account: { ...codexProfile.account, signed_out: "codex login" }, limits: null };
+  const profiles = { codex: { profile: out, account: "default" } };
+  const rows = options => JSON.parse(JSON.stringify(render("feed", 1200, options).view.planUsage()));
+  const [row] = rows({ status: { ...lead, limits: null }, profiles });
+  assert.deepEqual([row.engine, row.signedOut, row.limits, row.roles], ["codex", "codex login", [], ["devs"]]);
+  // Another account of the same agent keeps its own state.
+  const mine = { ...lead, engine: "codex", account: { label: "lead@example.org", dir: "/other", default: false } };
+  assert.deepEqual(rows({ status: mine, profiles }).map(r => [r.account.label, r.signedOut]), [[out.account.label, "codex login"], ["lead@example.org", null]]);
+  const menu = agentMenu({ profiles });
+  assert.match(tipOf(menu, "Codex"), /\nPlan usage\nSigned out\. To sign in, type this in a terminal: codex login$/);
+});

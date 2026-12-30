@@ -2,7 +2,7 @@
 // view is the main class's instance. Never import main.js.
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { ago, tok, usageLimits, usageLine, usageTone, usageVerdict, dateTime } from "./terms.js";
+import { SIGNED_OUT, ago, signInTip, tok, usageLimits, usageLine, usageTone, usageVerdict, dateTime } from "./terms.js";
 import { panes, terminals, props, readTextFile, settings, setShared, openOverlay, closeOverlay, notify } from "herdr";
 import { acpAgents, avatar, cell, emptyState, engineIcon, gaugeIcon, groupHeader, iconButton, line, menu, menuOpen, row, rowTitle, segmented, smallButton, statusIcon, statusName, text, uiIcon } from "./components.js";
 import { buttonSize, devEngine, size, validDevSlug } from "./director.js";
@@ -309,7 +309,8 @@ function sessionTip(view, engine, st, place) {
   if (cost_usd != null) lines.push(`Session cost: ${money(cost_usd)}`);
   if (skill) lines.push(`Skill: ${cut(skill, 40)}`);
   const limits = usageLimits(st?.limits);
-  if (limits.length) lines.push(...limits.map(l => view.limitText(l)));
+  if (st?.account?.signed_out) lines.push(signInTip(st.account.signed_out));
+  else if (limits.length) lines.push(...limits.map(l => view.limitText(l)));
   else if (engine === "claude" && st) lines.push("No usage limit reported yet");
   return lines.filter(Boolean).join("\n");
 }
@@ -497,7 +498,8 @@ function teamTip(view, a) {
   if (a.access) lines.push(a.access);
   const limits = usageLimits(a.limits);
   lines.push("", "Plan usage");
-  if (limits.length) lines.push(...limits.map((l) => usageLine(l)), usageVerdict(limits));
+  if (a.account?.signed_out) lines.push(signInTip(a.account.signed_out));
+  else if (limits.length) lines.push(...limits.map((l) => usageLine(l)), usageVerdict(limits));
   else lines.push(a.why || "No usage report yet");
   return lines.join("\n");
 }
@@ -533,7 +535,7 @@ function teamFilter(view, t, agents) {
   return menu(t, view, "director-team-filter", { quiet: true, label: "Agents", anchor: "right", width: 280, items: [
     { id: "all", label: "All devs", icon: "team", checked: !now, run: pick(null) }, "-",
     ...agents.map(a => ({ id: a.key, label: view.engineName(a.key), icon: t => engineIcon(t, a.key, 16, t.secondary), checked: a === now, tip: teamTip(view, a), run: pick(a.key),
-      hint: [a.count || null, a.installed ? a.account?.label : "Not installed"].filter(Boolean).join(" · ") }))],
+      hint: [a.count || null, !a.installed ? "Not installed" : a.account?.signed_out ? SIGNED_OUT : a.account?.label].filter(Boolean).join(" · ") }))],
   trigger: (toggle, open) => now ? smallButton(t, view, "director-team-filter", view.engineName(now.key), toggle, "ghost", engineIcon(t, now.key, 14, t.secondary),
     { quiet: true, tip: "Only the devs on " + view.engineName(now.key) }).bg(t.selected)
     : iconButton(t, view, "director-team-filter", uiIcon(t, "filter"), "Filter by agent", toggle, { quiet: true, active: open }) });

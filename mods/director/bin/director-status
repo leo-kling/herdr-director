@@ -22,6 +22,8 @@ Sources
   executable: $DIRECTOR_AGY, else config.json's "agy" command up to its agy word, else agy on PATH, else
   `mise which agy` (asked once, kept in `agy-path.json` while the path exists). When Herdr's PATH lacks mise or
   its shims, a `mise …` launcher runs mise from its usual install path and a bare agy runs the mise-resolved one.
+- A sign-in that is gone (CONTRACT.md, "Signed out"): the dates in the account's own files, then `claude auth status` or
+  `codex login status` when the files do not settle it, and the answer of `agy usage`. No model turn. Unknown says nothing.
 - Claude Code:
   * the snapshot `director-statusline` saves (`$XDG_CACHE_HOME/director/claude/<terminal>.json`: the statusline JSON
     Claude Code pipes to it): model, cost, context_window, rate_limits, effort, session_id, transcript_path;
@@ -332,6 +334,9 @@ def _ps_start(row: tuple[int, str, str]) -> float | None:
 
 
 ENV_KEYS = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "ANTHROPIC_MODEL", "HOME")  # never keep another variable
+# A session that signs in with one of these needs no account of the agent. OWN_SIGN_IN only says whether one is set.
+OWN_SIGN_IN = "OWN_SIGN_IN"
+OWN_NAMES = r"ANTHROPIC_(?:API_KEY|AUTH_TOKEN|BASE_URL)|CLAUDE_CODE_(?:OAUTH_TOKEN|USE_[A-Z]+)|CODEX_(?:API_KEY|ACCESS_TOKEN)"
 _environs: dict[int, dict] = {}  # this invocation's answers, including the missing ones
 _batch_cache: Cache | None = None  # the cache of a status batch or profile, None for `defaults` and `models`
 
@@ -367,6 +372,7 @@ def _ps_environ(pid: int, command: str) -> dict[str, str | None]:
         for key in ENV_KEYS:
             values = re.findall(r"(?:^| )" + key + r"=(.*?)(?= [A-Za-z_][A-Za-z_0-9]*=|$)", env)
             found[key] = values[0] if len(values) == 1 else "" if not values and readable else None
+        found[OWN_SIGN_IN] = "1" if re.search(rf"(?:^| )(?:{OWN_NAMES})=[^ ]", env) else "" if readable else None
         if any(v is not None for v in found.values()):
             return found
     return {}
@@ -522,6 +528,8 @@ def _proc_env(pid: int, key: str) -> str | None:
         raw = Path(f"/proc/{pid}/environ").read_bytes()
     except OSError:
         return None
+    if key == OWN_SIGN_IN:
+        return "1" if re.search(rf"(?:^|\0)(?:{OWN_NAMES})=[^\0]".encode(), raw) else "" if raw else None
     prefix = key.encode() + b"="
     for item in raw.split(b"\0"):
         if item.startswith(prefix):
@@ -785,6 +793,12 @@ def _claude_turn(entry: dict) -> tuple[str | None, str | None]:
     return _model(_dict(entry.get("message")).get("model")), _effort(entry.get("effort"))
 
 
+def _asks_login(entry: dict) -> bool:
+    """Claude Code answers "Login expired · Please run /login" when its sign-in is refused, in place of the model."""
+    content = _dict(entry.get("message")).get("content")
+    return any("Please run /login" in str(_dict(part).get("text")) for part in (content if isinstance(content, list) else []))
+
+
 def parse_transcript(path: str, cache: Cache) -> dict:
     """Incremental summary of a Claude transcript (continues from the cached offset when the file only grew)."""
     try:
@@ -841,6 +855,11 @@ def parse_transcript(path: str, cache: Cache) -> dict:
         if skill:
             state["skill"] = skill
         model, eff = _claude_turn(entry)
+        if entry.get("isApiErrorMessage"):
+            if _asks_login(entry):
+                state["refused_ts"] = entry.get("timestamp")
+        elif kind == "assistant" and model:
+            state["answered_ts"] = entry.get("timestamp")
         if model:
             state["model"] = model
         if eff:
@@ -1243,6 +1262,9 @@ def claude_status(addr: str, info: dict, procs: list[tuple[int, list[str]]], cac
     limits = account_limits(config, cache, snap) if config else _claude_limits(snap)
     st["limits"] = _fresh(limits, _now()) if limits else None
     st["skill"] = tr.get("skill")
+    if config:
+        _note_answers(config, tr, cache)
+        _mark_signed_out(st, config, cache, procs, found)
     return st
 
 
@@ -1315,6 +1337,157 @@ def account_of(engine: str, directory: Path, cache: Cache | None) -> dict:
     name = Path(real).name.lstrip(".")
     label = email or ("default" if is_default or not name else name)
     return {"dir": real, "label": label, "default": is_default}
+
+
+# ---------------------------------------------------------------- signed out
+# Only a sure sign counts: a sign-in that is not there any more, or that the provider refused in the last turn. No
+# network, no agent to ask or a sign-in Director does not know say nothing. No token is kept or printed.
+
+SIGN_IN = {"claude": ("CLAUDE_CONFIG_DIR", "claude auth login"), "codex": ("CODEX_HOME", "codex login")}
+AGY_SIGN_IN = "agy login"
+ASK_TIMEOUT_S = 2
+SIGNED_IN_S = 60  # an agent that said it is signed in, without a file that proves it, is asked again after this
+AGENT_HOMES = ("~/.local/bin", "~/.claude/local", "/opt/homebrew/bin", "/usr/local/bin")  # Herdr's PATH can lack them
+_asked: dict[tuple, subprocess.CompletedProcess | None] = {}  # this invocation's answers
+
+
+def _default_dir(engine: str) -> str:
+    return os.path.realpath(Path.home() / f".{engine}")
+
+
+def sign_in_command(engine: str, real: str) -> str:
+    """What to type in a terminal to sign in to this account."""
+    import shlex
+    key, command = SIGN_IN[engine]
+    if real == _default_dir(engine):
+        return command
+    home = os.path.realpath(Path.home()) + "/"
+    short = "~/" + real[len(home):] if real.startswith(home) else real
+    return f"{key}={short if re.fullmatch(r'[~/A-Za-z0-9_.-]+', short) else shlex.quote(real)} {command}"
+
+
+def _ask_agent(engine: str, real: str, *args: str) -> subprocess.CompletedProcess | None:
+    """The agent's own status command: it starts no turn. None when it is not found, too slow or cannot start."""
+    import shutil
+    program = shutil.which(engine) or next(
+        (p for p in (os.path.expanduser(f"{home}/{engine}") for home in AGENT_HOMES) if _executable(p)), None)
+    if not program:
+        return None
+    env = {k: v for k, v in os.environ.items() if k != SIGN_IN[engine][0]}
+    if real != _default_dir(engine):  # naming the default folder changes where Claude Code reads
+        env[SIGN_IN[engine][0]] = real
+    try:
+        return subprocess.run([program, *args], capture_output=True, text=True, timeout=ASK_TIMEOUT_S, check=False,
+                              stdin=subprocess.DEVNULL, env=env)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def _answer(engine: str, real: str, *args: str) -> subprocess.CompletedProcess | None:
+    if (engine, real) not in _asked:
+        _asked[engine, real] = _ask_agent(engine, real, *args)
+    return _asked[engine, real]
+
+
+def _own_command(engine: str) -> bool:
+    """Whether a command of config.json signs in without the account, or uses another provider: any one is a doubt."""
+    try:
+        text = (_herdr_data() / "config.json").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        text = ""
+    own = OWN_NAMES + (r"|apiKeyHelper|--settings" if engine == "claude" else r"|--oss\b|--local-provider|model_provider|--profile")
+    return bool(re.search(own, text + " " + os.environ.get("DIRECTOR_" + engine.upper(), "")))
+
+
+def _mtime(path: Path) -> float | None:
+    """0 when the file is gone, None when nothing tells."""
+    try:
+        return path.stat().st_mtime
+    except (FileNotFoundError, NotADirectoryError):
+        return 0
+    except OSError:
+        return None
+
+
+def _codex_signed_out(real: str, cache: Cache | None, own: dict | None) -> bool:
+    """`own`: the last answer and refusal of a live session. Reading the other sessions is left to the profile, which
+    has them in the cache."""
+    home = Path(real)
+    config = _codex_config(home, None)
+    if config.get("model_provider", "openai") != "openai" or any(map(os.environ.get, ("CODEX_API_KEY", "CODEX_ACCESS_TOKEN"))):
+        return False
+    since = _mtime(home / "auth.json")
+    if since is None:
+        return False
+    if since:
+        known = [_codex_history(home, cache)] if own is None else [own, cache.get(f"limits:{home}") if cache else {}]
+        refused, answered = (max(_num(turns.get(name)) or 0 for turns in known) for name in ("refused", "answered"))
+        return refused > max(since, answered)
+    if home.is_dir() and config.get("cli_auth_credentials_store", "file") == "file":
+        return True
+    said = _answer("codex", real, "login", "status")  # the keyring, or a Codex never used here
+    return bool(said and said.returncode == 1 and "Not logged in" in said.stdout + said.stderr)
+
+
+def _note_answers(config: Path, tr: dict, cache: Cache | None) -> None:
+    """Keep when the sessions of an account last got an answer, and a refusal of the sign-in, for the calls without a session."""
+    if not cache:
+        return
+    key = f"answers:{os.path.realpath(config)}"
+    known = cache.get(key)
+    now = {name: max(_num(known.get(name)) or 0, _iso_ts(tr.get(f"{name}_ts")) or 0) for name in ("answered", "refused")}
+    if any(now[name] != (_num(known.get(name)) or 0) for name in now):
+        cache.put(key, now)
+
+
+def _claude_signed_out(real: str, cache: Cache | None, _own: dict | None) -> bool:
+    path, now = Path(real) / ".credentials.json", time.time()
+    since = _mtime(path)
+    if since is None:
+        return False
+    oauth = _dict(_read_json(path).get("claudeAiOauth"))
+    ends, renews = _num(oauth.get("expiresAt")), _num(oauth.get("refreshTokenExpiresAt"))
+    stored = bool(oauth.get("accessToken") or oauth.get("refreshToken"))
+    over = stored and ends is not None and ends / 1000 <= now and (
+        not oauth.get("refreshToken") or renews is not None and renews / 1000 <= now)
+    turns = cache.get(f"answers:{real}") if cache else {}
+    refused = _num(turns.get("refused")) or 0
+    bad = over or stored and refused > max(since, _num(turns.get("answered")) or 0)
+    if stored and not bad:
+        return False
+    # No file: the keychain of a Mac, a key or a cloud provider may do instead. Claude Code knows, and answers without network.
+    key = f"signed-in:{real}"
+    if not bad and cache and (_num(cache.get(key).get("at")) or 0) > now - SIGNED_IN_S:
+        return False
+    said = _answer("claude", real, "auth", "status")
+    try:
+        answer = _dict(json.loads(said.stdout)) if said else {}
+    except (ValueError, RecursionError):
+        answer = {}
+    if answer.get("loggedIn") is True and not bad and cache:
+        cache.put(key, {"at": now})
+    return answer.get("loggedIn") is False or bad and answer.get("authMethod") == "claude.ai"
+
+
+def signed_out(engine: str, directory: Path, cache: Cache | None, own: dict | None = None) -> str | None:
+    """The command that signs in to this account again, None while it is signed in or when nothing sure says otherwise."""
+    real = os.path.realpath(directory)
+    check = _claude_signed_out if engine == "claude" else _codex_signed_out
+    return sign_in_command(engine, real) if not _own_command(engine) and check(real, cache, own) else None
+
+
+def _mark_signed_out(st: dict, directory: Path, cache: Cache | None, procs: list, found: tuple | None, own: dict | None = None) -> None:
+    """A signed-out account has no limits: the last ones say nothing of now. A session with a key of its own needs no account."""
+    engine = st["engine"]
+    if not found or not st["account"]:
+        return
+    command = signed_out(engine, directory, cache, own or {})
+    flags = " ".join(a for a in found[1] if isinstance(a, str))
+    if not command or re.search(rf"{OWN_NAMES}|apiKeyHelper|--oss\b|--local-provider|model_provider", flags):
+        return
+    source = _env_source(found[0], engine, OWN_SIGN_IN, procs)
+    if source is not None and _proc_env(source, OWN_SIGN_IN) == "":
+        st["account"]["signed_out"], st["limits"] = command, None
 
 
 # ---------------------------------------------------------------- Codex
@@ -1450,7 +1623,7 @@ def read_rollout_tail(path: str, cache: Cache | None = None) -> dict:
 
 
 def _scan_rollout_line(line: bytes, found: dict) -> None:
-    if b"turn_context" not in line and b"token_count" not in line:
+    if b"turn_context" not in line and b"token_count" not in line and b'"unauthorized"' not in line:
         return
     try:
         entry = json.loads(line)
@@ -1461,7 +1634,10 @@ def _scan_rollout_line(line: bytes, found: dict) -> None:
     payload = _dict(entry.get("payload"))
     if entry.get("type") == "turn_context" and "turn_context" not in found:
         found["turn_context"] = {k: payload[k] for k in TURN_KEYS if k in payload}
+    elif entry.get("type") == "event_msg" and _dict(payload.get("error")).get("codex_error_info") == "unauthorized":
+        found.setdefault("refused_at", _iso_ts(entry.get("timestamp")))
     elif entry.get("type") == "event_msg" and payload.get("type") == "token_count":
+        found.setdefault("answered_at", _iso_ts(entry.get("timestamp")))
         if "info" not in found and isinstance(payload.get("info"), dict):
             found["info"] = payload["info"]
         if "rate_limits" not in found and _codex_limits(_dict(payload.get("rate_limits"))):
@@ -1589,6 +1765,10 @@ def codex_status(info: dict, procs: list[tuple[int, list[str]]], cache: Cache) -
                         "total": _int(total.get("total_tokens")) or inp + out}
     limits = _codex_limits(_dict(tail.get("rate_limits")))
     st["limits"] = _fresh(limits, _now()) if limits else None
+    if home:
+        refused = tail.get("refused_at")
+        refused = refused if refused and _openai_session(hit[0]) else None
+        _mark_signed_out(st, home, cache, procs, found, {"answered": tail.get("answered_at"), "refused": refused})
     return st
 
 
@@ -1609,6 +1789,7 @@ AGY_PROGRAMS = ("agy", "antigravity")
 AGY_YOLO = "--dangerously-skip-permissions"
 AGY_MODELS_TTL = 24 * 3600
 AGY_USAGE_TTL = 300  # seconds before a usage read is refreshed in the background
+AGY_SIGNED_OUT_TTL = 30  # sooner while agy is signed out: the user may have just signed in
 AGY_REFRESH_S = 120  # a background refresh started this recently is still running
 AGY_TIMEOUT_S = 30
 AGY_AUTH_RE = re.compile(r"applyAuthResult: email=([^,\s]*), authMethod=([A-Za-z0-9_-]+)")
@@ -1704,17 +1885,22 @@ def agy_command() -> list[str] | None:
     return [found] if found else None
 
 
-def _agy_run(*args: str, timeout: float = AGY_TIMEOUT_S) -> str | None:
-    """stdout of `agy <args>`, None when agy is missing, fails or times out."""
+def _agy_call(*args: str, timeout: float = AGY_TIMEOUT_S) -> subprocess.CompletedProcess | None:
+    """`agy <args>`, None when agy is missing or times out."""
     argv = agy_command()
     if not argv:
         return None
     try:
-        res = subprocess.run([*argv, *args], capture_output=True, text=True, timeout=timeout, check=False,
-                             stdin=subprocess.DEVNULL, cwd=str(Path.home()))
+        return subprocess.run([*argv, *args], capture_output=True, text=True, timeout=timeout, check=False,
+                              stdin=subprocess.DEVNULL, cwd=str(Path.home()))
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
-    return res.stdout if res.returncode == 0 else None
+
+
+def _agy_run(*args: str, timeout: float = AGY_TIMEOUT_S) -> str | None:
+    """stdout of `agy <args>`, None when agy is missing, fails or times out."""
+    res = _agy_call(*args, timeout=timeout)
+    return res.stdout if res and res.returncode == 0 else None
 
 
 def _agy_logs(limit: int = 5) -> list[Path]:
@@ -1746,8 +1932,11 @@ def agy_auth() -> dict:
 
 
 def agy_account() -> dict:
-    """The one Antigravity account: the CLI keeps its sign-in in the OS keyring, not in a folder."""
-    return {"dir": str(agy_home()), "label": agy_auth()["email"] or "default", "default": True}
+    """The one Antigravity account: the CLI keeps its sign-in in the OS keyring, not in a folder. `agy usage` says
+    when it is gone, so only the last refresh knows."""
+    out = _read_json(cache_root() / "agy-usage.json").get("signed_out") is True
+    return {"dir": str(agy_home()), "label": agy_auth()["email"] or "default", "default": True,
+            **({"signed_out": AGY_SIGN_IN} if out else {})}
 
 
 def _write_cache(name: str, data: dict) -> None:
@@ -1880,7 +2069,9 @@ def parse_agy_usage_text(text: str) -> list[dict] | None:
 def refresh_agy_usage() -> list[dict] | None:
     """Run `agy usage --json` once and cache its limits; keep the previous limits on failure."""
     old = _read_json(cache_root() / "agy-usage.json")
-    out = _agy_run("usage", "--json")
+    said = _agy_call("usage", "--json")
+    out = said.stdout if said and said.returncode == 0 else None
+    signed_out = bool(said and said.returncode and "Please sign in" in said.stdout + said.stderr)
     limits = None
     if out:
         try:
@@ -1888,7 +2079,7 @@ def refresh_agy_usage() -> list[dict] | None:
         except ValueError:
             limits = parse_agy_usage_text(out)
     _write_cache("agy-usage.json", {"at": _now(), "limits": limits if limits else old.get("limits"),
-                                    "ok": bool(limits)})
+                                    "ok": bool(limits), "signed_out": signed_out})
     return limits
 
 
@@ -1897,7 +2088,8 @@ def agy_limits() -> list[dict] | None:
     path = cache_root() / "agy-usage.json"
     data = _read_json(path)
     now = time.time()
-    if (_num(data.get("at")) or 0) < now - AGY_USAGE_TTL and (_num(data.get("refresh_at")) or 0) < now - AGY_REFRESH_S:
+    ttl = AGY_SIGNED_OUT_TTL if data.get("signed_out") is True else AGY_USAGE_TTL
+    if (_num(data.get("at")) or 0) < now - ttl and (_num(data.get("refresh_at")) or 0) < now - AGY_REFRESH_S:
         # Saved first: looking for a missing agy can start mise, so not at every call either.
         _write_cache("agy-usage.json", {**data, "refresh_at": _now()})
         try:
@@ -1907,7 +2099,7 @@ def agy_limits() -> list[dict] | None:
         except OSError as exc:
             debug("agy usage refresh failed: %s", exc)
     limits = data.get("limits")
-    if not isinstance(limits, list):
+    if not isinstance(limits, list) or data.get("signed_out") is True:
         return None
     limits = [l for l in limits if isinstance(l, dict) and _num(l.get("percent")) is not None]
     return _fresh(limits, now) if limits else None
@@ -2069,7 +2261,7 @@ def _simple_codex_config(text: str) -> dict:
                 name = header[1] or header[2] or header[3]
                 section = data.setdefault("profiles", {}).setdefault(name, {})
             continue
-        match = re.fullmatch(r"""(profile|model|model_reasoning_effort)\s*=\s*(["'])([^"']*)\2\s*(?:#.*)?""", line)
+        match = re.fullmatch(r"""(profile|model|model_reasoning_effort|model_provider|cli_auth_credentials_store)\s*=\s*(["'])([^"']*)\2\s*(?:#.*)?""", line)
         if match:
             section[match[1]] = match[3]
     return data
@@ -2259,16 +2451,28 @@ def _fresh(limits: list[dict], now: float) -> list[dict]:
             for l in limits]
 
 
-def _newest_codex_limits(home: Path, cache: Cache | None = None) -> list[dict] | None:
-    """The limits that a session received last, whatever it wrote since. A resumed session can be updated in any date
+def _openai_session(path: str) -> bool:
+    """Whether a rollout is of a session on the account: a proxy or a local model can refuse too."""
+    try:
+        with open(path, "rb") as fh:
+            entry = _dict(json.loads(fh.readline(4 * 1024 * 1024)))
+    except (OSError, ValueError, RecursionError):
+        return False
+    return _dict(entry.get("payload")).get("model_provider", "openai") == "openai"
+
+
+def _codex_history(home: Path, cache: Cache | None = None) -> dict:
+    """`limits`: those that a session received last, whatever it wrote since. `answered` and `refused`: the last time a
+    session got an answer, and a refusal of the sign-in. A resumed session can be updated in any date
     folder. Keep the file they are from and their time: the other files up to `newest` had older ones or none (none
     has any with an API key), and those are too many to read or remember one by one."""
     key = f"limits:{home}"
     last = cache.get(key) if cache else {}
     files = [[mtime, str(path), inode, size] for mtime, path, inode, size in _rollouts(home)]
-    if "at" not in last or last["source"] and last["source"][1] not in [path for _, path, *_ in files]:
+    if "at" not in last or "refused" not in last or last["source"] and last["source"][1] not in [path for _, path, *_ in files]:
         last = {}  # saved by an earlier release, or the file is gone
     newest, source, at, limits = last.get("newest"), last.get("source"), last.get("at") or 0, last.get("limits")
+    answered, refused = last.get("answered") or 0, last.get("refused") or 0
     for stamp in files:
         if stamp[0] / 1e9 <= at:
             break
@@ -2278,9 +2482,13 @@ def _newest_codex_limits(home: Path, cache: Cache | None = None) -> list[dict] |
         found, received = _codex_limits(_dict(tail.get("rate_limits"))), tail.get("limits_at") or stamp[0] / 1e9
         if found and received > at:
             source, at, limits = stamp, received, found
+        answered = max(answered, tail.get("answered_at") or 0)
+        if (tail.get("refused_at") or 0) > refused and _openai_session(stamp[1]):
+            refused = tail["refused_at"]
+    history = {"newest": files[0] if files else None, "source": source, "at": at, "limits": limits, "answered": answered, "refused": refused}
     if cache and files and files[0] != newest:
-        cache.put(key, {"newest": files[0], "source": source, "at": at, "limits": limits})
-    return limits
+        cache.put(key, history)
+    return history
 
 
 def _claude_limits(snap):
@@ -2452,9 +2660,13 @@ def profile_of(engine: str, account: str, cache: Cache | None) -> dict:
             return {"engine": engine, "engine_name": basic_names()[engine], "account": None, "limits": None}
         return {"engine": None, "account": None, "limits": None}
     directory = _profile_directory(engine, account)
-    limits = account_limits(directory, cache) if engine == "claude" else _newest_codex_limits(directory, cache)
-    return {"engine": engine, "account": account_of(engine, directory, cache),
-            "limits": _fresh(limits, _now()) if limits else None}
+    out = {"engine": engine, "account": account_of(engine, directory, cache), "limits": None}
+    command = signed_out(engine, directory, cache)
+    if command:
+        out["account"]["signed_out"] = command
+        return out
+    limits = account_limits(directory, cache) if engine == "claude" else _codex_history(directory, cache)["limits"]
+    return {**out, "limits": _fresh(limits, _now()) if limits else None}
 
 
 def main(argv: list[str]) -> int:
@@ -2505,6 +2717,7 @@ def main(argv: list[str]) -> int:
     _ps_table.cache_clear()
     _proc_children.cache_clear()
     _environs.clear()
+    _asked.clear()
     _late.clear()
     basic_names.cache_clear()
     out: dict = {}

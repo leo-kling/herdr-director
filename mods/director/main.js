@@ -2483,17 +2483,19 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     });
   }
   // Plan usage for the side panel's card, from the last poll: the accounts the Dev Team header reads, then the
-  // lead's own when it runs on another one. Only rows with usage data: [{engine, name, account, limits, roles}].
+  // lead's own when it runs on another one: [{engine, name, account, limits, roles, signedOut}]. Only rows with usage
+  // data, or signed out. signedOut: the command that signs in again, null otherwise.
   planUsage() {
     const batch = live.get(this.space()?.id)?.batch;
     if (!batch) return null;
     const rows = new Map();
     const add = (engine, account, limits, role) => {
-      if (!engine || !usageLimits(limits).length) return;
+      const signedOut = account?.signed_out || null;
+      if (!engine || !signedOut && !usageLimits(limits).length) return;
       const key = `${engine}\0${account?.dir ?? ""}`;
       const row = rows.get(key);
       if (row) { if (!row.roles.includes(role)) row.roles.push(role); return; }
-      rows.set(key, { engine, name: this.engineName(engine), roles: [role], limits: usageLimits(limits),
+      rows.set(key, { engine, name: this.engineName(engine), roles: [role], limits: signedOut ? [] : usageLimits(limits), signedOut,
         account: account?.label ? { label: account.label, default: account.default === true } : null });
     };
     for (const [engine, entry] of Object.entries(batch.profiles || {}))

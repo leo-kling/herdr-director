@@ -99,6 +99,11 @@ The dev ended before its ticket did. Its copy and its branch are still there. As
 Read the lead's terminal: it says why. The agent may not be installed, not signed in, or not allowed in **Settings → Agents**. In a project with a team set to **Team only**, someone must be
 able to take the ticket: see [Team](team.md).
 
+**"Signed out", or "… is signed out, so no dev was started."**
+The agent has no sign-in any more, or its provider refused it. Open any terminal and type the command that the message gives, such as `codex login`. With several accounts, the command names the folder of the one that is out.
+The warning goes away by itself within a minute, without a restart. Until then, Director gives the new work to your other allowed agents if **Spread load across providers** is on. A dev that is already running stays open.
+If there is no network, or if Director cannot tell, it says nothing.
+
 **"Engine review unavailable."**
 Your version of Claude Code or Codex does not offer it, or you start it through a script. Update the agent, or choose **Auto-approve** or **Ask first** in **Settings → Agents**.
 

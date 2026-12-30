@@ -6,7 +6,7 @@ usage() {
 Usage: scripts/ui-sandbox start [--no-devs] [--empty] [--wide|--demo] [--up-to-date]
        scripts/ui-sandbox devs start|stop
        scripts/ui-sandbox size narrow|wide|demo
-       scripts/ui-sandbox view files [--worktree SLUG] [--uncommitted] [--all-files]
+       scripts/ui-sandbox view files [--worktree SLUG] [--uncommitted] [--all-files] [--usage]
        scripts/ui-sandbox view list|board [--done] [--columns a,b] [--owners a,b] [--only-now] [--hide-paused]
                                 [--hide-waiting]
        scripts/ui-sandbox page overview|decisions|board|chat|team|workflows|a2a   turn the page in the Director tab
@@ -250,6 +250,7 @@ make_fakes() {
   printf '#!/bin/bash\nDIRECTOR_SANDBOX_ROOT=%q exec /bin/bash %q --engine acp:opencode "$@"\n' "$sb" "$lib/fake-agent" > "$sb/fakebin/acp:opencode"
   chmod +x "$sb/fakebin/acp:opencode"
   printf '{"oauthAccount": {"emailAddress": "lead@acme.test"}}\n' > "$userhome/.claude/.claude.json"
+  printf '{"claudeAiOauth": {"accessToken": "sandbox", "refreshToken": "sandbox", "expiresAt": 0}}\n' > "$userhome/.claude/.credentials.json"
   python3 - "$userhome/.codex/auth.json" <<'PY'
 import base64, json, sys
 b = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
@@ -670,6 +671,7 @@ while rest:
     elif flag == "--worktree": files["sel"] = f"{root}/.director/worktrees/{rest.pop(0)}"
     elif flag == "--uncommitted": files["base"] = "head"
     elif flag == "--all-files": files["filter"] = "all"
+    elif flag == "--usage": files["usage"] = True  # Plan usage unfolded
     else: sys.exit(f"view: unknown option {flag}")
 saved = {f"director.tickets.view.{root}": json.dumps(view)}
 panel = {f"director.files.tab.{space}": "files" if mode == "files" else "tickets", "director.files.view": json.dumps({root: files})}

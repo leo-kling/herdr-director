@@ -1695,6 +1695,43 @@ test("plan usage is one line with the highest limit of each agent, and unfolds t
   assert.ok(!labels.includes("Codex"));
 });
 
+test("a signed-out agent shows a sign in place of a percentage, and unfolds to the command for its account", () => {
+  const cx = { notify() {}, write_to_clipboard: words => copied.push(words) }, copied = [];
+  const { part, labels, tooltips, clicks, colors, imports } = files(), theme = imports.directorTheme();
+  const draw = () => { labels.length = 0; tooltips.length = 0; clicks.clear(); part.render(theme); };
+  const week = percent => [{ label: "week", percent, resets_at: null }], command = "CODEX_HOME=~/.codex-work codex login";
+  const codex = { engine: "codex", name: "Codex", roles: ["devs"], account: { label: "work", default: false }, limits: [], signedOut: command };
+  const claude = { engine: "claude", name: "Claude Code", roles: ["lead"], account: null, limits: week(98), signedOut: null };
+  part.view.planUsage = () => [claude, codex];
+  part.usageW = 300;
+  draw();
+  assert.deepEqual(labels.slice(-4), ["Codex", "Signed out", "Claude Code", "98%"], "before the fullest, and never 0%");
+  assert.equal(colors.get("Signed out"), theme.attention);
+  assert.ok(tooltips.includes("Codex: Signed out\nClick for the command to sign in"));
+  part.usageW = 200;
+  draw();
+  assert.deepEqual(labels.slice(-3), ["Codex", "Claude Code", "98%"], "a narrow panel keeps the sign only");
+  assert.ok(tooltips.some(tip => tip.startsWith("Codex: Signed out")));
+  clicks.get("director-files-usage-line")({}, cx);
+  draw();
+  for (const label of ["work", "Signed out", "To sign in, type this in a terminal:", command]) assert.ok(labels.includes(label), label);
+  assert.ok(tooltips.includes(`Codex · Devs\nAccount: work\nSigned out. To sign in, type this in a terminal: ${command}`));
+  clicks.get("director-files-usage-codex-0-sign-in")({}, cx);
+  assert.deepEqual(copied, [command]);
+  draw();
+  assert.ok(tooltips.includes("Copied"));
+  // Two accounts: the other one still has its percentage, and the tooltip says which one is out.
+  part.usageW = 300;
+  part.view.planUsage = () => [codex, { ...codex, account: { label: "home", default: true }, limits: week(12), signedOut: null }];
+  part.showUsage(false, cx);
+  draw();
+  assert.deepEqual(labels.slice(-2), ["Codex", "12%"]);
+  assert.ok(tooltips.includes("Codex (work): Signed out\nClick for the command to sign in"));
+  part.view.planUsage = () => [{ ...codex, limits: week(12), signedOut: null }];
+  draw();
+  assert.ok(!tooltips.some(tip => tip.includes("Signed out")), "gone at the next look");
+});
+
 test("Plan usage names the model group when two limits share a window, and always shows the worst one", () => {
   const { part, imports, labels, tooltips } = files();
   const limit = (label, percent, group) => ({ label, percent, resets_at: null, group });

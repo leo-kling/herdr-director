@@ -587,6 +587,10 @@ class EngineMismatch(ValueError):
     """An engine override refused by the project's dev settings."""
 
 
+class SignedOut(EngineMismatch):
+    """The agent has no working sign-in: its dev would stop before its first brief."""
+
+
 def _multi_account_enabled(multi: object) -> bool:
     if not isinstance(multi, dict) or multi.get("enabled") is not True:
         return False
@@ -2128,8 +2132,12 @@ def list_engines(root: str, cwd: str = "") -> list[dict]:
     """Show installation separately from project permission, without exposing command secrets."""
     settings = DevSettings(root)
     rows = []
+    specs = {key: settings.spec(key, cwd, listing=True) for key in settings.engines}
+    known = [key for key in specs if key in FULL_ENGINES and specs[key].installed]
+    with ThreadPoolExecutor(max(1, len(known))) as pool:
+        signed_out = dict(zip(known, pool.map(lambda key: sign_in_needed(specs[key]), known)))
     for key, entry in settings.engines.items():
-        spec = settings.spec(key, cwd, listing=True)
+        spec = specs[key]
         command = redacted(spec.base)
         review = {}
         if key in AUTO_FLAGS:
@@ -2144,6 +2152,8 @@ def list_engines(root: str, cwd: str = "") -> list[dict]:
             review["acp"] = entry.acp
         if key == LOCAL:
             review["only_named"] = True
+        if signed_out.get(key):
+            review["signed_out"] = signed_out[key]
         rows.append({"key": key, "name": entry.name, "installed": spec.installed,
                      "allowed": key in settings.allowed, "default": key == settings.default,
                      "support": "acp" if entry.acp else "full" if key in FULL_ENGINES else "basic", "command": command,
@@ -3823,15 +3833,38 @@ def choose_number(dev: DevTerminal, peers: list[dict], items: list[dict]) -> int
     return number
 
 
-def plan_used(spec: DevSpec) -> float | None:
-    """The highest percent among the current usage windows of the account the dev would run on, None if unknown."""
+@dataclass(frozen=True)
+class Plan:
+    """What director-status says of the account a dev would run on, before any session."""
+    used: float | None = None  # the highest percent among its current usage windows, None if unknown
+    signed_out: str = ""  # the command that signs in again, '' when signed in or unknown
+
+
+def plan_of(spec: DevSpec) -> Plan:
     try:
         out = subprocess.run([*beside("director-status"), "--profile", spec.engine, "--account", spec.account or "default"],
                              capture_output=True, text=True, check=True, timeout=USAGE_TIMEOUT_S).stdout
-        limits = json.loads(out)["limits"]
-        return max((w["percent"] for w in limits if type(w.get("percent")) in (int, float)), default=None)
+        profile = json.loads(out)
+        command = _text((profile.get("account") or {}).get("signed_out"))
+        if command:
+            return Plan(None, command)
+        return Plan(max((w["percent"] for w in profile["limits"] if type(w.get("percent")) in (int, float)), default=None))
     except (OSError, ValueError, LookupError, TypeError, AttributeError, RecursionError, subprocess.SubprocessError):
-        return None
+        return Plan()
+
+
+def sign_in_needed(spec: DevSpec) -> str:
+    """The command that signs in to the account of this dev, '' when nothing sure says that it is signed out."""
+    return plan_of(spec).signed_out if spec.engine in FULL_ENGINES else ""
+
+
+def refuse_signed_out(commands: dict[str, str]) -> None:
+    """Say what to do, in place of a dev that leaves. `commands`: the sign-in command of each agent that could run."""
+    names = [FULL_ENGINES[key] for key in commands]
+    who = f"{names[0]} is" if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]} are"
+    typed = " or ".join(f"`{command}`" for command in commands.values())
+    raise SignedOut(f"director-dev: {who} signed out, so no dev was started. The user must type {typed} in a terminal. "
+                    "Then run the same command again, or use another agent with --engine.")
 
 
 @dataclass
@@ -3840,6 +3873,7 @@ class SpreadOption:
     spec: DevSpec
     used: float | None
     warnings: list[logging.LogRecord]  # shown only if this engine is picked
+    signed_out: str = ""  # the command that signs in again
 
 
 def spread_options(root: str, cwd: str, mode: str) -> dict[str, SpreadOption]:
@@ -3888,8 +3922,16 @@ def held_warnings() -> Iterator[list[logging.LogRecord]]:
 def measured(resolved: dict[str, tuple[DevSpec, list]]) -> dict[str, SpreadOption]:
     from concurrent.futures import ThreadPoolExecutor  # only a choice between engines pays for this import
     with ThreadPoolExecutor(len(resolved)) as pool:  # each lookup may take USAGE_TIMEOUT_S
-        used = list(pool.map(plan_used, [spec for spec, _ in resolved.values()]))
-    return {key: SpreadOption(spec, percent, held) for (key, (spec, held)), percent in zip(resolved.items(), used)}
+        plans = list(pool.map(plan_of, [spec for spec, _ in resolved.values()]))
+    return {key: SpreadOption(spec, plan.used, held, plan.signed_out) for (key, (spec, held)), plan in zip(resolved.items(), plans)}
+
+
+def signed_in(options: dict[str, SpreadOption]) -> dict[str, SpreadOption]:
+    """The options that can run. Refused when every one is signed out."""
+    ready = {key: option for key, option in options.items() if not option.signed_out}
+    if not ready:
+        refuse_signed_out({key: option.signed_out for key, option in options.items()})
+    return ready
 
 
 @dataclass
@@ -3903,16 +3945,17 @@ class Crew:
 
     def pick(self, devs: list[dict]) -> str:
         """The usual score when load spreading is on. Else the first agent with room, or the first one."""
-        first = next(iter(self.options))
-        room = [k for k, o in self.options.items() if o.used is None or o.used < SPREAD_FULL]
+        first, ready = next(iter(self.options)), signed_in(self.options)
+        room = [k for k, o in ready.items() if o.used is None or o.used < SPREAD_FULL]
         picked, why = (spread_pick(self.options, devs) if self.spread and len(self.options) > 1
-                       else (next(iter(room), first), ""))
+                       else (next(iter(room), next(iter(ready))), ""))
         for key, reason in self.passed.items():
             log.info("%s: %s passed over. %s", self.name, key, reason)
         if why:
             log.info("%s", why)
         elif picked != first:
-            log.info("%s: %s, as %s is %g%% used", self.name, picked, first, self.options[first].used)
+            log.info("%s: %s, as %s is %s", self.name, picked, first,
+                     "signed out" if self.options[first].signed_out else f"{self.options[first].used:g}% used")
         return picked
 
 
@@ -3963,7 +4006,7 @@ def teammate_crew(choice: Teammate, agents: tuple[tuple[str, str, str], ...], ro
 
 
 def spread_pick(options: dict[str, SpreadOption], devs: list[dict]) -> tuple[str, str]:
-    """The engine with the most room, and the line that says why. Ties keep the order of options."""
+    """The engine with the most room, and the line that says why. Ties keep the order of options. Never a signed-out one."""
     running = dict.fromkeys(options, 0)
     for info in devs:
         key = canon(info["labels"].get("director.engine"))
@@ -3975,13 +4018,16 @@ def spread_pick(options: dict[str, SpreadOption], devs: list[dict]) -> tuple[str
         return (SPREAD_UNKNOWN if used is None else used) + SPREAD_PER_DEV * running[key]
 
     def usage(key):
+        if options[key].signed_out:
+            return "signed out"
         return "usage unknown" if options[key].used is None else f"{options[key].used:g}% used"
 
     def count(key):
         return f"{running[key]} dev{'' if running[key] == 1 else 's'} running"
 
-    room = [k for k, o in options.items() if o.used is None or o.used < SPREAD_FULL]
-    picked = min(room or options, key=score)
+    ready = signed_in(options)
+    room = [k for k, o in ready.items() if o.used is None or o.used < SPREAD_FULL]
+    picked = min(room or ready, key=score)
     others = "".join(f"; {k} {usage(k)}" + (f", {count(k)}" if running[k] else "") for k in options if k != picked)
     return picked, f"Spread load: {picked} ({usage(picked)}, {count(picked)}){others}"
 
@@ -4140,6 +4186,10 @@ def start(name: str, cwd: str, task: str = "", effort: str | None = None, model:
                 devs = []  # a preview outside Herdr still works
             spec = spread_spec(name, cwd, root, mode, options, devs, crew)
         return preview(run_args(name, cwd, spec, task, root, member=choice.id))
+    only = spec or (next(iter(options.values())).spec if len(options) == 1 else None)  # not measured above
+    command = sign_in_needed(only) if only else ""
+    if command and not DevTerminal(name, root).lookup():  # a live dev is reused
+        refuse_signed_out({only.engine: command})
     room_to_start(root, name, cwd)
     with number_lock(root):
         # Picked under the slot lock, so the next start counts this dev. All projects share a plan.
@@ -5986,11 +6036,12 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
             if a.json:
                 print(json.dumps(rows))
             else:
-                print("key\tname\tinstalled\tallowed\tdefault\tsupport\tcommand\taccount")
+                print("key\tname\tinstalled\tallowed\tdefault\tsupport\tcommand\taccount\tsign-in")
                 for row in rows:
                     flags = ["yes" if row[k] else "no" for k in ("installed", "allowed", "default")]
                     print(row["key"], row["name"], *flags, row["support"], shlex.join(row["command"]),
-                          row["settings"]["account"] or ("default" if row["key"] in ACCOUNT_ENV else "-"), sep="\t")
+                          row["settings"]["account"] or ("default" if row["key"] in ACCOUNT_ENV else "-"),
+                          f"signed out: {row['signed_out']}" if row.get("signed_out") else "-", sep="\t")
             return 0
         if a.cmd == "ls":
             here = project_root(os.getcwd())

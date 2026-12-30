@@ -90,6 +90,7 @@ def test_state_more(info, expected):
 
 
 SPREAD_OPTIONS = cd.spread_options
+SIGN_IN_NEEDED = cd.sign_in_needed
 
 
 @pytest.fixture
@@ -105,6 +106,8 @@ def settings(tmp_path, monkeypatch):
     # Spread load is on by default and would look up the usage of whatever this machine has installed:
     # only the `spread` tests run it.
     monkeypatch.setattr(cd, "spread_options", lambda *args: {})
+    # Nor whether this machine is signed in: only the `signed out` tests look.
+    monkeypatch.setattr(cd, "sign_in_needed", lambda spec: "")
 
     def write(config=None, state=None, agents=None):
         if agents is not None:
@@ -3460,7 +3463,7 @@ def spread(started, settings, monkeypatch, caplog):
     or exception)."""
     monkeypatch.setattr(cd, "spread_options", SPREAD_OPTIONS)
     caplog.set_level("INFO")
-    usage, asked, installed = {}, [], {"codex", "claude"}
+    usage, asked, installed, signed_out = {}, [], {"codex", "claude"}, set()
     monkeypatch.setattr(cd.shutil, "which",
                         lambda name, path=None: f"/bin/{name}" if Path(name).name in installed else None)
 
@@ -3478,6 +3481,9 @@ def spread(started, settings, monkeypatch, caplog):
             assert argv[2] == "--profile" and argv[4] == "--account" and kwargs["timeout"] > 0
             asked.append((argv[3], argv[5]))
             value = usage.get(argv[3])
+            if argv[3] in signed_out:
+                return subprocess.CompletedProcess(argv, 0, json.dumps({"engine": argv[3], "limits": None, "account": {
+                    "signed_out": f"{argv[3]} login"}}), "")
             if isinstance(value, Exception):
                 raise value
             if isinstance(value, str):
@@ -3493,7 +3499,7 @@ def spread(started, settings, monkeypatch, caplog):
         """The engine a new start would run, from its dry run."""
         assert cd.main(["start", name, "--cwd", settings.root, "--dry-run", *args]) == 0
 
-    return types.SimpleNamespace(setup=setup, engine=engine, usage=usage, asked=asked, installed=installed,
+    return types.SimpleNamespace(setup=setup, engine=engine, usage=usage, asked=asked, installed=installed, signed_out=signed_out,
                                  root=settings.root)
 
 
@@ -3686,8 +3692,12 @@ def test_plan_used_reads_director_status(tmp_path, monkeypatch):
               "old": {"used_percent": 99, "window_minutes": 60, "resets_at": 1}}  # past its reset: empty again
     (day / "rollout-x.jsonl").write_text(json.dumps(
         {"type": "event_msg", "payload": {"type": "token_count", "rate_limits": limits}}) + "\n")
-    assert cd.plan_used(_spec("codex", account=str(account))) == 63.5
-    assert cd.plan_used(_spec("codex")) is None
+    assert cd.plan_of(_spec("codex", account=str(account))) == cd.Plan(None, "CODEX_HOME=~/work codex login")
+    (account / "auth.json").write_text("{}")
+    os.utime(account / "auth.json", (1, 1))
+    assert cd.plan_of(_spec("codex", account=str(account))) == cd.Plan(63.5)
+    (tmp_path / ".codex/auth.json").write_text("{}")
+    assert cd.plan_of(_spec("codex")) == cd.Plan()
 
 
 # ---------------------------------------------------------------- hc trouble, slow launches, interrupted commands
@@ -4023,7 +4033,7 @@ def test_usage_lookups_run_together(spread, monkeypatch):
     assert len(options) > 1
     meet = Barrier(len(options), timeout=20)
     seen = {"codex": 11, "claude": 22, "agy": 33}
-    monkeypatch.setattr(cd, "plan_used", lambda spec: meet.wait() * 0 + seen[spec.engine])
+    monkeypatch.setattr(cd, "plan_of", lambda spec: cd.Plan(meet.wait() * 0 + seen[spec.engine]))
     again = SPREAD_OPTIONS(cd.project_root("."), "", "")
     assert list(again) == list(options) and {k: o.used for k, o in again.items()} == {k: seen[k] for k in options}
 
@@ -4710,3 +4720,88 @@ def test_spread_load_never_picks_the_local_model(spread, added, capsys):
     spread.setup(dev={"engine": "codex", "engines": ["claude", "acp:local-model"]}, codex=99, claude=98)
     spread.engine()
     assert _picked(capsys) == "claude"
+
+
+# ---------------------------------------------------------------- signed out
+
+
+def test_spread_load_never_picks_a_signed_out_agent(spread, capsys, caplog):
+    spread.setup(codex=0, claude=99)
+    spread.signed_out.add("codex")
+    spread.engine()
+    assert _picked(capsys) == "claude"  # even nearly full
+    assert "Spread load: claude (99% used, 0 devs running); codex signed out" in caplog.text
+
+
+@pytest.mark.parametrize("dry", [(), ("--dry-run",)])
+def test_spread_load_with_every_agent_signed_out(spread, caplog, dry):
+    hc = spread.setup()
+    spread.signed_out.update(("codex", "claude"))
+    assert cd.main(["start", "next", "--cwd", spread.root, *dry]) == 2
+    assert not hc.sent("run")
+    assert "Codex and Claude Code are signed out, so no dev was started" in caplog.text
+    assert "The user must type `codex login` or `claude login` in a terminal." in caplog.text
+
+
+@pytest.mark.parametrize("args", [("--engine", "codex"), ("--model", "x"), ()])
+def test_a_dev_does_not_start_on_a_signed_out_agent(spread, settings, monkeypatch, caplog, args):
+    """Named, or the only one: said before anything starts, in place of a dev that leaves."""
+    monkeypatch.setattr(cd, "sign_in_needed", SIGN_IN_NEEDED)
+    hc = spread.setup(dev={"spread_load": False})
+    spread.signed_out.add("codex")
+    assert cd.main(["start", "next", "--cwd", spread.root, *args]) == 2
+    assert not hc.sent("run") and "Codex is signed out, so no dev was started. The user must type `codex login`" in caplog.text
+    spread.signed_out.clear()
+    hc = spread.setup(dev={"spread_load": False})
+    assert cd.main(["start", "next", "--cwd", spread.root, *args]) == 0
+    assert hc.sent("run")
+
+
+def test_a_live_dev_is_reused_even_signed_out(spread, monkeypatch):
+    monkeypatch.setattr(cd, "sign_in_needed", SIGN_IN_NEEDED)
+    spread.setup(dev={"spread_load": False}, states=[None, ("idle", 0)])
+    assert cd.start("fix", spread.root).fresh
+    spread.signed_out.add("codex")
+    assert not cd.start("fix", spread.root).fresh
+
+
+def test_an_unknown_sign_in_starts_the_dev(spread, monkeypatch):
+    """A lookup that fails is not a sign out."""
+    monkeypatch.setattr(cd, "sign_in_needed", SIGN_IN_NEEDED)
+    hc = spread.setup(dev={"spread_load": False}, codex=subprocess.TimeoutExpired("director-status", 5))
+    assert cd.main(["start", "next", "--cwd", spread.root]) == 0 and hc.sent("run")
+
+
+@pytest.mark.parametrize("engine", ["opencode", "acp:opencode"])
+def test_only_followed_agents_are_asked(monkeypatch, engine):
+    monkeypatch.setattr(cd.subprocess, "run", lambda *a, **k: pytest.fail("not followed"))
+    assert SIGN_IN_NEEDED(_spec(engine)) == ""
+
+
+@pytest.mark.parametrize("load", [True, False])
+def test_a_teammate_passes_over_a_signed_out_agent(crew, spread, settings, capsys, caplog, load):
+    crew.team({"name": "Mia", "agents": [runs("codex"), runs("claude")]})
+    dev = {"engine": "codex", "engines": ["codex", "claude"], "spread_load": load}
+    spread.setup(dev=dev, codex=0, claude=50)
+    spread.signed_out.add("codex")
+    crew.start("--as", "mia", "--dry-run")
+    assert _picked(capsys) == "claude" and "signed out" in caplog.text
+    spread.signed_out.add("claude")
+    crew.start("--as", "mia", "--dry-run", code=2)
+    assert "Codex and Claude Code are signed out" in caplog.text
+
+
+def test_engines_says_who_is_signed_out(spread, monkeypatch, capsys):
+    monkeypatch.setattr(cd, "sign_in_needed", SIGN_IN_NEEDED)
+    monkeypatch.setattr(cd, "auto_error", lambda *args: "")
+    spread.setup()
+    spread.signed_out.update(("codex", "agy"))
+    assert cd.main(["engines", "--json"]) == 0
+    rows = {r["key"]: r for r in json.loads(capsys.readouterr().out)}
+    assert rows["codex"]["signed_out"] == "codex login"
+    assert "signed_out" not in rows["claude"] and "signed_out" not in rows["agy"]  # not installed: not asked
+    assert cd.main(["engines"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].endswith("\taccount\tsign-in")
+    assert next(line for line in lines if line.startswith("codex\t")).endswith("\tsigned out: codex login")
+    assert next(line for line in lines if line.startswith("claude\t")).endswith("\t-")
