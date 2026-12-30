@@ -56,7 +56,7 @@ import { AgentsPart, acpCatalog } from "./agents.js";
 import { ConnectionsPart } from "./connections.js";
 import { ChatPart, chatPath, leftChats } from "./chat.js";
 import { DecisionsPart, leftAnswers } from "./decisions.js";
-import { TeamPart } from "./team.js";
+import { TeamPart, leftMembers } from "./team.js";
 import { WorkflowsPart, wakeBridge } from "./workflows.js";
 import { EditorPart } from "./editor.js";
 import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, LOCAL_MODEL, MOD, MODULE, PASS_ON, PROJECT, PR_OPEN, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, forgeTrouble, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectKeys, projectTag, readLeads, readNotes, redraw, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
@@ -254,7 +254,7 @@ const composers = new Set(); // the open views where a message to the lead can b
 function unsavedTexts(home) {
   const bars = [...live.values()].map(({ view }) => view).filter(Boolean), of = pick => bars.map(pick).filter(Boolean), panel = bar => bar.reviewState()?.files;
   return [["Decisions", "New question", leftAnswers(), of(bar => bar.decisions)], ["Board", "New ticket", leftTicketTexts(), of(bar => bar.board)],
-    ["Chat", "New conversation", leftChats(), of(bar => bar.chat)], ["Team", "New teammate", [], of(bar => bar.team)],
+    ["Chat", "New conversation", leftChats(), of(bar => bar.chat)], ["Team", "New teammate", leftMembers(), of(bar => bar.team)],
     ["Workflows", "New request", [], of(bar => bar.workflows)], ["Inspector", "New ticket", [], of(bar => panel(bar)?.tickets)],
     ["Inspector", "Note", leftNotes(), []],
     ["Brief", "Message", [], [...composers].filter(view => !view.gone()).map(view => ({ texts: [[(view.project || view.composerFolder) + "\nnew", view.composer.value()]] }))]].flatMap(([page, fresh, left, parts]) => {

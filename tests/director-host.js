@@ -88,7 +88,7 @@ export function directorHost(element, shared = () => null, viewport = { height: 
   // The frame of a page of the Board tab: the one of the running view (host.page), or alone when the owner is only a stand-in.
   const alone = load("shell", "({ viewHeader, pageFrame })", { ...base, ...components, localStorage: { getItem: () => null } });
   const page = Object.fromEntries(Object.keys(alone).map(name => [name, (...args) => (host.page?.() ?? alone)[name](...args)]));
-  const team = load("team", "({ TeamPart, readTeam, teamOf, teammate, teamPath, parseTeam, memberArgs, memberFields, memberError, avatarArg, freeName, doing, ROLES, READY_TEAMS })", {
+  const team = load("team", "({ TeamPart, leftMembers, readTeam, teamOf, teammate, teamPath, parseTeam, memberArgs, memberFields, memberError, avatarArg, freeName, doing, ROLES, READY_TEAMS })", {
     ...tokens, ...components, ...page, div: element, h_flex: element, v_flex: element, createHash, settings: () => ({ zoom: viewport.zoom }),
     ...Object.fromEntries(["Popup", "Input", "Textarea", "ScrollHandle"].map(name => [name, { new: element }])),
     pickFiles: async () => null, exec: async () => ({ code: 1 }), readTextFile: async () => null,

@@ -120,6 +120,9 @@ async function teamCommand(root, args, run = exec) {
 
 // ── A teammate as the form edits it: every field is a string or a boolean ──
 const DRAFTS = "data/director/team-drafts";
+// A form that was closed with its page, by project and teammate: its changes come back when it opens again.
+const left = new Map();
+export const leftMembers = () => [...left.keys()].map(key => [key, "changed"]);
 const imageDir = () => `${dataDir()}/team/images/`;
 function avatarArg(pic) {
   if (pic?.kind === "preset") return `preset:${pic.id}:${pic.color}`;
@@ -227,6 +230,7 @@ export class TeamPart {
     this.list = createList(this, "team-list");
   }
   close() {
+    for (const [key] of this.texts) left.set(key, { ...this.form, draft: this.draft });
     this.closeForm();
     if (!this.directorFocus) return;
     releaseControls(this);
@@ -239,8 +243,9 @@ export class TeamPart {
     if (!this.form) return [];
     const { draft } = this, { base, blank } = this.form, trim = value => typeof value === "string" ? value.trim() : value;
     const changed = Object.keys(base).some(key => trim(draft[key]) !== trim((blank || base)[key]));
-    return changed ? [[this.root + "\n" + (this.form.name || "new"), "changed"]] : [];
+    return changed ? [[this.formKey(this.form), "changed"]] : [];
   }
+  formKey({ lead, name }) { return this.root + "\n" + (lead ? "The lead" : name || "new"); }
 
   // The router of the tab asks for these.
   pageKeys() {
@@ -354,10 +359,21 @@ export class TeamPart {
       make("focus", { placeholder: "Screens, components, forms…", rows: [2, 8] });
       make("instructions", { placeholder: "Habits, checks, what to avoid", rows: [6, 24] });
     }
+    this.bringBack(copy);
     // A page that is only read leaves the keyboard to its keys.
     if (member || (lead && base.name)) this.owner.keys?.focus();
     else form.input.name.focus();
     cx.notify();
+  }
+  // What a closed page left. The fields that changed in the file since are named, as in an open form.
+  bringBack(copy) {
+    const { form } = this, key = this.formKey(form), was = copy ? null : left.get(key);
+    if (!was) return;
+    left.delete(key);
+    for (const field of ["base", "blank", "avatar", "agents", "active", "reusable"]) form[field] = was[field];
+    for (const [field, input] of Object.entries(form.input)) input.set_value(was.draft[field]);
+    this.mergeForm(this.team);
+    form.hold = "These are the changes you did not save. Save or cancel them.";
   }
   closeForm() {
     const form = this.form;
@@ -455,11 +471,14 @@ export class TeamPart {
         for (const key of ["name", "role", "focus", "instructions"]) draft[key] = draft[key].trim();
         const target = form.lead ? ["lead"] : form.id ? ["set", form.id] : ["add"];
         const args = memberArgs(draft, form.lead || form.id ? form.base : null);
-        const revision = this.team.revision;
+        const revision = this.team.revision, typed = JSON.stringify(this.draft), key = this.formKey(form);
         try {
           const saved = await teamCommand(this.root, [...target, ...args, "--json",
             ...(target[0] === "add" ? ["--", draft.name] : ["--if-revision", String(revision)])]);
-          if (this.form !== form) return;
+          if (this.form !== form) { // the page closed meanwhile
+            if (JSON.stringify(left.get(key)?.draft) === typed) left.delete(key);
+            return;
+          }
           if (same()) return this.leave(cx);
           // The next Save edits this teammate, even if we just added them.
           if (!existing) Object.assign(form, { id: JSON.parse(saved).id, name: draft.name, blank: null });

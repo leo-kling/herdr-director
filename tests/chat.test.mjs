@@ -753,6 +753,31 @@ test("a mark takes one click, shows who, and the same one again takes it away", 
   assert.ok(!byId(root, "chat-mark-2-agree") && !byId(root, "chat-chip-2-agree").calls.on_click, "no mark on one's own message");
 });
 
+test("the options of a poll and a reason come back after Message, Escape or another message", async () => {
+  const h = host({ ...talk(), "C-2": talk()["C-1"] }, { "C-1": { updated_at: T0 + 1 } });
+  await h.tick();
+  h.part.setKind("poll", cx);
+  h.part.options.forEach((field, i) => field.type(["Offset", "Cursor"][i] || ""));
+  h.part.setKind("message", cx);
+  await h.pick("rC-2");
+  await h.pick("rC-1");
+  h.part.setKind("poll", cx);
+  assert.deepEqual(h.part.options.slice(0, 2).map(field => field.value()), ["Offset", "Cursor"]);
+  over(h, 2);
+  await h.click("chat-mark-2-disagree");
+  h.part.reason.type("Too long");
+  h.part.back(cx);
+  over(h, 3);
+  await h.click("chat-mark-3-disagree");
+  assert.equal(h.part.reason.value(), "");
+  over(h, 2);
+  await h.click("chat-mark-2-disagree");
+  assert.equal(h.part.reason.value(), "Too long");
+  await h.click("chat-why-cancel");
+  await h.click("chat-mark-2-disagree");
+  assert.equal(h.part.reason.value(), "", "Cancel throws it away");
+});
+
 test("disagree asks for the reason first, and what is typed there is never lost", async () => {
   const h = host({ ...talk(), "C-2": talk()["C-1"] }, { "C-1": { updated_at: T0 + 1 } });
   await h.tick();

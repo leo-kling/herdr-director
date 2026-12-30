@@ -614,3 +614,49 @@ for (const [state, words] of [["starting", "Starting"], ["error", "Error"], ["qu
     assert.equal(row.calls.tooltip[0], label);
     if (state !== "starting") assert.equal(h.doing(mia, { state }).state, "blocked");
   });
+
+test("a teammate being written comes back after the page closes, also when the file changed since", async () => {
+  const h = host([mia]);
+  const again = async () => { h.part.close(); h.part = new h.TeamPart(h.file.root, h.owner, {}); await h.open(); };
+  await h.open();
+  await h.click("team-add");
+  h.part.form.input.name.type("Ada");
+  h.part.form.input.instructions.type("Reproduce first");
+  await again();
+  assert.deepEqual(h.leftMembers().map(([key]) => key), ["/work/acme-shop\nnew"], "Update asks about it");
+  let root = await h.click("team-add");
+  assert.deepEqual(["name", "instructions"].map(key => h.part.form.input[key].value()), ["Ada", "Reproduce first"]);
+  assert.ok(texts(root).includes("These are the changes you did not save. Save or cancel them."));
+  h.part.leave(cx);
+  await h.click("team-card-mia");
+  h.part.form.input.role.type("Writer");
+  h.part.close();
+  h.file.members = [{ ...mia, role: "Security", focus: "Tests" }];
+  h.file.revision++;
+  h.part = new h.TeamPart(h.file.root, h.owner, {});
+  await h.open();
+  await h.click("team-card-mia");
+  assert.deepEqual(["role", "focus"].map(key => h.part.form.input[key].value()), ["Writer", "Tests"]);
+  assert.ok(h.part.form.conflicts.has("role"));
+  h.part.leave(cx);
+  await again();
+  await h.click("team-add");
+  assert.equal(h.part.form.input.name.value(), "", "Cancel throws it away");
+});
+
+test("a teammate saved while the page closes does not come back as a draft", async () => {
+  const h = host();
+  await h.open();
+  await h.click("team-add");
+  h.part.form.input.name.type("Ada");
+  h.part.form.input.role.type("Tester");
+  byId(h.draw(), "team-save").calls.on_click[0]({}, cx);
+  await Promise.resolve(); // the command has started
+  h.part.close();
+  await settle();
+  assert.deepEqual(h.file.members.map(m => m.name), ["Ada"]);
+  h.part = new h.TeamPart(h.file.root, h.owner, {});
+  await h.open();
+  await h.click("team-add");
+  assert.equal(h.part.form.input.name.value(), "");
+});
