@@ -303,6 +303,14 @@ def interval_words(rule: dict) -> str:
 
 
 def trigger_words(node: dict) -> str:
+    """n8n keeps what an agent wrote: a value that cannot be read must not hide the other workflows."""
+    try:
+        return read_trigger(node)
+    except (TypeError, ValueError, LookupError, AttributeError):
+        return "Unknown trigger"
+
+
+def read_trigger(node: dict) -> str:
     kind, p = str(node.get("type", "")).replace(BASE, ""), params(node)
     if kind in ("manualTrigger", "start"):
         return "By hand"
@@ -391,10 +399,10 @@ def fields_of(node: dict, call: str | None = None) -> list[dict]:
     p, out = params(node), []
     if node.get("type") == BASE + "scheduleTrigger":
         rows = (p.get("rule") or {}).get("interval") if isinstance(p.get("rule"), dict) else None
-        for i, rule in enumerate(rows or [{}]):
-            if not isinstance(rule, dict):
+        for i, rule in enumerate((rows or [{}]) if isinstance(rows or [], list) else []):
+            kind, base = rule.get("field", "days") if isinstance(rule, dict) else None, f"rule.interval[{i}]"
+            if not isinstance(kind, str):
                 continue
-            kind, base = rule.get("field", "days"), f"rule.interval[{i}]"
             out.append(field(f"{base}.field", "Repeat", kind, choices=list(SCHEDULE)))
             out += [field(f"{base}.{k}", FIELD_LABELS.get(k) or words(k), rule.get(k, default)) for k, default in SCHEDULE.get(kind, [])]
         return [f for f in out if f]
