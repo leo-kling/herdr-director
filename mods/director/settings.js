@@ -16,11 +16,10 @@ import { openGroups } from "./side.js";
 import { A2aPart } from "./a2a.js";
 import { named, rightsLine, service } from "./a2a-model.js";
 import { acpCatalog, asksModel, hostedModel } from "./agents.js";
-import { BASIC_MODES, CHANGELOG_LINKS, DECISION_PRESETS, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, PR_OPEN, accountDefaults, acpEngine, base, catalogKey, concrete, decisionEnabled, decisionLevel, defaultChoice, forgeTrouble, fullEngine, integrationOf, integrationTip, issuePrefs, issueTool, launcherWarning, leadEngine, leadRow, live, loadChangelog, modelNote, openOf, programs, projectTag, projectTags, settingsDir, tilde, updates, validDevLimit, validText } from "./common.js";
+import { BASIC_MODES, CHANGELOG_LINKS, DECISION_PRESETS, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, PR_OPEN, RESTART_IDLE_MS, accountDefaults, acpEngine, base, catalogKey, concrete, decisionEnabled, decisionLevel, defaultChoice, forgeTrouble, fullEngine, integrationOf, integrationTip, issuePrefs, issueTool, launcherWarning, leadEngine, leadRow, live, loadChangelog, modelNote, openOf, programs, projectTag, projectTags, settingsDir, tilde, updates, validDevLimit, validText } from "./common.js";
 
 let nextIssueCheck = 0;
 const SAVED_MS = 1500;        // how long "Saved" stays
-const RESTART_MS = 60000;     // how long the strip waits for a restart it asked for
 const A2A_MS = 1000;          // while its page shows. The part itself reads one file every 2 s
 const NARROW = 720, NAV = 200, PAGE = 640;
 const copy = value => JSON.parse(JSON.stringify(value));
@@ -454,13 +453,15 @@ function leadDrift(view, lead, { catalog, defaults } = {}) {
 }
 function restartStrip(view, t, drift) {
   if (!drift.length) return null;
-  const waits = view.restartAsked && Date.now() - view.restartAsked < RESTART_MS, list = drift.length > 1 ? `${drift.slice(0, -1).join(", ")} and ${drift.at(-1)}` : drift[0];
+  const main = view.cockpit, waits = view.restartAsked && Date.now() - view.restartAsked < RESTART_IDLE_MS
+    && (main?.restartAt !== view.restartAsked || main.queuedRestart || main.restarting);
+  const list = drift.length > 1 ? `${drift.slice(0, -1).join(", ")} and ${drift.at(-1)}` : drift[0];
   return line(12).id("s-restart").flex_none().w_full().min_h(44).px(24).py(6).border_t_1().border_color(t.divider).bg(t.tile).role("status")
-    .child(text(t, waits ? "The lead restarts as soon as it is idle." : `The lead still runs with ${list}.`, "control", t.text).flex_1().min_w(0).whitespace_normal())
+    .child(text(t, waits ? "Waiting up to 30 minutes for the lead to be idle." : `The lead still runs with ${list}.`, "control", t.text).flex_1().min_w(0).whitespace_normal())
     .when(!waits, el => el.child(smallButton(t, view, "s-restart-lead", "Restart lead", (_, cx) => {
       view.restartAsked = Date.now();
-      setShared("director.restart", { space: (props() || {}).space, folder: view.folder(), at: Date.now() });
-      cx.timer.after(RESTART_MS, cx => cx.notify());
+      setShared("director.restart", { space: (props() || {}).space, folder: view.folder(), at: view.restartAsked });
+      cx.timer.after(RESTART_IDLE_MS, cx => cx.notify());
       cx.notify();
     }, "secondary", null, { tip: leadGaps(view.draft.lead.engine).includes(NEW_TALK) ? `${NEW_TALK}. The handoff keeps the state of the work.` : "Resumes its conversation when the engine and the account stay the same." })));
 }

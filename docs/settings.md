@@ -303,7 +303,7 @@ The messages in **Chat** have [keys of their own](tickets.md#see-what-the-agents
 
 ## If something goes wrong
 
-- **A change has no effect.** Changes for the lead need **Restart lead**, in the project menu. Changes for devs apply to the next one.
+- **A change has no effect.** Changes for the lead need **Restart lead**, in the project menu. Director waits up to 30 minutes for the lead to be idle. Open **Restart queued** in the bar and choose **Cancel** to keep the current session running. Changes for devs apply to the next one.
 - **The settings of another project appear.** Most pages belong to one project. Its name is under the title, after **This project**.
 
 Next: [Integration](integration.md), for how finished work reaches your branch and GitHub.

@@ -193,7 +193,7 @@ The lead started by itself in step 2, and **it runs commands without asking you*
 
 1. Click the sliders at the right of the bar. In **Settings → Tech lead**, choose **Ask first**.
 2. In **Settings → Agents**, open **Claude Code**, then **Codex**, and choose **Ask first** in both. A new dev can run on either one.
-3. Close Settings, click the project's name at the left of the bar and choose **Restart lead**. The lead restarts once it is idle.
+3. Close Settings, click the project's name at the left of the bar and choose **Restart lead**. Keep the tab visible. Director waits up to 30 minutes for the lead to be idle. You can cancel from **Restart queued** in the bar.
 
 **Until it restarts, the lead still runs without asking.** To check, look at the top of **Tech lead**: two arrows to the right, or **Auto-approve**, mean that the lead runs without asking. They must be gone.
 

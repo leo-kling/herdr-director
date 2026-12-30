@@ -7,6 +7,8 @@ import { TicketsPart } from "./tickets.js";
 import { acpDefaults } from "./agents.js";
 import { READ, parseWorktrees } from "./gitstat.js";
 
+export const restartQueued = "Restart queued. Waiting for the lead to be idle.";
+export const RESTART_IDLE_MS = 30 * 60 * 1000;
 export const MOD = "director";
 export const TAB_NAME = "Director";
 export const HEAD = { lead: "Tech lead", feed: "Dev team" };

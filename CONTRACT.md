@@ -3775,7 +3775,8 @@ A request at an owned shell starts the lead with the saved settings and no inter
 the same **Start anyway** check outside Git. Returning to
 the shell while waiting cancels the request. Start lead supersedes any queued request.
 For a running lead, CLI and Settings restarts require 1.5 seconds of observed `idle` or `done`
-on the same live lead within 60 seconds of acceptance. A timeout cancels the restart with a notice.
+on the same live lead within 30 minutes of acceptance. A timeout cancels the restart with a notice.
+**Cancel** on **Restart queued** withdraws the request until the interrupt is sent.
 The lead is watched only while its tab is on screen. If the tab was hidden, the notice says so and does not say that the lead was busy.
 Once the interrupt is sent, the restart goes on whatever tab is on screen.
 A new turn, `working`, `blocked`, missing or unknown status resets the wait. An added agent in `error` or waiting for a sign-in

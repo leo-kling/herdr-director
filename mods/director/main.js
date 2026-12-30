@@ -64,7 +64,7 @@ import { A2aPart } from "./a2a.js";
 import { readA2a, waitsOf } from "./a2a-model.js";
 import { WorkflowsPart, wakeBridge } from "./workflows.js";
 import { EditorPart } from "./editor.js";
-import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, LOCAL_MODEL, MOD, MODULE, PASS_ON, PROJECT, PR_OPEN, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, forgeTrouble, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectKeys, projectTag, readLeads, readNotes, redraw, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
+import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, LOCAL_MODEL, MOD, MODULE, PASS_ON, PROJECT, PR_OPEN, RESTART_IDLE_MS, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, forgeTrouble, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectKeys, projectTag, readLeads, readNotes, redraw, restartQueued, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
 import { exitCurrent, exitDevs, exitProject, initExit, leadRunning, leaveSignIn, loadAway, needsSignIn, openExit, renderAway, renderExit, initAway } from "./dialogs.js";
 import { applyAccent, refreshIssues, renderSettings, finishSettings, initSettings, modelControls, refreshStartup, reloadSettings, showAgent, showSettings, takeSettings } from "./settings.js";
 import { devBanner, initInbox, initNewTicket, leadAccountDir, pollDevCards, renderHead, renderInbox, shownDev, teamAccount, teamEngines } from "./overview.js";
@@ -107,11 +107,10 @@ const FILES_W = 320, FILES_MIN = 24;       // px added to the Files column's min
 const STRIP_LIFT = 12;                       // lift both minimised terminal titles clear of the window edge
 const RESIZE_PX = 120, RESIZE_WAIT = 600;   // window change on either axis, then ms without another change
 const POLL_MS = 4000, STATUS_MS = 5000, PROFILE_MS = 16000, REDRAW_MS = 20000, REDRAW_CUT_MS = 700, UPDATE_WATCH_MS = 900, GONE_MS = 3000;
-const RESTART_WAIT = 60000;
+const STOPPED_WAIT = 60000;
 const TURN_MS = 200, TURN_MAX = 1000; // a zoom Herdr has published counts after the first, one it never makes ends at the second
 const noMandates = "Cannot read away mandates.";
 const NO_ENGINES = "Cannot list dev engines. Retry, or check director-dev engines --json.";
-const restartQueued = "Restart queued. Waiting for the lead to be idle.";
 const STEP_WAIT = 120, QUICK_WAIT = 40, SETTLE_WAIT = 600;    // ms after a pane command, and for the window to keep its size before the panes take theirs
 // lead.branches and lead.merge_requests change what each level does. PR/MR needs branches.
 const ENGINE_ALIASES = { antigravity: "agy" };       // Herdr's catalog key → Director's engine key
@@ -2141,7 +2140,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     const id = this.owned.lead, pane = this.currentLead(id);
     const term = pane && id.marker && once(terminals).find((t) => t.address === pane.terminal);
     const cut = id?.stopped < this.bornAt;
-    if (id?.stopped && engineIn(pane) && Date.now() - id.stopped > RESTART_WAIT) this.markStopped(id, null); // it never left, or runs again
+    if (id?.stopped && engineIn(pane) && Date.now() - id.stopped > STOPPED_WAIT) this.markStopped(id, null); // it never left, or runs again
     if (!term || !Array.isArray(term.argv) || (term.argv.includes(id.marker) && !cut) || !this.paneShell(pane)) return;
     this.recovering = true;
     cx.spawn(async (cx) => {
@@ -3185,10 +3184,19 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       return true;
     }
     // One owned terminal per main copy. Keep its newest request separate from the one in progress.
-    this.restartPending = { target, why, deadline: Date.now() + RESTART_WAIT };
+    this.restartPending = { target, why, deadline: Date.now() + RESTART_IDLE_MS };
     this.notice = restartQueued;
     cx.notify();
     return true;
+  }
+  get queuedRestart() {
+    return this.restartPending || (this.restarting && !this.restarting.stopping && !this.restarting.cancelled ? this.restarting : null);
+  }
+  cancelRestart(req) {
+    if (req !== this.queuedRestart) return;
+    req.cancelled = true;
+    if (req === this.restartPending) this.restartPending = null;
+    if (!this.queuedRestart && this.notice === restartQueued) this.notice = null;
   }
   restartIdle(req) {
     const pane = this.currentLead(req.target), engine = engineIn(pane);
@@ -3216,7 +3224,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     if (!this.restartPending) this.notice = shell
       ? "Restart cancelled. The lead quit. Use Start lead."
       : req.hidden ? "Restart cancelled. The tab was hidden, so Director could not see if the lead was idle. Keep it open and choose Restart lead again."
-      : "Restart cancelled. The lead did not become idle. Quit it, then use Start lead.";
+      : "Restart cancelled. The lead did not become idle in 30 minutes. Choose Restart lead again.";
     cx.notify();
     return true;
   }
