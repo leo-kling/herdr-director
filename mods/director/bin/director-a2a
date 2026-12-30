@@ -1578,6 +1578,17 @@ def state_of(item: dict) -> str:
     return "draft" if item["draft"] else "sent" if item["answered"] >= len(item["messages"]) else "new"
 
 
+def check_mark(conn: dict | None, item: dict) -> None:
+    """Its ticket is done: on the last message, and once on the request of a shared channel, where people look. A request given back is still open."""
+    if not conn or not conn["rights"]["react"]:
+        return
+    ids = [item["messages"][-1]["id"]]
+    if item.get("claim") and not item.get("checked") and not item.get("giving") and not item.get("given"):
+        item["checked"] = True
+        ids.append(item["request"])
+    item["marks"] += [{"id": i, "mark": "done", "tries": 0} for i in dict.fromkeys(ids)]
+
+
 def reflect(store: Store, box: SimpleNamespace, out: dict | None = None) -> None:
     """Make the tickets of new conversations, and bring each side up to date with the other.
 
@@ -1599,8 +1610,8 @@ def reflect(store: Store, box: SimpleNamespace, out: dict | None = None) -> None
             if conn:
                 item["may"] = "work" if any(may_of(conn, m["author"]) == "work" for m in item["messages"]) else "answer"
             over = item["made"] and (row is None or not isinstance(row.get("a2a"), dict) or row.get("status") in ticket.CLOSED)
-            if over and item["state"] != "closed" and row and row.get("status") == "done" and conn and conn["rights"]["react"]:
-                item["marks"].append({"id": item["messages"][-1]["id"], "mark": "done", "tries": 0})
+            if over and item["state"] != "closed" and row and row.get("status") == "done":
+                check_mark(conn, item)
             item["state"] = "closed" if over else state_of(item)
         trim(box)
         box.save()
@@ -1627,8 +1638,7 @@ def reflect(store: Store, box: SimpleNamespace, out: dict | None = None) -> None
                 item["then_done"] = False
                 changed |= ticket.update_ticket(row, argparse.Namespace(cmd="done", by="lead", status="done", comment=f"Answered in #{plain(item['channel_name'], 'channel')}."))[0]
                 item["state"] = "closed"
-                if conn and conn["rights"]["react"]:
-                    item["marks"].append({"id": item["messages"][-1]["id"], "mark": "done", "tries": 0})
+                check_mark(conn, item)
             if item.get("then_canceled"):
                 item["then_canceled"] = False
                 changed |= ticket.update_ticket(row, argparse.Namespace(cmd="cancel", by="lead", status="canceled", comment="Given back. Another team can take it."))[0]

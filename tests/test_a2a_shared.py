@@ -400,6 +400,74 @@ def test_the_right_is_asked_for_only_when_a_channel_is_shared(teams):
     assert int(api.invite({}, "12345678").rpartition("=")[2]) & api.OPEN
 
 
+# ---------------------------------------------------------------- the check mark
+
+
+def checked(teams):
+    return [(channel, number) for _, channel, number, mark in teams.world.marks if mark == "✅"]
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+def test_a_request_that_is_done_shows_it_in_the_channel(teams, by_hand):
+    """People see the request in the channel, not the last message of its thread. By hand: the ticket is closed without an answer."""
+    asked = teams.say()
+    teams.look("blue")
+    more = teams.world.say("discord", asked, "The red one")
+    teams.look("blue")
+    assert checked(teams) == []
+    if by_hand:
+        close(teams["blue"])
+    else:
+        teams["blue"]("lead", "reply", "T-1", "--text", "Fixed.", "--done")
+    teams.look()
+    teams.look()
+    assert sorted(checked(teams)) == sorted([(CHANNEL, asked), (asked, more)])
+    path = teams["blue"].root / ".director/tickets.json"
+    path.write_text(path.read_text().replace('"status": "done"', '"status": "doing"'))
+    teams.look("blue")
+    close(teams["blue"])
+    teams.look("blue")
+    assert checked(teams).count((CHANNEL, asked)) == 1, "open again, then done again: the mark is there already"
+
+
+def test_a_request_without_more_words_gets_one_check_mark(teams):
+    asked = teams.say()
+    teams.look("blue")
+    teams["blue"]("lead", "reply", "T-1", "--text", "Fixed.", "--done")
+    teams.look()
+    teams.look()
+    assert checked(teams) == [(CHANNEL, asked)]
+
+
+def test_only_the_team_that_finishes_a_request_checks_it(teams):
+    asked = teams.say()
+    teams.look("red")
+    teams.world.say("discord", asked, "The red one")
+    teams.look("red")
+    teams["red"]("lead", "give-back", "T-1")
+    teams.look("red")
+    assert checked(teams) == [], "given back: it is still open"
+    teams.look("green")
+    teams["green"]("lead", "reply", "T-1", "--text", "Found it", "--done")
+    teams.look()
+    assert checked(teams) == [(CHANNEL, asked)], "on the words of the person, not on those of the bot"
+    other = teams.say("The parcel is lost")
+    teams.look("blue")
+    path = teams["blue"].root / ".director/tickets.json"
+    path.write_text(path.read_text().replace('"status": "todo"', '"status": "canceled"'))
+    teams.look()
+    assert teams["blue"].saved()["items"]["T-1"]["state"] == "closed" and (CHANNEL, other) not in checked(teams)
+
+
+def test_no_check_mark_when_the_user_wants_no_marks(teams):
+    setting(teams["blue"], rights={"reply": "on", "react": False})
+    teams.say()
+    teams.look("blue")
+    teams["blue"]("lead", "reply", "T-1", "--text", "Fixed.", "--done")
+    teams.look()
+    assert teams.world.marks == []
+
+
 # ---------------------------------------------------------------- give back
 
 
