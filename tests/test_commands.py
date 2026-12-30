@@ -19,7 +19,7 @@ def run(home, name, *args, python=False, **overrides):
                           capture_output=True, timeout=10)
 
 
-TOOLS = ("accounts", "acp", "agents", "chat", "connect", "dev", "forge", "github", "issue", "local", "open", "restart-lead", "sign", "status",
+TOOLS = ("a2a", "accounts", "acp", "agents", "chat", "connect", "dev", "forge", "github", "issue", "local", "open", "restart-lead", "sign", "status",
          "statusline", "team", "ticket", "update", "watch", "workflow")
 
 

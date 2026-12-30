@@ -268,6 +268,10 @@ The rest is smaller:
 - A pull request or an issue has one look, in `ticket-request.js`: an icon for its state, its number and the state in words. What needs somebody comes first: conflict, checks
   failed, changes asked, then draft or open. Without room the unread count goes first, then the state. A chip on a card or a row takes no handler: its page finds
   it under the pointer with `chipAt`, and the menu of the ticket has the same action for the keyboard.
+- A ticket that came from Discord, Slack or Telegram has one more chip of the same kind, **A2A** with two opposed arrows. It says **Draft**, with the icon in `action`,
+  only while a reply waits for the user. The conversation is `ticketTalk` and the reply with **Send**, **Edit** and **Discard** is `replyBox`, both in `a2a-talk.js`: use them on
+  every screen that shows one. Words from outside go through `plain` or `oneLine` of `chat-model.js`, then `text()`. Never draw them as Markdown, a link or a command.
+- What a connection may do is said in whole sentences (`rightsOf` in `a2a-model.js`), with a check or a dash before each. A right is never only a switch.
 
 ## Interaction and verification
 

@@ -989,6 +989,12 @@ def named(value: str) -> str:
     return name
 
 
+def new_id(name: str, taken: set[str], otherwise: str) -> str:
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    base = re.sub(r"[^a-z0-9]+", "-", ascii_name).strip("-")[:36].strip("-") or otherwise
+    return next(i for i in (base, *(f"{base}-{n}" for n in range(2, 1000))) if i not in taken)
+
+
 def add(store: Store, args: argparse.Namespace) -> dict:
     expects: list[str] = []
     if args.from_found:
@@ -1007,10 +1013,7 @@ def add(store: Store, args: argparse.Namespace) -> dict:
         config = read_config(provider, given_json(args.config or "{}", "--config"), {})
     changes = {k: v for k, v in read_secrets(provider, given, config).items() if v is not None}
     with store.edit() as saved:
-        taken = {c["id"] for c in saved["connections"]}
-        ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
-        base = re.sub(r"[^a-z0-9]+", "-", ascii_name).strip("-")[:36].strip("-") or provider
-        ident = next(i for i in (base, *(f"{base}-{n}" for n in range(2, 1000))) if i not in taken)
+        ident = new_id(name, {c["id"] for c in saved["connections"]}, provider)
         entry = {"id": ident, "provider": provider, "name": name, "enabled": True, "config": config, "secrets": sorted(changes),
                  "expects": expects, "key": secrets.token_hex(6)}
         changed(entry)

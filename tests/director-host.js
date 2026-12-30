@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import * as accent from "../mods/director/accent.js";
+import { oneLine, plain } from "../mods/director/chat-model.js";
 import * as tokens from "../mods/director/director.js";
 import * as flow from "../mods/director/flow.js";
 import * as terms from "../mods/director/terms.js";
@@ -98,16 +99,19 @@ export function directorHost(element, shared = () => null, viewport = { height: 
       element().id(id).children(render({ start: 0, end: count })), Scrollbar: { vertical: () => element() }, Input: { new: element },
     VirtualListScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) }, InputState: { new: () => ({ on() {}, value: () => "", blur() {}, release() {} }) },
     settings: () => ({ zoom: viewport.zoom }), exec: async () => ({ code: 1 }), appHome: () => "/app", ...host });
-  const connections = load("connections", "({ ConnectionsPart, connectCommand, connectionState })", {
+  const connections = load("connections", "({ ConnectionsPart, connectCommand, connectionState, passPrivately })", {
     ...tokens, ...components, ...agents, ...terms, div: element, h_flex: element, v_flex: element, Input: { new: element }, ScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) },
     InputState: {}, writeTextFile: async () => null, settings: () => ({ zoom: viewport.zoom }), exec: async () => ({ code: 1 }), appHome: () => "/app", ...host });
   const chat = load("chat", "({ ChatPart, leftChats, chatPath, blocks, excerpt, plain, pieces, handlesOf, rowsOf, dayName, sections, mentionAt, listed, addressed, foldOf, standing, statusOf, waited, pollOf, keptOf, MARKS })", {
     ...tokens, ...components, ...page, ...team, ...terms, div: element, h_flex: element, v_flex: element, settings: () => ({ zoom: viewport.zoom }),
     ScrollHandle: { new: element }, exec: async () => ({ code: 1 }), readTextFile: async () => null, appHome: () => "/app", ...host });
+  const a2a = { oneLine, plain };
+  for (const name of ["a2a-model", "a2a-talk", "a2a"]) Object.assign(a2a, load(name, null, { ...tokens, ...components, ...page, ...terms, ...connections, ...a2a, div: element, v_flex: element, createHash,
+    settings: () => ({ zoom: viewport.zoom }), ScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) }, exec: async () => ({ code: 1 }), readTextFile: async () => null, appHome: () => "/app", ...host }));
   // The header and the frame of a page, without the rest of the shell.
   const shell = read("shell").match(/^export function viewHeader[\s\S]*?^export function pageFrame[\s\S]*?^}/m)[0].replace(/^export /gm, "");
   const frame = Function("tokens", "components", "h_flex", "v_flex", "div", `const { size, type } = tokens, { iconButton, keyText, line, text, toastLayer, uiIcon } = components;\n${shell}\nreturn { viewHeader, pageFrame };`)(tokens, components, element, element, element);
-  return { settings: () => ({ zoom: viewport.zoom }), Popup: base.Popup, ...tokens, ...accent, ...terms, ...timeWords, ...components, ...team, ...local, ...agents, ...connections, ...chat, ...frame, directorTheme, svg: element, theme: () => host.theme?.() ?? {}, layout: () => host.layout?.() ?? null,
+  return { settings: () => ({ zoom: viewport.zoom }), Popup: base.Popup, ...tokens, ...accent, ...terms, ...timeWords, ...components, ...team, ...local, ...agents, ...connections, ...chat, ...a2a, ...frame, directorTheme, svg: element, theme: () => host.theme?.() ?? {}, layout: () => host.layout?.() ?? null,
     v_virtual_list: base.v_virtual_list, Scrollbar: base.Scrollbar, VirtualListScrollHandle: base.VirtualListScrollHandle };
 }
 

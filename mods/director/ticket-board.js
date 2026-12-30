@@ -12,6 +12,7 @@ import { changed, closed, expectsDev, estimateWords, investigationReview, isLate
 import { countWords, membersOf, openActions, ownerIcon, requestChange, ticketMenus } from "./ticket-actions.js";
 import { ticketPage, ticketSheet } from "./ticket-page.js";
 import { draftDialog } from "./new-ticket.js";
+import { a2aOf } from "./a2a-model.js";
 import { chipAt, chipsOf, chipsWidth, drawChips, openOutside, outsideOf } from "./ticket-request.js";
 import { boardHeader, clearFilters, filterBar, selectionBar } from "./ticket-toolbar.js";
 import { ago, duration } from "./terms.js";
@@ -50,6 +51,7 @@ export function ticketNotes(t, view, ticket, live) {
   const dev = ticket.dev || ticket.activity ? ticketDev(t, ticket, live, view) : {}, notes = [], add = (words, color, tip, key, end) => notes.push({ key, text: words, color, tip: tip || words, end });
   const decision = view.pendingDecision(ticket), reason = needsReason(ticket.status) && reasonText(ticket, view);
   if (decision?.status === "open") add("Needs your answer", "action", decision.question, "decision");
+  if (!closed(ticket.status) && a2aOf(ticket)?.state === "draft") add("A reply waits for you to send it", "action", "Open the ticket to read it, then Send, Edit or Discard", "a2a");
   if (ticket.ci?.state === "failed") add("CI failed", "danger", (ticket.ci.failures || []).map(check => check?.name).filter(Boolean).join("\n"), "ci");
   if (dev.mismatch) add(`A dev works on a ${dev.owner === "You" ? "ticket of yours" : dev.owner.toLowerCase() + " ticket"}`, "attention", dev.tip);
   if (dev.held) add("Its dev is still working", "attention", "The dev is still working. The interrupt may have failed.");

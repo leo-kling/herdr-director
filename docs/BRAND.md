@@ -46,7 +46,7 @@ Keep each dev’s symbol and number consistent across views, regardless of engin
 for the interface and Menlo for code, paths, branches and commands. See the [design system](DESIGN.md)
 for fallbacks, spacing and interaction details.
 
-The n8n, PostgreSQL, Linear and Model Context Protocol marks in `mods/director/brand` come from Simple Icons (CC0).
+The n8n, PostgreSQL, Linear, Model Context Protocol, Discord, Slack and Telegram marks in `mods/director/brand` come from Simple Icons (CC0).
 They belong to their owners and only name a connection. Draw them in the text color, never in a brand color.
 
 ## Product screenshots

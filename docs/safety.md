@@ -124,7 +124,13 @@ lead still gets `MEMORY.md`, and nothing stops an agent from opening a file by i
 | npm's registry, or your company's if your `~/.npmrc` names one | If you add an agent that is an npm package, for the agent and its updates |
 | nodejs.org and GitHub | When you accept an install that lists Node.js or mise |
 | Docker's registry | If you start n8n from Director, to download it |
+| Discord, Slack or Telegram | If you add a bot in [A2A](a2a.md), while Director is open on the project |
 | Your own tools | If you add them in [Connections](connections.md), when they are checked or used |
+
+## Messages from outside
+
+With [A2A](a2a.md), people and agents can write to your lead from Discord, Slack or Telegram. It is off until you add a bot. You choose who is heard, and at first
+each reply waits for you. A message can still try to trick the lead: read [what the rights do not protect against](a2a.md#what-the-rights-do-not-protect-against) before you open it to everybody.
 
 ## Auto issue
 

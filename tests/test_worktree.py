@@ -1,6 +1,7 @@
 """director-dev worktree and the project commands of director-dev context, on real Git repositories."""
 import json
 import os
+import runpy
 import shutil
 import stat
 import subprocess
@@ -201,6 +202,31 @@ def test_links_never_lead_out_of_the_project(lab):
     assert not os.path.lexists(work / ".env")
     for name in (".env.in", ".env.absolute"):  # their target is not in the copy: a file of its own
         assert not (work / name).is_symlink() and (work / name).read_text() == "inside\n"
+
+
+def test_a_dev_never_gets_the_token_of_a_chat_bot(lab):
+    a2a = SimpleNamespace(**runpy.run_path(str(DEV.with_name("director-a2a"))))
+    data = lab.base / "herdr/data/director"
+    data.mkdir(parents=True)
+    store = a2a.Store(data, str(lab.root))
+    conn = {"id": "team", "provider": "discord", "token_env": "DISCORD_BOT_TOKEN", "token_in": "env_file", "channels": [], "allowed": [], "rights": {}, "limits": {}, "key": "k"}
+    with store.edit() as box:
+        box.data["connections"].append(conn)
+        a2a.left_behind(box.data, {**conn, "token_env": "OLD_BOT"})  # its name before, still in .env
+    text = "# shop\r\nAPI=1\r\nexport DISCORD_BOT_TOKEN='fake-token'\r\nOLD_BOT=fake-old\r\nNOTE=caf\u00e9"
+    put(lab.root / ".env", text, 0o600)
+    (lab.root / ".env").write_bytes(text.encode("latin-1"))
+    put(lab.root / ".env.local", "DISCORD_BOT_TOKEN=fake-token\nB=2\n")
+    put(lab.root / "secrets/dev.env", "DISCORD_BOT_TOKEN=fake-token\nC=3\n")
+    (lab.root / ".env.in").symlink_to("secrets/dev.env")
+    assert sorted(lab.add("one")["copied"]) == [".env", ".env.in", ".env.local"]
+    work = lab.copies / "one"
+    assert (work / ".env").read_bytes() == b"# shop\r\nAPI=1\r\nNOTE=caf\xe9" and stat.S_IMODE((work / ".env").stat().st_mode) == 0o600
+    assert (work / ".env.local").read_text() == "B=2\n" and (work / ".env.in").read_text() == "C=3\n"
+    assert "fake-token" in (lab.root / ".env").read_text("latin-1")
+    (data / "a2a" / f"{a2a.key_of(str(lab.root))}.json").write_text("{broken")
+    data = lab.add("two")
+    assert data["copied"] == [] and all("may hold an A2A token" in row["reason"] for row in data["skipped"]) and len(data["skipped"]) == 3
 
 
 def test_worktreeinclude_chooses_the_files(lab):

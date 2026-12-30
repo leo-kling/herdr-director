@@ -52,6 +52,19 @@ os.close(fd)
 sys.stdout.write(path)
 `;
 
+// Hands a text to a command through that file. The command deletes it as soon as it has read it. When the view is gone() meanwhile, nothing
+// starts and the file is emptied.
+export async function passPrivately(text, run, gone = () => false) {
+  const made = await exec("python3", ["-I", "-c", PRIVATE_FILE, `${appHome()}/data/director/drafts`], { timeout: 10000 });
+  if (made?.code !== 0 || !made.stdout) throw new Error("The secrets could not be passed on: no private file.");
+  const file = made.stdout;
+  try {
+    await writeTextFile(file, text, "");
+    if (gone()) { await writeTextFile(file, "", text); return null; }
+    return await run(file);
+  } finally { await exec("rm", ["-f", file]); }
+}
+
 // One connection's state in words. The color only repeats them.
 function connectionState(entry, checking = false, problem = "", provider = null) {
   if (checking) return { tone: "secondary", text: "Checking…", busy: true };
@@ -278,17 +291,9 @@ export class ConnectionsPart {
     }
     return { name, config, secrets };
   }
-  // The command deletes the file as soon as it has read it. If Settings closed meanwhile, nothing starts and the file is emptied.
-  async save(args, secrets) {
+  save(args, secrets) {
     if (!Object.keys(secrets).length) return connectCommand(args);
-    const made = await exec("python3", ["-I", "-c", PRIVATE_FILE, `${appHome()}/data/director/drafts`], { timeout: 10000 });
-    if (made?.code !== 0 || !made.stdout) throw new Error("The secrets could not be passed on: no private file.");
-    const file = made.stdout, text = JSON.stringify(secrets);
-    try {
-      await writeTextFile(file, text, "");
-      if (this.closed) { await writeTextFile(file, "", text); return null; }
-      return await connectCommand([...args, "--secrets-file", file]);
-    } finally { await exec("rm", ["-f", file]); }
+    return passPrivately(JSON.stringify(secrets), file => connectCommand([...args, "--secrets-file", file]), () => this.closed);
   }
   submit(cx) {
     const { form } = this;

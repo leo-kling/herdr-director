@@ -101,8 +101,8 @@ def dev_record(info: dict, names: dict) -> dict:
             "number": api.dev_number(labels), "state": api.state(info)}
 
 
-def speaker(root: str, data: Path, names: dict) -> dict:
-    """The user when Director's page runs the command, else the lead or dev whose terminal it runs in."""
+def speaker(root: str, data: Path, names: dict, tool: str = "director-chat") -> dict:
+    """The user when Director's page runs the command, else the lead or dev whose terminal it runs in. director-a2a asks it too."""
     try:
         above = ancestors()
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -135,7 +135,7 @@ def speaker(root: str, data: Path, names: dict) -> dict:
             raise Refused("Herdr did not say who this terminal is. Try again.") from exc
     labels = (info or {}).get("labels")
     if mine is None or not isinstance(labels, dict) or info.get("machine"):
-        raise Refused("Run director-chat in the terminal of a Director lead or dev: that terminal says who speaks.")
+        raise Refused(f"Run {tool} in the terminal of a Director lead or dev: that terminal says who speaks.")
     if labels.get("director.role") == "dev":
         slug = labels.get("director.slug")
         if (not isinstance(slug, str) or info.get("name") != dev_api().term_name(slug)

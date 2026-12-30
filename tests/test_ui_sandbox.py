@@ -1,6 +1,7 @@
 """Exercise the UI sandbox paths without starting Herdr."""
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -127,6 +128,17 @@ def test_sandbox_offers_the_newer_release(started):
     members = json.loads(team)["members"]
     assert [m["active"] for m in members] == [True, True, True, False]
     assert [[a["engine"] for a in m["agents"]] for m in members] == [["claude", "acp:opencode", "codex"], ["claude"], [], ["agy"]]
+
+
+def test_outside_messages_in_every_state(started):
+    folder, sandbox, _ = started
+    names = dict(re.findall(r"export (DIRECTOR_A2A_\w+)=(\S+)", sandbox("env").stdout))
+    assert len(names) == 3 and all(url.strip("'").startswith("http://127.0.0.1:") for url in names.values()), "no real service"
+    env = dict(os.environ, HOME=str(folder / "userhome"), HERDR_APP_HOME=str((folder / "home").resolve()), DIRECTOR_SECRETS="file", **names)
+    rows = json.loads(subprocess.check_output([SCRIPT.parents[1] / "mods/director/bin/director-a2a", "--root", folder / "acme-shop", "list", "--json"], env=env, text=True))["connections"]
+    assert [(r["provider"], r["state"], r["waiting"], r["drafts"]) for r in rows] == [("discord", "ok", 1, 1), ("slack", "ok", 0, 0), ("telegram", "failed", 0, 0)]
+    saved = json.loads((folder / "acme-shop/.director/tickets.json").read_text())["tickets"]
+    assert sorted(t["a2a"]["state"] for t in saved if "a2a" in t) == ["draft", "new", "sent"]
 
 
 def test_the_window_opens_on_a_folder(started):

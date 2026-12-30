@@ -897,6 +897,76 @@ Postgres runs in a read-only transaction unless `writes` is on. That does not li
 
 Exit codes: 0 done, 1 error or `ok: false`, 2 usage or invalid value, 3 unknown id, 4 off, or changed since `--if-revision`, 5 a secret is missing or nothing answers. `call` prints its JSON with 1 and 5 too, once the request was tried.
 
+### A2A
+
+People and agents outside reach the lead of a project from Discord, Slack or Telegram. `director-a2a` alone reads and writes there, over the REST API of each service. Nothing runs when Director is not open on the project,
+and no model runs before a message that passed every filter became a ticket.
+
+`<data>/a2a/<key>.json` (0600, folder 0700, `<key>` as for the events of the project) is `{"version": 1, "root", "revision", "connections": [C], "items": {"T-12": I}, "cursors": {}, "counts": {}}`. Only a change by the user moves `revision`.
+`<key>.wake.json` holds the next look of each connection and what the lead has not read. `<key>.lock` is the lock of both. The first file makes the second one again when it is missing.
+
+C is `{"id": "team-discord", "provider": "discord|slack|telegram", "name", "enabled", "token_env": "DISCORD_BOT_TOKEN", "token_in": "env_file|private", "channels": [{"id", "name"}], "listen": "mentions|all", "people": "listed|anyone",
+"allowed": [{"id", "name"}], "rights": {"react": true, "reply": "ask", "post": false, "work": []}, "limits": {"tickets_hour": 10, "replies_hour": 20}, "every": 10, "state": "unchecked|ok|failed", "checked_at", "detail", "error", "bot": {"id", "name"}}`,
+with private fields beside them. The defaults are the safe ones.
+
+| Setting | Meaning |
+|---|---|
+| `listen` | `mentions`: only a message that mentions the bot or answers it. `all`: every message of the channels |
+| `people` | `listed`: only the ids of `allowed`. `anyone`: everybody except bots |
+| `rights.react` | Mark a message it took with eyes, and with a check mark when its ticket is done (a thumb up on Telegram) |
+| `rights.reply` | `off`, `ask` (an answer is a draft until the user presses Send) or `on` |
+| `rights.post` | The lead may start a message in a listed channel |
+| `rights.work` | Ids of `allowed` whose message may ask for a change to the project. For everyone else the lead may only answer. Whoever leaves `allowed` leaves this list |
+| `every` | Seconds between two looks, 5 to 300 |
+
+Only ids count, never names. A bot, a webhook or an anonymous administrator is refused unless its own id is in `allowed`.
+
+`director-a2a [--root DIR] [--data DIR] COMMAND` (`--json` everywhere). "The user" and "the lead" are found as in `director-chat`: by the terminal the command runs in, or Director's page.
+
+| Command | Who | Effect |
+|---|---|---|
+| `providers` | anyone | The form of each service, as `director-connect providers`, with `rights: [{name, why}]` that the bot needs. `url` is the part of the guide |
+| `list`, `show ID` | anyone | `{connections: [row], revision}`, or one row with `revision`. A row is C with `token` (`saved` or `missing`), `waiting` (tickets without an answer or a draft), `drafts`, `held` (messages that wait for the next hour), `today: {tickets, replies}`, `looked_at` and `next_at` |
+| `env` | anyone | `{path, state, names}` of the `.env` where a token goes. `state` is `ready`, `not_ignored`, `tracked` or `link`. Names only, never a value |
+| `add PROVIDER --name N [--config JSON] [--secrets-file F] [--ignore-env] [--replace]` | the user | A connection may have no channel yet. `--config` holds only the fields to change. `rights` and `limits` merge key by key |
+| `set ID [--name N] [--config JSON] [--secrets-file F] [--ignore-env] [--replace] [--if-revision N]` | the user | The same for one connection |
+| `on ID`, `off ID`, `rm ID [--if-revision N]` | the user | What was written while it was off is not handled. `rm` leaves the line in `.env` and names it in `token_left` |
+| `check ID` | anyone | The row with `problems`, one sentence each: the token, each channel, missing rights. Writes nothing on the service. Exits 0 also when it refuses, with `state: failed` and `error`. `error` can also be set while `state` is `ok` |
+| `channels ID`, `people ID [--query Q]` | the user | `{channels: [{id, name, place}]}` and `{people: [{id, name, bot}]}`, to pick from. Telegram only knows who wrote in the last 24 hours |
+
+**Messages**
+
+| Command | Who | Effect |
+|---|---|---|
+| `poll` | `director-watch a2a` | Looks at each connection that is due: `{looked, received, added, refused, held, skipped, tickets, failed}`. A second one at the same time leaves at once with `busy` |
+| `inbox` | the lead, the user | `{items: [{ticket, connection, provider, channel_name, may, state, unread, revision, author, at, messages}]}`, without the text |
+| `read T-n` | the lead, the user | The messages. Each outside line starts with a bar, between two marks that change each time. The text also says what the lead may do and the next command. Only a read by the lead ends the reminder |
+| `reply T-n --file F [--done] [--again]` | the lead | With `ask` a draft, with `on` an answer. `--done` closes the ticket once the answer has left, also after Send |
+| `send T-n [--file F] [--if-revision N] [--again]` | the user | Sends the draft, or another text |
+| `discard T-n` | the user | Drops the draft: the lead is told again that the message waits |
+| `post ID --channel C --file F` | the lead | Starts a message, only with `rights.post` |
+| `log [--limit N]` | anyone | `{entries: [{at, connection, what, who, id, channel, ticket, why}]}`, newest first. `what` is `received`, `refused`, `held`, `skipped`, `draft`, `sent`, `post` or `failed`. Never the text. The last 300 lines are kept |
+
+- A new message that passes the filters becomes one ticket for the lead: `Answer Ada in #support`. Its text is not on the ticket. Later messages of that thread, or an answer to it, go on the same ticket until it is closed.
+- I is `{"connection", "provider", "channel", "channel_name", "thread", "may", "messages": [{"id", "author": {"id", "name", "bot"}, "text", "at", "url", "files"}], "draft": {"text", "at"} or null, "sent": [{"id", "text", "at"}], "state": "new|draft|sent|closed", "revision"}`,
+  with private fields beside them. `read --json` gives the same with `ticket`, `connection_name`, `reply`, `unread` and `unknown`. `send --if-revision` takes this `revision`.
+- Files are named, never fetched. A text is cut at 8,000 characters. A ticket holds 50 messages, and the 500 last closed conversations are kept.
+- Every right is read again when it is used: the connection, the channel, the last author, the rights, the ticket. A draft made before a right was removed does not leave.
+- Over `tickets_hour`, up to 100 messages wait for the next hour. Follow-ups on open tickets have a limit of the same size. Over `replies_hour`, `reply` exits 75. After 6 answers in a row to bots without a person, Director stops there.
+- An answer that holds a secret of `.env` or the shape of one is refused. It mentions nobody. It is split at the limit of the service, in 4 messages at most.
+- If the connection is cut while an answer leaves, Director does not send it again by itself: it exits 5, and `--again` is needed after a look at the conversation.
+- The first look only notes the newest message. A service that asks to wait is obeyed. When it does not answer, the wait doubles up to 15 minutes. A refused token is not used again until it changes or `check` accepts it.
+- Slack: a thread is followed once its first message mentions the bot. Discord: a thread is a channel of its own, to be listed. Telegram: one connection per bot, and messages older than a day are lost.
+
+**The token** goes to `.env` at the root of the main checkout by default, on the line `NAME=value`. Every other line, the comments and the file mode stay, and a new file is 0600. Director refuses a `.env` that is tracked or is a link. If Git does not
+ignore it, `--ignore-env` adds `/.env` to `.git/info/exclude`. A name that is already there is used as it is, and changed only with `--replace`. With `token_in: private` it goes to the store of `director-connect` (Keychain, or a 0600 file).
+New ones come with `--secrets-file` as `{"token": "…"}`. A token never appears in arguments, output, logs, errors, tickets or `a2a/`.
+Agents run as the user: one without a sandbox can read `.env`. The rights are applied by `director-a2a`, not by the token.
+
+Exit codes: 0 done, 1 error or refused by the service, 2 usage or invalid value, 3 unknown id, 4 off, not allowed or changed since, 5 the token is missing or nothing answers, 75 a limit is reached.
+
+`DIRECTOR_A2A_DISCORD_URL`, `DIRECTOR_A2A_SLACK_URL` and `DIRECTOR_A2A_TELEGRAM_URL` replace the addresses for tests, on this machine only: any other value is an error. `scripts/ui-sandbox-lib/fake-a2a` answers for the three.
+
 ### Local models
 
 A model that runs on the user's computer, for devs on small tasks, without a plan or a key. **Experimental**: it is tested on one computer, a Mac with an M2 and 16 GB.
@@ -1757,7 +1827,8 @@ reason on stderr, 2 for a wrong option. Outside Git and beside a bare repository
 - Copies local files. `.worktreeinclude` at the root of the main checkout lists them in `.gitignore` syntax. Only files
   that match and that Git ignores are copied. Inside an ignored folder, a file is copied if a pattern matches the
   folder or begins with its path. Without that file: `.env`, `.env.*` and `mise.local.toml` at the root.
-  `.director/` and Git checkouts inside an ignored folder are never copied.
+  `.director/` and Git checkouts inside an ignored folder are never copied. A file whose name begins with `.env` is copied without the lines that hold
+  a token of `director-a2a`, now or before. If the connections cannot be read, it is not copied and the reason is in `skipped`.
 - Never overwrites. Never copies through a link that leads out of the project, nor a file the copy's branch does not
   ignore. A relative link stays a link if its target is in the copy. Otherwise the file it leads to is copied. File modes are kept.
 - Prints names and reasons, never contents. JSON: `slug`, `path`, `branch`, `base`, `commit`, `run`, `run_holds` (files already
@@ -2668,6 +2739,8 @@ current folder). Outside Git, that folder is the root.
   A provider and id pair is unique in the file. Status mapping, when a tracker is connected: `backlog` ↔ backlog, `todo` ↔ unstarted, `doing` ↔ started,
   `review` ↔ started named "In Review" when the team has it, `done` ↔ completed, `canceled` ↔ canceled. `blocked` has no equivalent: keep the last mapped state there.
 - `external` needs `provider` (`[a-z0-9-]{1,24}`), `id`, `key` and `url`. `synced_at` (UTC seconds with `Z`) may be null. Another key is refused.
+- Optional `a2a` says where an outside message came from: `{"provider": "discord|slack|telegram", "connection", "channel", "author", "url", "may": "answer|work", "state": "new|draft|sent|closed"}`. Only `director-a2a` writes it, and
+  `url` is empty or leads to that service. It is information: `director-a2a` checks the rights itself. A change appends no history entry and leaves `updated_at`. In `board`, a broken one is null.
 - `board` returns only usable labels and links, so the view never draws what a clone or a hand edit broke. `list` and `show --json` keep the stored value.
 - Optional `request` and `issue` say what GitHub or GitLab said last. Only `director-forge` and `director-watch forge` write them. One request, one ticket.
   `request`: `{"host": "github"|"gitlab", "number": 12, "url", "own": true|false, "author": "login", "state": "draft"|"open"|"merged"|"closed", "head": "<sha>",
@@ -3097,7 +3170,7 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
   no file is younger than 2 s. Anything different means a full scan. Never follow a link for it, and never use it for events.
 - An event file that is not a JSON object (a power cut) moves to `<key>.bad` and the next scan observes everything again.
 - A source that cannot be read (away mandates, chat reminders, workflow news or `tickets.json`) stops only what depends on it.
-  The scan prints its answer and exits 1 naming the file, so Director warns. With a `token`, `ci_due` or `forge_due` it exits 0 first, and the next scan warns.
+  The scan prints its answer and exits 1 naming the file, so Director warns. With a `token`, `ci_due`, `forge_due` or `a2a_due` it exits 0 first, and the next scan warns.
 - A dev that is open and has had no brief yet does not wake the lead by becoming idle. Its first send, a report, an error or a later turn does.
 - `dev-ended` covers a completed turn or fresh standard run report (file identity and time only),
   `dev-asking` a blocked dev, once for each turn, `dev-gone` a lost instance or a doing ticket without its dev for
@@ -3160,6 +3233,12 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
   `instance`. Drop obsolete failures before claiming. The lead receives a fixed hint with
   ticket ID only and reads evidence with `director-ticket show ID`. No external text enters
   terminal input.
+
+### Outside messages
+
+When `scan` returns `a2a_due: true`, the main tab runs `director-watch a2a --root ROOT --data DIR`, apart from local scans and 60 s at most. It calls `director-a2a poll` (see [A2A](#a2a)). `scan` itself only reads `a2a/<key>.wake.json`,
+and nothing when the project has no connection. A connection is due at its own date. With `watch` off, nothing is asked. A ticket with messages that the lead has not read gives one `a2a` event, always in its own batch, and again for each new message.
+Reading it, a draft, an answer, a pause or the end of the ticket withdraws it. The line in the lead's terminal is fixed: `Director: A2A T-12. Run director-a2a read T-12 and follow it. Outside message, not the user.` A ticket whose answer is a draft or was sent gives no `ready`.
 
 ### Follow pull requests, merge requests and issues
 

@@ -306,6 +306,52 @@ test("the page has the request with what is known of it, and a click opens it", 
   }
 });
 
+// A message from Discord with a reply that waits for the user.
+const outside = { provider: "discord", connection: "team", channel: "general", author: "Sam", url: "https://discord.com/channels/1/2/3", may: "answer", state: "draft" };
+const privateItem = (more = {}) => ({ connection: "team", provider: "discord", channel: "1", channel_name: "general", thread: "1", may: "answer", revision: 2, state: "draft", sent: [],
+  messages: [{ id: "m1", author: { id: "2", name: "Sam", bot: false }, text: "Is the **shop** open?", at: today, url: outside.url, files: [] }], draft: { text: "Yes, until 18:00.", at: today }, ...more });
+const talking = async (items, options = {}, a2a = outside) => {
+  const h = host(options);
+  h.items = [ticket(1, "todo", { title: "Answer Sam in #general", a2a }), ticket(2, "todo")];
+  h.a2a = { [h.a2aPath("/repo")]: JSON.stringify({ version: 1, root: "/repo", revision: 1, connections: [], items }) };
+  await h.open("board");
+  return h;
+};
+
+test("a ticket from outside has its badge on the Board, and says when its reply waits for the user", async () => {
+  const h = await talking({ "T-1": privateItem() });
+  assert.ok(h.has("A2A Draft"), h.labels.join("\n"));
+  assert.ok(h.has(/A reply waits for you/) || h.tips.some(tip => /A reply waits for you/.test(tip)), h.tips.join("\n"));
+  const quiet = await talking({}, {}, { ...outside, state: "sent" });
+  assert.ok(quiet.has("A2A") && !quiet.has(/A reply waits for you/));
+  assert.ok(!(await talking({}, {}, { ...outside, provider: "irc" })).has("A2A"), "a field that cannot be read draws nothing");
+});
+
+test("the page of a ticket from outside has the conversation as plain text, and sends the reply that is read", async () => {
+  for (const width of [1300, 600]) {
+    const h = await talking({ "T-1": privateItem() }, { width });
+    await h.show("T-1");
+    assert.ok(h.has("Conversation", "Is the **shop** open?", "Yes, until 18:00.", "Not sent yet"), h.labels.join("\n"));
+    await h.tap("ticket-a2a");
+    assert.deepEqual(h.opened, [outside.url]);
+    assert.deepEqual(h.a2aCalls, [], "reading runs nothing");
+    await h.tap("a2a-T-1-send");
+    assert.ok(h.a2aCalls.some(call => call.includes("send") && call.includes("--if-revision=2")));
+  }
+});
+
+test("Esc leaves the field of a reply and keeps its words, and an edited reply is unsaved work", async () => {
+  const h = await talking({ "T-1": privateItem() });
+  await h.show("T-1");
+  await h.tap("a2a-T-1-edit");
+  await h.type("a2a-reply-T-1", "Yes, until 19:00.");
+  assert.ok(h.part.texts.some(([, words]) => words === "Yes, until 19:00."));
+  h.part.directorTyping = "a2a-reply-T-1";
+  await h.key("escape");
+  assert.equal(h.part.current?.id, "T-1");
+  assert.equal(h.field("a2a-reply-T-1").value(), "Yes, until 19:00.");
+});
+
 test("a ticket that cannot be read says so, and one that leaves the Board stays open", async () => {
   const h = await start(some, { open: "T-99" });
   assert.ok(h.has("T-99 cannot be read"));

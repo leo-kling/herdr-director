@@ -43,10 +43,11 @@ COMMANDS = {
     "connect": "providers list show add set rm on off check found call",
     "workflow": "status setup start stop remove use list show save edit on off rm copy export run runs run-show cancel retry open examples example pieces piece "
                 "commands bridge",
+    "a2a": "providers list show env add set rm on off check channels people poll inbox read reply post send discard log",
     "sign": "line trailer env",
     "forge": "list show open ready comment review merge close skip",
     "local": "status models plan setup pause resume cancel use try ensure stop rm work watch",
-    "watch": "scan observe ack release ci",
+    "watch": "scan observe ack release ci forge a2a",
     "status": "defaults models --profile",
     "update": "check changelog apply",
     "accounts": "", "restart-lead": "", "statusline": "", "open": "",
@@ -234,7 +235,7 @@ def crash_folder(component):
     command = args[0] if args else ""
     if component == "dev" and command == "_lead":
         return args[3] if len(args) > 3 else None
-    if component in ("ticket", "watch", "team", "chat", "connect", "workflow") or (component == "dev" and command in ("note", "inbox", "away")):
+    if component in ("ticket", "watch", "team", "chat", "connect", "workflow", "a2a") or (component == "dev" and command in ("note", "inbox", "away")):
         option = "--root"
     elif component == "dev" and command in ("start", "run"):
         option = "--cwd"

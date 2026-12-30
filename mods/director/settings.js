@@ -846,7 +846,7 @@ function layoutRow(view, t) {
 // A test compares it with the keys the pages listen to.
 const SHORTCUTS = [
   ["Everywhere", [["mod-k", "Command menu"], ["?", "These shortcuts"], ["c", "New ticket"], ["escape", "Close, or go back"], ["mod-enter", "Send, create or save"],
-    ["g o", "Go to Overview"], ["g d", "Go to Decisions"], ["g b", "Go to Board"], ["g c", "Go to Chat"], ["g t", "Go to Team"], ["g w", "Go to Workflows"], ["g s", "Go to Settings"]]],
+    ["g o", "Go to Overview"], ["g d", "Go to Decisions"], ["g b", "Go to Board"], ["g c", "Go to Chat"], ["g t", "Go to Team"], ["g w", "Go to Workflows"], ["g a", "Go to A2A"], ["g s", "Go to Settings"]]],
   ["Lists", [["/", "Search in this view"], ["up", "Move up", "k"], ["down", "Move down", "j"], ["home", "First"], ["end", "Last"], ["enter", "Open"]]],
   ["Board and List", [["mod-b", "Board or List"], ["left", "Column to the left"], ["right", "Column to the right"], ["space", "Peek"], ["x", "Check a ticket"], ["shift-up", "Extend up"], ["shift-down", "Extend down"],
     ["mod-a", "Check all that are shown"], ["f", "Add a filter"], ["shift-f", "Clear the filters"], ["shift-v", "Display options"], ["t", "Fold the group"], ["mod-z", "Undo the last change"]]],

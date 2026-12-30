@@ -144,6 +144,11 @@ Asking it to handle an issue also allows it to reply there and to set labels, as
 
 Another way is the triage example in [Workflows](workflows.md#the-ready-made-examples), where you choose for each issue. Use one or the other, not both.
 
+## Messages from Discord, Slack and Telegram
+
+A ticket with an **A2A** badge comes from a message that somebody wrote in a channel you connected. Its page shows the conversation, and the reply that waits for you.
+[A2A](a2a.md) says how to connect a channel and choose who may write.
+
 ## Pull requests on a ticket
 
 A ticket can have a pull request, or a merge request on GitLab: one that Director opened for it, or one from somebody else that the lead handles. Its card shows the number, the state and what is unread. Click it to open it in your browser.

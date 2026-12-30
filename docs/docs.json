@@ -3,7 +3,7 @@
     {"title": "Start", "pages": ["getting-started", "how-it-works"]},
     {"title": "Every day", "pages": ["overview", "tickets", "decisions", "away"]},
     {"title": "Your team", "pages": ["team", "choosing-agents", "local-models"]},
-    {"title": "Going further", "pages": ["workflows", "connections", "mise", "settings"]},
+    {"title": "Going further", "pages": ["workflows", "connections", "a2a", "mise", "settings"]},
     {"title": "Stay in control", "pages": ["integration", "safety", "updating", "troubleshooting"]}
   ],
   "pages": {
@@ -61,6 +61,11 @@
       "title": "Connections",
       "summary": "Let Director use a database, Linear or another tool.",
       "covers": ["mods/director/connections.js", "mods/director/connect/**", "mods/director/bin/director-connect"]
+    },
+    "a2a": {
+      "title": "A2A",
+      "summary": "Answer Discord, Slack and Telegram from your project.",
+      "covers": ["mods/director/a2a.js", "mods/director/a2a-model.js", "mods/director/a2a-talk.js", "mods/director/a2a/**", "mods/director/bin/director-a2a", "mods/director/lead/A2A.md"]
     },
     "mise": {
       "title": "One toolbox per project",

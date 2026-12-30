@@ -46,5 +46,6 @@ At the end, tell the user what is done, checked and left. Say only what you saw.
 
 ## Special cases
 
-Open a file beside this page only when its case comes: teammates (`TEAM.md`), `+branches` in `director-dev integration`
-(`BRANCHES.md`), the user away (`AWAY.md`), a question without a change (`INVESTIGATIONS.md`), workflows (`WORKFLOWS.md`), issues (`ISSUES.md`), pull or merge requests (`REQUESTS.md`).
+Open a file beside this page only when its case comes: teammates (`TEAM.md`), A2A tickets (`A2A.md`),
+`+branches` in `director-dev integration` (`BRANCHES.md`), the user away (`AWAY.md`), a question without a change
+(`INVESTIGATIONS.md`), workflows (`WORKFLOWS.md`), issues (`ISSUES.md`), pull or merge requests (`REQUESTS.md`).

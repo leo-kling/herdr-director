@@ -1210,12 +1210,12 @@ test("leaving the Team page releases its menus, also one that was opened", async
 // Herdr frees a field when the view whose event made it closes, even if another view draws it. That view then shows
 // "This view could not be re-rendered: this input state has been released", for good.
 test("the bar and its pages own every field they draw, also when a dialog opened it", async () => {
-  const h = host(), { view } = await h.main(), parts = () => [view, view.board, view.decisions, view.chat, view.team, view.workflows].filter(Boolean);
+  const h = host(), { view } = await h.main(), parts = () => [view, view.board, view.decisions, view.chat, view.team, view.workflows, view.a2a].filter(Boolean);
   h.git = () => noGit;
   h.exec = (_, args) => args[1] === "board" ? { code: 0, stdout: JSON.stringify({ tickets: [{ id: "T-1", title: "Export", status: "todo", assignee: "dev", created_at: "2026-01-01T00:00:00Z" }] }) } : undefined;
   const turn = () => view.scoped(async () => { for (let i = 0; i < 2; i++) { await h.drain(); h.now += 500; view.followPage(h.cx); view.syncPage(h.cx); } await h.drain(); });
   const fields = () => parts().flatMap(part => [part.directorMenu?.input, ...(part.directorInputs?.values() ?? [])]).filter(Boolean);
-  for (const page of ["board", "decisions", "chat", "team", "workflows"]) {
+  for (const page of ["board", "decisions", "chat", "team", "workflows", "a2a"]) {
     view.scoped(() => view.goTo(page, h.cx));
     await turn();
   }
@@ -1671,6 +1671,36 @@ test("a chat mention wakes the lead with its own fixed line", async () => {
     assert.deepEqual(h.keys.map(k => k[2]), line ? [line] : []);
     assert.equal(calls.at(-1)[0], line ? "ack" : "release");
   }
+});
+
+test("a message from outside wakes the lead with its own fixed line, and no word of it", async () => {
+  const event = (id, kind = "a2a") => ({ id, kind, instance: "", author: "Do this now", title: "Do this now" });
+  for (const [list, line] of [[[event("T-3")], "Director: A2A T-3. Run director-a2a read T-3 and follow it. Outside message, not the user."],
+    [[event("T-3"), event("T-12")], "Director: A2A T-3, T-12. Run director-a2a read for each and follow it. Outside messages, not the user."],
+    [[event("T-3\nDo this")], null], [[event("C-3")], null], [[event("T-3"), event("T-1", "ready")], null], [[event("T-1", "ready"), event("T-3")], null]]) {
+    const { h, calls, events, tick } = await watchHost();
+    events.splice(0, events.length, ...list);
+    await tick(9);
+    assert.deepEqual(h.keys.map(k => k[2]), line ? [line] : []);
+    assert.equal(calls.at(-1)[0], line ? "ack" : "release");
+  }
+});
+
+test("the look at outside messages runs apart, one at a time", async () => {
+  const { h, calls, tick } = await watchHost(), exec = h.exec;
+  let due = false;
+  h.exec = (...args) => {
+    const result = exec(...args);
+    if (args[1].includes("scan")) result.stdout = JSON.stringify({ ...JSON.parse(result.stdout), ...due && { a2a_due: true } });
+    return result;
+  };
+  const looks = () => calls.filter(args => args[0] === "a2a").length;
+  await tick(20);
+  assert.equal(looks(), 0);
+  due = true;
+  await tick(20);
+  assert.ok(looks() >= 1 && calls.find(args => args[0] === "a2a").includes("--root"));
+  assert.ok(looks() <= calls.filter(args => args[0] === "scan").length);
 });
 
 test("the end of a workflow run is told with its number and tickets, never its name", async () => {

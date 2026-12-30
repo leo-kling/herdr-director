@@ -12,6 +12,9 @@ test("a notice without room keeps its short name, and its full words one click a
   view.barWidth = 1164; // a window of 1440 px with Herdr's sidebar
   assert.ok(drawn(h, () => view.renderBar(ui, h.cx)).includes("No Git"));
   h.updatesStore.latest = "0.1.5"; // a second notice takes some of that room
+  assert.ok(drawn(h, () => view.renderBar(ui, h.cx)).includes("2"), "no room for a name: how many there are");
+  assert.match(h.tips["director-notice"], /not a Git repository.*, and 1 more/s);
+  view.barWidth = 1230;
   const labels = drawn(h, () => view.renderBar(ui, h.cx));
   assert.ok(labels.includes("+1") && labels.includes("No Git"), labels.join());
   assert.match(h.tips["director-notice"], /not a Git repository/);

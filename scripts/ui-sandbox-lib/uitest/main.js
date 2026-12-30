@@ -77,7 +77,7 @@ export default class UiTest extends Director {
         else if (next.notice) noticeOf(bar, next.notice);
         else if (next.view === "gallery") {
           openOverlay({ mod: "director-uitest", kind: "dialog", width: next.width || 0.96, height: next.height || 0.94, props: { ...base, part: "gallery" } });
-        } else if (["board", "decisions", "team", "chat"].includes(next.view) || next.real) {
+        } else if (["board", "decisions", "team", "chat", "a2a"].includes(next.view) || next.real) {
           openOverlay({ mod: "director-uitest", kind: "dialog", width: next.width || 0.96, height: next.height || 0.94,
             props: { ...base, part: "board" } });
         } else if (next.view === "workflows" && !next.real) {
@@ -329,6 +329,20 @@ export default class UiTest extends Director {
         if (u.menu) openMenu(team, u.menu.startsWith("team-") ? u.menu : "team-menu-" + u.menu, cx);
         if (u.popover) openPopover(team, u.popover, cx);
         if (u.scroll) cx.timer.after(600, cx => { team.form?.scroll.scroll_to_bottom?.(); cx.notify(); });
+        return;
+      }
+      if (u.view === "a2a" && this.board) {
+        const { a2a } = this;
+        if (!a2a?.list || this.a2aSet) return;
+        this.a2aSet = true;
+        if (u.connection?.startsWith("new:")) a2a.startForm(u.connection.slice(4), cx);
+        else if (u.connection) a2a.openOne(a2a.list.find(row => row.id === u.connection || row.provider === u.connection).id, cx);
+        if (u.mode === "add") a2a.adding = true;
+        if (["channels", "people"].includes(u.mode)) a2a.startPick(u.mode, cx);
+        if (u.mode === "token") a2a.startForm(a2a.entry().provider, cx, a2a.entry());
+        if (u.mode === "remove") a2a.removing = true;
+        if (u.scroll) cx.timer.after(600, cx => { a2a.scroll.scroll_to_bottom?.(); cx.notify(); });
+        cx.notify();
         return;
       }
       if (u.view === "chat" && this.board) {

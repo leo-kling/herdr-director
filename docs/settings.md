@@ -130,7 +130,7 @@ The list of shortcuts, also [at the end of this page](#every-shortcut). These fi
 | --- | --- |
 | ⌘K | Search pages, tickets, settings and actions |
 | `C` | New ticket |
-| `G` then a letter | Go to a page: `O` Overview, `D` Decisions, `B` Board, `C` Chat, `T` Team, `W` Workflows, `S` Settings |
+| `G` then a letter | Go to a page: `O` Overview, `D` Decisions, `B` Board, `C` Chat, `T` Team, `W` Workflows, `A` A2A, `S` Settings |
 | ⌘Enter | Send, create or save |
 | Esc | Close or go back |
 
@@ -185,6 +185,7 @@ Outside macOS, use Ctrl in place of ⌘.
 | Everywhere | `G` then `C` | Go to Chat |
 | Everywhere | `G` then `T` | Go to Team |
 | Everywhere | `G` then `W` | Go to Workflows |
+| Everywhere | `G` then `A` | Go to A2A |
 | Everywhere | `G` then `S` | Go to Settings |
 | Lists | `/` | Search in this view |
 | Lists | `↑` or `K` | Move up |

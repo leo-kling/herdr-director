@@ -54,6 +54,9 @@ REQUEST_CHOICES = {
 FORGE_HOSTS = ("github", "gitlab")
 FORGE_STATES = {"request": ("draft", "open", "merged", "closed"), "issue": ("open", "closed")}
 FORGE_WORDS = {"checks": ("none", "pending", "passed", "failed"), "review": ("none", "changes", "approved")}
+# Where an outside message came from. The addresses are those director-a2a makes.
+A2A_WORDS = {"provider": ("discord", "slack", "telegram"), "may": ("answer", "work"), "state": ("new", "draft", "sent", "closed")}
+A2A_URL = re.compile(r"https://(?:discord\.com|[a-z0-9-]+(?:\.enterprise)?\.slack\.com|t\.me)/[\w@/?=&.-]{1,300}", re.ASCII)
 INTEGRATION_LEVELS = ("ask", "merge", "push", "auto")
 LEAD_DECISIONS = ("decided_by_lead", "reverted")
 OUTCOMES = ("interrupted", "not-working", "not-running", "unverified", "failed")
@@ -483,6 +486,17 @@ def forge_of(ticket: dict, kind: str) -> dict | None:
         if isinstance(size, dict) and all(type(size.get(k)) is int and size[k] >= 0 for k in ("files", "added", "removed")):
             out["size"] = {k: size[k] for k in ("files", "added", "removed")}
     return out
+
+
+def a2a_of(ticket: dict) -> dict | None:
+    """The usable `a2a` of a ticket, for one that came from outside. Only director-a2a writes it, and a broken one is none."""
+    link = ticket.get("a2a")
+    if (not isinstance(link, dict) or any(link.get(k) not in words for k, words in A2A_WORDS.items())
+            or not isinstance(link.get("connection"), str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", link["connection"])
+            or not all(isinstance(link.get(k), str) and len(link[k]) <= 80 and not unsafe(link[k]) for k in ("channel", "author"))
+            or not isinstance(link.get("url"), str) or link["url"] and not A2A_URL.fullmatch(link["url"])):
+        return None
+    return {k: link[k] for k in ("provider", "connection", "channel", "author", "url", "may", "state")}
 
 
 def set_forge(ticket: dict, kind: str, link: dict) -> bool:
@@ -1223,6 +1237,9 @@ def show(ticket: dict, index: TicketIndex, names: dict[str, str]) -> None:
             said = [found["state"], *(["checks " + found["checks"], "review " + found["review"], *["conflict"] * found["conflict"]] if kind == "request" else []),
                     f'{found["unread"]} unread']
             print(f'{kind}: {found["url"]} · {" · ".join(said)}')
+    outside = a2a_of(ticket)
+    if outside:
+        print(f'a2a: {outside["author"]} in #{outside["channel"]} on {outside["provider"]} · may {outside["may"]} · {outside["state"]} · director-a2a read {ticket["id"]}')
     ci = ticket.get("ci")
     if isinstance(ci, dict):
         print(f'CI {ci.get("state")} · {ci.get("revision")} · {ci.get("pr") or "no PR"}'
@@ -2388,6 +2405,8 @@ def board(meta: Folder | None, root: str, args: argparse.Namespace) -> int:
         for kind in FORGE_STATES:
             if kind in item:
                 item[kind] = forge_of(ticket, kind)
+        if "a2a" in item:
+            item["a2a"] = a2a_of(ticket)
         item.update(index.computed(ticket))
         if isinstance(item.get("ci"), dict) and item["ci"].get("state") == "pending":
             if following is None:

@@ -72,7 +72,7 @@ const total = rooms => rooms.reduce((sum, wide) => sum + wide + GAP, 0);
 /* How the bar gives way: the words of Autonomy and Away first (right), then the last pages, which go in the "More" menu
  * at their end (shown: how many stay out of it), then one menu for all of them (single), and last the project's name (bare).
  * A page always has its name: the menu says the current one when it holds it. */
-const STEPS = [{ right: true }, {}, { shown: 4 }, { shown: 3 }, { shown: 2 }, { single: true }, { single: true, bare: true }];
+const STEPS = [{ right: true }, {}, { shown: 5 }, { shown: 4 }, { shown: 3 }, { shown: 2 }, { single: true }, { single: true, bare: true }];
 function needed(step, { name, away, extra }) {
   const project = step.bare ? 50 : Math.min(200, 58 + room(name));
   const pages = total([...(step.single ? [] : appPages.slice(0, step.shown).map(pageRoom)), ...(step.single || step.shown ? [56 + nameRoom()] : [])]);

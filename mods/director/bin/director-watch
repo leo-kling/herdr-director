@@ -65,7 +65,8 @@ CLAIM = 130
 SETTLE = 60  # the same devs for this long, before one that is not there counts as stopped
 CLOCK_SLACK = 60  # a clock set back by less than this keeps the reservation in use
 CI_BACKOFF = 1800
-KINDS = {"chat", "ci-failed", "dev-ended", "dev-asking", "dev-gone", "run-ended", "unblocked", "ready", "late"}
+KINDS = {"a2a", "chat", "ci-failed", "dev-ended", "dev-asking", "dev-gone", "run-ended", "unblocked", "ready", "late"}
+APART = ("chat", "a2a")  # their reminder is a line of its own
 FORGE_LOCAL = ("missing", "signed-out")  # what the user corrects on this computer
 FORGE_KINDS = {"request-new", "request-update", "request-merged", "request-closed", "issue-new", "issue-update"}
 FORGE_EVERY = 120
@@ -182,7 +183,8 @@ def observe_tickets(data, now, meta, tickets, awaited=()):
         if old.get("waiting") and not waiting:
             enqueue(data, now, "unblocked", id_)
         age = ticket.elapsed(item.get("updated_at"), index.stamp)
-        if not waiting and item["status"] == "todo":
+        outside = item.get("a2a") if isinstance(item.get("a2a"), dict) else {}
+        if not waiting and item["status"] == "todo" and outside.get("state") not in ("draft", "sent"):  # a draft waits for the user
             # A dependency may have just cleared on a ticket that was created weeks ago.
             since = min(now, max(old.get("since", now if old else now - age), now - age))
             current["since"] = since
@@ -212,7 +214,7 @@ def observe_tickets(data, now, meta, tickets, awaited=()):
 
     def useful(event):
         id_, kind, instance = event["id"], event["kind"], event["instance"]
-        if kind not in KINDS or kind in ("chat", "late"):  # observe_chat and observe_late keep those up to date
+        if kind not in KINDS or kind in (*APART, "late"):  # observe_chat, observe_a2a and observe_late keep those up to date
             return True
         if kind == "run-ended":
             event["tickets"] = in_review(index.by_id, event["tickets"])
@@ -385,6 +387,37 @@ def observe_chat(data, now, mentions):
         data["watch"]["chat"] = {id_: n for id_, (n, _) in mentions.items()}
 
 
+def a2a_news(directory, root):
+    """When director-a2a looks next, and what the lead has not read of it: {"due": date or None, "wakes": {ticket: messages}}.
+
+    It keeps both in a small file of its own. That file is missing when a change was cut short: look now."""
+    name = ticket.event_path(directory, root).stem
+    box = private_box(directory / "a2a" / f"{name}.wake.json", root)
+    if box is None:
+        return {"due": 0, "wakes": {}} if os.path.lexists(directory / "a2a" / f"{name}.json") else None
+    now = time.time()
+    dates = [0 if look["at"] > now + look["delay"] + CLOCK_SLACK else look["at"] for look in box["looks"].values()]
+    return {"due": min(dates, default=None), "wakes": box["wakes"]}
+
+
+def observe_a2a(data, now, wakes, tickets):
+    """One event per ticket with messages from outside to read. Reading them, a pause or the end of the ticket withdraws it."""
+    open_ = {t["id"] for t in tickets if active(t)}
+    wakes, seen = {id_: n for id_, n in wakes.items() if id_ in open_}, data["watch"].get("a2a", {})
+    data["events"] = [e for e in data["events"] if e["kind"] != "a2a" or e["id"] in wakes]
+    for id_, n in wakes.items():
+        if seen.get(id_) != n:
+            enqueue(data, now, "a2a", id_)
+    if wakes or seen:
+        data["watch"]["a2a"] = wakes
+
+
+def poll_a2a(args, root):
+    """director-a2a does all of it: the look, the rights and the tickets."""
+    a2a = runpy.run_path(str(Path(__file__).resolve().with_name("director-a2a")))
+    return a2a["poll"](a2a["Store"](args.data.absolute(), root))
+
+
 def tend_chats(data, now, devs, directory, root):
     """Tell who waits for a stopped dev, and close the conversations that are over. True when it may have written.
 
@@ -415,9 +448,10 @@ def reserve(data, now, kinds):
               e["kind"] in kinds]
     if not events:
         return {}
-    # A chat reminder is its own line, so a batch holds only one of the two. The oldest goes first.
-    chat = events[0]["kind"] == "chat"
-    events = [e for e in events if (e["kind"] == "chat") == chat][:64]
+    # A reminder of a chat or of outside messages is its own line, so a batch holds only one sort. The oldest goes first.
+    def sort(event):
+        return event["kind"] if event["kind"] in APART else ""
+    events = [e for e in events if sort(e) == sort(events[0])][:64]
     token = secrets.token_hex(16)
     data["claim"] = {"token": token, "until": now + CLAIM, "events": events}
     return {"token": token, "events": events}
@@ -832,14 +866,17 @@ def update(args):
         return poll_ci(args, root)
     if args.cmd == "forge":
         return poll_forge(args, root)
+    if args.cmd == "a2a":
+        return poll_a2a(args, root)
     if args.cmd in ("scan", "observe"):
         settings = ticket.watch_settings(args.data, root)
         enabled = settings.get("watch", True) is True
-        ended, deadlines, mentions, news = [], [], {}, None
+        ended, deadlines, mentions, news, a2a = [], [], {}, None, None
         if args.cmd == "scan":
             ended, deadlines = source("ticket-queue.json", lambda: mandates(args.data, root)) or ([], [])
             mentions = source("chat reminders", lambda: lead_mentions(args.data, root))
             news = source("workflow news", lambda: workflow_news(args.data, root)) if enabled else None
+            a2a = source("outside messages", lambda: a2a_news(args.data, root)) if enabled else None
         if not enabled and not ended and not unread and not any(user for _, user in mentions.values()):
             return {"enabled": False}
     with project_events(args, root) as (data, _):
@@ -855,6 +892,8 @@ def update(args):
             items = scan(data, now, json.loads(args.devs), full, news, args.data) if enabled else None
             follow_ci = items is not None and full and settings.get("follow_ci") is True
             wants = forge_wants(settings, items) if items is not None and full else None
+            if items is not None and full and (a2a or "a2a" in data["watch"]):
+                observe_a2a(data, now, a2a["wakes"] if a2a else {}, items)
             if items is not None and full:
                 data["events"] = [e for e in data["events"] if forge_event_wanted(e, settings)]
             if args.claim and full:
@@ -864,13 +903,16 @@ def update(args):
                 result["ci_due"] = True
             if wants and forge_due(data, now):
                 result["forge_due"] = True
+            if items is not None and a2a and a2a["due"] is not None and a2a["due"] <= now:
+                result["a2a_due"] = True
             if wants and (trouble := forge_trouble(data, settings, items)):
                 result["forge_trouble"] = trouble
         else:
             finish(data, now, args.token, args.cmd == "ack")
         result = dict(result, pending=len(data["events"]), last_woken=data["last_woken"])
-    if args.cmd == "scan" and items is not None and not unread and not result.keys() & {"token", "ci_due", "forge_due"}:
+    if args.cmd == "scan" and items is not None and not unread and not result.keys() & {"token", "ci_due", "forge_due", "a2a_due"}:
         looks = [data["watch"]["forge"]["next_at"]] if wants else []
+        looks += [a2a["due"]] if a2a and a2a["due"] is not None else []
         keep_quiet(args, root, now, began, result, data, items, [*deadlines, *looks])
     return result
 
@@ -897,7 +939,7 @@ def keep_quiet(args, root, now, began, answer, data, tickets, deadlines):
     paths = [here, here.with_name("director-ticket"), args.data / "migration/runtime.py", state / "active", state / "current",
              path, args.data / "state.json", args.data / "ticket-queue.json",
              args.data / "workflows/lead" / path.name, args.data / "chat" / path.stem / "wake.json",
-             args.data / "chat" / path.stem / "index.json", meta, meta / "tickets.json",
+             args.data / "chat" / path.stem / "index.json", args.data / "a2a" / f"{path.stem}.wake.json", meta, meta / "tickets.json",
              meta / "runs"]
     for slug in sorted(slugs):
         if re.fullmatch(r"[a-zA-Z0-9_-]+", slug):
@@ -920,7 +962,7 @@ def keep_quiet(args, root, now, began, answer, data, tickets, deadlines):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("cmd", choices=("scan", "observe", "ack", "release", "ci", "forge"))
+    parser.add_argument("cmd", choices=("scan", "observe", "ack", "release", "ci", "forge", "a2a"))
     parser.add_argument("--root", required=True, type=Path, help="main checkout")
     parser.add_argument("--data", required=True, type=Path, help="private Director data directory")
     parser.add_argument("--devs", help="JSON snapshot of devs")
@@ -931,7 +973,7 @@ def main():
         result = update(args)
         print(json.dumps(result))
         # Director shows a warning when a scan fails. One with something to do now goes first, the next one warns.
-        if unread and not result.keys() & {"token", "ci_due", "forge_due"}:
+        if unread and not result.keys() & {"token", "ci_due", "forge_due", "a2a_due"}:
             sys.exit("director-watch: " + "; ".join(unread))
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         if isinstance(exc, (TypeError, KeyError, AttributeError)):

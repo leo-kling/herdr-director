@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""A stand-in for Discord, Slack and Telegram on loopback, for the tests and the UI sandbox. It knows invented people and calls nobody.
+
+    fake-a2a [--port N]      serves the three and prints "port N"
+
+    DIRECTOR_A2A_DISCORD_URL=http://127.0.0.1:N/discord  (and SLACK, TELEGRAM) makes director-a2a use it.
+    Tokens: fake-discord-token, xoxb-fake-slack-token, 4242:fake-telegram-token.
+
+    POST /_say   {"provider", "channel", "text", "who": "ada", "ping": true, "reply_to", "thread", "files"}   somebody writes
+    POST /_fail  {"match": "/messages", "status": 429, "headers": {}, "body": "", "times": 1}                  the next answers
+    GET  /_sent                                                                                                what the bot wrote and marked
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import threading
+import time
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qsl, unquote, urlsplit
+
+TOKENS = {"discord": "fake-discord-token", "slack": "xoxb-fake-slack-token", "telegram": "4242:fake-telegram-token"}
+BOTS = {"discord": "900000000000000001", "slack": "UBOT00001", "telegram": "4242"}
+PEOPLE = {  # one invented person has an id on each service
+    "ada": {"name": "Ada", "discord": "100000000000000001", "slack": "UADA00001", "telegram": "1001"},
+    "lin": {"name": "Lin", "discord": "100000000000000002", "slack": "ULIN00002", "telegram": "1002"},
+    "mallory": {"name": "Mallory", "discord": "100000000000000003", "slack": "UMAL00003", "telegram": "1003"},
+    "otherbot": {"name": "Shop agent", "bot": True, "discord": "900000000000000002", "slack": "UBOT00002", "telegram": "4343"},
+}
+GUILD = "200000000000000001"
+ROOMS = {
+    "discord": {"300000000000000001": "general", "300000000000000002": "support"},
+    "slack": {"CGENERAL1": "general", "CSUPPORT1": "support"},
+    "telegram": {"-1001234567890": "Acme shop"},
+}
+SCOPES = "channels:read,channels:history,groups:read,groups:history,users:read,chat:write,reactions:write"
+EVERYTHING = 1 << 10 | 1 << 11 | 1 << 16 | 1 << 6 | 1 << 38
+
+
+class Refusal(Exception):
+    def __init__(self, status, body, headers=None):
+        super().__init__(status)
+        self.status, self.body, self.headers = status, body, headers or {}
+
+
+def iso(at):
+    return datetime.fromtimestamp(at, timezone.utc).isoformat()
+
+
+class World:
+    """What the three services hold. Tests change it directly, the sandbox through /_say and /_fail."""
+
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.tokens = dict(TOKENS)
+        self.rooms = {provider: {room: {"name": name, "messages": []} for room, name in rooms.items()} for provider, rooms in ROOMS.items()}
+        self.people = json.loads(json.dumps(PEOPLE))
+        self.updates, self.sent, self.marks, self.seen, self.fails, self.nonces = [], [], [], [], [], {}
+        self.flags, self.scopes, self.permissions, self.webhook, self.privacy_off = 1 << 19, SCOPES, EVERYTHING, "", True
+        self.member = "member"
+        self.count = 0
+
+    # -------- what people do
+
+    def number(self, provider):
+        self.count += 1
+        if provider == "discord":
+            return str((int(time.time() * 1000) - 1420070400000 << 22) + self.count)
+        return f"{int(time.time())}.{self.count:06d}" if provider == "slack" else str(self.count)
+
+    def say(self, provider, channel, text, who="ada", *, ping=False, reply_to="", thread="", files=(), **more):
+        """Somebody writes. Returns the id. more goes into the message as the service gives it."""
+        with self.lock:
+            person, number, room = self.people[who], self.number(provider), self.rooms[provider][str(channel)]
+            row = getattr(self, "_" + provider)(str(channel), person, number, text, ping, reply_to, thread, files)
+            row.update(more)
+            room["messages"].append(row)
+            if provider == "telegram":
+                self.updates.append({"update_id": 7000 + self.count, "message": row})
+            return number
+
+    def _discord(self, channel, person, number, text, ping, reply_to, thread, files):
+        bot, about = BOTS["discord"], next((m for m in self.rooms["discord"][channel]["messages"] if m["id"] == reply_to), None)
+        mentions = [self.user(BOTS["discord"], "acme-helper", True)] if ping or (about and about["author"]["id"] == bot) else []
+        return {"id": number, "type": 19 if reply_to else 0, "channel_id": channel, "content": f"<@{bot}> {text}" if ping else text,
+                "author": self.user(person["discord"], person["name"], person.get("bot", False)), "timestamp": iso(time.time()), "mentions": mentions,
+                "mention_roles": [], "mention_everyone": False, "attachments": [{"filename": f} for f in files],
+                **({"message_reference": {"message_id": reply_to, "channel_id": channel}, "referenced_message": about} if reply_to else {})}
+
+    @staticmethod
+    def user(ident, name, bot):
+        return {"id": ident, "username": name.lower().replace(" ", "-"), "global_name": name, **({"bot": True} if bot else {})}
+
+    def _slack(self, channel, person, number, text, ping, reply_to, thread, files):
+        return {"type": "message", "ts": number, "user": person["slack"], "text": f"<@{BOTS['slack']}> {text}" if ping else text,
+                **({"bot_id": "B" + person["slack"][1:]} if person.get("bot") else {}), **({"thread_ts": thread or reply_to} if thread or reply_to else {}),
+                **({"files": [{"name": f} for f in files]} if files else {})}
+
+    def _telegram(self, channel, person, number, text, ping, reply_to, thread, files):
+        said = f"@acme_helper_bot {text}" if ping else text
+        about = next((m for m in self.rooms["telegram"][channel]["messages"] if str(m["message_id"]) == str(reply_to)), None)
+        group = channel.startswith("-")
+        return {"message_id": int(number), "date": int(time.time()), "text": said,
+                "chat": {"id": int(channel), "type": "supergroup" if group else "private", "title": self.rooms["telegram"][channel]["name"]},
+                "from": {"id": int(person["telegram"]), "first_name": person["name"], "is_bot": person.get("bot", False)},
+                **({"entities": [{"type": "mention", "offset": 0, "length": 16}]} if ping else {}),
+                **({"message_thread_id": int(thread), "is_topic_message": True} if thread else {}),
+                **({"document": {"file_name": files[0]}} if files else {}),
+                **({"reply_to_message": {k: v for k, v in about.items() if k != "reply_to_message"}} if about else {})}
+
+    def fail(self, match, status=500, headers=None, body="", times=1, delay=0):
+        self.fails.append({"match": match, "status": status, "headers": headers or {}, "body": body, "times": times, "delay": delay})
+
+    def delete(self, provider, channel, number):
+        room = self.rooms[provider][str(channel)]
+        room["messages"] = [m for m in room["messages"] if number not in (m.get("id"), m.get("ts"), str(m.get("message_id")))]
+
+    # -------- what the bot asks
+
+    def answer(self, method, path, query, body, headers):
+        """(status, headers, bytes) or a wait before it."""
+        with self.lock:
+            self.seen.append((method, path, query, body))
+            failing = next((f for f in self.fails if f["times"] and re.search(f["match"], path)), None)
+            if failing:
+                failing["times"] -= 1
+        if failing:
+            time.sleep(failing["delay"])
+            raw = failing["body"]
+            return failing["status"], failing["headers"], raw if isinstance(raw, bytes) else (raw if isinstance(raw, str) else json.dumps(raw)).encode()
+        provider, _, rest = path.strip("/").partition("/")
+        with self.lock:
+            try:
+                extra, out = {}, getattr(self, "on_" + provider)(method, "/" + rest, query, body, headers)
+                if provider == "slack":
+                    extra = {"X-OAuth-Scopes": self.scopes}
+                return 204 if out is None else 200, extra, b"" if out is None else json.dumps(out).encode()
+            except Refusal as exc:
+                return exc.status, exc.headers, json.dumps(exc.body).encode()
+
+    def on_discord(self, method, path, query, body, headers):
+        if headers.get("Authorization") != f"Bot {self.tokens['discord']}":
+            raise Refusal(401, {"message": "401: Unauthorized", "code": 0})
+        bot, rooms = self.user(BOTS["discord"], "acme-helper", True), self.rooms["discord"]
+        parts = path.strip("/").split("/")
+        if path == "/users/@me":
+            return bot
+        if path == "/applications/@me":
+            return {"id": bot["id"], "flags": self.flags}
+        if path == "/users/@me/guilds":
+            return [{"id": GUILD, "name": "Acme"}]
+        if parts[0] == "guilds":
+            if parts[2:] == ["channels"]:
+                return [{"id": i, "name": r["name"], "type": 0, "position": n} for n, (i, r) in enumerate(rooms.items())] + [{"id": "9", "name": "Voice", "type": 2}]
+            if parts[2:] == ["threads", "active"]:
+                return {"threads": []}
+            if parts[2:3] == ["members"]:
+                if parts[3] == "search":
+                    return [{"user": self.user(p["discord"], p["name"], p.get("bot", False))} for p in self.people.values()
+                            if p["name"].lower().startswith(query.get("query", "").lower())]
+                return {"user": bot, "roles": ["77"]}
+            return {"id": GUILD, "name": "Acme", "roles": [{"id": GUILD, "permissions": "0"}, {"id": "77", "permissions": str(self.permissions)}]}
+        room = rooms.get(parts[1])
+        if parts[0] != "channels" or not room:
+            raise Refusal(404, {"message": "Unknown Channel", "code": 10003})
+        if room.get("closed"):
+            raise Refusal(403, {"message": "Missing Access", "code": 50001})
+        if len(parts) == 2:
+            return {"id": parts[1], "name": room["name"], "type": 0, "guild_id": GUILD, "permission_overwrites": room.get("overwrites", [])}
+        if parts[-1] == "@me":
+            if not any(m["id"] == parts[3] for m in room["messages"]):
+                raise Refusal(404, {"message": "Unknown Message", "code": 10008})
+            self.marks.append(("discord", parts[1], parts[3], unquote(parts[5])))
+            return None
+        if method == "POST":
+            if len(body["content"]) > 2000:
+                raise Refusal(400, {"message": "Invalid Form Body", "code": 50035})
+            if body.get("enforce_nonce") and body["nonce"] in self.nonces:
+                return self.nonces[body["nonce"]]
+            number = self.number("discord")
+            row = {"id": number, "channel_id": parts[1], "content": body["content"], "author": bot, "timestamp": iso(time.time()), "mentions": [], "attachments": []}
+            room["messages"].append(row)
+            self.nonces[body.get("nonce")] = row
+            self.sent.append({"provider": "discord", "channel": parts[1], "text": body["content"], "id": number, "body": body})
+            return row
+        found = [m for m in room["messages"] if int(m["id"]) > int(query.get("after", 0))]
+        limit = int(query.get("limit", 50))
+        return list(reversed(found[:limit] if "after" in query else found[-limit:]))
+
+    def on_slack(self, method, path, query, body, headers):
+        name, rooms = path.strip("/"), self.rooms["slack"]
+        if headers.get("Authorization") != f"Bearer {self.tokens['slack']}":
+            return {"ok": False, "error": "invalid_auth"}
+        asked = {**query, **(body or {})}
+        if name == "auth.test":
+            return {"ok": True, "user_id": BOTS["slack"], "user": "acme-helper", "bot_id": "BBOT00001", "team": "Acme", "url": "https://acme.slack.com/"}
+        if name == "conversations.list":
+            return {"ok": True, "channels": [{"id": i, "name": r["name"], "is_member": not r.get("closed")} for i, r in rooms.items()], "response_metadata": {"next_cursor": ""}}
+        shape = {p["slack"]: {"id": p["slack"], "name": p["name"].lower(), "is_bot": p.get("bot", False), "profile": {"display_name": p["name"]}} for p in self.people.values()}
+        if name == "users.list":
+            return {"ok": True, "members": list(shape.values())}
+        if name == "users.info":
+            return {"ok": True, "user": shape[asked["user"]]} if asked["user"] in shape else {"ok": False, "error": "user_not_found"}
+        room = rooms.get(asked.get("channel"))
+        if not room:
+            return {"ok": False, "error": "channel_not_found"}
+        if name == "conversations.info":
+            return {"ok": True, "channel": {"id": asked["channel"], "name": room["name"], "is_member": not room.get("closed")}}
+        if room.get("closed"):
+            return {"ok": False, "error": "not_in_channel"}
+        if name == "chat.postMessage":
+            number = self.number("slack")
+            room["messages"].append({"type": "message", "ts": number, "user": BOTS["slack"], "bot_id": "BBOT00001", "text": body["text"],
+                                     **({"thread_ts": body["thread_ts"]} if body.get("thread_ts") else {})})
+            self.sent.append({"provider": "slack", "channel": asked["channel"], "text": body["text"], "id": number, "body": body})
+            return {"ok": True, "ts": number, "channel": asked["channel"]}
+        if name == "reactions.add":
+            if not any(m["ts"] == body["timestamp"] for m in room["messages"]):
+                return {"ok": False, "error": "message_not_found"}
+            mark = ("slack", asked["channel"], body["timestamp"], body["name"])
+            if mark in self.marks:
+                return {"ok": False, "error": "already_reacted"}
+            self.marks.append(mark)
+            return {"ok": True}
+        if name in ("conversations.history", "conversations.replies"):
+            thread = asked.get("ts") if name.endswith("replies") else None
+            found = [m for m in room["messages"] if float(m["ts"]) > float(asked.get("oldest", 0))
+                     and (thread in (m["ts"], m.get("thread_ts")) if thread else m.get("thread_ts", m["ts"]) == m["ts"])]
+            if not thread:
+                found.reverse()
+            start, limit = int(asked.get("cursor") or 0), int(asked.get("limit", 100))
+            more = len(found) > start + limit
+            return {"ok": True, "messages": found[start:start + limit], "has_more": more, "response_metadata": {"next_cursor": str(start + limit) if more else ""}}
+        return {"ok": False, "error": "unknown_method"}
+
+    def on_telegram(self, _method, path, query, body, _headers):
+        token, _, name = path.strip("/").partition("/")
+        if token != "bot" + self.tokens["telegram"]:
+            raise Refusal(401, {"ok": False, "error_code": 401, "description": "Unauthorized"})
+        asked, rooms = {**query, **(body or {})}, self.rooms["telegram"]
+
+        def ok(result):
+            return {"ok": True, "result": result}
+        if name == "getMe":
+            return ok({"id": int(BOTS["telegram"]), "is_bot": True, "first_name": "Acme helper", "username": "acme_helper_bot", "can_read_all_group_messages": self.privacy_off})
+        if name == "getWebhookInfo":
+            return ok({"url": self.webhook})
+        if name == "getUpdates":
+            if self.webhook:
+                raise Refusal(409, {"ok": False, "error_code": 409, "description": "Conflict: can't use getUpdates method while webhook is active"})
+            offset = asked.get("offset")
+            if offset is not None and offset < 0:
+                self.updates = self.updates[offset:]
+            elif offset is not None:
+                self.updates = [u for u in self.updates if u["update_id"] >= offset]
+            return ok(self.updates[:int(asked.get("limit", 100))])
+        room = rooms.get(str(asked.get("chat_id")))
+        if not room:
+            raise Refusal(400, {"ok": False, "error_code": 400, "description": "Bad Request: chat not found"})
+        if name == "getChat":
+            return ok({"id": asked["chat_id"], "type": "supergroup", "title": room["name"]})
+        if name == "getChatMember":
+            return ok({"status": self.member})
+        if name == "getChatAdministrators":
+            return ok([{"status": "creator", "user": {"id": int(self.people["ada"]["telegram"]), "first_name": "Ada", "is_bot": False}}])
+        if name == "setMessageReaction":
+            if not any(m["message_id"] == asked["message_id"] for m in room["messages"]):
+                raise Refusal(400, {"ok": False, "error_code": 400, "description": "Bad Request: message to react not found"})
+            self.marks.append(("telegram", str(asked["chat_id"]), str(asked["message_id"]), asked["reaction"][0]["emoji"]))
+            return ok(True)
+        if name == "sendMessage":
+            if len(asked["text"]) > 4096:
+                raise Refusal(400, {"ok": False, "error_code": 400, "description": "Bad Request: message is too long"})
+            number = int(self.number("telegram"))
+            row = {"message_id": number, "date": int(time.time()), "text": asked["text"], "chat": {"id": asked["chat_id"], "type": "supergroup", "title": room["name"]},
+                   "from": {"id": int(BOTS["telegram"]), "first_name": "Acme helper", "is_bot": True}}
+            room["messages"].append(row)
+            self.sent.append({"provider": "telegram", "channel": str(asked["chat_id"]), "text": asked["text"], "id": str(number), "body": asked})
+            return ok(row)
+        raise Refusal(404, {"ok": False, "error_code": 404, "description": "Not Found"})
+
+    # -------- for the sandbox
+
+    def control(self, path, body):
+        if path == "/_say":
+            return {"id": self.say(body.pop("provider"), body.pop("channel"), body.pop("text"), **body)}
+        if path == "/_fail":
+            return self.fail(**body) or {"ok": True}
+        return {"sent": self.sent, "marks": self.marks}
+
+
+def serve(world, port=0):
+    """A server of this world, already answering. .url is its address."""
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def handle_one(self):
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            parts = urlsplit(self.path)
+            try:
+                body = json.loads(raw) if raw else None
+                if parts.path.startswith("/_"):
+                    status, headers, text = 200, {}, json.dumps(world.control(parts.path, body)).encode()
+                else:
+                    status, headers, text = world.answer(self.command, parts.path, dict(parse_qsl(parts.query)), body, self.headers)
+            except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
+                status, headers, text = 400, {}, json.dumps({"message": f"fake-a2a: {exc!r}"}).encode()
+            self.send_response(status)
+            for name, value in {"Content-Type": "application/json", "Content-Length": str(len(text)), **headers}.items():
+                self.send_header(name, value)
+            self.end_headers()
+            try:
+                self.wfile.write(text)
+            except OSError:
+                pass
+
+        do_GET = do_POST = do_PUT = handle_one  # noqa: N815
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.daemon_threads = True
+    server.url = f"http://127.0.0.1:{server.server_port}"
+    threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+    return server
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--port", type=int, default=0)
+    running = serve(World(), parser.parse_args().port)
+    print(f"port {running.server_port}", flush=True)
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
