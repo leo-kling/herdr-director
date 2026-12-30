@@ -713,6 +713,11 @@ def round_of(ticket: dict) -> tuple[int, str | None]:
     return len(starts) + 1, starts[-1] if starts else None
 
 
+def asked_before(d: dict) -> str | None:
+    """When a question that the lead took was asked, if work waited for it. Taking it sets its creation to that moment."""
+    return next((old["created_at"] for old in d.get("history", []) if isinstance(old, dict) and old.get("wait") and old.get("created_at")), None)
+
+
 class TicketIndex:
     """Compute output fields from all tickets before applying list or board filters."""
 
@@ -724,7 +729,7 @@ class TicketIndex:
         self.asked = {}
         self.sizes = None
         for d in decisions(tickets):
-            if d["wait"]:
+            if d["wait"] or asked_before(d):
                 for link in d["linked_tickets"]:
                     self.asked.setdefault(link, []).append(d)
             if d["wait"] and d["status"] in ("open", "deferred"):
@@ -742,7 +747,7 @@ class TicketIndex:
 
     def wait_spans(self, ticket: dict) -> list[tuple]:
         """When it waited for the user or for another ticket, as (from, to)."""
-        spans = [(d.get("created_at"), self.stamp if d["status"] in ("open", "deferred") else d.get("answered_at") or d.get("dropped_at"))
+        spans = [(asked_before(d) or d.get("created_at"), self.stamp if d["status"] in ("open", "deferred") else d.get("answered_at") or d.get("dropped_at"))
                  for d in self.asked.get(ticket["id"], [])]
         for dep, since, until in self.linked(ticket):
             other = self.by_id.get(dep, {})
@@ -1817,7 +1822,7 @@ def take_decision(root: str, d: dict, args: argparse.Namespace) -> None:
     if args.why is not None and not valid_text(args.why):
         raise ValueError("Supply a reason (1–4000 characters).")
     stamp = now()
-    d.setdefault("history", []).append({k: d.get(k) for k in ("revision", "status", "wait", "why", "defer_until")})
+    d.setdefault("history", []).append({k: d.get(k) for k in ("revision", "status", "wait", "why", "defer_until", "created_at")})
     d.update(status="decided_by_lead", revision=d["revision"] + 1, answer=d["recommended"],
              why=args.why or d["why"], wait=False, defer_until=None, created_at=stamp, answered_at=stamp,
              acknowledged_at=None)

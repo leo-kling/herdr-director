@@ -3109,7 +3109,8 @@ a decision. Its revision starts at 1 and increases on every change.
   still deferred, user-created, external or user-limited questions. Keep the ID and
   links, save the previous revision, status, wait, reason and deferral in `history`,
   increase the revision and adopt the recommendation as below. Preserve the reason
-  unless replaced. Only this wait clears. OK and Revert remain available.
+  unless replaced. Only this wait clears. OK and Revert remain available. `history` keeps the question as it was: `revision`, `status`, `wait`, `why`, `defer_until` and its `created_at`,
+  so that the time it waited stays out of `spent_min`.
 - `decide add T-2 "What to do with pull request 12 into main?" --request HOST NUMBER SHA --recommend LABEL --why TEXT` asks about somebody else's pull or merge request, at the commit that
   was read. It stores `"request": {"host": "github", "number": 12, "head": "<sha>", "remote": "github.com/acme/shop"}` (`remote`: the one that `director-forge` used last) and adds the category `pull_requests`. The labels are fixed: `Accept as it is`,
   `Accept, then correct`, `Ask for changes`, `Comment and wait`, `Refuse`. Without `--option` it offers all five. Only a click on the Board answers it (exit 4 otherwise). The answer
