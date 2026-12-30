@@ -74,7 +74,8 @@ class Service:
 
     def me(self) -> dict:
         found = self.ask("auth.test")
-        return {"id": str(found["user_id"]), "name": str(found["user"]), "app": str(found.get("bot_id") or ""), "url": str(found.get("url") or "")}
+        app, url = str(found.get("bot_id") or ""), str(found.get("url") or "")
+        return {"id": str(found["user_id"]), "name": str(found["user"]), "app": app if re.fullmatch(PERSON, app) else "", "url": url if re.fullmatch(r"https://[\w.-]+/?", url) else ""}
 
     # -------- a look
 

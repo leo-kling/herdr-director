@@ -904,7 +904,7 @@ People and agents outside reach the lead of a project from Discord, Slack or Tel
 and no model runs before a message that passed every filter became a ticket.
 
 `<data>/a2a/<key>.json` (0600, folder 0700, `<key>` as for the events of the project) is `{"version": 1, "root", "revision", "connections": [C], "items": {"T-12": I}, "cursors": {}, "counts": {}}`. Only a change by the user moves `revision`.
-`<key>.wake.json` holds the next look of each connection and what the lead has not read. `<key>.lock` is the lock of both. The first file makes the second one again when it is missing.
+`<key>.wake.json` holds the next look of each connection and what the lead has not read: `wakes` is `{ticket: number}`, and another number is another reminder. `<key>.lock` is the lock of both. The first file makes the second one again when it is missing.
 
 C is `{"id": "team-discord", "provider": "discord|slack|telegram", "name", "enabled", "token_env": "DISCORD_BOT_TOKEN", "token_in": "env_file|private", "channels": [{"id", "name"}], "listen": "mentions|all", "people": "listed|anyone",
 "allowed": [{"id", "name", "bot"?: true}], "rights": {"react": true, "reply": "ask", "post": false, "work": []}, "limits": {"tickets_hour": 10, "replies_hour": 20, "requests_open": 1}, "shared": [], "instructions": "", "every": 10, "state": "unchecked|ok|failed", "checked_at", "detail", "error", "bot": {"id", "name"}}`,
@@ -965,7 +965,7 @@ The page, the guide and the lead that helps the user all use it. No model runs f
 | `read T-n` | the lead, the user | The messages. Each outside line starts with a bar, between two marks that change each time. The text also says what the lead may do and the next command. Only a read by the lead ends the reminder |
 | `reply T-n --file F [--done] [--again] [--ask BOT]` | the lead | With `ask` a draft, with `on` an answer. `--ask` mentions one bot of `allowed`, by its id or name, on Discord and without `--done`. `--done` closes the ticket once the answer has left, also after Send |
 | `send T-n [--file F] [--if-revision N] [--again]` | the user | Sends the draft, or another text |
-| `discard T-n` | the user | Drops the draft: the lead is told again that the message waits |
+| `discard T-n` | the user | Drops the draft: the message is unread again, and the lead is told once more. When Director did not know whether it left and finds it there, it stays as sent: `result: "sent"` |
 | `give-back T-n` | the lead | Lets another team take a request of a shared channel, and cancels the ticket: `{ticket, result: "given_back"\|"deleted"}`. One fixed sentence: it needs no Send, counts in `replies_hour`, and is refused with `rights.reply: off` |
 | `post ID --channel C --file F [--ask BOT] [--again]` | the lead | Starts a message, only with `rights.post`. `--ask` is refused in a shared channel. `--again`: the same text when Director does not know whether it left |
 | `log [--limit N]` | anyone | `{entries: [{at, connection, what, who, id, channel, ticket, why}]}`, newest first. `what` is `received`, `refused`, `held`, `skipped`, `draft`, `sent`, `post`, `returned` or `failed`. Never the text. The last 300 lines are kept |
@@ -973,6 +973,8 @@ The page, the guide and the lead that helps the user all use it. No model runs f
 - A new message that passes the filters becomes one ticket for the lead: `Answer Ada in #support`. Its text is not on the ticket. Later messages of that thread, or an answer to it, go on the same ticket until it is closed.
 - I is `{"connection", "provider", "channel", "channel_name", "thread", "may", "messages": [{"id", "author": {"id", "name", "bot"}, "text", "at", "url", "files"}], "draft": {"text", "at"} or null, "sent": [{"id", "text", "at"}], "state": "new|draft|sent|closed", "revision"}`,
   with private fields beside them. `read --json` gives the same with `ticket`, `connection_name`, `reply`, `unread` and `unknown`. `send --if-revision` takes this `revision`.
+- An answer is for what the lead has read. `reply` is refused (exit 4) while a message is unread. It closes the ticket only when nothing came after what it answers.
+- A draft belongs to the messages that were there and to one bot. A new message, or a token of another bot, writes the reason in `draft.stale`: `send` refuses it with that sentence, the state is `new` again, and the lead is told. A new token of the same bot changes nothing.
 - Files are named, never fetched. A text is cut at 8,000 characters. A ticket holds 50 messages, and the 500 last closed conversations are kept.
 - Every right is read again just before something leaves: each message, each part of a long one, each mark, a second try, and what is finished after a cut. One function, `may_leave`, asks for the connection and its bot,
   the channel (for a thread, only while its channel is shared), the last author, the rights, the ticket and the limit. What was refused halfway stays as a draft. What left cannot be called back.

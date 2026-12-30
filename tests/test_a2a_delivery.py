@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent))
 from test_a2a import OTHER, PROVIDERS, ROOM, Setup, a2a, person  # noqa: E402,F401
 from test_a2a_messages import look, pinged, ready, tickets  # noqa: E402
-from test_a2a_shared import BOT, CHANNEL, TOKEN, Crash, setting, teams  # noqa: E402,F401
+from test_a2a_shared import BOT, CHANNEL, TOKEN, Crash, close, setting, teams  # noqa: E402,F401
 
 SENDS = {"discord": "/messages", "slack": "/chat.postMessage", "telegram": "/sendMessage"}
 
@@ -306,3 +306,132 @@ def test_a_give_back_that_nobody_can_look_for_stays_open(teams, monkeypatch):
     assert red.saved()["items"]["T-1"]["giving"], "not known is not unsent"
     teams.look("red")
     assert tickets(red)[0]["status"] == "canceled"
+
+
+# ---------------------------------------------------------------- a question that nobody read
+
+
+def test_a_reply_waits_until_the_lead_read_the_question(a2a):
+    pinged(a2a, rights={"reply": "on"})
+    a2a.reads = False
+    assert "nobody read yet" in a2a("lead", "reply", "T-1", "--text", "Hello", code=4)
+    first = a2a("lead", "read", "T-1")["messages"][0]["id"]
+    a2a.world.say("discord", CHANNEL, "And another thing", reply_to=first)
+    look(a2a)
+    assert "nobody read yet" in a2a("lead", "reply", "T-1", "--text", "Hello", code=4) and a2a.world.sent == []
+    a2a("lead", "read", "T-1")
+    a2a("lead", "reply", "T-1", "--text", "Hello", "--done")
+    assert tickets(a2a)[0]["status"] == "done"
+
+
+@pytest.mark.parametrize("own", [False, True])
+def test_a_new_message_makes_a_draft_stale(a2a, own):
+    pinged(a2a)
+    first = a2a("lead", "read", "T-1")["messages"][0]["id"]
+    a2a("lead", "reply", "T-1", "--text", "For question one", "--done")
+    assert a2a.saved(".wake")["wakes"] == {}
+    a2a.world.say("discord", CHANNEL, "Second question", reply_to=first)
+    look(a2a)
+    now = a2a("user", "read", "T-1")
+    assert (now["state"], now["draft"]["text"], now["draft"]["stale"], now["unread"]) == ("new", "For question one", "A new message came after this reply.", 2)
+    assert "A new message came" in a2a("user", "send", "T-1", "--if-revision", now["revision"], *(["--file", "-"] if own else []), text="My words", code=4)
+    assert a2a.saved(".wake")["wakes"] and tickets(a2a)[0]["a2a"]["state"] == "new" and tickets(a2a)[0]["status"] == "todo"
+    assert "cannot leave any more" in a2a.run("lead", "read", "T-1")[1]
+    a2a("lead", "reply", "T-1", "--text", "For both", "--done")
+    a2a("user", "send", "T-1")
+    assert [s["text"] for s in a2a.world.sent] == ["For both"] and tickets(a2a)[0]["status"] == "done"
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_a_message_that_comes_while_an_answer_leaves_stays_open(a2a, monkeypatch, provider):
+    ready(a2a, provider, rights={"reply": "on"})
+    first = a2a.world.say(provider, ROOM[provider], "First", ping=True)
+    look(a2a)
+    service = a2a.api.service(provider).Service
+    send = service.send
+
+    def meanwhile(self, *args):
+        a2a.world.say(provider, ROOM[provider], "Second", **({"thread": first} if provider == "slack" else {"reply_to": first}))
+        a2a.api.poll(a2a.api.Store(a2a.data, str(a2a.root)))
+        return send(self, *args)
+    a2a("lead", "read", "T-1")
+    wake = a2a.data / "a2a" / f"{a2a.api.key_of(str(a2a.root))}.wake.json"
+    wake.write_text(wake.read_text().replace('"at": ', '"at": 0'))
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "send", meanwhile)
+        a2a("lead", "reply", "T-1", "--text", "For the first", "--done")
+    item = a2a.saved()["items"]["T-1"]
+    assert (len(item["messages"]), item["answered"], item["state"], tickets(a2a)[0]["status"]) == (2, 1, "new", "todo")
+    assert a2a.saved(".wake")["wakes"] == {"T-1": 2}
+    if provider != "slack":
+        body = a2a.world.sent[0]["body"]
+        assert str((body.get("message_reference") or body["reply_parameters"])["message_id"]) == first
+
+
+def test_a_draft_belongs_to_one_bot(a2a):
+    pinged(a2a)
+    a2a("lead", "reply", "T-1", "--text", "From the first bot")
+
+    def token(value):
+        a2a("user", "set", "team", "--secrets-file", "-", "--replace", text=json.dumps({"token": value}))
+    token(TOKEN["blue"])
+    assert "was not checked" in a2a("user", "send", "T-1", code=4)
+    token(TOKEN["red"])
+    a2a("user", "check", "team")
+    look(a2a)
+    assert a2a("user", "read", "T-1")["state"] == "draft", "a new token of the same bot changes nothing"
+    token(TOKEN["blue"])
+    look(a2a)
+    now = a2a("user", "read", "T-1")
+    assert (now["state"], now["draft"]["stale"]) == ("new", "This connection has another bot now.") and a2a.saved(".wake")["wakes"]
+    assert "another bot" in a2a("user", "send", "T-1", code=4) and a2a.world.sent == []
+    a2a("lead", "reply", "T-1", "--text", "From the second bot")
+    a2a("user", "send", "T-1")
+    assert [(s["text"], s["by"]) for s in a2a.world.sent] == [("From the second bot", BOT["blue"])]
+
+
+def test_a_discarded_draft_wakes_the_lead_each_time(a2a):
+    pinged(a2a)
+    seen = [a2a.saved(".wake")["wakes"]["T-1"]]
+    for _ in range(3):
+        a2a("lead", "reply", "T-1", "--text", "Draft")
+        assert a2a.saved(".wake")["wakes"] == {}
+        a2a("user", "discard", "T-1")
+        seen.append(a2a.saved(".wake")["wakes"]["T-1"])
+    assert len(set(seen)) == 4, "director-watch tells the lead when this number changes"
+
+
+def test_a_draft_that_had_left_is_not_discarded(a2a, monkeypatch):
+    pinged(a2a)
+    a2a("lead", "reply", "T-1", "--text", "Hello", "--done")
+    with monkeypatch.context() as patch:
+        no_receipt(patch, a2a.world)
+        a2a("user", "send", "T-1", code=5)
+    assert a2a("user", "discard", "T-1")["result"] == "sent"
+    assert tickets(a2a)[0]["status"] == "done" and a2a.saved(".wake")["wakes"] == {}
+
+
+def test_a_message_that_waited_never_joins_a_closed_ticket(a2a):
+    ready(a2a, limits={"tickets_hour": 1})
+    root = a2a.world.say("discord", CHANNEL, "First", ping=True)
+    look(a2a)
+    for words in ("second", "third"):
+        a2a.world.say("discord", CHANNEL, words, reply_to=root, ping=True)
+    assert look(a2a)["held"] == 1
+    close(a2a)
+    assert look(a2a, seconds=3700)["tickets"] == ["T-2"]
+    assert a2a.saved(".wake")["wakes"] == {"T-2": 1} and "third" in a2a("lead", "read", "T-2")["messages"][0]["text"]
+
+
+@pytest.mark.parametrize("me", [{"id": "fake-discord-token", "username": "x"}, {"id": None, "username": "x"}])
+def test_the_id_of_a_bot_is_checked_before_it_is_kept(a2a, me):
+    a2a.add()
+    a2a.world.fail("/users/@me$", 200, body=me)
+    assert a2a("user", "check", "team")["state"] == "failed" and not a2a.saved()["connections"][0]["bot"]
+
+
+def test_the_name_of_a_bot_is_kept_without_a_secret(a2a):
+    a2a.add()
+    a2a.world.fail("/users/@me$", 200, body={"id": BOT["red"], "username": "fake-discord-token"})
+    look(a2a)
+    assert a2a.saved()["connections"][0]["bot"] == {"id": BOT["red"], "name": "•••"}

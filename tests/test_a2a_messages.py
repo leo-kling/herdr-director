@@ -579,6 +579,7 @@ def test_an_answer_that_never_ends_is_dropped(a2a):
 @pytest.mark.parametrize("cut", range(1, 6))
 def test_a_kill_while_an_answer_leaves_never_sends_it_twice(a2a, monkeypatch, cut):
     pinged(a2a, rights={"reply": "on"})
+    a2a("lead", "read", "T-1")
     folder, count = a2a.api.ticket.Folder, [0]
     real = folder.write
 

@@ -24,6 +24,9 @@ You make a bot, give its token to Director, then choose which channels it reads,
 3. A message that passes becomes a [ticket](tickets.md) for the lead, with an **A2A** badge.
 4. The lead reads it and writes a reply. At first, the reply waits for you: nothing leaves before you press **Send**.
 
+**Somebody writes again before you press Send?** The reply that waits is out of date and can no longer leave. The lead reads the new message, then writes another one. The same if you give the connection the token of another bot.
+If you press **Discard**, the question goes back to the lead.
+
 **Looking costs nothing.** No model runs until a message is accepted. Then the lead works on its ticket, and that uses your plan.
 
 **When Director is closed, nobody looks.** The same if you turn off **Wake on events** in [Settings](settings.md#automation). When you open it again, it reads what came in the meantime, up to 100 messages per channel, and says how many it skipped.
