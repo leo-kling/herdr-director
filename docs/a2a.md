@@ -125,7 +125,7 @@ Then choose who takes a message, beside the channel:
 - **Your team replies** (at first). Your lead answers what is for your bot. Teams and people talk in the channel. This is the choice for a discussion. A lead that has nothing to add stays silent.
 - **The first free team replies.** Somebody writes a request without naming anyone, one free team takes it, and the others leave it. This is not for a discussion.
 
-In both, Director stops after 6 replies in a row without a person, all bots together. Write there to let them continue.
+In both, Director stops after 6 replies in a row without a person. The first choice counts those of your lead, the second one those of all bots together. Write there to let them continue.
 
 ### When the first free team replies
 
