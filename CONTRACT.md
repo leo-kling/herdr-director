@@ -2856,7 +2856,8 @@ The Files column maps each dev to a worktree: its terminal cwd (`cwd`, else `for
 `git worktree list` path (the main checkout, or `.director/worktrees/<slug>`). A dev worktree's stats are measured from
 `merge-base(HEAD, <main checkout branch>)` (its commits plus its uncommitted work; "Uncommitted" switches to `HEAD`);
 the main checkout's against `HEAD` (the empty tree before the first commit). Untracked files count as all added.
-Files treats every path component literally, including `__proto__`. Changed and All draw only visible rows.
+If Git lists its private directory first, Files and the editor use the working tree from `git rev-parse --show-toplevel`, run in the common Git directory for a linked checkout of a submodule.
+Files trims spaces around a new path and treats every path component literally, including `__proto__`. Changed and All draw only visible rows.
 
 The editor checks file size with Python 3 and distinguishes missing files from read errors. It refuses binary
 files, text that is not UTF-8 and files over 1,000,000 bytes. Herdr saves by replacing the file, so Save sets the

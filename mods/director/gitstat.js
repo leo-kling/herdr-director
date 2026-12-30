@@ -1,4 +1,4 @@
-// Git output parsers for the Files column and the editor. Pure: no imports, testable with node.
+// Git output parsers and worktree lookup for Files and the editor. No imports, testable with node.
 // Every git call made with them is read-only: READ goes first in the argv (no optional locks, no fsmonitor, no
 // index refresh), and nothing here ever writes to a repository.
 
@@ -30,6 +30,27 @@ export function parseWorktrees(porcelain) {
     else if (line === "prunable" || line.startsWith("prunable ")) cur.prunable = true;
   }
   return out;
+}
+
+// Git sometimes lists the private Git directory first. Ask for the working tree only when
+// the space is outside that first path. From a linked submodule checkout Git resolves
+// core.worktree relative to the common directory when run there.
+export async function worktreeList(exec, folder, timeout = 10000) {
+  const git = (cwd, ...args) => exec("env", ["LC_ALL=C", "git", ...READ, ...args], { cwd, timeout });
+  const wt = await git(folder, "worktree", "list", "--porcelain");
+  const list = wt.code === 0 ? parseWorktrees(wt.stdout).filter(w => !w.bare && !w.prunable) : [];
+  const main = list[0];
+  if (main && !devWorktree(folder, [main])) {
+    const found = await git(folder, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel");
+    if (found.code !== 0) throw new Error(found.stderr?.trim() || "Cannot find the main checkout");
+    const [dir, common, top] = found.stdout.split("\n");
+    if (main.path === common) {
+      const root = dir === common ? top : (await git(common, "rev-parse", "--show-toplevel")).stdout.replace(/\n$/, "");
+      if (!root?.startsWith("/")) throw new Error("Cannot find the main checkout");
+      main.path = root;
+    }
+  }
+  return { wt, list };
 }
 
 // `git diff --numstat -z [-M]` → { "<rel>": { a, d } | { bin: true } }. A rename is "a\td\t" then the old path and
