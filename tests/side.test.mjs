@@ -299,7 +299,7 @@ test("folded, each row is one mark with its words in the tooltip", async () => {
 
 test("with the keyboard alone: move, open, change group, stop", async () => {
   const h = await sidebar(both()).start();
-  h.command("focus");
+  h.command("side-spaces");
   await h.settle();
   assert.ok(h.focused);
   await h.key("down");

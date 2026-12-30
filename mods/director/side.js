@@ -190,11 +190,11 @@ export function initSide(view, cx) {
     escape: cx => { if (!view.sideSure) return false; view.sideSure = null; cx.notify(); },
   } });
   if (checking()) return;
-  cx.spawn(async () => { // director.side-next and director.side-previous, for a key of the person. focus: pane.go came here
+  cx.spawn(async () => { // director.side-spaces, side-agents, side-next and side-previous, for the keys of the person (keys.json)
     for (;;) {
       const command = await nextCommand();
       if (view.closed) return;
-      if (command === "focus") view.keys.focus();
+      if (command === (mine ? "side-spaces" : "side-agents")) view.keys.focus();
       if (mine && command === "side-next") step(1);
       if (mine && command === "side-previous") step(-1);
     }
