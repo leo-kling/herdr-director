@@ -124,6 +124,30 @@ test("a clock set back one hour stops nothing", async () => {
   for (const name of ["ticket-queue.json", "wake.json", "leads.json", "director-watch", "director-status"]) assert.ok(read[name] >= 4, name);
 });
 
+test("a clock set back leaves a click on a dev, a restart and the free space at work", async () => {
+  const h = host(), dev = { address: "d1", state: "live", status: "working", turn: 1, argv: ["x"], name: "dr-a", labels: { "director.role": "dev", "director.project": "/project", "director.slug": "a", "director.task": "T", "director.instance": "i" } };
+  h.now = Date.parse("2026-12-25T18:00:00Z");
+  const { view } = await settledTab(h);
+  h.terms.push({ ...dev, created_ms: h.now });
+  await elapse(h, 10000);
+  h.shared["director.pick"] = { space: "s", terminal: null, at: h.now };
+  await elapse(h, 3000);
+  h.now -= 3600000;
+  for (const timer of h.timers) timer.next = undefined;
+  await elapse(h, 5000);
+  const shown = h.calls.length, disk = () => h.reads.filter(path => path.endsWith("disk.json")).length, before = disk();
+  h.shared["director.pick"] = { space: "s", terminal: "d1", at: h.now };
+  await elapse(h, 1000);
+  assert.ok(h.calls.slice(shown).some(([name, args]) => name === "terminal.show" && args.terminal === "d1"), "the dev shows");
+  await elapse(h, 30000);
+  assert.ok(disk() > before, "the free space is read");
+  let asked = 0;
+  view.restartLead = () => { asked++; return true; };
+  h.shared["director.restart"] = { space: "s", folder: "/project", at: h.now };
+  await elapse(h, 2000);
+  assert.equal(asked, 1, "the lead restarts, once");
+});
+
 test("settings that cannot be read for a moment pause the lead for that moment only", async () => {
   const h = playbook(host());
   h.files[state] = "{ half";

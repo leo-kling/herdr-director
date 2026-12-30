@@ -568,7 +568,9 @@ export default class Director extends View {
     this.config = {};
     this.stateFile = { projects: {} };
     this.pick = null;
-    this.pickAt = Date.now();
+    // A request is new when its time is another one, never a later one: the clock can be set back.
+    this.pickAt = shared("director.pick")?.at;
+    this.restartAt = shared("director.restart")?.at;
     this.feedShows = null;
     if (this.part === "board") {
       if (!checking()) cx.timer.every(300, () => this.leaveOldBoard(P));
@@ -802,7 +804,7 @@ export default class Director extends View {
         return;
       }
       const req = shared("director.restart");
-      const restart = req?.space === (props() || {}).space && req.at > (this.restartAt || this.bornAt);
+      const restart = req?.space === (props() || {}).space && req.at !== this.restartAt;
       if (restart && req.folder && req.folder !== this.folder()) {
         this.restartAt = req.at;
         this.notice = "Settings saved. Restart cancelled because the project changed.";
@@ -909,8 +911,9 @@ export default class Director extends View {
         this.uneven = null;
         this.balance(cx, () => this.onOverview() && !this.building);
       }
-      const now = Date.now(), last = this.feedCheck || 0;
-      if (now - last < 1000 && (shared("director.pick")?.at || 0) < last) return;
+      const now = Date.now(), last = this.feedCheck || 0, pick = shared("director.pick")?.at;
+      if (now - last < 1000 && pick === this.feedPick) return;
+      this.feedPick = pick;
       this.feedCheck = this.syncFeed(cx) ? now : 0;
     });
     cx.timer.every(POLL_MS, (cx) => {
@@ -930,6 +933,8 @@ export default class Director extends View {
   // The computer's clock was set back: what is due at a time of the old clock would wait for it.
   clockBack() {
     this.nextAway = this.nextWatch = this.nextLeadSync = this.retryProjectAt = nextAgentCheck = nextUpdateCheck = 0;
+    this.feedCheck = this.nextDisk = this.nextAcpRead = 0;
+    if (this.builtAt) this.builtAt = Date.now();
     this.profiles = this.eventIdle = this.ticketIdleSince = null;
     if (this.live) this.live.inboxes = null;
     for (const part of [this.board, this.chat, this.team, this.sub, this.sub?.tickets]) if (part) part.lastAt = null;
@@ -2333,7 +2338,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     const attached = new Set(once(panes).map((p) => p.terminal));
     const available = devs.filter((d) => !attached.has(d.address));
     const req = shared("director.pick");
-    if (req?.at > this.pickAt) {
+    if (req && req.at !== this.pickAt) {
       this.pickAt = req.at;
       const here = !req.space || req.space === this.space()?.id;
       if (here && (req.terminal === null || available.some((d) => d.address === req.terminal))) this.pick = req.terminal;
