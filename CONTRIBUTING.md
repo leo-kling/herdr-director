@@ -75,8 +75,9 @@ scripts/check-push
 With `pytest` and `pytest-xdist` already installed, use `python3 -m pytest -q -n auto tests`. Without network, leave out what uv does not have yet, and `-n auto`
 with `pytest-xdist`. While you work, run only the files you touch: `python3 -m pytest -q tests/test_ticket.py`.
 
-GitHub runs the same commands, except `./install.sh --check`, which needs Herdr. It runs them in five parts at once ([tests.yml](.github/workflows/tests.yml)), for each pull request too. A new test file joins one by itself.
-`tests/test_release.py` checks that each file runs in exactly one part, and that GitHub and `mise.toml` use the same versions.
+GitHub runs the same commands, except `./install.sh --check`, which needs Herdr. It runs them in six parts at once ([tests.yml](.github/workflows/tests.yml)), for each pull request too. A new test file joins one by itself.
+One part tests the commands that the screens start on Python 3.9, the oldest one that Director supports. To do the same: `uv run --no-project --python 3.9 --with pytest python -m pytest -q tests/test_ticket.py`.
+`tests/test_release.py` checks that each file runs in exactly one part of Python 3.12 or Node.js, and that GitHub and `mise.toml` use the same versions.
 
 ## UI sandbox
 
