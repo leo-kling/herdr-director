@@ -14,6 +14,8 @@ dd = importlib.util.module_from_spec(importlib.util.spec_from_loader(_loader.nam
 sys.modules[_loader.name] = dd
 _loader.exec_module(dd)
 
+# These tests start the command hundreds of times: keep its compiled code. tests/test_commands.py starts it directly.
+TICKET = [sys.executable, str(BIN.parent / "cached.py"), str(BIN / "director-ticket")]
 TEST = "python3 -m unittest -q"
 GOAL = 'discount(1000, 10) in shop.py gives 900, the price after the discount.'
 GOOD = "def discount(cents, percent):\n    return cents * (100 - percent) // 100\n"
@@ -75,7 +77,11 @@ class World:
         (self.data / "state.json").write_text(json.dumps({"projects": {str(self.root): {"lead": lead, "dev": dev or {}}}}))
 
     def ticket(self, *args):
-        return subprocess.run([sys.executable, str(BIN / "director-ticket"), *args], cwd=self.root, check=True, capture_output=True, text=True).stdout
+        return subprocess.run([*TICKET, *args], cwd=self.root, check=True, capture_output=True, text=True, env=self.keeps()).stdout
+
+    def keeps(self):
+        """The project's own tests must leave no compiled file. The launcher keeps its own elsewhere."""
+        return {**os.environ, "PYTHONDONTWRITEBYTECODE": ""}
 
     def tickets(self):
         return {row["id"]: row for row in json.loads(self.ticket("list", "--all", "--json"))}
@@ -100,9 +106,9 @@ class World:
     def board(self, action, *args, page=True, ident=None):
         """What a click on the Board runs. page=False: the same command from a terminal."""
         question = next(d for d in self.questions() if d["id"] == ident) if ident else self.questions()[-1]
-        command = ["director-ticket", "decide", action, question["id"], "--revision", question["revision"], "--queue", self.data / "ticket-queue.json", *args]
-        return as_herdr(self.data, [sys.executable, BIN / command[0], *command[1:]], self.root) if page else subprocess.run(
-            [sys.executable, str(BIN / command[0]), *map(str, command[1:])], cwd=self.root, capture_output=True, text=True, check=False)
+        command = [*TICKET, "decide", action, question["id"], "--revision", question["revision"], "--queue", self.data / "ticket-queue.json", *args]
+        return as_herdr(self.data, command, self.root, self.keeps()) if page else subprocess.run(
+            [str(word) for word in command], cwd=self.root, capture_output=True, text=True, check=False, env=self.keeps())
 
     # ---- the commands
 
