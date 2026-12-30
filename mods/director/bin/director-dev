@@ -1998,11 +1998,10 @@ def run_args(name: str, cwd: str, spec: DevSpec, task: str, root: str, instance:
         launch = ["env", f"HERDR_APP_HOME={os.environ['HERDR_APP_HOME']}", *launch]
     # Compare the effective launch (including account, mode and wrapper) without putting its values on labels.
     launch_id = hashlib.sha256(json.dumps([cwd, spec.mode, launch, argv]).encode()).hexdigest()
-    if is_acp(spec.engine):
-        # hc starts it with the core's PATH, which may lack the npx or uvx that made this agent available here.
-        path = f"DIRECTOR_PATH={os.environ.get('PATH', os.defpath)}"
-        more = [path, *([f"DIRECTOR_DEV=Dev #{number}"] if spec.engine == LOCAL else [])]
-        launch = [*launch[:2], *more, *launch[2:]] if launch[0] == "env" else ["env", *more, *launch]
+    # hc starts it with the core's PATH, which may lack the folder (mise, nvm, npx, uvx) that made this agent available here.
+    path = f"DIRECTOR_PATH={os.environ.get('PATH', os.defpath)}"
+    more = [path, *([f"DIRECTOR_DEV=Dev #{number}"] if spec.engine == LOCAL else [])]
+    launch = [*launch[:2], *more, *launch[2:]] if launch[0] == "env" else ["env", *more, *launch]
     return ["run", "--bg", "--no-parent", "--name", term_name(name), *labels_for(spec, task or name, root),
             "--label", f"director.slug={name}", "--label", f"director.number={number}",
             "--label", f"director.launch={launch_id}",
