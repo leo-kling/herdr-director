@@ -3048,8 +3048,8 @@ pending summaries when starting again. Example entry (times are Unix seconds)
 `$XDG_CACHE_HOME/director/compiled` (default `~/.cache/director/compiled`), never in the installed or linked folder. Python checks the file's date and size
 at each start. Without a writable cache the command still runs. `common.js:tool` starts `director-status` and
 `director-watch` this way, and starts them directly when Python cannot open the launcher (an update that has not brought it yet).
-`director-dev` reads the other commands whose functions it uses through `load` of the same file, and as plain scripts when it
-is a copy in `~/.local/bin`, with no launcher beside it.
+`director-dev`, `director-ticket` and `director-watch` read the other commands whose functions they use through `load` of the same file, and as plain
+scripts when they are copies in `~/.local/bin`, with no launcher beside them. `director-dev` starts the others by the same rule.
 In the tests, `moduleSource` of `tests/director-host.js` drops the launcher before a fake `exec` sees it.
 
 ### Private project events and `director-watch`

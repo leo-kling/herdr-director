@@ -1018,8 +1018,7 @@ def later(world, monkeypatch):
     clock = [time.time()]
     monkeypatch.setattr(watch, "time", types.SimpleNamespace(time=lambda: clock[0], localtime=time.localtime, strftime=time.strftime))
     monkeypatch.setattr(chat, "now_ms", lambda: int(clock[0] * 1000))
-    real = watch.runpy.run_path
-    monkeypatch.setattr(watch.runpy, "run_path", lambda path: vars(chat) if path.endswith("director-chat") else real(path))
+    monkeypatch.setattr(watch.ticket, "sibling", lambda name: {"director-chat": vars(chat)}[name])
 
     def step(seconds, *devs):
         clock[0] += seconds

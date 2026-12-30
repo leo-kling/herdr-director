@@ -1116,10 +1116,10 @@ def fake(monkeypatch, tmp_path):
         hc.launched(cd.run_args("x", str(tmp_path), _spec("codex"), "Task", str(tmp_path)))
 
         def dispatch(argv, **kwargs):
-            if argv[:2] == ["python3", str(_PATH.with_name("director-watch"))]:
+            if argv[:3] == cd.beside("director-watch"):
                 assert argv[argv.index("--data") + 1] == str(tmp_path / "private")
                 return run(argv, **kwargs)
-            if argv[:2] == ["python3", str(_PATH.with_name("director-ticket"))]:
+            if argv[:3] == cd.beside("director-ticket"):
                 assert Path(argv[argv.index("--root") + 1]).resolve().is_relative_to(tmp_path.resolve())
                 return run(argv, **kwargs)
             return (run if argv[0] == "git" else hc)(argv, **kwargs)
@@ -3470,8 +3470,9 @@ def spread(started, settings, monkeypatch, caplog):
         run = cd.subprocess.run
 
         def dispatch(argv, **kwargs):
-            if argv[:2] != ["python3", str(_PATH.with_name("director-status"))]:
+            if argv[:3] != cd.beside("director-status"):
                 return run(argv, **kwargs)
+            argv = argv[1:]  # without the launcher
             assert argv[2] == "--profile" and argv[4] == "--account" and kwargs["timeout"] > 0
             asked.append((argv[3], argv[5]))
             value = usage.get(argv[3])
@@ -3840,7 +3841,7 @@ def test_owner_check_starts_no_ticket_process(fake, tmp_path, monkeypatch, caplo
     hc = fake([("idle", 1), ("working", 1), ("idle", 2)])
 
     def hook(argv, kwargs):
-        if str(argv[1]).endswith("director-ticket"):
+        if argv[:3] == cd.beside("director-ticket"):
             raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
     hc_hook(monkeypatch, hook)
     assert cd.main(["ask", "x", "--file", _brief(tmp_path)]) == 2
@@ -4577,8 +4578,8 @@ def test_a_basic_engine_that_stays_silent_says_why_and_what_to_use(started, sett
     faked, asked = cd.subprocess.run, []
 
     def run(args, **kw):
-        if str(args[1]).endswith("director-agents"):
-            asked.append(args[2:])
+        if args[:3] == cd.beside("director-agents"):
+            asked.append(args[3:])
             return REAL_RUN([args[0], str(tool)], **kw)
         return faked(args, **kw)
     monkeypatch.setattr(cd.subprocess, "run", run)

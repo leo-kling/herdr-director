@@ -19,6 +19,7 @@ import time
 import unicodedata
 from contextlib import nullcontext, suppress
 from datetime import date, datetime, timezone
+from functools import lru_cache
 from graphlib import CycleError, TopologicalSorter
 from math import ceil
 from pathlib import Path
@@ -1640,7 +1641,7 @@ WAIT_EXCEPTIONS = ("Reserve --kind external_wait for steps only the user can per
 
 def delegated(root: str, d: dict, args: argparse.Namespace, *, lead_question: bool = False) -> bool:
     """Classify a lead question under the ticket lock. Never let take replace its scope."""
-    policy = runpy.run_path(str(Path(__file__).resolve().with_name("director-dev")))["decision_policy"]
+    policy = dev_tool()["decision_policy"]
     enabled, _, level = policy(root)
     if args.category is not None:
         keys = list(dict.fromkeys(k.strip() for k in args.category.split(",")))
@@ -2780,8 +2781,16 @@ def added_lead() -> bool:
         return False
 
 
+def sibling(name: str) -> dict:
+    """The functions of another command of bin/, from its kept compiled code. A copy in ~/.local/bin has no launcher beside it."""
+    path = Path(__file__).resolve().with_name(name)
+    launcher = path.parents[1] / "cached.py"
+    return vars(runpy.run_path(str(launcher))["load"](str(path))) if launcher.is_file() else runpy.run_path(str(path))
+
+
+@lru_cache(maxsize=None)
 def dev_tool() -> dict:
-    return runpy.run_path(str(Path(__file__).resolve().with_name("director-dev")))
+    return sibling("director-dev")
 
 
 def label_project(root: str, terminal: str | None = None) -> None:

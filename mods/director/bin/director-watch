@@ -57,7 +57,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 # The installed tools are extensionless siblings. Share the ticket parser, safe directory I/O and lock protocol.
-ticket = SimpleNamespace(**runpy.run_path(str(Path(__file__).resolve().with_name("director-ticket"))))
+# Its kept compiled code when the launcher is there: this one line is the rule of ticket.sibling, which loads the others.
+TICKET, LAUNCHER = Path(__file__).resolve().with_name("director-ticket"), Path(__file__).resolve().parents[1] / "cached.py"
+ticket = runpy.run_path(str(LAUNCHER))["load"](str(TICKET)) if LAUNCHER.is_file() else SimpleNamespace(**runpy.run_path(str(TICKET)))
 GRACE = 120
 CLAIM = 130
 SETTLE = 60  # the same devs for this long, before one that is not there counts as stopped
@@ -400,7 +402,7 @@ def tend_chats(data, now, devs, directory, root):
         return False
     if memo.get("stamp") == stamps([str(path)]) and now < memo["next_at"]:
         return False
-    chat = runpy.run_path(str(Path(__file__).resolve().with_name("director-chat")))
+    chat = ticket.sibling("director-chat")
     memo["next_at"] = -(-chat["upkeep"](directory, root, live) // 1000)
     memo["stamp"] = stamps([str(path)])
     return True
