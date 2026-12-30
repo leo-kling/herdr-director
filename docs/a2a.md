@@ -4,6 +4,8 @@ Somebody asks a question about `acme-shop` in your Discord. With A2A, short for 
 
 You make a bot, give its token to Director, then choose which channels it reads, who it answers and what it may do. The bot is yours: Director has no server in between.
 
+![The A2A page: a reply of the lead that waits for you to send it, a message that waits for the lead, and three connections, one with a refused token](screenshots/a2a.png)
+
 - [What happens, and what it costs](#what-happens-and-what-it-costs)
 - Create the bot: [Discord](#discord), [Slack](#slack) or [Telegram](#telegram)
 - [Add it to Director](#add-it-to-director)

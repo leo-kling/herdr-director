@@ -157,6 +157,41 @@ test("a click on the chip opens the request, and a click beside it the ticket", 
   assert.equal(h.part.current.id, "T-1");
 });
 
+test("with a ticket open at the right, a row of the List ends before the panel and its chip keeps its words", async () => {
+  const long = ticket(1, "review", { request: request({ review: "changes", unread: 2 }), estimate_min: 30 }), words = "#12 Changes asked · 2 unread";
+  const h = await board([long, ticket(2, "todo")]);
+  await h.key("mod-b");
+  const row = () => descendants(h.elements.get("tickets-r-T-1")), place = () => { const { width, marginLeft } = h.elements.get("tickets-list-place"); return [marginLeft, width]; };
+  const size = async width => { for (const id of ["tickets-viewport", "tickets-page"]) await h.resize({ width, height: 600 }, id); };
+  const says = text => row().some(node => node.text === text);
+  for (const [width, alone, beside, tail, chip] of [
+    [2560, [680, 1200], [680, 1200], ["30 min", "5 min ago"], words], // the panel is beside the List: nothing changes
+    [1700, [250, 1200], [250, 1010], [], words],
+    [1500, [150, 1200], [150, 910], [], words],
+    [1000, [0, 1000], [0, 560], [], "#12 Changes asked"],
+    [420, [0, 420], [0, 420], null, "#12"], // the panel covers it all
+  ]) {
+    await size(width);
+    assert.deepEqual(place(), alone, `${width} alone`);
+    h.part.peekTicket("T-1", h.cx);
+    await h.render();
+    assert.deepEqual(place(), beside, `${width} with the panel`);
+    if (width > 420) assert.ok(beside[0] + beside[1] <= width - 440);
+    assert.ok(says(chip), `${width}: ${chip}`);
+    if (tail) assert.deepEqual(["30 min", "5 min ago"].filter(says), tail, String(width));
+    h.part.peekTicket("T-1", h.cx);
+    await h.render();
+  }
+  // A click still finds the chip, which is now the last cell.
+  await size(1500);
+  h.part.peekTicket("T-1", h.cx);
+  await h.render();
+  h.part.list.width = 910;
+  await h.render();
+  await h.clickRow("rT-1", 910 - 16 - 200 + 20);
+  assert.equal(h.opened.length, 1);
+});
+
 test("a request that cannot be read breaks nothing, and only an https address opens", async () => {
   const broken = [null, 3, "x", [], {}, { host: "github" }, { host: "sourcehut", number: 1 }, { host: "github", number: -1 }, { host: "github", number: "12" }];
   const h = await board([...broken.map((value, i) => ticket(i + 1, "review", { request: value, issue: value })),

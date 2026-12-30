@@ -154,6 +154,7 @@ slots in use and the wake status. Filters in use add a second line. Each project
   **Esc**, a release outside the columns, another window, a resize or a view change puts the card back.
 - **List** shows 36 px rows under sticky group headers with counts. Rows show the priority, ID, status, title, the line in color,
   then links, comments, CI, labels, estimate, age and owner. Labels and age give way first in a narrow pane.
+  With a ticket open at the right, the rows end where its panel starts: age, estimate and owner leave first, as far as the room asks.
 - Both group by status, priority or owner, and the List by label or not at all. A ticket with several labels shows once, under the first.
 - Every change saves one property at once with `changeTickets`, on the condition that nobody else changed it. The message offers **Undo**,
   except after **Force now**, a pause or a return to a status that needs a reason, or when the change or its undo would clear

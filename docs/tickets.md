@@ -59,7 +59,7 @@ Under **⋯** you can set the **Kind**:
 
 ## Change your mind
 
-Open a ticket with a click, or press Space to look at it without leaving the Board. Drag a card to another column, or right-click it for every action below.
+Open a ticket with a click, or press Space to look at it without leaving the Board. In the list, the rows then leave out their age, estimate and owner if the panel needs the room. Drag a card to another column, or right-click it for every action below.
 
 Click the branch name to copy it, including the `director/` prefix.
 

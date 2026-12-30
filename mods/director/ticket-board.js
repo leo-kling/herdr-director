@@ -325,16 +325,33 @@ function columnsView(t, view, live, groups) {
 
 // ── The List ──
 const estimateWidth = small => small ? 64 : 120;
+const sheetWidth = view => Math.min(size.peek, view.pageWidth || size.peek);
+/* Where the List is on the page: { left, width, on(key) }. A ticket open at the right lies over the page: the List then ends where that panel starts, and
+ * its left edge stays in place. What the panel shows too leaves first, the age, the estimate, then the owner, as far as the room asks.
+ * A panel that leaves next to nothing covers the List as it is. */
+function placeList(view) {
+  const page = view.width || size.pageMax, full = Math.min(page, size.pageMax), left = Math.floor((page - full) / 2), { shown } = view.view, gone = [];
+  const width = view.current?.peek ? Math.min(full, page - sheetWidth(view) - left) : full;
+  if (width < 240) return { left, width: full, on: key => shown.includes(key) };
+  let over = full - width;
+  for (const [key, wide] of [["age", full < 900 ? 0 : 88], ["estimate", full < 640 ? 0 : estimateWidth(full < 900) + 8], ["owner", 32]]) {
+    if (over <= 0) break;
+    if (!shown.includes(key)) continue;
+    gone.push(key);
+    over -= wide;
+  }
+  return { left, width, on: key => shown.includes(key) && !gone.includes(key) };
+}
 // Its column of requests, or null when no ticket shown has one: { left, right, width }, from the right edge of the row. After it come the estimate, the
 // age and the owner, each with the 8 px between two cells, then the 16 px of the row.
-function chipColumn(view, tickets, width) {
+function chipColumn(tickets, { width, on }) {
   if (!tickets.some(ticket => outsideOf(ticket).length)) return null;
-  const on = key => view.view.shown.includes(key), small = width < 900, wide = small ? width < 560 ? 72 : 144 : 200;
+  const small = width < 900, wide = small ? width < 560 ? 72 : 144 : 200;
   const right = 16 + (on("owner") ? 32 : 0) + (!small && on("age") ? 88 : 0) + (width >= 640 && on("estimate") ? estimateWidth(small) + 8 : 0);
   return { left: right + wide, right, width: wide };
 }
-function listCells(t, view, ticket, live, width, column) {
-  const { shown } = view.view, saving = savingKeys(view, ticket.id), on = key => shown.includes(key), narrow = width < 560, small = width < 900, note = ticketNote(t, view, ticket, live);
+function listCells(t, view, ticket, live, { width, on }, column) {
+  const saving = savingKeys(view, ticket.id), narrow = width < 560, small = width < 900, note = ticketNote(t, view, ticket, live);
   const quiet = ticket.paused_at || closed(ticket.status), labels = ticket.labels || [], over = isLate(ticket);
   const estimate = estimateWords(ticket), short = titleWidth(estimate) * 12 > estimateWidth(small);
   const facts = narrow ? [] : factsOf(t, view, ticket), draw = (...keys) => facts.filter(fact => keys.includes(fact.key)).map(fact => fact.draw());
@@ -356,7 +373,7 @@ function listCells(t, view, ticket, live, width, column) {
   ];
 }
 function listView(t, view, live, groups) {
-  const width = Math.min(view.width || 1200, size.pageMax), column = chipColumn(view, groups.flatMap(group => group.tickets), width);
+  const place = placeList(view), column = chipColumn(groups.flatMap(group => group.tickets), place);
   const open = (id, cx, click) => {
     const over = column && click && click.right <= column.left && click.right > column.right;
     const chip = over ? chipAt(chipsOf(byId.get(id), column.width), column.left - click.right) : null;
@@ -370,8 +387,8 @@ function listView(t, view, live, groups) {
   });
   const list = rowList(t, view, "tickets", { items, label: "Tickets", checks: true, surface: t.panel, onOpen: open, onMenu: (id, cx) => cardMenu(view, id, cx),
     onPeek: (id, cx) => view.peekTicket(id, cx), onMove: (id, cx) => view.followPeek(id, cx), ...(plain ? {} : { onToggle: (key, cx) => view.fold(key, cx), onAdd: (key, cx) => view.newTicket(cx, groups.find(group => group.key === key)?.patch) }),
-    menus: view.current ? [] : ticketMenus(t, view), row: item => listCells(t, view, byId.get(item.id), live, width, column) });
-  return v_flex().id("tickets-list-page").size_full().min_h(0).items_center().child(v_flex().w_full().max_w(size.pageMax).flex_1().min_h(0).py(4).child(list));
+    menus: view.current ? [] : ticketMenus(t, view), row: item => listCells(t, view, byId.get(item.id), live, place, column) });
+  return v_flex().id("tickets-list-page").size_full().min_h(0).child(v_flex().id("tickets-list-place").w(place.width).ml(place.left).flex_1().min_h(0).py(4).child(list));
 }
 
 // ── Nothing yet, loading, a failure ──
@@ -436,7 +453,7 @@ export function boardPage(t, view, live) {
   // Checked tickets that a filter hides still need a place for their menus.
   if (!current && view.list.place(view.list.cursor) == null) main.child(div().absolute().top(40).left("40%").children(ticketMenus(t, view)));
   // Over the page, which keeps its size.
-  if (current) main.child(div().id("ticket-sheet").absolute().top(0).right(0).bottom(0).w(Math.min(440, view.pageWidth || 440)).border_l_1().border_color(t.stroke).shadow_lg().child(ticketSheet(t, view, live)));
+  if (current) main.child(div().id("ticket-sheet").absolute().top(0).right(0).bottom(0).w(sheetWidth(view)).border_l_1().border_color(t.stroke).shadow_lg().child(ticketSheet(t, view, live)));
   return frame({ header: boardHeader(view, t), filters: filterBar(view, t), body: main });
 }
 
