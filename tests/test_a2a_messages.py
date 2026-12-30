@@ -156,7 +156,7 @@ def test_listen_all_and_an_unlisted_channel(a2a):
 
 
 def test_who_may_ask_for_work(a2a):
-    ready(a2a, allowed=[person("discord"), person("discord", "lin")], rights={"work": [person("discord")["id"]]})
+    ready(a2a, allowed=[person("discord"), person("discord", "lin")], mode="work", rights={"work": [person("discord")["id"]]})
     a2a.world.say("discord", ROOM["discord"], "fix it", ping=True)
     a2a.world.say("discord", ROOM["discord"], "fix it too", who="lin", ping=True)
     look(a2a)
@@ -256,7 +256,7 @@ def test_post_needs_its_right(a2a):
     ready(a2a)
     args = ("post", "team", "--channel", "general", "--file", "-")
     assert "does not let" in a2a("lead", *args, code=4, text="News")
-    a2a("user", "set", "team", "--config", '{"rights": {"post": true}}')
+    a2a("user", "set", "team", "--config", '{"rights": {"post": true}, "mode":"talk"}')
     a2a("lead", *args, text="News")
     a2a("lead", "post", "team", "--channel", "support", "--file", "-", code=4, text="News")
     assert [s["text"] for s in a2a.world.sent] == ["News"]
@@ -694,3 +694,51 @@ def test_rolling_messages_do_not_hide_a_last_minute_correction(a2a):
     row = a2a("lead", "read", "A-1")
     assert row["draft"]["stale"] and not a2a.world.sent
     assert [m["n"] for m in row["messages"]] == list(range(2, 52))
+
+
+def test_work_requires_the_message_the_lead_read_and_both_grants(a2a, monkeypatch):
+    monkeypatch.setenv("HERDR_APP_HOME", str(a2a.data.parents[1]))
+    monkeypatch.delenv("HC_TERMINAL_ID", raising=False)
+    ticket = a2a.api.ticket
+    monkeypatch.setitem(ticket.main.__globals__, "sibling", lambda name: vars(a2a.api))
+    ada = person("discord")
+    ready(a2a, people="anyone", listen="all")
+    a2a.world.say("discord", ROOM["discord"], "Hello")
+    look(a2a)
+    config = {"mode": "work", "rights": {"work": [ada["id"]]}}
+    a2a("user", "set", "team", "--config", json.dumps(config))
+    a2a.world.say("discord", ROOM["discord"], "Change it", who="lin")
+    message = a2a.world.say("discord", ROOM["discord"], "Fix checkout")
+    look(a2a)
+
+    def add(*args, who="lead"):
+        a2a.globals["who"] = lambda store: who
+        return ticket.main(["--root", str(a2a.root), "add", "Fix checkout", "--from", "A-1", *args])
+
+    assert add("--message", "3") == 4
+    a2a("user", "read", "A-1")
+    assert add("--message", "3") == 4
+    row = a2a("lead", "read", "A-1")
+    assert [m["may"] for m in row["messages"]] == ["answer", "answer", "work"]
+    assert add() == add("--message", "1") == add("--message", "2") == 4
+    assert add("--message", "3", who="dev:orders") == 4
+    assert add("--message", "3") == 0
+    assert a2a.capsys.readouterr().out.strip() == "T-1"
+    data = json.loads((a2a.root / ".director/tickets.json").read_text())
+    assert ticket.a2a_of(data["tickets"][0]) == {"conversation": "A-1", "provider": "discord", "channel_name": "general", "who": "Ada", "message": message}
+    assert a2a("lead", "read", "A-1")["tickets"] == ["T-1"]
+    changed = a2a("user", "set", "team", "--config", '{"mode":"talk"}')
+    assert changed["rights"]["work"] == [] and add("--message", "3") == 4
+
+
+def test_read_and_check_cannot_post_even_if_the_switch_is_on(a2a):
+    ready(a2a, mode="read", rights={"post": True})
+    a2a.world.say("discord", ROOM["discord"], "Hi", ping=True)
+    look(a2a)
+    assert not a2a.world.marks
+    for mode in ("read", "check"):
+        row = a2a("user", "set", "team", "--config", json.dumps({"mode": mode}))
+        assert row["mode"] == mode and "mode" not in a2a.saved()["connections"][0]
+        a2a("lead", "post", "team", "--channel", "general", "--file", "-", text="News", code=4)
+    assert not a2a.world.sent
+    a2a("user", "set", "team", "--config", '{"mode":"work","people":"anyone"}', code=2)

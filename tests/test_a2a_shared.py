@@ -745,7 +745,7 @@ def test_a_claim_gives_no_more_than_an_answer(teams):
     assert conversations(teams["red"])[0]["may"] == "answer"
     setting(teams["red"], rights={"work": [person("discord")["id"]]})
     teams.look("red")
-    assert conversations(teams["red"])[0]["may"] == "work", "only the right of its own does"
+    assert conversations(teams["red"])[0]["may"] == "answer", "a later grant never upgrades a past request"
 
 
 def test_the_threads_of_requests_are_not_offered_as_channels(teams):

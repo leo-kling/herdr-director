@@ -488,9 +488,19 @@ def number(what: str, value: object, low: int, high: int) -> int:
     return value
 
 
+MODES = {"read": "off", "check": "ask", "talk": "on", "work": "on"}
+
+
+def mode(conn: dict) -> str:
+    reply = conn["rights"]["reply"]
+    if conn["rights"]["work"]:
+        return "work" if reply == "on" else "custom"
+    return next(name for name, value in MODES.items() if value == reply)
+
+
 def configure(conn: dict, given: object, private: dict) -> None:
     """Only the given fields change. The defaults are the safe ones."""
-    fields = {"token_env", "token_in", "channels", "shared", "listen", "people", "allowed", "rights", "limits", "every"}
+    fields = {"mode", "token_env", "token_in", "channels", "shared", "listen", "people", "allowed", "rights", "limits", "every"}
     if isinstance(given, dict) and "instructions" in given:
         raise Invalid("Pass instructions in --secrets-file so they stay out of command arguments.")
     if not isinstance(given, dict) or not given.keys() <= fields:
@@ -527,6 +537,13 @@ def configure(conn: dict, given: object, private: dict) -> None:
     if "work" in given.get("rights", {}) and not known.issuperset(rights["work"]):
         raise Invalid('"work" takes only ids that are in "allowed".')
     rights["work"] = [i for i in dict.fromkeys(rights["work"]) if i in known]  # whoever leaves the list loses it
+    if "mode" in given:
+        choice = one_of("mode", given["mode"], *MODES)
+        if choice == "work" and not rights["work"]:
+            raise Invalid('Work needs at least one id from "allowed" in rights.work.')
+        if choice != "work":
+            rights["work"] = []
+        rights["reply"] = MODES[choice]
     conn["rights"] = rights
     limits = merged("limits", given.get("limits", {}), conn["limits"])
     conn["limits"] = {"messages_hour": number("messages_hour", limits["messages_hour"], 1, 200), "replies_hour": number("replies_hour", limits["replies_hour"], 1, 200),
@@ -798,7 +815,7 @@ def shown(store: Store, saved: dict, conn: dict, private: bool | None = None) ->
     look = ((store.load(".wake") or {}).get("looks") or {}).get(conn["id"], {})
     items = [i for i in saved["items"].values() if i["connection"] == conn["id"]]
     bot, (held, token) = conn.get("bot"), store.held(conn)
-    return {**{k: conn.get(k) for k in SHOWN}, "error": " ".join(filter(None, (conn.get("error"), conn.get("dropped"), *open_ends(saved, conn)))) or None, "bot": {k: bot[k] for k in ("id", "name")} if bot else None,
+    return {**{k: conn.get(k) for k in SHOWN}, "mode": mode(conn), "error": " ".join(filter(None, (conn.get("error"), conn.get("dropped"), *open_ends(saved, conn)))) or None, "bot": {k: bot[k] for k in ("id", "name")} if bot else None,
             **({"instructions": conn["instructions"]} if private else {"has_instructions": bool(conn["instructions"])}),
             "token": "missing" if held == "missing" else "saved", "next": missing_step(store, conn, held, token),
             "waiting": sum(i["state"] == "new" for i in items), "drafts": sum(i["state"] == "draft" for i in items),
@@ -1124,7 +1141,31 @@ def refusal(conn: dict, author: dict) -> str:
 def may_of(conn: dict, author: dict) -> str:
     """work or answer, with the rights of this moment."""
     known = {p["id"] for p in conn["allowed"]}
-    return "work" if known.intersection(conn["rights"]["work"]) & {author["id"], *author.get("ids", [])} else "answer"
+    if author["bot"]:
+        known = {p["id"] for p in conn["allowed"] if p.get("bot")}
+    return "work" if conn["enabled"] and mode(conn) == "work" and known.intersection(conn["rights"]["work"]) & {author["id"], *author.get("ids", [])} else "answer"
+
+
+def can_request(conn, item, message):
+    return (conn and message.get("work") and item["state"] != "closed" and not item.get("paused_at") and not item.get("giving")
+            and item["channel"] in {c["id"] for c in conn["channels"]} and (not in_thread(item) or item["channel"] in conn["shared"])
+            and may_of(conn, message["author"]) == "work")
+
+
+@contextmanager
+def work_source(root, ident, number):
+    """director-ticket holds the ticket lock. Keep permissions stable until it writes the ticket."""
+    store = Store(ticket.data_dir(), root)
+    only(store, "lead")
+    with store.edit(quiet=True) as box:
+        item = item_of(box.data, ident)
+        conn = find(box.data, item["connection"])
+        message = next((m for m in item["messages"] if m["n"] == number), None)
+        if not message or number > item["read"] or not can_request(conn, item, message) or not message["text"]:
+            raise Refused("Choose a message the lead read from someone allowed to request work then and now.")
+        author = message["author"]
+        yield {"conversation": ident, "provider": conn["provider"], "channel_name": plain(item["channel_name"], item["channel"], 80),
+               "who": plain(author["name"], author["id"]), "message": message["id"]}, item["tickets"]
 
 
 def item_of(saved: dict, ident: str) -> dict:
@@ -1293,7 +1334,8 @@ def take(box: SimpleNamespace, conn: dict, fresh: list[dict], out: dict) -> None
             continue
         seen.add(key)
         why = refusal(conn, message["author"])
-        message = message if old else kept(message)
+        if not old:
+            message = dict(kept(message), work=may_of(conn, message["author"]) == "work")
         past = before(saved, conn, message)
         if not why and not message["text"] and not message["files"]:
             why = "no text: see check"
@@ -1392,7 +1434,7 @@ def wait_for(box: SimpleNamespace, conn: dict, message: dict, seen: set, out: di
         else:
             why = "The waiting list is full."
     if why == "":
-        wait[message["id"]] = {"guest": guest, "channel": message["channel"], "at": int(moment(message["at"])), "origin": back or "", "tried": False, "won": False}
+        wait[message["id"]] = {"work": not back and may_of(conn, message["author"]) == "work", "guest": guest, "channel": message["channel"], "at": int(moment(message["at"])), "origin": back or "", "tried": False, "won": False}
     elif why:
         note(box, conn, "refused", kept(message), why=why)
         out["refused"] += 1
@@ -1424,10 +1466,10 @@ def busy(store: Store, saved: dict, conn: dict, channel: str, mine: bool) -> str
     now, limits, counts = stamp(), conn["limits"], saved["counts"].get(conn["id"], {})
     if reason := full(saved, conn, ""):
         return reason
-    if mine:
-        return ""
     if conn["rights"]["reply"] == "off":
         return "replies are off"
+    if mine:
+        return ""
     if recent(counts.get("replies", []), now) >= limits["replies_hour"]:
         return f"{limits['replies_hour']} replies this hour, your limit"
     taken = sum(bool(i.get("claim")) and i["state"] in ("new", "draft") and (i["connection"], i["channel"]) == (conn["id"], channel) for i in saved["items"].values())
@@ -1653,7 +1695,7 @@ class Requests:
             if any(wanted in ids_of(i) for i in box.data["items"].values() if (i["connection"], i["channel"]) == (self.ident, row["channel"])):
                 return
             charge(box, conn, stranger(conn, message["author"]))
-            item = new_item(box, conn, self.out, {**kept(message), "thread": ""}, ident, f"{self.ident}:{row['channel']}:{ident}", claim=ident, request=wanted)
+            item = new_item(box, conn, self.out, {**kept(message), "thread": "", "work": row.get("work", False) and may_of(conn, message["author"]) == "work"}, ident, f"{self.ident}:{row['channel']}:{ident}", claim=ident, request=wanted)
             if row["origin"]:  # read what people wrote in the first thread even while the next team was taking it
                 box.data["cursors"][self.ident][f"{row['channel']}:{wanted}"] = {"after": ident, "runs": 0, "last": "", "guild": self.guild(saved, row["channel"])}
             if why:  # its words are not for the lead: the next look gives it back
@@ -2126,6 +2168,8 @@ def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "",
         raise Refused(f"#{room} is no longer shared, so Director leaves its threads.")
     if ask:
         helper(conn, ask["id"])
+    if conn["rights"]["reply"] == "off":
+        raise Refused(f"Answers are off for {name}. The user can turn them on, on the A2A page.")
     if what == "mark" and (ident not in saved["items"] or not conn["rights"]["react"]):
         raise Refused(f"{name} marks no message.")
     if what == "claim" and (why := next(filter(None, (refusal(conn, m["author"]) for m in item["messages"])), "") or busy(store, saved, conn, item["channel"], item["mine"])):
@@ -2133,7 +2177,7 @@ def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "",
     if what in ("mark", "claim"):
         return conn
     if what == "post":
-        if not conn["rights"]["post"]:
+        if conn["rights"]["reply"] != "on" or not conn["rights"]["post"]:
             raise Refused(f"{name} does not let Director start a message. The user can allow it on the A2A page.")
     else:
         author = item["messages"][-1]["author"]
@@ -2150,8 +2194,6 @@ def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "",
         unread = [m for m in here["messages"] if m["n"] > max(1, here["read"])] if what == "give-back" else []
         if count(here) > known or any(not m["author"]["bot"] for m in unread):
             raise Refused(f"A new message came for {ident}. Read it again first.")
-        if conn["rights"]["reply"] == "off":
-            raise Refused(f"Answers are off for {name}. The user can turn them on, on the A2A page.")
         if what == "reply" and conn["rights"]["reply"] != "on":
             raise Refused(f"The user sends each answer of {name} now.")
         if ident not in saved["items"] or here["state"] == "closed":
@@ -2715,7 +2757,7 @@ def conversation(saved: dict, ident: str) -> dict:
     item = item_of(saved, ident)
     conn, op = next((c for c in saved["connections"] if c["id"] == item["connection"]), None), item.get("sending")
     messages = [{**{k: m[k] for k in ("n", "id", "author", "text", "at", "url", "files")}, "cut": m.get("cut", False), "quote": m.get("quote"),
-                 "may": may_of(conn, m["author"]) if conn else "answer"} for m in item["messages"]]
+                 "may": "work" if can_request(conn, item, m) else "answer"} for m in item["messages"]]
     return {"id": ident, **{k: item[k] for k in ("connection", "provider", "channel", "channel_name", "thread", "draft", "sent", "state", "revision", "tickets")},
             "may": "work" if any(m["may"] == "work" for m in messages) else "answer", "messages": messages,
             "connection_name": conn["name"] if conn else item["connection"], "reply": conn["rights"]["reply"] if conn and conn["enabled"] else "off",

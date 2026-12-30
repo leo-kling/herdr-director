@@ -120,7 +120,7 @@ def test_providers_describe_every_form(a2a):
 @pytest.mark.parametrize("provider", PROVIDERS)
 def test_a_connection_lives_through_every_command(a2a, provider):
     row = a2a.add(provider)
-    assert row == {"id": "team", "provider": provider, "name": "Team", "enabled": True, "token_env": A2A.service(provider).ENV, "token_in": "env_file",
+    assert row == {"id": "team", "provider": provider, "name": "Team", "enabled": True, "mode": "check", "token_env": A2A.service(provider).ENV, "token_in": "env_file",
                    "channels": [{"id": ROOM[provider], "name": "general"}], "listen": "mentions", "people": "listed", "allowed": [person(provider)],
                    "rights": {"react": True, "reply": "ask", "post": False, "work": []}, "limits": {"messages_hour": 30, "replies_hour": 20, "requests_open": 1}, "every": 10,
                    "shared": [], "instructions": "", "requests": {"waiting": 0, "why": None}, "pins": [], "live": None, "state": "unchecked", "checked_at": None, "detail": None, "error": None, "bot": None, "token": "saved", "waiting": 0, "drafts": 0, "held": 0,

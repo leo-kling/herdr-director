@@ -152,7 +152,7 @@ def test_a_kill_after_the_first_part_leaves_only_the_rest_to_send(a2a, monkeypat
 
 
 def test_a_message_that_the_lead_starts_is_not_doubled(a2a, monkeypatch):
-    ready(a2a, rights={"post": True})
+    ready(a2a, rights={"reply": "on", "post": True})
     args = ("lead", "post", "team", "--channel", "general", "--file", "-")
     with monkeypatch.context() as patch:
         no_receipt(patch, a2a.world)
@@ -164,7 +164,7 @@ def test_a_message_that_the_lead_starts_is_not_doubled(a2a, monkeypatch):
 
 
 def test_another_message_does_not_clear_the_doubt_about_the_first(a2a, monkeypatch):
-    ready(a2a, "slack", rights={"post": True})
+    ready(a2a, "slack", rights={"reply": "on", "post": True})
     args = ("lead", "post", "team", "--channel", "general", "--file", "-")
     with monkeypatch.context() as patch:
         no_receipt(patch, a2a.world)
@@ -427,7 +427,7 @@ def test_a_token_that_changes_between_two_parts_stops_the_rest(a2a, monkeypatch)
 
 def test_a_second_try_of_a_post_asks_again_about_the_bot_it_mentions(a2a, monkeypatch):
     allowed = [person("discord"), {"id": BOT["blue"], "bot": True, "name": "Shop agent"}]
-    ready(a2a, rights={"post": True}, allowed=allowed)
+    ready(a2a, rights={"reply": "on", "post": True}, allowed=allowed)
     a2a.world.fail(r"/messages$", 429, {"Retry-After": "1"}, {"retry_after": 1})
     monkeypatch.setattr(a2a.api.time, "sleep", lambda _: by_user(a2a, "set", "team", "--config", json.dumps({"allowed": allowed[:1]})))
     assert "not a bot of the list" in a2a("lead", "post", "team", "--channel", "general", "--ask", "Shop agent", "--file", "-", text="News", code=4)
@@ -447,9 +447,6 @@ def test_a_claim_asks_again_about_its_author_and_the_rights(teams, monkeypatch, 
     with monkeypatch.context() as patch:
         patch.setattr(red.api.Requests, "put", meanwhile)
         look(red)
-    if ping and "rights" in change:  # the person asked this team by its name
-        assert teams.took() == {"red": ["A-1"]}
-        return
     assert teams.world.opened == {} and not red.saved()["counts"].get("team", {}).get("messages")
     if not ping:
         teams.look("green", "blue")
@@ -608,7 +605,7 @@ def test_a_new_draft_is_not_dropped_when_the_old_answer_is_found_late(a2a, monke
 
 def test_a_give_back_holds_its_own_place_in_the_limit(teams, monkeypatch):
     red, args = teams["red"], ("lead", "post", "team", "--channel", CHANNEL, "--file", "-")
-    setting(red, limits={"replies_hour": 1}, rights={"post": True})
+    setting(red, limits={"replies_hour": 1}, rights={"reply": "on", "post": True})
     teams.say()
     teams.look("red")
     teams["red"].fail_send(CHANNEL + "/messages$", 502)
@@ -621,7 +618,7 @@ def test_a_give_back_holds_its_own_place_in_the_limit(teams, monkeypatch):
 
 def test_a_give_back_of_a_deleted_request_costs_nothing(teams):
     red = teams["red"]
-    setting(red, limits={"replies_hour": 1}, rights={"post": True})
+    setting(red, limits={"replies_hour": 1}, rights={"reply": "on", "post": True})
     teams.world.delete("discord", CHANNEL, (teams.say(), teams.look("red"))[0])
     assert red("lead", "give-back", "A-1")["result"] == "deleted"
     red("lead", "post", "team", "--channel", CHANNEL, "--file", "-", text="Hi")
@@ -1022,7 +1019,7 @@ def test_the_thread_of_a_conversation_starts_from_the_change_too(teams, steps):
 
 
 def test_the_rights_of_a_conversation_are_those_of_now(a2a):
-    pinged(a2a, rights={"work": [person("discord")["id"]]})
+    pinged(a2a, mode="work", rights={"work": [person("discord")["id"]]})
     assert a2a("lead", "read", "A-1")["may"] == "work"
     setting(a2a, rights={"work": []})
     now = a2a("lead", "read", "A-1")
@@ -1067,7 +1064,7 @@ def test_a_mark_waits_as_long_as_the_service_says(a2a, monkeypatch):
 
 
 def test_two_channels_of_one_name_are_told_apart(a2a):
-    ready(a2a, channels=[{"id": c, "name": "general"} for c in (CHANNEL, OTHER["discord"])], rights={"post": True})
+    ready(a2a, channels=[{"id": c, "name": "general"} for c in (CHANNEL, OTHER["discord"])], rights={"reply": "on", "post": True})
     args = ("lead", "post", "team", "--file", "-", "--channel")
     said = a2a(*args, "general", text="News", code=4)
     assert CHANNEL in said and OTHER["discord"] in said and a2a.world.sent == []

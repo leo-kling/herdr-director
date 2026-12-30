@@ -960,7 +960,7 @@ The page, the guide and the lead that helps the user all use it. No model runs f
 
 `mode` in a row comes from the rights. In `--config`, `{"mode":"read"}`, `check` (default) and `talk` set `rights.reply` to `off`, `ask` and `on` respectively, and clear `rights.work`.
 `{"mode":"work","rights":{"work":["20"]}}` sets reply to `on` and needs at least one id in `allowed`, even with `people: anyone`. Choose bots individually and warn the user first.
-Other combinations of rights show as `custom`, which is output only. Only Work allows a ticket. `react` and `post` are independent.
+Other combinations of rights show as `custom`, which is output only. Only Work allows a ticket. Read writes nothing, including marks and claims. Check may mark messages. In shared channels Check can open a thread named from the request and send the fixed handoff sentence. Only Talk and Work may post with `rights.post`.
 
 Example of a connection row from `show team-discord --json`
 
@@ -998,7 +998,7 @@ Example of a connection row from `show team-discord --json`
 
 A message joins the conversation of its thread, shared request, or otherwise its channel or group. After 24 hours without a message or answer it closes. Keep the last 500 closed conversations. Never reuse an id, even after Forget.
 `new` waits for the lead, `draft` for the user, `answered` follows a send or skip. The summary gives the last author, latest activity date, incoming message count and linked ticket ids.
-`director-ticket add "Fix checkout" --from A-12` is for the lead only. It asks A2A whether a message comes from someone who may request work now (exit 4 otherwise). The ticket and conversation close independently.
+`director-ticket add "Fix checkout" --from A-12 --message 1` is for the lead only. A2A checks the lead read this numbered message, its author had permission at intake and still has it in Work, and the conversation is open. Otherwise it exits 4. Only the author’s own words may request work. The ticket and conversation close independently.
 
 Example of `inbox --json`
 
@@ -1064,7 +1064,7 @@ A failed `check` still returns a row with e.g. `{"state":"failed","error":"Disco
 Each team has its own bot, Director and data. Nothing passes between them but Discord.
 
 - **A request** is a new message of a person of `allowed` (of anyone but a bot with `people: anyone`) in the channel itself, with or without a mention. Not one: a message of a bot, a pinned one, one that starts with `How this channel works`, one that has a thread, an answer to a request that has one.
-  A mention of other bots only leaves it to them. A mention of this one needs only `messages_hour`.
+  A mention of other bots only leaves it to them. A mention of this one needs replies enabled and room in the message limit.
 - **The claim is the thread of the message.** `POST /channels/C/messages/M/threads` succeeds once for a message. Discord answers 160004 to every other bot, which forgets the request. `open` (private) holds what waits, without its text.
   An intent is saved before the claim leaves. After a cut, `owner_id` of the thread says whether it was the bot that claimed (`bot` of the intent): then the conversation is made, once.
   This comes before the look reads anything, and the thread is read only after it. The intent takes its place in `messages_hour`, and gives it back when the claim fails.
@@ -2959,7 +2959,7 @@ current folder). Outside Git, that folder is the root.
   A provider and id pair is unique in the file. Status mapping, when a tracker is connected: `backlog` ↔ backlog, `todo` ↔ unstarted, `doing` ↔ started,
   `review` ↔ started named "In Review" when the team has it, `done` ↔ completed, `canceled` ↔ canceled. `blocked` has no equivalent: keep the last mapped state there.
 - `external` needs `provider` (`[a-z0-9-]{1,24}`), `id`, `key` and `url`. `synced_at` (UTC seconds with `Z`) may be null. Another key is refused.
-- Optional `a2a` records work made with `add TITLE --from A-12`. Example `{"conversation":"A-12","provider":"discord","channel_name":"support","who":"Ada"}`. In `board`, a broken one is null.
+- Optional `a2a` records work made with `add TITLE --from A-12 --message 1`. Example `{"conversation":"A-12","provider":"discord","channel_name":"support","who":"Ada","message":"40"}`. The message id is the one on the service. In `board`, a broken one is null.
 - `board` returns only usable labels and links, so the view never draws what a clone or a hand edit broke. `list` and `show --json` keep the stored value.
 - Optional `request` and `issue` say what GitHub or GitLab said last. Only `director-forge` and `director-watch forge` write them. One request, one ticket.
   `request`: `{"host": "github"|"gitlab", "number": 12, "url", "own": true|false, "author": "login", "state": "draft"|"open"|"merged"|"closed", "head": "<sha>",
