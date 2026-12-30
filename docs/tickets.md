@@ -84,7 +84,8 @@ The lead hears about each change when it is idle and the Director tab is on scre
 After a change, a message offers **Undo** for 5 seconds. It is not there when Director cannot put everything back,
 such as the finished steps of a ticket. ⌘Z does the same on the Board and the list.
 
-To change several tickets at once, select them with **X** (`Shift ↓` adds the next one).
+To change several tickets at once, select them with **X** (`Shift ↓` adds the next one). If you close the Director tab before the last one
+is written, the rest is written when you open the Board of this project again, unless Herdr restarted or Director was updated meanwhile.
 
 ## Leave a note to a dev
 

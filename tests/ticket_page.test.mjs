@@ -589,6 +589,24 @@ test("what was sent as the page closed is not offered again once it is seen on t
   }
 });
 
+test("a change to several tickets goes on in the next Board of the project", async () => {
+  const h = await start(some), before = h.part;
+  before.list.checked = new Set(some.map(item => item.id));
+  await h.key("p");
+  await h.render();
+  hold(h); // the first write stays without an answer
+  h.pick("tickets-set-priority", "High");
+  await new Promise(setImmediate);
+  before.close();
+  h.hold = null;
+  h.commands.length = 0;
+  await h.open("board");
+  h.part.poll(h.cx);
+  await h.render();
+  assert.deepEqual(h.writes().map(([id]) => id), ["T-1", "T-2"], "T-3 has it already");
+  assert.equal(h.toast(), "2 tickets set to high priority");
+});
+
 test("two views that write a ticket each keep theirs, also when the other one is created, and after a restart", async () => {
   const h = await start(some), board = h.part, dialog = h.newPart(), kept = () => [...h.disk.values()].join();
   dialog.poll(h.cx);

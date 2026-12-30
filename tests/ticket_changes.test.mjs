@@ -29,10 +29,11 @@ function project(t, ...tickets) {
     if (cmd === "hc") { h.interrupts.push(args); return resolve({ code: 0, stdout: "", stderr: "" }); }
     const asked = args.slice(1); // without the launcher
     if (asked[1] === "set") { h.sets.push(asked.slice(2)); h.beforeSet?.(asked); }
-    execFile(cmd, args, { env }, (e, stdout, stderr) => resolve({ code: e ? e.code : 0, stdout, stderr }));
+    const { closed } = h; // Herdr runs the command to its end, and drops the answer a closed view waits for
+    execFile(cmd, args, { env }, (e, stdout, stderr) => closed ? closed() : resolve({ code: e ? e.code : 0, stdout, stderr }));
   });
   const model = Function("exec", "appHome", "terminals", "createHash", "devEngine", "devTerminalName", "validDevSlug", "teammate", "cachedPython", moduleSource("ticket-model", true)
-    + "\nreturn { changeTickets, changed, canUndo, savedChanges, forgetChanges, savingKeys, shownTicket, changeRefused, saveArgs }")(
+    + "\nreturn { changeTickets, changed, canUndo, savedChanges, forgetChanges, savingKeys, shownTicket, changeRefused, saveArgs, leaveChanges, takeChanges }")(
     run, () => app, () => h.terminals, createHash, devEngine, devTerminalName, validDevSlug, (_, id) => ({ sam: { name: "Sam" }, mia: { name: "Mia" } })[id] ?? null, cachedPython);
   const cx = { notify() {}, spawn: fn => { tasks.push(fn(cx)); } };
   Object.assign(h, model, {
@@ -44,12 +45,27 @@ function project(t, ...tickets) {
     async change(ids, patch, options) { model.changeTickets(view, [ids].flat(), patch, cx, options); await h.done(); },
     start(ids, patch) { model.changeTickets(view, [ids].flat(), patch, cx); },
     async done() { while (tasks.length) await tasks.shift(); },
+    // The view closes on the write number at. The next one opens once that write is over.
+    async closesOn(at, ids, patch, act = cx => model.changeTickets(view, ids, patch, cx)) {
+      let n = 0, landed;
+      const over = new Promise(resolve => { landed = resolve; });
+      h.beforeSet = () => { if (++n === at) { h.closed = landed; model.leaveChanges(view); } };
+      act(cx);
+      tasks.shift(); // never ends
+      await over;
+      h.beforeSet = h.closed = null;
+      h.sets.length = 0;
+      view = h.view = open();
+      h.read();
+    },
+    async goOn() { model.takeChanges(view, cx); await h.done(); },
     async press() { h.told.at(-1).action.run(cx); await h.done(); },
   });
   Object.defineProperties(h, { words: { get: () => h.told.at(-1)?.text }, action: { get: () => h.told.at(-1)?.action?.label } });
-  const view = h.view = { root, teamRoot: root,
+  const open = () => ({ root, teamRoot: root,
     readTicket: async id => JSON.parse(cli("show", id, "--json", "--with-revision")),
-    refresh() {}, tell: words => h.told.push(words), confirmChange: (...args) => h.asked.push(args.slice(0, 2)), showFailed: list => { h.failed = list; } };
+    refresh() {}, tell: words => h.told.push(words), confirmChange: (...args) => h.asked.push(args.slice(0, 2)), showFailed: list => { h.failed = list; } });
+  let view = h.view = open();
   h.read();
   return h;
 }
@@ -309,4 +325,48 @@ test("no Undo that loses an investigation report", async t => {
   await h.change("T-1", { status: "doing" });
   assert.equal(h.show("T-1").status, "doing", h.words);
   assert.notEqual(h.action, "Undo");
+});
+
+describe("a Board that closes during a change to several tickets", { concurrency: true }, () => {
+  const three = [["One"], ["Two"], ["Three"]], ids = ["T-1", "T-2", "T-3"];
+  test("the next Board writes the rest, once each, and says it", async t => {
+    const h = project(t, ...three);
+    await h.closesOn(2, ids, { status: "blocked", comment: "Waits for a quote" });
+    assert.deepEqual(ids.map(id => h.show(id).status), ["blocked", "blocked", "todo"]);
+    await h.goOn();
+    assert.deepEqual(h.sets.map(([id]) => id), ["T-3"], "the write on its way had arrived");
+    assert.deepEqual(ids.map(id => [h.show(id).status, h.show(id).comments.length]), ids.map(() => ["blocked", 1]));
+    assert.equal(h.words, "3 tickets moved to Blocked");
+    h.told.length = 0;
+    await h.goOn();
+    assert.equal(h.told.length, 0, "nothing is left");
+  });
+  test("a ticket that somebody changed in between keeps that value", async t => {
+    const h = project(t, ...three);
+    await h.closesOn(1, ids, { priority: "high" });
+    h.cli("set", "T-3", "--priority", "low");
+    await h.goOn();
+    assert.deepEqual(ids.map(id => h.show(id).priority), ["high", "high", "low"]);
+    assert.equal(h.words, "2 tickets set to high priority · 1 failed");
+  });
+  test("an undo goes on too", async t => {
+    const h = project(t, ...three);
+    await h.change(ids, { priority: "high" });
+    const undo = h.told.at(-1).action.run;
+    await h.closesOn(2, [], {}, undo);
+    await h.goOn();
+    assert.deepEqual(ids.map(id => h.show(id).priority ?? null), ids.map(() => null));
+    assert.equal(h.words, "Change undone");
+  });
+  test("a pause on its way still interrupts its dev", async t => {
+    const h = project(t, ["Search", "--assignee", "dev"]);
+    h.cli("set", "T-1", "--dev", "search", "--status", "doing");
+    h.terminals = [{ address: "t1", name: "dr-search", state: "live", status: "working",
+      labels: { "director.role": "dev", "director.project": h.root, "director.slug": "search", "director.task": "Search" } }];
+    h.read();
+    await h.closesOn(1, ["T-1"], { paused: true });
+    assert.deepEqual([Boolean(h.show("T-1").paused_at), h.interrupts], [true, []]);
+    await h.goOn();
+    assert.deepEqual([h.interrupts, h.events()], [[["interrupt", "t1"]], ["pause"]]);
+  });
 });

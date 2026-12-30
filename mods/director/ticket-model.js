@@ -280,6 +280,10 @@ function start(view, batch, cx) {
   view.undoing = null;
   cx.notify();
   if (!batch.left) return finish(view, batch, cx);
+  sendChanges(view, cx);
+}
+
+function sendChanges(view, cx) {
   if (view.savingChanges) return;
   view.savingChanges = true;
   cx.spawn(async cx => {
@@ -288,10 +292,31 @@ function start(view, batch, cx) {
       while (change = view.changes.find(c => !c.out)) {
         let error = null;
         try { await saveChange(view, change); } catch (e) { error = e; }
+        if (view.left) return; // closed meanwhile: the next Board goes on
         settle(view, change, error, cx);
       }
     } finally { view.savingChanges = false; }
   });
+}
+
+/* What a closed Board had still to write, by project. Herdr drops the answer that a closed view waits for, so the next Board of
+ * the project goes on. The page of a ticket keeps titles and descriptions itself. */
+const leftChanges = new Map();
+export function leaveChanges(view) {
+  const rest = (view.changes ?? []).filter(change => !change.out && change.patch.title === undefined && change.patch.detail === undefined);
+  view.left = true;
+  if (!rest.length) return;
+  if (view.savingChanges && rest[0] === view.changes.find(change => !change.out)) rest[0].sent = true; // it may be written already
+  leftChanges.set(view.root, [...leftChanges.get(view.root) ?? [], ...rest]);
+}
+export function takeChanges(view, cx) {
+  const rest = leftChanges.get(view.root);
+  if (!rest) return;
+  leftChanges.delete(view.root);
+  (view.changes ??= []).push(...rest);
+  for (const change of rest) if (change.out) settle(view, change, null, cx); // answered while its Board was closing
+  sendChanges(view, cx);
+  cx.notify();
 }
 
 function settle(view, change, error, cx) {
@@ -373,8 +398,18 @@ export const canUndo = view => Boolean(view.undoing?.changes.every(({ id, notify
 async function saveChange(view, change) {
   const { id, patch, before, revision, terminal } = change, { confirmed, ...values } = patch, keys = properties(patch);
   const send = ifRevision => saveTicket(view.root, id, { ...values, ifRevision }, terminal, { onSaved: out => { change.out = out ?? {}; } });
-  if (revision) return send(revision);
+  if (revision && !change.sent) return send(revision);
   let current = await view.readTicket(id);
+  if (change.sent) {
+    const written = keys.every(key => sameValue(key, current, changed(before, patch))) && (!patch.comment || current.comments?.some(c => c.text === patch.comment));
+    if (written) {
+      change.out = {};
+      // Its dev was not interrupted yet, and the lead not told.
+      if (patch.paused && current.notify_lead === "pause") await tellPause(view.root, id, { ...current, notify: { revision: current.notify_rev } }, patch, terminal);
+      return;
+    }
+    if (revision) return send(revision);
+  }
   for (let again = false; ; again = true) {
     const moved = keys.find(key => !sameValue(key, before, current));
     if (moved && !patch.comment && keys.every(key => sameValue(key, current, changed(before, patch)))) { change.out = {}; return; }
@@ -428,8 +463,10 @@ export async function saveTicket(root, id, changes, expected, deps = {}) {
   const out = JSON.parse(await ticketCommand(saveArgs(root, id, changes, queue), run));
   // The edit (including any comment) is committed even if the interrupt or enqueue fails.
   deps.onSaved?.(out);
-  if (changes.paused !== true || out?.notify?.kind !== "pause") return;
-  const outcome = out.dev_instance && expected && out.dev_instance !== expected.instance ? "unverified"
+  if (changes.paused === true && out?.notify?.kind === "pause") await tellPause(root, id, out, changes, expected, deps);
+}
+async function tellPause(root, id, out, changes, expected, deps = {}) {
+  const run = deps.run || exec, queue = ticketQueue(), outcome = out.dev_instance && expected && out.dev_instance !== expected.instance ? "unverified"
     : await interruptPaused(expected, out.dev, [root, out.root], { list: deps.list || terminals, run });
   try {
     await ticketCommand(["enqueue", id, "--root", root, "--kind", "pause", "--revision", String(out.notify.revision),
