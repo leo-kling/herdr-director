@@ -802,6 +802,23 @@ test("a question for the user is answered with yes, no, or words", async () => {
   assert.equal(h.part.log.flash, 3);
 });
 
+test("a message for somebody else leaves the question of the user open", async () => {
+  const chat = { status: waiting([you]), people: [PEOPLE.user, PEOPLE.mia] };
+  const h = host({ "C-1": [said(1, "mia", "", { event: "opened" }), said(2, "mia", "Does a coupon pay for shipping?", { ask: question() })] }, { "C-1": chat });
+  await h.tick();
+  await h.part.loadAgents(cx);
+  const answers = words => { h.part.composer.type(words); return Boolean(byId(h.draw(), "chat-reply")); };
+  assert.equal(answers("@dev-2 what does the API say?"), false, "dev-2 is not in this conversation yet: a mention invites it");
+  for (const words of ["Only the items", "@mia only the items, and @dev-2 checks", "@all only the items", "Use `@dev-2`", "As @types/node does"]) assert.equal(answers(words), true, words);
+  h.part.composer.type("@dev-2 what does the API say?");
+  await h.click("chat-send");
+  assert.deepEqual(h.ran("send"), [["send", "C-1", "--", "@dev-2 what does the API say?"]]);
+  h.part.answer(2, cx);
+  h.part.composer.type("@dev-2 told me: only the items");
+  await h.click("chat-send");
+  assert.deepEqual(h.ran("send")[1], ["send", "--reply-to=2", "C-1", "--", "@dev-2 told me: only the items"], "the user chose to answer");
+});
+
 test("a vote takes one click, can change, and shows who chose what", async () => {
   const ask = { kind: "poll", to: ["dev:docs", "lead"], state: "waiting", answered_by: ["dev:docs"], answer: null, options: [{ text: "Grams", votes: [{ id: "dev:docs", why: "The API uses them" }] }, { text: "Kilograms", votes: [] }] };
   const h = host({ "C-1": [said(1, "mia", "Which unit?", { ask })] }, { "C-1": { people: [PEOPLE.mia, PEOPLE.two, PEOPLE.lead] } });

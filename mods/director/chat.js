@@ -13,7 +13,7 @@ import { avatar, button, checkMark, closeMenu, createInput, createList, emptySta
 import { readTeam, teamOf, teammate, teamPath } from "./team.js";
 import { viewHeader } from "./shell.js";
 import { ago } from "./terms.js";
-import { addressed, clock, dayName, doingWords, few, foldOf, gist, handlesOf, keptOf, length, listed, MARKS, mentionAt, oneLine, pieces, pollOf, rowsOf, sections, standing, statusOf, waited, waitsForUser } from "./chat-model.js";
+import { addressed, clock, dayName, doingWords, few, foldOf, gist, handlesOf, keptOf, length, listed, MARKS, mentionAt, mentionsIn, oneLine, pieces, pollOf, rowsOf, sections, standing, statusOf, waited, waitsForUser } from "./chat-model.js";
 
 const POLL_MS = 2000, AGENTS_MS = 10000;
 const WIDE = 900, LIST = 340, ROW = 56; // under WIDE, one part at a time
@@ -439,10 +439,14 @@ export class ChatPart {
     this.composer.focus();
     cx.notify();
   }
-  // The message that the one being written answers: the one the user chose, else the question that waits for them.
+  // The message that the one being written answers: the one the user chose, else the question that waits for them, unless the
+  // words are for somebody else.
   replyTo(chat) {
-    const status = statusOf(chat);
-    return this.reply || (waitsForUser(status) && !status.mention && this.log?.items[status.n - 1]?.metadata.ask?.kind === "question" ? status.n : null);
+    const status = statusOf(chat), asked = this.log?.items[status.n - 1]?.metadata;
+    if (this.reply || !waitsForUser(status) || status.mention || asked?.ask?.kind !== "question") return this.reply;
+    const agents = (this.agents || []).flatMap(a => [[a.handle, a.id], [a.number_handle, a.id]]);
+    const to = mentionsIn(this.composer.value(), new Map([...agents, ...handlesOf(chat)]));
+    return to.length && !to.includes("all") && !to.includes(asked.from.id) ? null : status.n;
   }
   // Who a question or a poll is for: the choice of the user, else the only other person, else anyone. null: everyone here.
   asked(chat) {

@@ -119,7 +119,7 @@ A message shows its first paragraph. **Show details** opens the rest.
 | Vote in a poll | Click an option. Click another one to change your vote |
 | Ask a question | Choose **Question** under the message field, then who must answer. **Anyone who knows** takes the first answer |
 | Start a poll | Choose **Poll**, write the question and 2 to 6 options |
-| Wake someone | Type `@` and choose a name |
+| Wake someone | Type `@` and choose a name. If a question waits for your answer, a message to somebody else leaves it open |
 | Start a conversation | Press **+** and choose who takes part. Everyone you choose is woken |
 
 With the keyboard, `Tab` reaches the messages. The arrows go from one to the next, `Enter` opens the details, `R` answers, a number votes,
