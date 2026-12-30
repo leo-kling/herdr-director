@@ -262,7 +262,7 @@ def test_the_next_question_of_a_dev_wakes_the_lead_too(project):
     assert run(dev(state="blocked", turn=2))["pending"] == 1  # answered and asked again, all between two scans
 
 
-@pytest.mark.parametrize("damage", [b"", b'{"version": 1, "ev', '{"version": 1, "root": "é'.encode()[:-1]])
+@pytest.mark.parametrize("damage", [b"", b"[]", b"null", b'{"version": 1, "ev', '{"version": 1, "root": "é'.encode()[:-1]])
 def test_a_damaged_event_file_starts_again(project, damage):
     """A power cut can leave it empty or cut anywhere. The project must not stay silent for good."""
     _, data, save, run, _, path = project

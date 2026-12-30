@@ -3095,7 +3095,7 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
   `stamps` are the inode, size and date of every file a scan reads (settings, queues, tickets, reports, the tools themselves),
   `until` the first grace, claim, mandate or CI date still to come, 60 s at most. A scan writes it only when it had nothing to deliver and
   no file is younger than 2 s. Anything different means a full scan. Never follow a link for it, and never use it for events.
-- An event file that is not JSON (a power cut) moves to `<key>.bad` and the next scan observes everything again.
+- An event file that is not a JSON object (a power cut) moves to `<key>.bad` and the next scan observes everything again.
 - A source that cannot be read (away mandates, chat reminders, workflow news or `tickets.json`) stops only what depends on it.
   The scan prints its answer and exits 1 naming the file, so Director warns. With a `token`, `ci_due` or `forge_due` it exits 0 first, and the next scan warns.
 - A dev that is open and has had no brief yet does not wake the lead by becoming idle. Its first send, a report, an error or a later turn does.

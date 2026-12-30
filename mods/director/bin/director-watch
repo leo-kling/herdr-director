@@ -445,6 +445,8 @@ def project_events(args, root):
         try:
             text = queue.dir.read(path.name)
             data = json.loads(text) if text is not None else None
+            if text is not None and not isinstance(data, dict):
+                raise json.JSONDecodeError("not an object", text, 0)
         except (json.JSONDecodeError, UnicodeDecodeError):  # after a power cut: all of it can be observed again, and silence would last for good
             os.replace(path, path.with_suffix(".bad"))
             data = text = None

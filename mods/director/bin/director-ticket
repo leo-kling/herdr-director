@@ -273,7 +273,10 @@ def check_decisions(tickets: list[dict]) -> None:
             if len(labels) != len(options) or d.get("recommended") not in labels:
                 raise ValueError("use distinct option labels and recommend one of them")
             if d["status"] == "deferred":
-                date.fromisoformat(d["defer_until"])
+                try:
+                    date.fromisoformat(d.get("defer_until"))
+                except (TypeError, ValueError):
+                    raise ValueError(f"invalid defer_until for {d['id']}: a deferred decision needs a date") from None
             if d["status"] in LEAD_DECISIONS:
                 if (d["wait"] or d["kind"] != "user_choice" or d.get("answer") != d["recommended"]
                         or not valid_text(d.get("answered_at")) or d.get("created_at") != d["answered_at"]):
@@ -1134,7 +1137,8 @@ SHOWN = {**LISTED, "detail": "", "created_at": "?", "updated_at": "?", "history"
 
 def printable(ticket: dict, fields: dict, where: str) -> dict:
     """Name what is missing instead of failing: board and set accept the same file."""
-    missing = [k for k in fields if ticket.get(k) is None and (k != "dev" or k not in ticket)]
+    missing = [k for k in fields if ticket.get(k) is None and (k != "dev" or k not in ticket)
+               or k == "title" and not isinstance(ticket[k], str)]
     if missing:
         log.warning("%s in %s has no %s", ticket["id"], where, ", ".join(missing))
     return {**ticket, **{k: fields[k] for k in missing}}
