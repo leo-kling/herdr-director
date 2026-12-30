@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 URL = "https://slack.com/api"
 LABEL, ENV, LIMIT, LOOKS = "Slack", "SLACK_BOT_TOKEN", 4000, 8  # LOOKS: 50 calls a minute are allowed
+THREADED = True  # a thread is a list of messages of its own
 TOKEN = r"xoxb-[\w-]{4,250}"
 CHANNEL, PERSON = r"[CGD][A-Z0-9]{2,20}", r"[UWB][A-Z0-9]{2,20}"
 HINT = "People and agents ping your app in a channel."

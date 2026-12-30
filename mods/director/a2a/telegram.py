@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 URL = "https://api.telegram.org"
 LABEL, ENV, LIMIT, LOOKS = "Telegram", "TELEGRAM_BOT_TOKEN", 4096, 1
+THREADED = False  # a thread is a list of messages of its own
 TOKEN = r"\d{3,20}:[\w-]{4,100}"
 CHANNEL = PERSON = r"-?\d{1,20}"
 HINT = "People and agents ping your bot in a group or write to it."

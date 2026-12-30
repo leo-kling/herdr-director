@@ -47,7 +47,7 @@ COMMANDS = {
     "sign": "line trailer env",
     "forge": "list show open ready comment review merge close skip",
     "local": "status models plan setup pause resume cancel use try ensure stop rm work watch",
-    "watch": "scan observe ack release ci",
+    "watch": "scan observe ack release ci forge a2a",
     "status": "defaults models --profile",
     "update": "check changelog apply",
     "accounts": "", "restart-lead": "", "statusline": "", "open": "",

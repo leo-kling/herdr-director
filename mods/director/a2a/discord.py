@@ -5,6 +5,7 @@ import re
 
 URL = "https://discord.com/api/v10"
 LABEL, ENV, LIMIT, LOOKS = "Discord", "DISCORD_BOT_TOKEN", 2000, 25  # LOOKS: calls of one look at most
+THREADED = False  # a thread is a list of messages of its own
 TOKEN = r"[\w.-]{8,200}"
 CHANNEL = PERSON = r"\d{5,20}"
 HINT = "People and agents ping your bot in a channel."

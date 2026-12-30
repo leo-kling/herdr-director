@@ -877,7 +877,7 @@ def test_uninstall_keeps_a_changed_menu_entry(clone):
 
 
 TOOLS = ("herdr-director", *("director-" + name for name in (
-    "accounts", "acp", "agents", "chat", "connect", "dev", "forge", "github", "issue", "local", "open", "restart-lead", "sign", "status", "statusline", "team", "ticket", "update", "watch", "workflow")))
+    "a2a", "accounts", "acp", "agents", "chat", "connect", "dev", "forge", "github", "issue", "local", "open", "restart-lead", "sign", "status", "statusline", "team", "ticket", "update", "watch", "workflow")))
 
 
 @pytest.mark.parametrize("flags", [[], ["--link"]])
