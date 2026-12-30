@@ -36,10 +36,10 @@ export function issueOf(ticket) {
   const about = outsideBase(ticket?.issue, true), state = knownWord(ticket?.issue?.state, "open", "closed");
   return about && Object.assign(about, { state, look: ISSUE_LOOK[state ?? "unknown"] });
 }
-// The badge of a message from outside, as one more chip. It has no number, and a word only when its reply waits for the user.
+// The badge of work that somebody outside asked for, as one more chip. It has no address: open says which conversation it opens in Director.
 function talkOutside(ticket) {
-  const from = a2aOf(ticket), draft = from?.state === "draft" && !["done", "canceled"].includes(ticket.status);
-  return from && { a2a: true, kind: "A2A", short: "A2A", name: `A2A, ${from.label}`, author: from.author, url: from.url, at: null, unread: 0, state: null, over: true, look: ["a2a", draft ? "action" : "secondary", draft ? "Draft" : ""], where: from.channel };
+  const from = a2aOf(ticket);
+  return from && { a2a: true, kind: "A2A", short: "A2A", name: `A2A, ${from.label}`, author: from.who, url: null, open: from.id, at: null, unread: 0, state: null, over: true, look: ["a2a", "secondary", ""], where: from.channel };
 }
 // Each read of the board makes new tickets, so one is worked out once, not on each draw.
 const outsides = new WeakMap(), NONE = [];
@@ -56,8 +56,10 @@ export const requestFacts = about => [about.author && `By ${about.author}`, abou
   ...about.issue || about.over ? [] : [CHECK_WORDS[about.checks], about.conflict && "Conflict", { changes: "Changes asked", approved: "Approved" }[about.review]],
   about.unread && `${about.unread} unread`].filter(words => words && words !== about.look[2]);
 export const outsideTip = about => [[about.name, about.state && about.state[0].toUpperCase() + about.state.slice(1)].filter(Boolean).join(" · "), ...requestFacts(about),
-  ago(about.at) && `Read ${ago(about.at)}`, about.url && "Click to open it in the browser"].filter(Boolean).join("\n");
-export const openOutside = (about, cx) => { if (about.url) cx.open_url(about.url); };
+  ago(about.at) && `Read ${ago(about.at)}`, about.url ? "Click to open it in the browser" : about.open && `Click to open the conversation ${about.open}`].filter(Boolean).join("\n");
+// Whether a click on it does something, and what. view: the TicketsPart, which knows how to turn to the A2A page.
+export const opens = about => Boolean(about?.url || about?.open);
+export const openOutside = (about, cx, view) => { if (about.url) cx.open_url(about.url); else if (about.open) view?.openTalk(about.open, cx); };
 
 export const outsideIcon = (t, { look: [icon, color, words], name }, size = 14) => icon === "error" ? statusIcon(t, "error", { size, label: `${name}, ${words}` }) : uiIcon(t, icon, size, t[color]);
 /* The chips of a ticket in a room, as [{ key, about, left, width, words }]: with the state and what is unread, else with the state, else the
@@ -79,7 +81,7 @@ export function chipsOf(ticket, room) {
 export const chipAt = (chips, x) => chips.find(chip => x >= chip.left && x < chip.left + chip.width) ?? null;
 export const chipsWidth = chips => chips.length ? chips.at(-1).left + chips.at(-1).width : 0;
 export const drawChips = (t, chips) => line(CHIP.between).flex_none().ml(-CHIP.pad).children(chips.map(({ about, width, words }) =>
-  line(CHIP.gap).flex_none().w(width).h(20).px(CHIP.pad).rounded(radius.mark).tooltip(outsideTip(about)).when(about.url, el => el.cursor_pointer().hover(s => s.bg(t.selected)))
+  line(CHIP.gap).flex_none().w(width).h(20).px(CHIP.pad).rounded(radius.mark).tooltip(outsideTip(about)).when(opens(about), el => el.cursor_pointer().hover(s => s.bg(t.selected)))
     .child(outsideIcon(t, about)).child(text(t, words, "small", t.secondary).min_w(0).truncate())));
 
 /* The question about somebody else's request carries { host, number, head }: what is known of that request, from the ticket that has it.

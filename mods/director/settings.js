@@ -718,7 +718,7 @@ function a2aPage(view, t) {
     ...part?.error ? [line(8).role("alert").items_start().child(note(t, part.error, t.danger).flex_1().min_w(0)).child(smallButton(t, view, "s-a2a-again", "Try again", (_, cx) => part.retry(cx)))] : [],
     ...asleep && list?.length ? [caution(t, "No message is read while Wake on events is off, in Automation.")] : [],
     group(t, null, [...rows, list && !list.length ? more("No bot is connected", "Until you connect one, nobody can write to your lead from outside.")
-      : more("Channels, people and rights", "Also the replies that wait for you, the token of each bot and what happened.")]),
+      : more("Modes, channels and people", "Also the replies that wait for you, and what was said.")]),
   ] };
 }
 
