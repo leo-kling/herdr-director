@@ -380,6 +380,18 @@ def test_a_channel_closed_to_the_bot_does_not_stop_the_others(teams):
     assert [i["channel"] for i in red.saved()["items"].values()] == [other] and waiting(red)["waiting"] == 1
 
 
+def test_a_channel_without_threads_does_not_stop_the_others(teams):
+    red, other = teams["red"], "300000000000000002"
+    setting(red, channels=[{"id": CHANNEL, "name": "general"}, {"id": other, "name": "support"}], shared=[CHANNEL, other], limits={"requests_open": 5})
+    look(red)
+    teams.say("first, where the bot cannot open a thread")
+    teams.world.say("discord", other, "second")
+    teams.world.fail(f"{CHANNEL}/messages/.*/threads", status=403, body={"message": "no", "code": 50013}, times=50)
+    look(red)
+    look(red)
+    assert [i["channel"] for i in red.saved()["items"].values()] == [other] and sum(CHANNEL in path for path in teams.claims()) == 1
+
+
 def test_the_right_is_asked_for_only_when_a_channel_is_shared(teams):
     teams.world.permissions &= ~FAKE.OPEN
     setting(teams["red"], shared=[])

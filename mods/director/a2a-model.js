@@ -140,7 +140,7 @@ export function nextOf(entry) {
   return typeof step === "string" && typeof text === "string" ? { step, text: named(text, 400).replace(/,? on the A2A page(?=\.|,)/g, ""), link: url && { label: named(link.label), url } } : null;
 }
 // Whether Discord shows the bot as online. Null when there is nothing to say.
-export const liveOf = entry => ({ online: "Online in Discord", connecting: "Coming online in Discord…" }[entry.live?.state]
+export const liveOf = entry => ({ online: "Online in Discord", connecting: "Coming online in Discord…" }[["updated", "replaced"].includes(entry.live?.why) ? "connecting" : entry.live?.state] // another process follows
   ?? (entry.live?.why && entry.live.why !== "closed" ? `Offline in Discord. ${named(entry.live.text, 200)}`.replace(/\.$/, "") : null));
 // The requests of a shared channel that no team has, and why this one takes none now.
 export function requestsOf(entry) {
@@ -171,7 +171,7 @@ export function rightsOf(entry) {
 }
 // The same in one line, for the list.
 export function rightsLine(entry) {
-  const workers = entry.allowed.filter(person => entry.rights.work.includes(person.id)).length;
-  return [entry.people === "anyone" ? "Anyone in the channel" : many(entry.allowed.length, "person", "people"), entry.shared.length && "Shared by teams", { off: "No replies", ask: "You send each reply", on: "Replies alone" }[entry.rights.reply],
+  const workers = entry.allowed.filter(person => entry.rights.work.includes(person.id)).length, bots = entry.allowed.filter(person => person.bot === true).length;
+  return [entry.people === "anyone" ? "Anyone in the channel" : many(entry.allowed.length - bots, "person", "people"), bots > 0 && many(bots, "bot"), entry.shared.length && "Shared by teams", { off: "No replies", ask: "You send each reply", on: "Replies alone" }[entry.rights.reply],
     entry.rights.post && "Starts messages", workers ? `${workers} can ask for changes` : "Answers only"].filter(Boolean).join(" · ");
 }

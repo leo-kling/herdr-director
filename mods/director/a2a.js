@@ -350,8 +350,10 @@ export class A2aPart {
     this.check(cx, this.openId); // a shared channel needs one more permission
   }
   // mark: the text that the page showed. Null: follow no pinned text there.
-  followPin(cx, channel, mark) {
-    const id = this.openId;
+  followPin(cx, { channel, state }, mark) {
+    const id = this.openId, at = key => this.directorFocus?.get(`a2a-pin-${channel}-${key}`);
+    // The button that was pressed goes away: the keyboard stays on the card, or goes back to the page when the card leaves too.
+    if (["use", "stop"].some(key => at(key)?.is_focused?.())) ((state !== "gone" && at("open")) || this.owner.keys)?.focus();
     this.write(cx, id, () => a2aCommand(this.root, ["pin", id, `--channel=${channel}`, mark ? `--accept=${mark}` : "--drop"]));
   }
   drop(cx, key, id) {
@@ -641,8 +643,8 @@ export class A2aPart {
       .children(state === "changed" ? rows((pin.changes ?? []).map(([sign, words]) => ({ sign, words }))).map(({ sign, words }) => line(8).w_full().items_start()
         .child(text(t, { "+": "New", "-": "Before" }[sign] ?? "", "small", t.muted).flex_none().w(44)).child(this.note(t, words || " ", sign === " " ? t.muted : t.text, "control").flex_1().when(sign === "-", el => el.line_through())))
         : lines(state === "gone" ? pin.accepted : pin.text, t.secondary))
-      .child(line(8).flex_wrap().when(waits, el => el.child(act("use", state === "changed" ? "Use the new text" : "Use this text", cx => this.followPin(cx, channel, pin.mark))))
-        .when(pin.accepted, el => el.child(act("stop", "Stop following it", cx => this.followPin(cx, channel, null), "ghost")))
+      .child(line(8).flex_wrap().when(waits, el => el.child(act("use", state === "changed" ? "Use the new text" : "Use this text", cx => this.followPin(cx, pin, pin.mark))))
+        .when(pin.accepted, el => el.child(act("stop", "Stop following it", cx => this.followPin(cx, pin, null), "ghost")))
         .when(state === "none", el => el.child(act("copy", this.copied === channel ? "Copied" : "Copy a text to pin", cx => { cx.write_to_clipboard(PIN_TEXT); this.copied = channel; cx.notify(); }))));
   }
   chosen(t, entry, key, title, hint) {

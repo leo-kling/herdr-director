@@ -915,7 +915,7 @@ def verify(store: Store, args: argparse.Namespace) -> dict:
             now.update(state="failed" if found["error"] else "ok", checked_at=ticket.now(), error=found["error"], bot=bot or now.get("bot"), setup=found["setup"],
                        stopped=mark_of(now, store.token(now)) if found["stopped"] else None,
                        detail=clean(f"{bot['name']} on {api.LABEL} · {count or 'no'} channel{'' if count == 1 else 's'}") if bot and not found["error"] else None)
-            now["claims_at"] = 0  # the right to open a thread can be there now
+            now["claims_at"] = {}  # the right to open a thread can be there now
             for channel in now["channels"]:
                 channel["name"] = found["names"].get(channel["id"]) or channel["name"]
             for person in now["allowed"]:
@@ -1332,7 +1332,7 @@ class Requests:
             row = {**wait[ident], "mine": not wait[ident]["origin"] and fresh[ident]["ping"]}
             key = row["channel"], row["mine"]
             if key not in why:
-                why[key] = "the bot cannot open a thread there" if conn.get("claims_at", 0) > stamp() else busy(self.store, saved, conn, *key)
+                why[key] = "the bot cannot open a thread there" if (conn.get("claims_at") or {}).get(row["channel"], 0) > stamp() else busy(self.store, saved, conn, *key)
             if not why[key]:
                 chosen = ident
                 break
@@ -1367,7 +1367,7 @@ class Requests:
             if exc.kind != "refused":
                 raise
             self.refused(row["channel"], exc)
-            return False
+            return True  # another channel can be open
         self.put(ident, {"won": True})
         self.make(ident)
         return True
@@ -1378,7 +1378,8 @@ class Requests:
             for conn in box.data["connections"]:
                 if conn["id"] == self.ident:
                     room = room_of(conn, channel)
-                    conn["claims_at"], conn["error"] = stamp() + AGAIN, clean(f"#{room}: the bot cannot open a thread: {exc}.")
+                    conn["claims_at"] = {**(conn.get("claims_at") or {}), channel: stamp() + AGAIN}
+                    conn["error"] = clean(f"#{room}: the bot cannot open a thread: {exc}.")
                     if exc.code in self.asked.call.api.NO_RIGHT:
                         lacks = [row for row in (conn.get("setup") or {}).get("lacks", []) if row[0] != "threads_off"]
                         conn["setup"] = {"app": "", "places": None, **(conn.get("setup") or {}), "lacks": [*lacks, [
