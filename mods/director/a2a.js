@@ -8,7 +8,7 @@ import { div } from "gpui-kit";
 import { v_flex, ScrollHandle } from "gpui-base";
 import { settings } from "herdr";
 import { buttonSize, radius, size } from "./director.js";
-import { button, checkbox, createInput, crumbs, emptyState, iconButton, initControls, input, line, pressable, releaseControls, removeInput, segmented, select, settingGroup, settingRow, smallButton, statusIcon, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
+import { boxRows, button, checkbox, createInput, crumbs, emptyState, iconButton, initControls, input, line, pressable, releaseControls, removeInput, scrollPage, segmented, select, settingRow, settingRows, smallButton, statusIcon, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
 import { pageFrame, viewHeader } from "./shell.js";
 import { CHANGED, GUIDE, PIN_TEXT, SERVICES, a2aCommand, a2aMessage, channelName, lastMessage, liveOf, named, nextOf, readA2a, readLive, requestsOf, rightsLine, rightsOf, safeUrl, service, setupTicket, waitingItems, whole } from "./a2a-model.js";
 import { leaveReply, messageExcerpt, replyBox, replyBusy, replyTexts } from "./a2a-talk.js";
@@ -412,13 +412,12 @@ export class A2aPart {
   again(t) { return smallButton(t, this, "a2a-again", "Try again", (_, cx) => this.retry(cx)); }
   note(t, words, color = t.muted, step = "small") { return text(t, words, step, color).min_w(0).whitespace_normal(); }
   body(t, narrow, children) {
-    return v_flex().id("a2a-scroll").flex_1().w_full().min_h(0).track_scroll(this.scroll).overflow_y_scrollbar()
-      .child(v_flex().w_full().max_w(size.readMax + 64).mx("auto").flex_none().px(narrow ? 16 : 32).pt(narrow ? 16 : 24).pb(32).gap(28).children(children.filter(Boolean)));
+    return scrollPage("a2a-scroll", this.scroll, children, { max: size.readMax, pad: narrow ? 16 : 32, top: narrow ? 16 : 24, gap: 28 });
   }
+  // A list for body: the title, then its rows.
   section(t, title, hint, children, action) {
-    return v_flex().w_full().min_w(0).flex_none().child(line(12).w_full().items_end().pb(8).border_b_1().border_color(t.divider)
-      .child(v_flex().flex_1().min_w(0).gap(4).child(text(t, title, "section", t.text).font_semibold().role("heading")).when(hint, el => el.child(this.note(t, hint)))).when(action, el => el.child(action)))
-      .children(children.filter(Boolean));
+    return [line(12).w_full().items_end().pb(8).border_b_1().border_color(t.divider)
+      .child(v_flex().flex_1().min_w(0).gap(4).child(text(t, title, "section", t.text).font_semibold().role("heading")).when(hint, el => el.child(this.note(t, hint)))).when(action, el => el.child(action)), ...children.flat().filter(Boolean)];
   }
   guideButton(t, id, label = "Guide") {
     const url = this.guide(id);
@@ -518,7 +517,7 @@ export class A2aPart {
     const back = cx => this.escape(cx);
     return { header: viewHeader(t, this, { title: crumbs(t, this, "a2a-back", "A2A", `Connect ${at.label}`, back), back, right: [this.guideButton(t, at.id, narrow ? "Guide" : `How to make a ${at.label} bot`)] }),
       body: this.body(t, narrow, [this.needs(t, at), this.ways(t, at, narrow),
-        v_flex().w_full().gap(20).child(this.section(t, "2. Give its token to Director", "", [this.tokenFields(t, narrow)])).child(this.formEnd(t, "Save and check"))]) };
+        [...this.section(t, "2. Give its token to Director", "", [this.tokenFields(t, narrow)]), this.formEnd(t, "Save and check").pt(20)]]) };
   }
   needs(t, at) {
     const rights = this.about(at.id)?.rights;
@@ -529,7 +528,7 @@ export class A2aPart {
   // The two ways to make a bot. Each says what happens before it starts.
   ways(t, at, narrow) {
     const create = this.about(at.id)?.create, url = safeUrl(create?.url);
-    return this.section(t, "1. Make the bot", "Skip this if you have its token.", [settingGroup(t, null, [
+    return this.section(t, "1. Make the bot", "Skip this if you have its token.", [settingRows(t, null, [
       settingRow(t, { label: "With your lead", narrow, control: this.askButton(t, at.id),
         hint: "It opens each page in your browser and fills in what it can, after your yes. It stops where only you can act: sign in, copy the token, authorize the bot. "
           + "Without a browser tool, it guides you one step at a time. This uses your plan.", error: this.askedLine(t) }),
@@ -566,7 +565,7 @@ export class A2aPart {
   tokenFields(t, narrow) {
     const { form } = this, wrong = key => form.error?.field === key && form.error.text, env = this.envNow(), wide = el => narrow ? el.w_full() : el.w(CONTROL), used = env.there && !form.replace, found = this.found();
     const box = (key, label, look) => wide(line(0)).child(input(t, this, "a2a-" + key, { label, error: Boolean(wrong(key)), ...look }));
-    return settingGroup(t, null, [
+    return settingRows(t, null, [
       !form.id && settingRow(t, { label: "Name", narrow, error: wrong("name"), control: box("name", "Name") }),
       !used && settingRow(t, { label: "Token of the bot", hint: "Director never shows it again.", narrow, error: wrong("token"), control: box("token", "Token of the bot") }),
       this.choice(t, narrow, "a2a-place", { label: "Keep the token", value: form.place, disabled: form.saving, options: PLACES, error: env.shut || wrong("place"),
@@ -604,13 +603,13 @@ export class A2aPart {
       card,
       this.chosen(t, entry, "channels", "Channels", entry.provider === "discord" ? "Other channels are never handled. In a channel shared by teams, the first free team takes each request." : "Other channels are never handled."),
       ...entry.pins.map(pin => this.pinned(t, pin)),
-      settingGroup(t, null, [
+      settingRows(t, null, [
         this.choice(t, narrow, "a2a-listen", { label: "It reads", value: entry.listen, options: LISTEN,
           hint: entry.shared.length ? "In a shared channel, a request needs no mention." : entry.listen === "all" ? "Each message of these channels can become a ticket." : "The other messages are left alone." }, (listen, cx) => this.change(cx, id, () => ({ listen }))),
         this.choice(t, narrow, "a2a-people", { label: "Who may write", value: entry.people, options: PEOPLE,
           hint: entry.people === "anyone" ? "Everyone who can write in these channels reaches your lead." : "A message from someone else is left alone." }, (people, cx) => this.change(cx, id, () => ({ people })))]),
       this.chosen(t, entry, "allowed", "People", "Asking for changes means that your lead can have code written for them, within your Autonomy settings."),
-      settingGroup(t, "Your lead", [
+      settingRows(t, "Your lead", [
         this.choice(t, narrow, "a2a-reply", { label: "May reply", hint: REPLY_HINT[entry.rights.reply], value: entry.rights.reply, options: REPLIES }, (reply, cx) => this.right(cx, "reply", reply)),
         this.flag(t, narrow, "a2a-post", { label: "May start a message", hint: "In these channels, without being asked there.", on: entry.rights.post }, (on, cx) => this.right(cx, "post", on)),
         this.flag(t, narrow, "a2a-react", { label: "Marks the messages it took", hint: "With a reaction, and another one when the ticket is done.", on: entry.rights.react },
@@ -636,16 +635,16 @@ export class A2aPart {
     const said = { none: `No pinned message in ${room} from somebody of your list. One can say how the channel works, to people and to agents.`, new: `Pinned by ${who}. Your lead follows it only if you accept it.`,
       changed: `${who} changed it. Until you accept the new text, your lead follows the one from before.`, accepted: `Your lead follows this text, pinned by ${who}.`, gone: "It is no longer pinned. Your lead still follows the text that you accepted." }[state] ?? "";
     const act = (key, label, run, variant = "secondary") => smallButton(t, this, `${id}-${key}`, label, (_, cx) => run(cx), variant);
-    return v_flex().id(id).w_full().flex_none().gap(8).p(12).rounded(radius.card).border_1().border_color(t.divider)
-      .child(line(8).w_full().child(uiIcon(t, "pin", 16, waits ? t.action : t.secondary)).child(text(t, `Pinned message of ${room}`, "control", t.text).font_medium().flex_1().min_w(0).truncate())
-        .when(url, el => el.child(smallButton(t, this, id + "-open", "Open in Discord", (_, cx) => cx.open_url(url), "ghost", uiIcon(t, "external", 12, t.muted), { tip: url }))))
-      .child(this.note(t, said, waits ? t.text : t.muted))
-      .children(state === "changed" ? rows((pin.changes ?? []).map(([sign, words]) => ({ sign, words }))).map(({ sign, words }) => line(8).w_full().items_start()
+    // A long message makes it higher than the window: each line is a row, so that Tab can reach the buttons under it.
+    return boxRows(t, [line(8).id(id).w_full().px(12).pt(12).child(uiIcon(t, "pin", 16, waits ? t.action : t.secondary)).child(text(t, `Pinned message of ${room}`, "control", t.text).font_medium().flex_1().min_w(0).truncate())
+        .when(url, el => el.child(smallButton(t, this, id + "-open", "Open in Discord", (_, cx) => cx.open_url(url), "ghost", uiIcon(t, "external", 12, t.muted), { tip: url }))),
+      this.note(t, said, waits ? t.text : t.muted).px(12).pt(8),
+      ...(state === "changed" ? rows((pin.changes ?? []).map(([sign, words]) => ({ sign, words }))).map(({ sign, words }) => line(8).w_full().items_start()
         .child(text(t, { "+": "New", "-": "Before" }[sign] ?? "", "small", t.muted).flex_none().w(44)).child(this.note(t, words || " ", sign === " " ? t.muted : t.text, "control").flex_1().when(sign === "-", el => el.line_through())))
-        : lines(state === "gone" ? pin.accepted : pin.text, t.secondary))
-      .child(line(8).flex_wrap().when(waits, el => el.child(act("use", state === "changed" ? "Use the new text" : "Use this text", cx => this.followPin(cx, pin, pin.mark))))
+        : lines(state === "gone" ? pin.accepted : pin.text, t.secondary)).map(el => div().w_full().px(12).pt(8).child(el)),
+      line(8).flex_wrap().px(12).pt(8).pb(12).when(waits, el => el.child(act("use", state === "changed" ? "Use the new text" : "Use this text", cx => this.followPin(cx, pin, pin.mark))))
         .when(pin.accepted, el => el.child(act("stop", "Stop following it", cx => this.followPin(cx, pin, null), "ghost")))
-        .when(state === "none", el => el.child(act("copy", this.copied === channel ? "Copied" : "Copy a text to pin", cx => { cx.write_to_clipboard(PIN_TEXT); this.copied = channel; cx.notify(); }))));
+        .when(state === "none", el => el.child(act("copy", this.copied === channel ? "Copied" : "Copy a text to pin", cx => { cx.write_to_clipboard(PIN_TEXT); this.copied = channel; cx.notify(); })))]);
   }
   chosen(t, entry, key, title, hint) {
     const channels = key === "channels", kind = channels ? "channels" : "people", picking = this.pick?.kind === kind, list = entry[key];
@@ -682,13 +681,13 @@ export class A2aPart {
   limits(t, narrow, entry) {
     const number = (key, label, hint, unit) => settingRow(t, { label, hint, narrow, error: this.wrong?.key === key && this.wrong.text,
       control: line(8).child(line(0).w(64).child(input(t, this, "a2a-" + key, { label, error: this.wrong?.key === key }))).child(text(t, unit, "small", t.muted).flex_none()) });
-    return settingGroup(t, "Limits", [number("tickets_hour", "New tickets", "More messages wait for the next hour.", "an hour"), number("replies_hour", "Replies", "Your lead waits after that.", "an hour"),
+    return settingRows(t, "Limits", [number("tickets_hour", "New tickets", "More messages wait for the next hour.", "an hour"), number("replies_hour", "Replies", "Your lead waits after that.", "an hour"),
       entry.shared.length > 0 && number("requests_open", "Open requests", "In each shared channel. Your team takes no other one until it closes a ticket.", "at once"),
       number("every", "Looks for messages every", "Only while Director is open on this project.", "seconds")]);
   }
   rest(t, entry, narrow) {
     const { id } = entry, name = named(entry.name) || id, saving = this.writing > 0;
-    return settingGroup(t, "This connection", [settingRow(t, { label: "Name", narrow, control: line(0).w(narrow ? "100%" : CONTROL).child(input(t, this, "a2a-name", { label: "Name" })) }),
+    return settingRows(t, "This connection", [settingRow(t, { label: "Name", narrow, control: line(0).w(narrow ? "100%" : CONTROL).child(input(t, this, "a2a-name", { label: "Name" })) }),
       settingRow(t, { label: "Token", hint: entry.token_in === "private" ? "In Director's private store on this computer." : `${entry.token_env} in ${this.root}/.env`, narrow, error: entry.token === "missing" && "It is missing.",
         control: smallButton(t, this, "a2a-token-new", entry.token === "missing" ? "Add the token" : "Replace", (_, cx) => this.startForm(entry.provider, cx, entry)) }),
       this.removing ? settingRow(t, { label: `Remove ${name}?`, hint: "Its tickets stay. A token in .env stays there too.", narrow, control: line(8)

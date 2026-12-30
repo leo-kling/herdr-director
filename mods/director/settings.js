@@ -4,7 +4,7 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
 import { engineReview, modelPicker, dateTime } from "./terms.js";
 import { closeOverlay, exec, props, readTextFile, setShared, settings, shared, writeTextFile } from "herdr";
-import { acpAgents, button, createInput, data, engineIcon, escapeMenus, focusKey, groupHeader, iconButton, input, keycap, keyRouter, line, menu, modeInk, openMenu, popover, row, rowText, rowTitle, segmented, select, settingGroup, settingRow, smallButton, text, toggle, typing, uiIcon, viewport } from "./components.js";
+import { acpAgents, boxRows, button, createInput, data, engineIcon, escapeMenus, focusKey, groupHeader, iconButton, input, keycap, keyRouter, line, menu, modeInk, openMenu, popover, row, rowText, rowTitle, scrollPage, segmented, select, settingRow, settingRows, smallButton, text, toggle, typing, uiIcon, viewport } from "./components.js";
 import { buttonSize, radius } from "./director.js";
 import { dialogBox } from "./dialogs.js";
 import { accentHex, accentHSV, accentKey, defaultAccent, parseAccent, presets } from "./accent.js";
@@ -472,9 +472,8 @@ const warningsOf = (view, forLead) => {
 // ── Sections. Each returns { title, about, action, parts, foot } ──
 const note = (t, words, color = t.muted) => text(t, words, "small", color).whitespace_normal();
 const caution = (t, words) => note(t, words, t.attention);
-const group = (t, title, rows, { about, color = t.text } = {}) => v_flex().w_full()
-  .when(title, el => el.child(v_flex().gap(2).pb(4).child(text(t, title, "section", color).font_semibold()).when(about, el => el.child(note(t, about)))))
-  .child(settingGroup(t, null, rows));
+const group = (t, title, rows, { about, color = t.text } = {}) => [
+  title && v_flex().gap(2).pb(4).child(text(t, title, "section", color).font_semibold()).when(about, el => el.child(note(t, about))), ...settingRows(t, null, rows)];
 // A row that saves by itself. says: a line under the hint that is not an error.
 function field(view, t, id, label, hint, control, says) {
   const state = settingSays(view, id);
@@ -819,12 +818,12 @@ function agentRow(view, t, about, last) {
 }
 function agentsList(view, t) {
   const here = view.engines.filter(about => about.installed), missing = view.engines.filter(about => !about.installed);
-  const list = rows => v_flex().w_full().rounded(radius.card).border_1().border_color(t.divider).overflow_hidden().children(rows.map((about, i) => agentRow(view, t, about, i === rows.length - 1)));
+  const list = rows => boxRows(t, rows.map((about, i) => agentRow(view, t, about, i === rows.length - 1)));
   return { about: "The agents the lead may start devs on. Changes apply to the next dev.",
     action: button(t, view, "s-dev-add", "Add agent", (_, cx) => view.agentsPart.open(cx), "secondary", uiIcon(t, "plus", buttonSize.smallIcon), { tip: "An agent that speaks the Agent Client Protocol" }),
-    parts: [list(here), ...missing.length ? [v_flex().w_full().gap(8)
-      .child(groupHeader(t, view, "s-dev-missing", { label: "Not installed", count: missing.length, open: Boolean(view.showMissing), onToggle: (_, cx) => { view.showMissing = !view.showMissing; cx.notify(); } }))
-      .when(view.showMissing, el => el.child(list(missing)))] : []] };
+    parts: [list(here), missing.length > 0 && [
+      groupHeader(t, view, "s-dev-missing", { label: "Not installed", count: missing.length, open: Boolean(view.showMissing), onToggle: (_, cx) => { view.showMissing = !view.showMissing; cx.notify(); } }),
+      ...view.showMissing ? [div().h(8), ...list(missing)] : []]] };
 }
 function agentPage(view, t, cx, about) {
   const { key, name, installed, yolo_flags } = about, { dev } = view.draft, agent = dev.agents[key], acp = acpEngine(key), [kind, tip] = support(key);
@@ -955,9 +954,9 @@ function changelog(view, t) {
   if (!releases.length) parts.push(note(t, updates.loading ? "Loading…" : updates.releasesFailed ? "Cannot load release notes. Check for updates to retry." : "No release notes available."));
   else {
     const at = installed >= 0 ? installed + 1 : releases.length, recent = releases.slice(0, at), older = releases.slice(at);
-    parts.push(settingGroup(t, null, recent.map(block)));
-    if (older.length) parts.push(v_flex().w_full().child(groupHeader(t, view, "s-older", { label: "Older releases", count: older.length, open: Boolean(view.showOlder), onToggle: (_, cx) => { view.showOlder = !view.showOlder; cx.notify(); } }))
-      .when(view.showOlder, el => el.child(settingGroup(t, null, older.map(block)))));
+    parts.push(settingRows(t, null, recent.map(block)));
+    if (older.length) parts.push([groupHeader(t, view, "s-older", { label: "Older releases", count: older.length, open: Boolean(view.showOlder), onToggle: (_, cx) => { view.showOlder = !view.showOlder; cx.notify(); } }),
+      ...view.showOlder ? settingRows(t, null, older.map(block)) : []]);
   }
   parts.push(line(4).flex_wrap().ml(-8).children(CHANGELOG_LINKS.map(({ id, label, url }) => smallButton(t, view, id, label, (_, cx) => cx.open_url(url), "ghost", null, { tip: url }))));
   return { about: version && div().id("s-version").tooltip(version.tip).child(data(t, version.label.replace(/\b([\da-f]{7})[\da-f]{33}\b/, "$1"), 12).text_color(t.muted).truncate()), action: view.updateButton(t), wide: true, parts };
@@ -1027,8 +1026,7 @@ export function renderSettings(view, t, cx) {
         .when(page.action, el => el.child(div().flex_none().child(page.action))));
     content.when(view.reloadError, el => el.child(line(0).id("s-reload").flex_none().px(pad).py(8).border_b_1().border_color(t.divider).role("alert")
         .child(caution(t, view.reloadError?.replace(/^Lead paused\. /, "").replace(/\.$/, "") + ". Retrying…"))))
-      .child(v_flex().id("s-body").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(view.pageScroll).items_center().px(pad)
-        .child(v_flex().w_full().max_w(PAGE).flex_none().pt(24).pb(32).gap(24).child(top).children(page.parts)))
+      .child(scrollPage("s-body", view.pageScroll, [top, ...page.parts], { max: PAGE, pad }))
       .when(page.foot, el => el.child(page.foot));
   }
   const root = dialogBox(t, v_flex().id("director-settings")).size_full().min_h(0).overflow_hidden().bg(t.panel).text_color(t.text).text_size(t.type.control)

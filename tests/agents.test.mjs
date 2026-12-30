@@ -70,7 +70,7 @@ function host(agents = [entry("opencode", { name: "OpenCode" })], added = []) {
   h.draw = () => h.part.render(h.t, cx);
   h.press = async (root, id) => { byId(root, id).calls.on_click[0]({}, cx); await settle(); };
   h.open = async () => { h.part.open(cx); await settle(); return h.draw(); };
-  h.about = (key = "acp:opencode", isDefault = false) => h.part.about(h.t, key, "OpenCode", {}, false, isDefault);
+  h.about = (key = "acp:opencode", isDefault = false) => ({ kids: h.part.about(h.t, key, "OpenCode", {}, false, isDefault) });
   h.writes = () => h.calls.filter(([verb]) => !["list", "plan", "runtimes"].includes(verb));
   h.choose = async (id = "opencode") => { await h.open(); h.part.pick(h.part.rows.find(a => a.id === id), cx); await settle(); return h.draw(); };
   return h;

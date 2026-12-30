@@ -720,3 +720,23 @@ test("the initials of a person can be read on every color", () => {
     assert.ok(contrast >= 4.5, `${name}: ${contrast.toFixed(1)}`);
   }
 });
+
+// Herdr moves the keyboard itself: the page only hears Tab come up, in the control that has just got it. It scrolls to a direct child and to nothing else.
+test("a page scrolls to the row of the control that Tab reaches", async () => {
+  const w = world(), { t, view } = w, scroll = w.own(view, { scroll_to_item: i => w.scrolled.push(i), release() {} });
+  const make = () => w.scrollPage("page", scroll, [w.text(t, "Title"), null, w.settingRows(t, "Group", [w.settingRow(t, { label: "One", control: w.button(t, view, "one", "One", () => {}) }), false,
+    w.settingRow(t, { label: "Two", control: w.button(t, view, "two", "Two", () => {}) })]), w.button(t, view, "last", "Last", () => {})], { max: 640, pad: 16 });
+  await w.draw(make);
+  const rows = find(w.tree, "page").kids, at = id => rows.findIndex(row => find(row, id));
+  assert.deepEqual([rows.length, at("one"), at("two"), at("last")], [5, 2, 3, 4], "each row is one child of what scrolls");
+  assert.equal(rows[at("two")].attrs.on_key_up !== undefined, true);
+  const up = (id, key) => { w.renders = 0; rows[at(id)].attrs.on_key_up(event(key), w.cx); };
+  up("two", "tab");
+  assert.deepEqual([w.scrolled, w.renders], [[3], 1], "the request is read at the next drawing");
+  rows[at("one")].attrs.on_key_up(event("tab", { shift: true }), w.cx);
+  assert.deepEqual(w.scrolled, [3, 2]);
+  for (const key of ["enter", "space", "down", "a"]) up("last", key);
+  assert.deepEqual(w.scrolled, [3, 2], "only Tab moves the page");
+  assert.deepEqual([rows[0].attrs.pt, rows[1].attrs.pt, rows[2].attrs.pt, rows[4].attrs.pt], [24, 24, 0, 24], "a gap between two parts, none between two rows");
+  assert.equal(rows.at(-1).attrs.pb, 32);
+});

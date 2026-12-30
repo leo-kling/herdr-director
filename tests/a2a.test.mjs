@@ -746,3 +746,16 @@ test("the page with the real command and a stand-in Discord", async () => {
     part.close();
   } finally { service.kill(); rmSync(box, { recursive: true, force: true }); }
 });
+
+test("Tab brings each control of the page into view: its row is a direct child of what scrolls", async () => {
+  const pin = { channel: "100001", name: "general", state: "new", author: "Ada", text: "Line\n".repeat(60), changes: [], accepted: "", url: "" };
+  const h = host({ connections: [bot("team", { pins: [pin], shared: ["100001"], allowed: Array.from({ length: 30 }, (_, i) => ({ id: "2000" + i, name: "P" + i })) })] }), went = [];
+  await h.poll();
+  await h.press("a2a-connection-team");
+  h.part.scroll.scroll_to_item = i => went.push(i);
+  const area = byId(h.draw(), "a2a-scroll"), at = id => area.kids.findIndex(row => byId(row, id)), ids = ["a2a-pin-100001-use", "a2a-listen", "a2a-people", "a2a-drop-allowed-200029", "a2a-reply", "a2a-remove"];
+  const found = ids.map(at);
+  assert.ok(found.every((row, i) => row > (found[i - 1] ?? 0)), `one row each: ${found}`);
+  for (const id of ids) area.kids[at(id)].calls.on_key_up[0]({ key: "tab" }, cx);
+  assert.deepEqual(went, found);
+});

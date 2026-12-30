@@ -286,7 +286,7 @@ test("removing waits for the dev that uses it, then takes the model and its agen
   const h = host({ now: { ...ready, users: ["Dev #2"] }, added: [{ id: "local-model", engine: "acp:local-model", name: "Local model", source: "registry", version: "2.6.0", latest: "2.6.0", state: "ready" }] });
   await h.open();
   h.page.view = null;
-  const about = () => h.page.about(h.t, "acp:local-model", "Local model", {}, false, false);
+  const about = () => ({ kids: h.page.about(h.t, "acp:local-model", "Local model", {}, false, false) });
   const click = async id => { byId(about(), id).calls.on_click[0]({}, cx); await settle(); };
   await click("agents-remove");
   assert.match(words(about()), /Dev #2 is using it\. \| Stop the dev first, then remove the model\./);
