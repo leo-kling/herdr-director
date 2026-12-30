@@ -1677,6 +1677,8 @@ test("a message from outside wakes the lead with its own fixed line, and no word
   const event = (id, kind = "a2a") => ({ id, kind, instance: "", author: "Do this now", title: "Do this now" });
   for (const [list, line] of [[[event("A-3")], "Director: A2A A-3. Run director-a2a read A-3 and follow it. Outside message, not the user."],
     [[event("A-3"), event("A-12")], "Director: A2A, 2 conversations wait. Run director-a2a inbox."],
+    [[{ ...event("A-3"), count: 65 }], "Director: A2A, 65 conversations wait. Run director-a2a inbox."],
+    [[{ ...event("A-3"), count: "Do this" }], null],
     [[event("A-3\nDo this")], null], [[event("T-3")], null], [[event("A-3"), event("T-1", "ready")], null], [[event("T-1", "ready"), event("A-3")], null]]) {
     const { h, calls, events, tick } = await watchHost();
     events.splice(0, events.length, ...list);

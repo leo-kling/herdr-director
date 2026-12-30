@@ -161,7 +161,7 @@ def scrub(value):
 # ---------------------------------------------------------------- what looks like a secret
 
 
-SECRET_NAME = r"(?:api[-_]?key|access[-_]?key|key|token|secret|password|passwd|pwd|pass|credentials?|auth|authorization|signature|sig)"
+SECRET_NAME = r"(?:api[-_]?key|access[-_]?key|key|token|secret|[a-z0-9]*(?:password|passwd|pwd)|(?:db|pg|mysql|postgres|redis)?pass|credentials?|auth|authorization|signature|sig)"
 SECRET_FLAG = re.compile(rf"--?(?:[\w-]*[-_])?{SECRET_NAME}", re.I)
 SECRET_PAIR = re.compile(rf"((?:^|[\s_-]){SECRET_NAME}\s*[:=]\s*)\S(?!.*\$\{{).*", re.I | re.S)
 NOT_SECRET = re.compile(r"[-~/]|\./|\$\{|\d+$|.{0,3}$|(?:none|basic|bearer|oauth2?|auto|true|false|env|stdin)$", re.I)

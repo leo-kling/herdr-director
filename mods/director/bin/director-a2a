@@ -27,6 +27,7 @@ import sys
 import time
 from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
@@ -736,9 +737,10 @@ def start_over(box: SimpleNamespace, conn: dict, channels: set[str], why: str) -
         del places[key]
     if "*" in places:  # one list for all the groups of Telegram: rooms are those where the start was noted
         places["*"]["rooms"] = [c["id"] for c in conn["channels"] if c["id"] in places["*"]["rooms"] and c["id"] not in channels]
-    for item in saved["items"].values():
-        if item["connection"] == conn["id"] and item["channel"] in channels and item["state"] != "closed" and service(conn["provider"]).THREADED:
-            places[f"{item['channel']}:{item['thread']}"] = {"after": item["messages"][-1]["id"], "start": True}
+    if channels and conn["provider"] == "slack":
+        for key, item in slack_threads(saved, conn).items():
+            if item["channel"] in channels:
+                places[key] = {"after": newest(item)["id"], "start": True}
     forget_requests(box, conn, channels)
     held = saved["held"].pop(conn["id"], [])
     for message in [m for m in held if m["channel"] in channels]:
@@ -795,7 +797,7 @@ def schedule(store: Store, box: SimpleNamespace, looks: dict | None = None) -> d
         if following(conn):
             new["looks"][conn["id"]] = {**{"at": 0, "delay": 0, "looked_at": None}, **known.get(conn["id"], {}), **(looks or {}).get(conn["id"], {})}
     new["wakes"] = {key: [i["connection"], i.get("again", 0)] for key, i in box.data["items"].items()
-                    if i["state"] == "new" and i["read"] < count(i) and not i.get("giving") and not i.get("paused_at") and i["connection"] in new["looks"]}
+                    if i["state"] == "new" and i["read"] < count(i) and not i.get("giving") and i["connection"] in new["looks"]}
     if new != old:
         box.folder.write(f"{store.name}.wake.json", json.dumps(new))
     return new
@@ -1154,7 +1156,7 @@ def may_of(conn: dict, author: dict) -> str:
 
 
 def can_request(conn, item, message):
-    return (conn and message.get("work") and item["state"] != "closed" and not item.get("paused_at") and not item.get("giving")
+    return (conn and message.get("work") and item["state"] != "closed" and not item.get("giving")
             and item["channel"] in {c["id"] for c in conn["channels"]} and (not in_thread(item) or item["channel"] in conn["shared"])
             and may_of(conn, message["author"]) == "work")
 
@@ -1193,7 +1195,7 @@ def linked(saved: dict, conn: dict, message: dict, *, closed: bool = False) -> d
         if (item["connection"] == conn["id"] and item["channel"] == message["channel"] and (closed or item["state"] != "closed")
                 and (message["thread"] == item["thread"] and (bool(item["thread"]) or message["channel"] not in conn["shared"])
                      or not message["thread"] and message["reply_to"] in ids_of(item)
-                     or item.get("request") == message["thread"] and not message["author"]["bot"])):
+                     or item.get("request") == message["thread"])):
             found = item
     return found
 
@@ -1209,12 +1211,11 @@ def place_of(item: dict, message: dict) -> str:
 
 
 def owned(saved: dict, conn: dict, message: dict) -> dict | None:
-    """The request that this team took and answered, when a person goes on with it: in its thread, or as an answer in the channel."""
-    if message["author"]["bot"] or conn["provider"] != "discord":
+    """The request that this team owns, in either thread or when a person replies in the channel."""
+    if conn["provider"] != "discord" or (not message["thread"] and message["author"]["bot"]):
         return None
-    given = saved["gave"].get(conn["id"], [])
     return next((i for i in reversed(list(saved["items"].values())) if i.get("claim") and i["connection"] == conn["id"] and i["channel"] == message["channel"]
-                 and i["request"] not in given and (message["thread"] in (i["thread"], i["request"]) or not message["thread"] and message["reply_to"] in ids_of(i))), None)
+                 and not i.get("given") and (message["thread"] in (i["thread"], i["request"]) or not message["thread"] and message["reply_to"] in ids_of(i))), None)
 
 
 def before(saved: dict, conn: dict, message: dict) -> dict | None:
@@ -1222,7 +1223,7 @@ def before(saved: dict, conn: dict, message: dict) -> dict | None:
     found = linked(saved, conn, message, closed=True)
     if not found and message["author"]["bot"]:
         for item in saved["items"].values():
-            if (item["connection"], item["channel"], item["messages"][-1]["author"]["id"]) == (conn["id"], message["channel"], message["author"]["id"]):
+            if (item["connection"], item["channel"], newest(item)["author"]["id"]) == (conn["id"], message["channel"], message["author"]["id"]):
                 found = item
     return found
 
@@ -1271,7 +1272,7 @@ def tidy(text: str, limit: int) -> str:
 
 
 def context(conn, about):
-    if not about or not about["text"].strip():
+    if not about or not about.get("id") or not about["text"].strip():
         return None
     if not conn or conn["people"] == "listed" and about["id"] not in {p["id"] for p in conn["allowed"]}:
         return {"id": clean(about["id"], 40), "name": "", "text": "(quote of somebody who is not in the list)"}
@@ -1344,7 +1345,7 @@ def take(box: SimpleNamespace, conn: dict, fresh: list[dict], out: dict) -> None
                 else:
                     wait_for(box, conn, message, seen, out)
                 continue
-        if not (message["ping"] or mine or item and (conn["provider"] == "slack" or in_thread(item) or any(m["id"] == message["reply_to"] for m in item["sent"]))
+        if not (message["ping"] or mine or item and (conn["provider"] == "slack" or any(m["id"] == message["reply_to"] for m in item["sent"]))
                 or conn["listen"] == "all" and message["channel"] not in conn["shared"]):
             continue
         seen.add(key)
@@ -1359,7 +1360,9 @@ def take(box: SimpleNamespace, conn: dict, fresh: list[dict], out: dict) -> None
             why = f"{IN_A_ROW} answers in a row without a person"
         guest = stranger(conn, message["author"])
         if not why and (reason := full(saved, conn, guest)):
-            if len(held) < HELD and (not guest or sum(m["author"]["id"] == message["author"]["id"] for m in held) < 5):
+            if guest and sum(m["author"]["id"] == message["author"]["id"] for m in held) >= 5:
+                why = "5 messages already waiting from someone outside the list"
+            elif len(held) < HELD:
                 held.append({**message, "bot": conn["bot"]["id"]})
                 if not old:
                     if item and not item["draft"] and item["read"] == count(item):
@@ -1367,10 +1370,11 @@ def take(box: SimpleNamespace, conn: dict, fresh: list[dict], out: dict) -> None
                     note(box, conn, "held", message, why=reason)
                     out["held"] += 1
                 continue
-            why = "The waiting list is full."
-            if item:
-                item.update(missed=True, revision=item["revision"] + 1)
-                ask_again(item)
+            else:
+                why = "The waiting list is full."
+                if item:
+                    item.update(missed=True, answered=min(item["answered"], count(item) - 1), revision=item["revision"] + 1)
+                    ask_again(item)
         if why:
             note(box, conn, "refused", message, why=why)
             out["refused"] += 1
@@ -1859,20 +1863,48 @@ def count(item: dict) -> int:
     return item["messages"][-1]["n"]
 
 
+def newest(item: dict) -> dict:
+    """A message can wait for the next hour. Its number follows intake, its date and id follow the service."""
+    return max(item["messages"], key=lambda m: (m["at"], Decimal(m["id"])))
+
+
 def latest(item: dict) -> str:
-    return max(item["messages"][-1]["at"], item["sent"][-1]["at"] if item["sent"] else "")
+    return max(m["at"] for m in (*item["messages"], *item["sent"]))
+
+
+def ticket_ends(root: str) -> dict:
+    """Ticket writers replace the whole file. Never take their lock here: work_source takes it before ours."""
+    folder = ticket.Folder.metadata(Path(root), create=False)
+    if not folder:
+        return {}
+    try:
+        rows = ticket.parse_tickets(folder.read("tickets.json"), "tickets.json")["tickets"]
+    finally:
+        folder.close()
+    return {t["id"]: max((at for _, status, at in ticket.status_changes(t) if status in ticket.CLOSED and isinstance(at, str)),
+                         default=t.get("created_at") or t.get("updated_at") or "")
+            if t.get("status") in ticket.CLOSED else None for t in rows if isinstance(t.get("id"), str)}
 
 
 def expire(saved: dict) -> None:
-    cutoff = iso(stamp() - OLDEST)
+    cutoff, ends = iso(stamp() - OLDEST), None
     closed = []
     for key, item in saved["items"].items():
         if item.get("sending") or item.get("giving"):
             continue
-        if item["state"] != "closed" and latest(item) <= cutoff:
-            item.update(state="closed", may="answer", revision=item["revision"] + 1)
-        if item["state"] == "closed":
-            closed.append((latest(item), int(key[2:]), key))
+        if item["state"] != "closed":
+            last = latest(item)
+            if last > cutoff:
+                continue
+            if item["tickets"]:
+                if ends is None:
+                    ends = ticket_ends(saved["root"])
+                dates = [ends.get(t, "") for t in item["tickets"]]
+                if None in dates or max(dates) > cutoff:
+                    continue
+                last = max(last, *dates)
+            item.update(state="closed", closed_at=moment(last) + OLDEST, may="answer", revision=item["revision"] + 1)
+        closed.append((item.get("closed_at") or moment(latest(item)), int(key[2:]), key))
     for _, _, key in sorted(closed)[:-CLOSED_KEPT]:
         del saved["items"][key]
 
@@ -1896,7 +1928,7 @@ def check_mark(conn: dict | None, item: dict) -> None:
     """The conversation is done: on the last message, and once on the request of a shared channel, where people look. A request given back is still open."""
     if not conn or not conn["rights"]["react"]:
         return
-    ids = [item["messages"][-1]["id"]]
+    ids = [newest(item)["id"]]
     if item.get("claim") and not item.get("checked") and not item.get("giving") and not item.get("given"):
         item["checked"] = True
         ids.append(item["request"])
@@ -1987,6 +2019,16 @@ def receive(store: Store, box, now: dict, cursors: dict, found: list, out: dict)
     return places
 
 
+def slack_threads(saved: dict, conn: dict) -> dict:
+    """Follow each thread once, including the last 20 closed in the past week."""
+    rooms = {c["id"] for c in conn["channels"]}
+    threads = {f"{i['channel']}:{i['thread']}": i for i in saved["items"].values() if i["connection"] == conn["id"] and i["channel"] in rooms}
+    since = stamp() - 7 * OLDEST
+    closed = sorted((i["closed_at"], int(i["id"][2:]), key) for key, i in threads.items() if i.get("closed_at", 0) >= since)
+    recent = {key for _, _, key in closed[-20:]}
+    return {key: i for key, i in threads.items() if i["state"] != "closed" or key in recent}
+
+
 def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out: dict) -> None:
     api, cursors = service(conn["provider"]), saved["cursors"].get(conn["id"], {})
     found, problems, trouble, asked, scopes, pinned = [], [], None, None, [], ({}, {})
@@ -2005,8 +2047,8 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
                 Requests(store, conn["id"], asked, until, out).recover()
                 saved = store.read()
             claims = {i for i, row in saved["open"].get(conn["id"], {}).items() if row["tried"]}
-            follow = [{"channel": i["channel"], "thread": i["thread"], "last": i["messages"][-1]["id"]} for i in saved["items"].values()
-                      if i["connection"] == conn["id"] and i["state"] != "closed"] if api.THREADED else []
+            follow = [{"channel": i["channel"], "thread": i["thread"], "after": newest(i)["id"], "closed": i["state"] == "closed", "key": key}
+                      for key, i in slack_threads(saved, conn).items()] if api.THREADED else []
             scopes = [s for s in asked.scopes(conn, follow, cursors) if s.get("thread") not in claims]  # read once its conversation is made
             turn = look.get("turn", [])  # those that waited longest go first
             scopes.sort(key=lambda s: turn.index(s["key"]) if s["key"] in turn else -1)
@@ -2036,7 +2078,7 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
         if now["people"] == conn["people"] and now["allowed"] == conn["allowed"]:
             pins.keep(now, pinned[1], tidy, ticket.A2A_URL)
         pin_plan = pinned[0] or look.get("pins", {})
-        look, said = next_look(now, look, trouble, asked, [s["key"] for s, _ in found], any(seen.get("more") for _, seen in found)), ""
+        look, said = next_look(now, look, trouble, asked, [s["key"] for s in scopes[:len(found) + len(problems)]], any(seen.get("more") for _, seen in found)), ""
         if now["provider"] == "discord":
             look["pins"] = pin_plan
         if trouble:
@@ -2055,7 +2097,7 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
             note(box, now, "failed", why=clean(said))
         now["error"] = clean(said) or None
         reflect(store, box, out)
-        live = {f"{i['channel']}:{i['thread']}" for i in box.data["items"].values() if i["connection"] == conn["id"] and i["state"] != "closed"}
+        live = slack_threads(box.data, now) if api.THREADED else {f"{i['channel']}:{i['thread']}" for i in box.data["items"].values() if i["connection"] == conn["id"] and i["state"] != "closed"}
         threads = sorted((k for k in places if k.partition(":")[0] in now["shared"] and ":" in k), key=lambda k: int(places[k]["after"]))
         for key in threads[:-THREADS_KEPT]:  # what comes later in one of these is read from there
             home = places.get(key.partition(":")[0])
@@ -2185,14 +2227,14 @@ def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "",
         if conn["rights"]["reply"] != "on" or not conn["rights"]["post"]:
             raise Refused(f"{name} does not let Director start a message. The user can allow it on the A2A page.")
     else:
-        author = item["messages"][-1]["author"]
+        author = newest(item)["author"]
         if what != "give-back" and refusal(conn, author):
             raise Refused(f"{name} no longer hears {author['name'] or author['id']}.")
         here = saved["items"].get(ident, item)
         if what != "give-back" and here.get("giving") or here.get("given"):
             raise Refused(f"{ident} was given back to the other teams.")
         if here.get("missed"):
-            raise Refused("The waiting list filled up. Read the conversation on the service first.")
+            raise Refused(f"The waiting list filled up. Run director-a2a read {ident} first.")
         if waiting(saved, conn, here):
             raise Refused(f"A new message came for {ident} and waits for the next hour. Read it then.")
         known = (here.get("giving") or {}).get("count") or count(item)
@@ -2203,8 +2245,6 @@ def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "",
             raise Refused(f"The user sends each answer of {name} now.")
         if ident not in saved["items"] or here["state"] == "closed":
             raise Refused(f"{ident} is closed.")
-        if here.get("paused_at"):
-            raise Refused(f"{ident} is paused.")
     limit, since = conn["limits"]["replies_hour"], stamp()
     if what != "draft" and recent(saved["counts"].get(conn["id"], {}).get("replies", []), since) - (paid > since - 3600) >= limit:
         raise Limit(f"{name} has sent {limit} answers in the last hour, its limit. Try later. Nothing was sent.")
@@ -2412,7 +2452,7 @@ def answer(store: Store, args: argparse.Namespace) -> dict:
             if not item["draft"]:
                 raise Refused(f"{ident} has no draft.")
             given = item["draft"]["text"]
-        op, last = item.get("sending"), item["messages"][-1]
+        op, last = item.get("sending"), newest(item)
         leaving(op, f"the last answer to {ident}", f"the conversation{': ' + last['url'] if last['url'] else ''}", args.again)
         ask = helper(conn, args.ask) if args.cmd == "reply" else (item["draft"] or {}).get("ask")
         if ask and args.cmd == "send":
@@ -2452,7 +2492,7 @@ def check_conversation(store: Store, asked, conn: dict, item: dict) -> int:
     if conn["provider"] == "discord":
         scopes = asked.conversation(item, cursors.get(channel, {}))
     elif asked.call.api.THREADED:
-        scopes = [{"key": f"{channel}:{item['thread']}", "channel": channel, "thread": item["thread"], "after": item["messages"][-1]["id"]}]
+        scopes = [{"key": f"{channel}:{item['thread']}", "channel": channel, "thread": item["thread"], "after": newest(item)["id"]}]
     else:
         scopes = asked.scopes(conn, [], cursors)  # Telegram has one offset for all groups
     found = [(scope, look_in(asked, {**scope, "checking": True}, cursors.get(scope["key"]))) for scope in scopes]
@@ -2584,7 +2624,7 @@ def arrived(store: Store, box: SimpleNamespace, op: dict) -> None:
     if op["what"] == "give-back":  # the request is no longer this team's
         if op.get("gone") and op["unknown"] is False:
             release(box, op["connection"], "replies", op["paid"])
-        item.update(giving=None, given=True, draft=None, state="closed", may="answer", revision=item["revision"] + 1)
+        item.update(giving=None, given=True, draft=None, state="closed", closed_at=stamp(), may="answer", revision=item["revision"] + 1)
         note(box, {"id": op["connection"]}, "returned", None, op["conversation"], op.get("gone", ""), item["channel_name"])
     elif reply:
         item.update(draft=beside(item, op), sending=None, answered=max(item["answered"], op["count"]), revision=item["revision"] + 1)
@@ -2726,7 +2766,7 @@ def conversation(saved: dict, ident: str) -> dict:
                  "may": "work" if can_request(conn, item, m) else "answer"} for m in item["messages"]]
     return {"id": ident, **{k: item[k] for k in ("connection", "provider", "channel", "channel_name", "thread", "draft", "sent", "state", "revision", "tickets")},
             "may": "work" if any(m["may"] == "work" for m in messages) else "answer", "messages": messages,
-            "connection_name": conn["name"] if conn else item["connection"], "reply": conn["rights"]["reply"] if conn and conn["enabled"] else "off",
+            **({"missed": True} if item.get("missed") else {}), "connection_name": conn["name"] if conn else item["connection"], "reply": conn["rights"]["reply"] if conn and conn["enabled"] else "off",
             "unread": min(len(messages), max(0, count(item) - item["read"])), "unknown": bool(op and op["unknown"] is not False and not leaving_now(op)), **around(saved, conn, item)}
 
 
@@ -2746,8 +2786,7 @@ def read(store: Store, args: argparse.Namespace) -> dict:
     with store.edit(quiet=True) as box:
         out = conversation(box.data, args.id)
         item = box.data["items"][args.id]
-        if item.get("missed"):
-            out["missed"] = True
+        item.pop("missed", None)
         if item["read"] < count(item):
             item.update(read=count(item), again=item.get("again", 0) + 1)
         box.save()
@@ -2768,7 +2807,7 @@ def summaries(store: Store, args: argparse.Namespace) -> dict:
         brief = {k: row[k] for k in ("id", "connection", "provider", "channel_name", "may", "state", "unread", "revision", "tickets")}
         if preview:
             brief["first"] = row["messages"][0]["text"][:120]
-        rows.append(dict(brief, author=row["messages"][-1]["author"], at=latest(item), messages=len(row["messages"])))
+        rows.append(dict(brief, author=newest(item)["author"], at=latest(item), messages=len(row["messages"])))
     rows.sort(key=lambda r: r["at"], reverse=True)
     return {"items": rows[:args.limit] if history else rows}
 
@@ -2784,7 +2823,7 @@ def finish(store: Store, args: argparse.Namespace) -> dict:
             del box.data["items"][args.id]
             box.log, box.logged = [e for e in box.log if e["id"] != args.id], True
         else:
-            if item["state"] != "new" or item["read"] < count(item) or item.get("paused_at"):
+            if item["state"] != "new" or item["read"] < count(item) or item.get("missed"):
                 raise Refused("Only a new conversation the lead has read can be skipped.")
             item.update(answered=count(item), draft=None, revision=item["revision"] + 1)
         reflect(store, box)

@@ -449,9 +449,11 @@ function eventMessage(events) {
   }
   if (events[0].kind === "a2a") { // apart too, and never a word or a name of the message
     if (!events.every(e => e.kind === "a2a" && /^A-[1-9]\d*$/.test(e.id))) return null;
-    const [{ id }] = events;
-    return events.length === 1 ? `Director: A2A ${id}. Run director-a2a read ${id} and follow it. Outside message, not the user.`
-      : `Director: A2A, ${events.length} conversations wait. Run director-a2a inbox.`;
+    if (events.some(e => e.count !== undefined && (!Number.isSafeInteger(e.count) || e.count < 1))) return null;
+    const [{ id }] = events, count = events.reduce((n, e) => n + (e.count ?? 1), 0);
+    if (!Number.isSafeInteger(count)) return null;
+    return count === 1 ? `Director: A2A ${id}. Run director-a2a read ${id} and follow it. Outside message, not the user.`
+      : `Director: A2A, ${count} conversations wait. Run director-a2a inbox.`;
   }
   const checks = new Set();
   for (const event of events) {
