@@ -146,6 +146,7 @@ The guides use the pictures in `docs/screenshots/`. `scripts/check-docs` lists t
      ```
 
    - `autonomy.png`: `scripts/ui-sandbox open settings --section autonomy`.
+   - `power.png`: `scripts/ui-sandbox open power`. Do not add `--press`: it quits the sandbox window.
    - `settings.png`: set `"appearance": "light"` in the sandbox's `home/settings.json`, then `scripts/ui-sandbox open settings --section lead`.
 4. Crop to Director's own page, without Herdr's tabs, and make it 1600 pixels wide at most: `sips -Z 1600 FILE.png`, or `magick FILE.png -resize '1600>' FILE.png` on Linux.
 5. Look at every picture before you commit it. It must show no real name, account or path.

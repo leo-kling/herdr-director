@@ -12,7 +12,8 @@ spec.loader.exec_module(layout)
 TREE = json.dumps({"children": [
     {"id": "tabs", "content": {"mod": "sheet-tabs"}},
     {"id": "main", "content": {"tab": "active", "pane": {"header": {"content": {"mod": "sheet-pane"}}}}},
-    {"id": "sidebar", "content": {"mod": "sheet-side"}},
+    {"id": "sidebar", "content": {"mod": "sheet-side", "props": {"part": "top"}}},
+    {"id": "spaces", "content": {"mod": "sheet-side", "props": {"part": "spaces"}}},
 ]}).encode()
 TABS = b"""const root = layout(), sidebar = findNode(root, SIDEBAR.id), w = window();
 ?? allPanes.find(p => p.tab === tab.id);
@@ -22,6 +23,15 @@ TABS = b"""const root = layout(), sidebar = findNode(root, SIDEBAR.id), w = wind
       const program = lead?.program;
       label(c, lead)"""
 PANE = b'const pic = icon(p.program, 14, color); const st = p.status;'
+
+SIDE = b"""rail.pt(11).items_center().child(toggle);
+h_flex().items_center().justify_end().child(toggle);
+h_flex().child(this.search(t, mac, width)).child(toggle);
+openOverlay({ mod: "sheet-side", kind: "popup" })"""
+
+
+def copies(paths, *left_out):
+    return [path for kind, path in paths.items() if kind not in (left_out or ("side",))]
 
 
 @pytest.fixture
@@ -34,7 +44,7 @@ def host(tmp_path, monkeypatch):
     monkeypatch.setattr(layout, "MAIN", layout.digest(TREE))
     monkeypatch.setattr(layout, "CLONE", layout.digest(TREE))
     monkeypatch.setattr(layout.time, "sleep", lambda _: None)
-    for k, js in [("tabs", TABS), ("pane", PANE)]:
+    for k, js in [("tabs", TABS), ("pane", PANE), ("side", SIDE)]:
         path = tmp_path / "mods" / ("sheet-" + k)
         path.mkdir(parents=True)
         (path / "main.js").write_bytes(js)
@@ -60,6 +70,8 @@ def host(tmp_path, monkeypatch):
             meta = json.loads((dest / "mod.json").read_text())
             meta.update(cloned_from=dict(name=arg["name"], version=h.version))
             (dest / "mod.json").write_text(json.dumps(meta, indent=2))
+            code = (dest / "main.js").read_text()  # Herdr gives a clone its own overlays
+            (dest / "main.js").write_text(code.replace(f'mod: "{arg["name"]}"', f'mod: "{arg["as"]}"'))
         elif cmd == "layout.clone":
             h.active = arg["as"]
             source = arg["name"]
@@ -144,7 +156,7 @@ def test_personal_unknown_or_edited_layout_is_untouched(host):
         with pytest.raises(ValueError, match="changes"):
             host.run(action)
     assert "changes" in host.run("uninstall")["message"]
-    assert custom.read_text() == "keep" and all(p.exists() for p in paths.values())
+    assert custom.read_text() == "keep" and all(p.exists() for p in copies(paths))
 
 
 def test_stale_copy_refresh_fails_closed_and_can_turn_off(host):
@@ -359,7 +371,7 @@ def test_edit_during_refresh_keeps_the_whole_previous_copy(studio, monkeypatch):
     with pytest.raises(ValueError, match="changes"):
         h.run("refresh")
     assert h.active == previous and custom.read_text() == "work in progress"
-    assert all(path.exists() for path in paths.values())
+    assert all(path.exists() for path in copies(paths))
     assert json.loads(h.manifest.read_text())["name"] == previous
 
 
@@ -403,3 +415,180 @@ def test_uninstall_takes_out_the_window_that_opens_director(host, monkeypatch):
     windows.write_text("{")
     layout.main(host.home, "uninstall")
     assert windows.read_text() == "{"
+
+
+# ── The power button of the sidebar, in the same copy ──
+def mods(h):
+    """What each block of the shown layout draws."""
+    tree = json.loads(h.layout_path(h.active).read_text())
+    found = {name: content.get("mod") for name, content in layout.contents(tree) if isinstance(name, str)}
+    return found["tabs"], found["sidebar"], found["spaces"]
+
+
+def test_the_power_button_alone_and_back(host):
+    before, settings = host.main.read_bytes(), host.settings.read_bytes()
+    assert host.run("status", part="power") == dict(enabled=False, source="main", tabsOnly=False)
+    host.run("enable", "main", "power")
+    name = host.active
+    assert mods(host) == ("sheet-tabs", name + "-side", name + "-side"), "every block of the sidebar shows the same copy"
+    code = (host.home / "mods" / (name + "-side") / "main.js").read_text()
+    assert code.count("powerButton(t)") == 3 and f'mod: "{name}-side"' in code
+    assert (host.home / "mods" / (name + "-side") / "power-button.js").read_bytes() == Path(layout.__file__).with_name("power-button.js").read_bytes()
+    assert host.commands.count("mod.clone") == 1, "the tabs are not copied for a button"
+    assert host.run("status", part="power")["enabled"] and not host.run("status", part="power")["stale"]
+    assert not host.run("status")["enabled"] and host.run("disable") == {"enabled": False}
+    host.run("disable", part="power")
+    assert host.active == "main" and host.main.read_bytes() == before and host.settings.read_bytes() == settings
+    assert not host.manifest.exists() and not list(host.home.glob("*/director-*"))
+
+
+@pytest.mark.parametrize("first, second", [("icon", "power"), ("power", "icon")])
+def test_both_parts_share_one_copy_and_either_can_go(host, first, second):
+    host.run("enable", part=first)
+    name = host.active
+    host.commands.clear()
+    host.run("enable", "main", second)
+    assert host.active == name and not {"layout.clone", "layout.switch"} & set(host.commands), "no second switch"
+    assert mods(host) == (name + "-tabs", name + "-side", name + "-side")
+    for part in (first, second):
+        assert host.run("status", part=part) == dict(enabled=True, stale=False, selected=True, source="main", missing=False, tabsOnly=False)
+    with pytest.raises(ValueError, match="Layout changed"):
+        host.run("enable", part=second)
+    host.version = "new"  # Herdr was updated, and Director not yet: a part can still go
+    host.run("disable", part=first)
+    host.version = layout.VERSION
+    assert host.active == name and not host.run("status", part=first)["enabled"]
+    assert host.run("status", part=second) == dict(enabled=True, stale=False, selected=True, source="main", missing=False, tabsOnly=False)
+    left = {path.name for path in (host.home / "mods").glob("director-*")}
+    assert left == {name + "-" + kind for kind in layout.PARTS[second]}
+    host.run("disable", part=second)
+    assert host.active == "main" and not list(host.home.glob("*/director-*"))
+
+
+def test_refresh_keeps_both_parts(host):
+    host.run("enable")
+    host.run("enable", part="power")
+    host.run("refresh", part="power")
+    assert mods(host) == (host.active + "-tabs", host.active + "-side", host.active + "-side")
+    assert json.loads(host.manifest.read_text())["parts"] == ["icon", "power"]
+
+
+def test_a_copy_made_before_the_power_button_stays_valid(host):
+    host.run("enable")
+    record = json.loads(host.manifest.read_text())
+    del record["parts"]
+    record["source"] = list(record["source"].values())
+    host.manifest.write_text(json.dumps(record))
+    assert host.run("status") == dict(enabled=True, stale=False, selected=True, source="main", missing=False, tabsOnly=False)
+    host.run("enable", part="power")
+    assert not host.run("status")["stale"] and not host.run("status", part="power")["stale"]
+
+
+def test_a_sidebar_of_the_person_is_never_touched(host):
+    host.active = "mine"
+    host.settings.write_text('{"layouts":{"main":{},"mine":{},"bare":{}}}')
+    tree = json.loads(TREE)
+    for node in tree["children"][2:]:
+        node["content"]["mod"] = "my-side"
+    host.layout_path("mine").write_text(json.dumps(tree))
+    shutil.copytree(host.home / "mods/sheet-side", host.home / "mods/my-side")
+    for action in ("status", "enable"):
+        with pytest.raises(ValueError, match="Your left sidebar is your own .“my-side”.. Director does not change it."):
+            host.run(action, part="power")
+    host.run("enable")  # the icon still can, and its copy keeps their sidebar
+    assert mods(host)[1] == "my-side"
+    with pytest.raises(ValueError, match="your own"):
+        host.run("enable", part="power")
+    assert host.run("status")["enabled"]
+    tree["children"] = tree["children"][:2]
+    host.layout_path("bare").write_text(json.dumps(tree))
+    host.run("disable")
+    host.active = "bare"
+    with pytest.raises(ValueError, match="no left sidebar"):
+        host.run("enable", part="power")
+
+
+def test_a_changed_or_newer_stock_sidebar_is_refused(host):
+    path = host.home / "mods/sheet-side/main.js"
+    path.write_bytes(SIDE + b" ")
+    with pytest.raises(ValueError, match="The power button in the sidebar requires Herdr"):
+        host.run("enable", part="power")
+    path.write_bytes(SIDE)
+    host.version = "new"
+    with pytest.raises(ValueError, match="The power button in the sidebar requires Herdr"):
+        host.run("enable", part="power")
+    assert not host.commands
+
+
+def test_another_active_layout_asks_to_switch_back_first(host):
+    host.run("enable")
+    copy, host.active = host.active, "main"
+    for action in ("status", "enable"):
+        with pytest.raises(ValueError, match="Another layout is active"):
+            host.run(action, part="power")
+    host.active = copy
+    host.run("enable", part="power")
+    host.active = "main"
+    host.run("disable", part="power")  # the copy nobody sees loses it too, without a switch
+    assert host.active == "main" and not host.run("status")["selected"]
+
+
+@pytest.mark.parametrize("going", [False, True])
+def test_a_change_of_the_copy_that_was_cut_short_is_undone(host, monkeypatch, going):
+    host.run("enable")
+    if going:
+        host.run("enable", part="power")
+    name, before = host.active, host.layout_path(host.active).read_bytes()
+
+    def interrupt(_):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        m.setattr(layout.time, "sleep", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            host.run("disable" if going else "enable", part="power")
+    assert host.layout_path(name).read_bytes() != before
+    assert host.run("status")["enabled"] and host.active == name
+    assert host.layout_path(name).read_bytes() == before
+    assert (host.home / "mods" / (name + "-side")).exists() == going
+    host.run("disable" if going else "enable", part="power")
+    assert host.run("status", part="power")["enabled"] != going
+
+
+def test_a_part_that_herdr_refuses_leaves_the_copy_as_it_was(host):
+    host.run("enable")
+    record, tree = host.manifest.read_bytes(), host.layout_path(host.active).read_bytes()
+    state = host.main.parent / ".state" / (host.active + ".json")
+    state.parent.mkdir()
+    state.write_text(json.dumps(dict(file="what Herdr showed before")))  # it never takes the new tree
+    with pytest.raises(ValueError, match="did not load"):
+        host.run("enable", part="power")
+    assert host.manifest.read_bytes() == record and host.layout_path(host.active).read_bytes() == tree
+    assert not (host.home / "mods" / (host.active + "-side")).exists()
+
+
+def test_what_a_cut_short_change_left_does_not_block_the_next_one(host):
+    host.run("enable")
+    (host.home / "mods" / (host.active + "-side")).mkdir()
+    old = host.active
+    host.run("enable", part="power")
+    assert host.active != old and host.run("status", part="power")["enabled"] and host.run("status")["enabled"]
+
+
+def test_a_changed_sidebar_copy_is_kept(host):
+    host.run("enable", part="power")
+    note = host.home / "mods" / (host.active + "-side") / "note"
+    note.write_text("mine")
+    with pytest.raises(ValueError, match="changes"):
+        host.run("disable", part="power")
+    assert "changes" in host.run("uninstall")["message"] and note.exists()
+
+
+def test_uninstall_takes_both_parts_out(host):
+    settings = host.settings.read_bytes()
+    host.run("enable", part="power")
+    host.run("enable")
+    (host.home / "shared.json").write_text(json.dumps(dict(layout=host.active)))
+    layout.main(host.home, "uninstall")
+    assert json.loads((host.home / "shared.json").read_text())["layout"] == "main"
+    assert host.settings.read_bytes() == settings and not list(host.home.glob("*/director-*")) and not host.manifest.exists()

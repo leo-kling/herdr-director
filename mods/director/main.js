@@ -24,6 +24,7 @@
 //   {space, folder, part: "head", slot}  header of the lead ("lead") or of the feed ("feed") (overview.js)
 //   {space, folder, part: "settings"}    settings popup (settings.js)
 //   {part: "startup"}                    draws nothing: opens Director with each project (startup.js)
+//   {part: "power"}                      the dialog that quits Herdr (power.js)
 //   {space, folder, part: "files"}       the side panel (pane "Inspector", right): changed files and +/− lines of
 //                                        the main checkout or a dev's worktree, tickets, and a Plan usage card
 //                                        (files.js, git parsers in gitstat.js)
@@ -69,6 +70,8 @@ import { readProposal } from "./proposal.js";
 import { followPins, initPin, renderPin } from "./pins.js";
 import { COVER_MAX, dropCover, endCover, holdKeyboard, launcherCover, loaderPane, startCover } from "./cover.js";
 import { followOffer } from "./offer.js";
+import { followAddons } from "./addons.js";
+import { initPower, renderPower } from "./power.js";
 import { followStartup, initStartup } from "./startup.js";
 import { CHECK_SHOWN_MS, appKeys, askUpdate, leadRoles, releaseNotes, updateQuestion, updateResult, byHandDetail } from "./commands.js";
 const FEED = "Director";                     // feed pane name: "Director" or "Director · <task>"
@@ -558,6 +561,7 @@ export default class Director extends View {
         settings: ["s-section", "s-close", "s-accent-field", "s-accent-hue"],
         away: ["close", "start", "stop", "resume", "new", "1h", "4h", "tomorrow", "custom"].map(key => "away-" + key),
         exit: ["exit-cancel", "exit-confirm"],
+        power: ["power-cancel", "power-all", "power-quit"],
       };
       initControls(this, cx, ids[this.part] || [], true);
       if (this.part === "main") this.keys = appKeys(this, cx);
@@ -573,6 +577,7 @@ export default class Director extends View {
       if (++this.cuts <= 5) cx.notify(); // a view that can never draw must not load the machine more
     });
     this.config = {};
+    if (this.part === "power") { if (!checking()) initPower(this, cx); return; } // it needs no space: the last one can be closed
     this.stateFile = { projects: {} };
     this.pick = null;
     // A request is new when its time is another one, never a later one: the clock can be set back.
@@ -872,6 +877,7 @@ export default class Director extends View {
       this.syncPage(cx);
       followStartup(this, cx);
       followOffer(this, cx);
+      followAddons(cx);
     });
     cx.timer.every(1500, (cx) => {
       if (!this.ready || this.building || !this.onScreen()) return;
@@ -3906,6 +3912,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
   installUpdate(cx, discard = false) { applyUpdate(this, cx, this.spaceId, updates.latest, discard); }
   checkForUpdate(cx) { checkNow(this, cx); }
   exitDirector() { openExit(this); }
+  unsavedTexts() { return unsavedTexts(null); }
 
   showPage(page, cx) {
     if (page === this.lastPage) return;
@@ -4228,6 +4235,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     if (this.part === "inbox") return this.renderInbox(t);
     if (this.part === "pin") return renderPin(this, t);
     if (this.part === "exit") return this.renderExit(t);
+    if (this.part === "power") return renderPower(this, t);
     if (this.part === "new-ticket") return this.sub ? this.sub.dialog(t) : div();
     if (this.part === "away") return this.renderAway(t);
     if (this.part === "board") return h_flex().size_full().p(16).bg(t.panel)
