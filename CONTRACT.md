@@ -3401,6 +3401,7 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
   The optional dev field `started` is the terminal creation time in ms. A dev event may
   store the original `slug` to invalidate it on reassignment. Never interpolate it into a message.
   `watch` keeps the detector's ticket and instance observations across reloads.
+- The page stops a scan after 5 seconds. Its time grows with the number of tickets, never with tickets × events: 10,000 tickets that become ready together are one scan.
 - A scan at rest answers from `events/<key>.quiet` without reading anything else: `{args, at, until, paths, stamps, answer, leases}`.
   `stamps` are the inode, size and date of every file a scan reads (settings, queues, tickets, reports, the tools themselves),
   `until` the first grace, claim, mandate or CI date still to come, 60 s at most. A scan writes it only when it had nothing to deliver and
