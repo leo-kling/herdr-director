@@ -309,6 +309,13 @@ export async function finishSettings(view, cx) {
 // ── Going from section to section ──
 // The page that holds its own fields and menus, while it is on screen.
 const partOf = view => view.section === "connections" ? view.connections : view.section === "agents" && view.agentsPart?.view ? view.agentsPart : null;
+// Where Escape goes from a page that says Back (Esc). Null on a first page: Escape closes Settings.
+function backOf(view) {
+  const part = partOf(view);
+  if (part && part === view.connections) return part.view === "list" ? null : cx => part.escape(cx);
+  if (part) return cx => { if (!part.held()) part.leave(cx); };
+  return view.section === "agents" && view.agentPage ? cx => leaveAgent(view, cx) : null;
+}
 export function initSettings(view, cx) {
   const P = props() || {};
   // part: a letter typed in a field of Connections or Add agent is not a shortcut.
@@ -348,6 +355,7 @@ function openSection(view, cx, section, target) {
 }
 export function showAgent(view, cx, key) {
   const typing = view.commandKey === key && view.directorTyping === "s-dev-command"; // the list was read again meanwhile
+  if (view.agentPage !== key) view.keys.focus(); // what opened the page is gone
   view.section = "agents";
   view.selectedAgent = view.agentPage = key;
   view.commandKey = key && !fullEngine(key) && !acpEngine(key) ? key : null;
@@ -366,6 +374,7 @@ function leaveAgent(view, cx) {
   if (view.section !== "agents" || view.agentsPart?.view || !view.agentPage) return false;
   saveTyped(view, cx);
   view.agentPage = null;
+  view.keys.focus();
   cx.notify();
 }
 
@@ -1027,5 +1036,5 @@ export function renderSettings(view, t, cx) {
       if (Math.abs((view.sw || 0) - s.width) > 4 || Math.abs((view.sh || 0) - s.height) > 4) { view.sw = s.width; view.sh = s.height; cx.notify(); }
     }).child(head).child(h_flex().flex_1().min_h(0).items_stretch().when(!narrow, el => el.child(sectionList(view, t))).child(content));
   // No stop itself, but with a place in the order: the first Tab goes to the first button here, not to the window behind.
-  return escapeMenus(view.keys.root(root), view, partOf(view)).tab_index(0).tab_stop(false);
+  return escapeMenus(view.keys.root(root), [view, partOf(view)], backOf(view)).tab_index(0).tab_stop(false);
 }

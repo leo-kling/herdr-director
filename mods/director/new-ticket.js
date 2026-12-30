@@ -6,7 +6,7 @@ import { appHome, exec, readTextFile, writeTextFile } from "herdr";
 import { createHash } from "crypto";
 import { v_flex } from "gpui-base";
 import { radius, size } from "./director.js";
-import { button, createInput, iconButton, keyText, line, menu, removeInput, smallButton, text, textarea, toggle, typedSince, uiIcon } from "./components.js";
+import { button, createInput, escapeMenus, iconButton, keyText, line, menu, removeInput, smallButton, text, textarea, toggle, typedSince, uiIcon } from "./components.js";
 import { commentError, message, needsReason, saveTicket, writtenSince } from "./ticket-model.js";
 import { PROPERTY_LABEL, keysOf, propertyMenu } from "./ticket-actions.js";
 import { MENU_WIDTH, propertyValue } from "./ticket-page.js";
@@ -189,7 +189,7 @@ export function draftForm(t, view, { back, project } = {}) {
     .child(line(12).flex_none().px(pad).py(12).border_t_1().border_color(t.divider)
       .child(text(t, error || (values.status === "backlog" ? "Your lead is not told about the backlog" : values.assignee === "user" ? "" : "Your lead is told"), "small", error ? t.danger : t.muted).flex_1().min_w(0).whitespace_normal().when(error, el => el.role("alert")))
       .child(toggle(t, "ticket-new-again", "Create more", draft.more, (on, cx) => { draft.more = on; cx.notify(); })).child(create));
-  return form;
+  return escapeMenus(form, [view]);
 }
 export function draftDialog(t, view, { height = 600, project }) {
   return line(0).id("ticket-new").absolute().inset_0().justify_center().items_start().pt(Math.round(height * 0.12)).px(16).bg(t.scrim ?? "#00000080")

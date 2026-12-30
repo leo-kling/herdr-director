@@ -149,8 +149,36 @@ test("Escape closes an open menu of any page of Settings, and Settings itself on
     Object.assign(part[name], { open: id, back: { focus() { back++; } } });
     assert.equal(taken(), true, section);
     assert.deepEqual([part[name].open, back], [null, 1], section);
-    assert.equal(taken(), false, `${section}: the next one closes Settings`);
+    assert.equal(taken(), section === "agents", `${section}: the next one closes Settings, or goes back from Add agent`);
   }
+});
+
+test("Escape goes back from each page that says Back (Esc), then closes Settings from the first one", async () => {
+  const s = await settingsHost({ section: "agents", target: "codex", engines: [CODEX, CLAUDE] }), { popup, h } = s, { connections, agentsPart } = popup;
+  let page = 0;
+  popup.keys.focus = () => { page++; };
+  const escape = () => { s.render(); const back = h.tips["s-back"] ?? h.tips["agents-back"] ?? h.tips["connections-back"], take = h.controls["director-settings"].on_action; take?.({}, h.cx); return [Boolean(take), back]; };
+  assert.deepEqual([escape(), popup.agentPage, page], [[true, "Back (Esc)"], null, 1], "an agent's page");
+  assert.deepEqual(escape(), [false, undefined]);
+  // Add agent: from an agent to the list, then to Agents.
+  agentsPart.open(h.cx);
+  await h.drain();
+  agentsPart.show(h.cx, "nobody");
+  assert.equal(page, 2, "the search field had the keyboard");
+  agentsPart.busy = { label: "remove" };
+  escape();
+  assert.equal(agentsPart.view, "confirm", "a short change ends first, and Settings stays open");
+  agentsPart.busy = null;
+  assert.equal(escape()[0], true);
+  assert.equal(agentsPart.view, "list");
+  assert.deepEqual(escape(), [true, "Back (Esc)"]);
+  assert.deepEqual([agentsPart.view, page], [null, 3]);
+  assert.equal(escape()[0], false);
+  s.go("connections");
+  assert.equal(escape()[0], false, "the first page of Connections");
+  connections.show("add");
+  assert.deepEqual(escape(), [true, "Back (Esc)"]);
+  assert.deepEqual([connections.view, page], ["list", 4]);
 });
 
 test("the search knows the rows that the pages draw", async () => {

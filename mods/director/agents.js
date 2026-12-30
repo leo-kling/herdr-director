@@ -181,6 +181,7 @@ export class AgentsPart {
     this.view = back ? "list" : null;
     this.error = null;
     if (back) this.input.search.focus();
+    else this.owner.keys?.focus();
     cx.notify();
   }
 
@@ -307,6 +308,7 @@ export class AgentsPart {
     const same = this.busy?.key === "acp:" + id, about = this.known(id);
     Object.assign(this, { view: "confirm", picked: id, missed: false }, same ? {} : { local: false, needs: null, error: this.error?.key === "acp:" + id ? this.error : null });
     if (!same && about?.available && !about.native) cx.spawn(cx => this.plan(cx, id));
+    this.owner.keys?.focus(); // the search field is gone
     cx.notify();
   }
   addCustom(cx) {

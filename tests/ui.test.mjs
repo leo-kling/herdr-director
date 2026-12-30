@@ -274,9 +274,10 @@ test("a menu inside a popover closes alone, and both close on Esc in turn", asyn
 });
 
 test("in a dialog, Escape closes the menu, then the popover, then the dialog, whoever holds them", async () => {
-  const w = world(), items = Array.from({ length: 9 }, (_, i) => ({ id: "i" + i, label: "Item " + i })), part = {};
+  const w = world(), items = Array.from({ length: 9 }, (_, i) => ({ id: "i" + i, label: "Item " + i, items: () => [{ id: "in", label: "Inside" }] })), part = {};
+  let back = null, went = 0;
   w.initControls(part, w.cx, ["long"]);
-  const draw = () => w.draw(() => w.escapeMenus(w.line().id("dialog"), w.view, null, part)
+  const draw = () => w.draw(() => w.escapeMenus(w.line().id("dialog"), [w.view, null, part], back)
     .child(w.popover(w.t, w.view, "display", { label: "Display", trigger: toggle => w.button(w.t, w.view, "display", "Display", toggle),
       content: () => w.select(w.t, w.view, "group", { label: "Group by", value: "s", items: [{ id: "s", label: "Status" }], onPick() {} }) }))
     .child(w.menu(w.t, part, "long", { label: "Search", items, onPick() {}, trigger: toggle => w.button(w.t, part, "long", "Search", toggle) })));
@@ -293,6 +294,29 @@ test("in a dialog, Escape closes the menu, then the popover, then the dialog, wh
   assert.equal(escapeDialog(w), false); await draw();
   assert.deepEqual([w.menuOpen(part), w.focused], [null, part.directorFocus.get("long")]);
   assert.equal(escapeDialog(w), true, "nothing is open any more: Herdr closes the dialog");
+  // The second level of a menu goes back to the first.
+  click(w, find(w.tree, "long")); await draw(); press(w, "down"); part.directorMenu.input.submit(); await draw();
+  assert.ok(words(w.tree).includes("Inside"));
+  assert.equal(escapeDialog(w), false); await draw();
+  assert.ok(w.menuOpen(part) && words(w.tree).includes("Item 1"));
+  // On a page that is not the first one, it goes back once no menu is open.
+  back = () => { went++; }; await draw();
+  assert.equal(escapeDialog(w), false); await draw();
+  assert.deepEqual([w.menuOpen(part), went], [null, 0]);
+  assert.equal(escapeDialog(w), false);
+  assert.equal(went, 1);
+});
+
+test("a control that goes while it has the keyboard gives it to the page", async () => {
+  const w = world(), { t, view } = w, keys = w.keyRouter(view, w.cx, {});
+  let shown = true;
+  const draw = () => w.draw(() => keys.root(w.line().id("page")).children(["open", "other"].filter(id => shown || id === "other").map(id => w.button(t, view, id, id, () => {}))));
+  await draw(); view.directorFocus.get("open").focus();
+  shown = false; await draw();
+  assert.equal(w.focused, keys.handle);
+  shown = true; await draw(); view.directorFocus.get("other").focus();
+  shown = false; await draw();
+  assert.equal(w.focused, view.directorFocus.get("other"), "the keyboard was elsewhere");
 });
 
 test("a button that turns off while it waits keeps the keyboard, does nothing, and works again after", async () => {

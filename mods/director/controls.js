@@ -78,10 +78,14 @@ export function syncControls(view, cx) {
       cx.notify();
     }
     // Another render can have come meanwhile. Only the latest one counts.
+    let held = false;
     for (const id of gone()) {
+      held ||= Boolean(focus.get(id).is_focused?.());
       focus.get(id).release();
       focus.delete(id);
     }
+    // What had the keyboard is gone, such as the row that opened this page: the page has it now, or no key would reach it.
+    if (held) (view.directorKeys ?? view.owner?.keys)?.focus();
     const fresh = added();
     for (const id of fresh) focus.set(id, cx.focus_handle());
     if (fresh.length) cx.notify();
