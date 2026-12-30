@@ -22,7 +22,7 @@ You make a bot, give its token to Director, then choose which channels it reads,
 **Looking costs nothing.** No model runs until a message is accepted. Then the lead works on its ticket, and that uses your plan.
 
 **When Director is closed, nobody looks.** When you open it again, it reads what came in the meantime, up to 100 messages per channel, and says how many it skipped.
-Telegram keeps messages for 24 hours only. Messages from before you added the channel are never read.
+Telegram keeps messages for 24 hours only. Messages from before you added the channel, or from while the connection was off, are never read.
 
 ## Discord
 
@@ -151,6 +151,7 @@ Run these from the project:
 
 ```bash
 director-a2a providers --json    # what each service asks for, and the permissions of the bot
+director-a2a env --json          # whether .env can hold the token. It gives names, never values
 director-a2a list --json         # the connections, and whether their token is there
 director-a2a check ID --json     # the token, the bot, each channel, and what is missing
 director-a2a log --limit 20      # what was received, refused and why, and sent
@@ -162,7 +163,7 @@ director-a2a log --limit 20      # what was received, refused and why, and sent
 4. Run `list`, then `check ID`. Give them each problem in one sentence, with the step that corrects it.
 5. Ask them to mention the bot from a listed account. After a minute, `log` shows the message, or why it was refused.
 
-It works when `check` exits with 0 and `log` shows the message as received. The exit codes and the file formats are in [CONTRACT.md](../CONTRACT.md).
+It works when `check` gives `"state": "ok"` with an empty `problems`, and `log` shows the message as received. Read the answer of `check`, not its exit code: a connection that fails still ends with 0. The exit codes and the file formats are in [CONTRACT.md](../CONTRACT.md).
 
 If you are the lead, a message reaches you as a ticket. Read the chapter `A2A.md` of your playbook before you answer it.
 
@@ -176,7 +177,7 @@ Who has the token can read and write as your bot. You choose one of two places:
   ignore the file, tick **Ignore .env**: this works on this computer only, and changes nothing for the others who work on the project.
 - **In Director**: in your login Keychain on macOS, in a private file on other systems. It is never in the project.
 
-Director never writes the token in a ticket, a log or an error. It leaves it out when it copies `.env` for a dev. It also refuses to send a reply that contains it.
+Director never writes the token in a ticket, a log or an error. It leaves it out when it copies `.env` for a dev. A copy made before you added the bot can still hold it: **Check** names it. It also refuses to send a reply that contains it.
 
 **This does not hide it from your agents.** Without a sandbox, they run with your rights, so one could open the `.env` of your project. See [what agents may do](safety.md#what-agents-may-do).
 
@@ -192,11 +193,34 @@ Director never writes the token in a ticket, a log or an error. It leaves it out
 ### You lost the token, or somebody saw it
 
 1. **Revoke it first**, at the service: [Discord](#discord), [Slack](#slack) or [Telegram](#telegram). To turn off the connection is not enough: the token would still work for somebody else.
-2. On the **A2A** page, open the connection and press **Replace the token**. Then press **Check**.
+2. On the **A2A** page, open the connection and press **Replace**, beside **Token**. Then press **Save and check**.
 3. Read the last messages of the bot in its channels, to see if somebody used it.
 4. If it was in a commit, the new token is enough. The old one stays in the history, but opens nothing.
 
 ## If something goes wrong
+
+Press **Check** first. Then find the words you see:
+
+| It says | Do this |
+| --- | --- |
+| **Discord**, **Slack** or **Telegram refused the token** | The token was revoked, or not copied whole. Get a new one, then press **Replace** beside **Token**. Director stops looking until then |
+| **Discord**, **Slack** or **Telegram asks to wait** | Nothing. Director waits as long as the service asks, then goes on |
+| **Message Content Intent is off** | [Discord, step 2](#discord). Without it, a message that does not mention the bot has no text |
+| **the bot lacks …** | Give the bot this permission in the server, or in the settings of the channel |
+| **the bot cannot see this channel** | Add the bot to this channel, or give it **View Channels** |
+| **The app lacks …** or **the app lacks the scope …** | Add the scope in Slack, under **OAuth & Permissions**, then install the app again |
+| **the bot is not in this channel, so invite it there** | In Slack, write `/invite @` and the name of your app in the channel |
+| **Group Privacy is on** | [Telegram, step 2](#telegram), then add the bot to the group again |
+| **the bot is not in this group, or nobody wrote to it yet** | Add the bot to the group, write a message there, then press **Check** |
+| **Another program receives the messages of this bot** or **another program reads the messages of this bot** | One Telegram bot answers for one program. Stop the other one, or make another bot |
+| **… is missing in …/.env** | The line was removed. Press **Add the token** |
+| **This does not look like a … bot token** | Copy it again, whole. For Slack, take the one that starts with `xoxb-` |
+| **… is tracked by Git** or **is a link** | Choose **In Director** for **Keep the token** |
+| **Git still does not ignore .env** | A rule of the project's `.gitignore` brings the file back. Remove that rule, or choose **In Director** |
+| **… is already in …/.env** | Leave the token empty to use the one that is there, or turn on **Replace it** |
+| **… already uses TELEGRAM_BOT_TOKEN** | Add the second group to the connection you have, or make another bot and give its token another name |
+| **… is also in the .env of …** | A dev's copy still holds the token. Remove that line there |
+| **The bot can read none of the channels** | Look at the reason of each channel, just below |
 
 - **Nothing arrives.** Is Director open on this project, and the connection on? Look at **What happened**: **Not taken** gives the reason.
 
