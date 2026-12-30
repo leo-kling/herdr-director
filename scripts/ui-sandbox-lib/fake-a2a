@@ -8,6 +8,7 @@
 
     POST /_say   {"provider", "channel", "text", "who": "ada", "ping": true, "reply_to", "thread", "files"}   somebody writes
     POST /_fail  {"match": "/messages", "status": 429, "headers": {}, "body": "", "times": 1}                  the next answers
+    POST /_set   {"invited": {"discord": false}, "flags": 0, "scopes": "", "privacy_off": false}               the settings of the bot
     GET  /_sent                                                                                                what the bot wrote and marked
 """
 from __future__ import annotations
@@ -29,7 +30,8 @@ PEOPLE = {  # one invented person has an id on each service
     "mallory": {"name": "Mallory", "discord": "100000000000000003", "slack": "UMAL00003", "telegram": "1003"},
     "otherbot": {"name": "Shop agent", "bot": True, "discord": "900000000000000002", "slack": "UBOT00002", "telegram": "4343"},
 }
-GUILD = "200000000000000001"
+GUILD, APP, ROLE = "200000000000000001", "800000000000000001", "77"  # APP: the application of the Discord bot. ROLE: the one Discord made for it
+VIEW = 1 << 10
 ROOMS = {
     "discord": {"300000000000000001": "general", "300000000000000002": "support"},
     "slack": {"CGENERAL1": "general", "CSUPPORT1": "support"},
@@ -59,7 +61,8 @@ class World:
         self.people = json.loads(json.dumps(PEOPLE))
         self.updates, self.sent, self.marks, self.seen, self.fails, self.nonces = [], [], [], [], [], {}
         self.flags, self.scopes, self.permissions, self.webhook, self.privacy_off = 1 << 19, SCOPES, EVERYTHING, "", True
-        self.member = "member"
+        self.member, self.threads = "member", []
+        self.invited = {"discord": True, "slack": True}
         self.count = 0
 
     # -------- what people do
@@ -148,27 +151,31 @@ class World:
         if path == "/users/@me":
             return bot
         if path == "/applications/@me":
-            return {"id": bot["id"], "flags": self.flags}
+            return {"id": APP, "flags": self.flags}
         if path == "/users/@me/guilds":
-            return [{"id": GUILD, "name": "Acme"}]
+            return [{"id": GUILD, "name": "Acme"}] if self.invited["discord"] else []
+        if not self.invited["discord"]:
+            raise Refusal(403, {"message": "Missing Access", "code": 50001})
         if parts[0] == "guilds":
-            if parts[2:] == ["channels"]:
-                return [{"id": i, "name": r["name"], "type": 0, "position": n} for n, (i, r) in enumerate(rooms.items())] + [{"id": "9", "name": "Voice", "type": 2}]
+            if parts[2:] == ["channels"]:  # Discord also lists those that the bot cannot see
+                return [{"id": i, "name": r["name"], "type": 0, "position": n, "permission_overwrites": self.overwrites(r)} for n, (i, r) in enumerate(rooms.items())] \
+                    + [{"id": "9", "name": "Voice", "type": 2}]
             if parts[2:] == ["threads", "active"]:
-                return {"threads": []}
+                return {"threads": self.threads, "members": [{"id": t["id"], "user_id": bot["id"]} for t in self.threads if t.get("joined")]}
             if parts[2:3] == ["members"]:
                 if parts[3] == "search":
                     return [{"user": self.user(p["discord"], p["name"], p.get("bot", False))} for p in self.people.values()
                             if p["name"].lower().startswith(query.get("query", "").lower())]
-                return {"user": bot, "roles": ["77"]}
-            return {"id": GUILD, "name": "Acme", "roles": [{"id": GUILD, "permissions": "0"}, {"id": "77", "permissions": str(self.permissions)}]}
+                return {"user": bot, "roles": [ROLE]}
+            return {"id": GUILD, "name": "Acme", "roles": [{"id": GUILD, "name": "@everyone", "permissions": "0"}, {"id": "78", "name": "helpers", "permissions": "0"},
+                                                           {"id": ROLE, "name": "acme-helper", "managed": True, "permissions": str(self.permissions), "tags": {"bot_id": bot["id"]}}]}
         room = rooms.get(parts[1])
         if parts[0] != "channels" or not room:
             raise Refusal(404, {"message": "Unknown Channel", "code": 10003})
         if room.get("closed"):
             raise Refusal(403, {"message": "Missing Access", "code": 50001})
         if len(parts) == 2:
-            return {"id": parts[1], "name": room["name"], "type": 0, "guild_id": GUILD, "permission_overwrites": room.get("overwrites", [])}
+            return {"id": parts[1], "name": room["name"], "type": 0, "guild_id": GUILD, "permission_overwrites": self.overwrites(room)}
         if parts[-1] == "@me":
             if not any(m["id"] == parts[3] for m in room["messages"]):
                 raise Refusal(404, {"message": "Unknown Message", "code": 10008})
@@ -189,6 +196,10 @@ class World:
         limit = int(query.get("limit", 50))
         return list(reversed(found[:limit] if "after" in query else found[-limit:]))
 
+    @staticmethod
+    def overwrites(room):
+        return room.get("overwrites") or ([{"id": GUILD, "allow": "0", "deny": str(VIEW)}, {"id": ROLE, "allow": "0", "deny": str(VIEW)}] if room.get("closed") else [])
+
     def on_slack(self, method, path, query, body, headers):
         name, rooms = path.strip("/"), self.rooms["slack"]
         if headers.get("Authorization") != f"Bearer {self.tokens['slack']}":
@@ -197,7 +208,7 @@ class World:
         if name == "auth.test":
             return {"ok": True, "user_id": BOTS["slack"], "user": "acme-helper", "bot_id": "BBOT00001", "team": "Acme", "url": "https://acme.slack.com/"}
         if name == "conversations.list":
-            return {"ok": True, "channels": [{"id": i, "name": r["name"], "is_member": not r.get("closed")} for i, r in rooms.items()], "response_metadata": {"next_cursor": ""}}
+            return {"ok": True, "channels": [{"id": i, "name": r["name"], "is_member": self.invited["slack"] and not r.get("closed")} for i, r in rooms.items()], "response_metadata": {"next_cursor": ""}}
         shape = {p["slack"]: {"id": p["slack"], "name": p["name"].lower(), "is_bot": p.get("bot", False), "profile": {"display_name": p["name"]}} for p in self.people.values()}
         if name == "users.list":
             return {"ok": True, "members": list(shape.values())}
@@ -207,8 +218,8 @@ class World:
         if not room:
             return {"ok": False, "error": "channel_not_found"}
         if name == "conversations.info":
-            return {"ok": True, "channel": {"id": asked["channel"], "name": room["name"], "is_member": not room.get("closed")}}
-        if room.get("closed"):
+            return {"ok": True, "channel": {"id": asked["channel"], "name": room["name"], "is_member": self.invited["slack"] and not room.get("closed")}}
+        if room.get("closed") or not self.invited["slack"]:
             return {"ok": False, "error": "not_in_channel"}
         if name == "chat.postMessage":
             number = self.number("slack")
@@ -288,6 +299,12 @@ class World:
             return {"id": self.say(body.pop("provider"), body.pop("channel"), body.pop("text"), **body)}
         if path == "/_fail":
             return self.fail(**body) or {"ok": True}
+        if path == "/_set":
+            for name, value in body.items():
+                if name not in ("invited", "flags", "scopes", "permissions", "webhook", "privacy_off", "tokens"):
+                    raise ValueError(name)
+                setattr(self, name, {**getattr(self, name), **value} if isinstance(value, dict) else value)
+            return {"ok": True}
         return {"sent": self.sent, "marks": self.marks}
 
 

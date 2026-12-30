@@ -8,10 +8,16 @@ URL = "https://api.telegram.org"
 LABEL, ENV, LIMIT, LOOKS = "Telegram", "TELEGRAM_BOT_TOKEN", 4096, 1
 THREADED = False  # a thread is a list of messages of its own
 TOKEN = r"\d{3,20}:[\w-]{4,100}"
+SHAPE = r"\d{6,12}:[\w-]{30,}"  # what a real one looks like, to find it among the names of .env
+CREATE = MANAGE = "https://t.me/botfather"
+PAGE = "Open BotFather"
 CHANNEL = PERSON = r"-?\d{1,20}"
+HERE = "group"  # what a bot is added to
 HINT = "People and agents ping your bot in a group or write to it."
 RIGHTS = [("Group Privacy off", "See a mention in a group. Or make the bot an administrator."), ("Member of the group", "Read and answer there.")]
 MARKS = {"seen": "\U0001f440", "done": "\U0001f44d"}  # Telegram has no check mark among its reactions
+PRIVACY = ("Group Privacy is on, so the bot sees commands and answers to it, but no plain mention. Turn it off in BotFather (/setprivacy), "
+           "then add the bot to the group again")
 
 
 def prepare(token: str, path: str) -> tuple[str, dict]:
@@ -38,6 +44,11 @@ def pause(_headers) -> object:
     return 0
 
 
+def invite(bot: dict, _app: str) -> str:
+    """Opens Telegram, which asks for the group."""
+    return f"https://t.me/{bot['name']}?startgroup" if re.fullmatch(r"\w{3,64}", bot.get("name", "")) else ""
+
+
 def person(row: dict) -> dict:
     """An anonymous administrator or a channel writes as a chat: nobody can be told apart behind it, so it counts as a bot."""
     chat = row.get("sender_chat")
@@ -50,7 +61,7 @@ def person(row: dict) -> dict:
 
 class Service:
     def __init__(self, call, bot: dict | None = None):
-        self.call, self.bot = call, bot or {}
+        self.call, self.bot, self.app = call, bot or {}, ""
 
     def ask(self, method: str, **body):
         return self.call("POST", "/" + method, body)["result"]
@@ -126,11 +137,18 @@ class Service:
 
     # -------- check, and what to pick from
 
-    def problems(self) -> list[str]:
+    def problems(self, alone: bool) -> list[tuple[str, str]]:
+        """alone: it has no channel yet. Later, probe says it of each group: an administrator sees everything."""
         out = []
         if self.ask("getWebhookInfo").get("url"):
-            out.append("Another program receives the messages of this bot (a webhook is set). Remove it, or make another bot.")
+            out.append(("webhook_set", "Another program receives the messages of this bot (a webhook is set). Remove it, or make another bot."))
+        if alone and not self.bot.get("all"):
+            out.append(("privacy_on", PRIVACY[:1].upper() + PRIVACY[1:] + "."))
         return out
+
+    def places(self) -> int:
+        """The groups and chats where somebody wrote lately."""
+        return 0 if self.ask("getWebhookInfo").get("url") else len(self.channels()[0])
 
     def probe(self, channel: str) -> dict:
         chat = self.ask("getChat", chat_id=int(channel))
@@ -142,21 +160,19 @@ class Service:
         write = inside and mine.get("can_send_messages") is not False
         sees = self.bot.get("all") or mine["status"] == "administrator"
         return {"name": name, "place": "", "read": inside, "write": write, "problem": "the bot is not in this group" if not inside else
-                "the bot may not write there" if not write else None if sees else
-                "Group Privacy is on, so the bot sees commands and answers to it, but no plain mention. Turn it off in BotFather (/setprivacy), "
-                "then add the bot to the group again"}
+                "the bot may not write there" if not write else None if sees else PRIVACY, "lacks": "" if sees or not write else "privacy_on"}
 
     def recent(self) -> list[dict]:
         """What nobody has taken yet, without taking it: a plain look forgets nothing."""
         return [r["message"] for r in self.ask("getUpdates", limit=100, timeout=0) if r.get("message")]
 
-    def channels(self) -> list[dict]:
+    def channels(self) -> tuple[list[dict], int]:
         found = {}
         for row in self.recent():
             chat = row["chat"]
             found[str(chat["id"])] = {"id": str(chat["id"]), "name": str(chat.get("title") or chat.get("first_name") or ""),
                                       "place": "direct messages" if chat.get("type") == "private" else ""}
-        return list(found.values())
+        return list(found.values()), 0
 
     def people(self, conn: dict, query: str) -> list[dict]:
         found = {}

@@ -391,20 +391,24 @@ class Store:
             raise Unreachable(f"{conn['name']}: what is saved as {conn['token_env']} does not look like a {service(conn['provider']).LABEL} bot token.")
         return value
 
-    def saved(self, conn: dict) -> bool:
+    def held(self, conn: dict) -> tuple[str, str]:
+        """("saved", the token), ("wrong", "") when it does not look like one, or ("missing", "")."""
         try:
-            return bool(self.token(conn))
+            value = self.token(conn)
         except Unreachable:
-            return True
+            return "wrong", ""
         except (OSError, ValueError):
-            return False
+            value = ""
+        return ("saved", value) if value else ("missing", "")
+
+    def where(self, conn: dict) -> str:
+        return f"in {self.env.path}" if conn["token_in"] == "env_file" else "in Director"
 
     def service(self, conn: dict, wait: float):
         """The service, ready to be asked. A connection that never answered says who it is first."""
         token = self.token(conn)
         if not token:
-            where = f"in {self.env.path}" if conn["token_in"] == "env_file" else "in Director"
-            raise Unreachable(f"{conn['name']}: {conn['token_env']} is missing {where}. Enter the token again on the A2A page.")
+            raise Unreachable(f"{conn['name']}: {conn['token_env']} is missing {self.where(conn)}. Enter the token again on the A2A page.")
         call = Call(conn["provider"], token, time.monotonic() + wait)
         return service(conn["provider"]).Service(call, conn.get("bot"))
 
@@ -497,7 +501,7 @@ def token_from(given: object, provider: str) -> str:
 
 def unchecked(conn: dict) -> None:
     """Another token can be another bot."""
-    conn.update(state="unchecked", checked_at=None, detail=None, error=None, bot=None, stopped=None, edit=secrets.token_hex(6))
+    conn.update(state="unchecked", checked_at=None, detail=None, error=None, bot=None, stopped=None, setup=None, edit=secrets.token_hex(6))
 
 
 def one_reader(saved: dict, conn: dict) -> None:
@@ -554,6 +558,8 @@ def change(store: Store, args: argparse.Namespace) -> dict:
             unchecked(conn)
         left_behind(box.data, before)
         kept = {c["id"] for c in conn["channels"]}
+        if conn.get("setup") and kept != {c["id"] for c in before["channels"]}:  # what was said of the bot without them
+            conn["setup"].update(places=None, lacks=[row for row in conn["setup"]["lacks"] if row[0] != "privacy_on"])
         looked = box.data["cursors"].get(conn["id"], {})
         if value or moved:
             looked.clear()  # another bot, another list of messages
@@ -643,14 +649,73 @@ def shown(store: Store, saved: dict, conn: dict) -> dict:
     midnight = int(datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
     look = ((store.load(".wake") or {}).get("looks") or {}).get(conn["id"], {})
     items = [i for i in saved["items"].values() if i["connection"] == conn["id"]]
-    bot = conn.get("bot")
+    bot, (held, token) = conn.get("bot"), store.held(conn)
     return {**{k: conn.get(k) for k in SHOWN}, "bot": {k: bot[k] for k in ("id", "name")} if bot else None,
-            "token": "saved" if store.saved(conn) else "missing",
+            "token": "missing" if held == "missing" else "saved", "next": missing_step(store, conn, held, token),
             "waiting": sum(i["state"] == "new" for i in items), "drafts": sum(i["state"] == "draft" for i in items),
             "held": len(saved["held"].get(conn["id"], [])),
             "today": {k: sum(at >= midnight for at in counts.get(k, [])) for k in ("tickets", "replies")},
             "looked_at": look.get("looked_at"), "next_at": iso(max(look["at"], now)) if following(conn) and "at" in look else None,
             "revision": saved["revision"]}
+
+
+def link(label: str, url: str) -> dict | None:
+    return {"label": label, "url": url} if url else None
+
+
+def step(provider: str, name: str, text: str, to: dict | None = None) -> dict:
+    return {"step": name, "text": text, "link": to, "guide": f"{GUIDE}#{provider}"}
+
+
+def missing_step(store: Store, conn: dict, held: str, token: str) -> dict:
+    """The first thing that stands between a connection and its first ticket. It comes from what is saved and what the last check saw:
+    no request and no model. The page, the guide and the agent that helps all give this one answer."""
+    api, setup, bot = service(conn["provider"]), conn.get("setup") or {}, conn.get("bot") or {}
+    here, manage, error = lambda *a: step(conn["provider"], *a), link(api.PAGE, api.MANAGE), (conn.get("error") or "").rstrip(".")
+    if held == "missing":
+        return here("no_token", f"{conn['token_env']} is missing {store.where(conn)}. Enter the token again on the A2A page.", manage)
+    if not conn["enabled"]:
+        return here("off", "This connection is off. Turn it on, on the A2A page.")
+    if held == "wrong" or conn.get("stopped") and conn["stopped"] == mark_of(conn, token):
+        said = f"What is saved as {conn['token_env']} does not look like a {api.LABEL} bot token" if held == "wrong" else f"{api.LABEL} refused the token"
+        return here("token_refused", f"{said}. Get a new one there, then press Replace beside Token, on the A2A page.", manage)
+    if conn["state"] == "unchecked":
+        return here("unchecked", f"Nobody asked {api.LABEL} about this bot yet. Press Check on the A2A page.")
+    if conn["state"] == "failed" and not setup:
+        return here("unreachable", f"{error}. Check it again later.")
+    if setup.get("places") == 0:
+        name = plain(bot.get("name", ""), "your app", 80)
+        how = {"discord": "Open the invite link, choose your server and authorize the bot.", "slack": f"In Slack, open the channel and write /invite @{name}",
+               "telegram": "Add it to your group, then write a message there."}[conn["provider"]]
+        return here("not_invited", f"The token works, but the bot is in no {api.HERE} yet. {how}", link("Invite the bot", api.invite(bot, setup.get("app", ""))))
+    if setup.get("lacks"):
+        return here(*setup["lacks"][0], manage)
+    if not conn["channels"]:
+        return here("no_channel", "Choose the channels that the bot reads, on the A2A page.")
+    if conn["state"] == "failed":
+        return here("channel_closed", f"{error}. Add the bot to one of them, or give it the right to read there.", link("Invite the bot", api.invite(bot, setup.get("app", ""))))
+    if conn["people"] == "listed" and not conn["allowed"]:
+        return here("nobody", "Choose who may write to your lead, on the A2A page.")
+    room = plain(conn["channels"][0]["name"], conn["channels"][0]["id"], 80)
+    return here("ready", f"Ready. To test it, mention the bot in {'' if conn['provider'] == 'telegram' else '#'}{room}{'' if conn['people'] == 'anyone' else ' from an account of the list'}.")
+
+
+def next_step(store: Store, args: argparse.Namespace) -> dict:
+    """missing_step after a look at the service. By ID, or by service: the newest connection to it, or how to start without one."""
+    saved = store.read()["connections"]
+    conn = next((c for c in saved if c["id"] == args.which), None) or next((c for c in reversed(saved) if c["provider"] == args.which), None)
+    if conn:
+        ready = conn["enabled"] and store.held(conn)[0] == "saved"
+        row = verify(store, argparse.Namespace(id=conn["id"])) if ready else shown(store, store.read(), conn)
+        return {"connection": conn["id"], "provider": conn["provider"], **row["next"]}
+    if args.which not in PROVIDERS:
+        raise Unknown(f"No A2A connection is called {clean(args.which, 40)}.")
+    api, there = service(args.which), env_report(store)["fits"][args.which]
+    if there:
+        text = f"{there[0]} is already in {store.env.path} and looks like the token of a {api.LABEL} bot. On the A2A page, press Connect beside {api.LABEL}, then Save and check."
+        return {"connection": None, "provider": args.which, **step(args.which, "no_token", text)}
+    return {"connection": None, "provider": args.which,
+            **step(args.which, "no_token", f"Create a {api.LABEL} bot, then paste its token on the A2A page.", link("Create the bot", api.CREATE))}
 
 
 def listing(store: Store) -> dict:
@@ -669,14 +734,19 @@ def providers() -> list[dict]:
         out.append({"provider": name, "label": api.LABEL, "hint": api.HINT, "icon": name, "url": f"{GUIDE}#{name}", "fields": [
             connect.field("token", "Bot token", "secret", required=True, help=f"The guide says where {api.LABEL} shows it."),
             connect.field("token_env", "Name in .env", required=True, default=api.ENV, placeholder=api.ENV)],
-            "rights": [{"name": n, "why": why} for n, why in api.RIGHTS]})
+            "rights": [{"name": n, "why": why} for n, why in api.RIGHTS], "create": link("Create the bot", api.CREATE)})
     return out
 
 
 def env_report(store: Store) -> dict:
-    """What the form asks before it saves. Names only."""
+    """What the form asks before it saves. Names only. fits: those whose value looks like the token of a bot, by service."""
     text = "" if (state := store.env.state()) == "link" else store.env.read()
-    return {"path": store.env.path, "state": state, "names": sorted(set(re.findall(r"(?m)^[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)[ \t]*=", text)))}
+    names, fits = sorted(set(re.findall(r"(?m)^[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)[ \t]*=", text))), {}
+    for provider in PROVIDERS:
+        api = service(provider)
+        fits[provider] = [n for n in names if re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", n) and (value := env_value(text, n)) and re.fullmatch(api.TOKEN, value)
+                          and (re.fullmatch(api.SHAPE, value) or provider.upper() in n and "TOKEN" in n)]
+    return {"path": store.env.path, "state": state, "names": names, "fits": fits}
 
 
 # ---------------------------------------------------------------- check, and what to pick from
@@ -708,13 +778,14 @@ def token_copies(store: Store, conn: dict) -> list[str]:
 
 def inspect(store: Store, conn: dict) -> dict:
     """{bot, problems, stopped, error}: use it once without writing anything there."""
-    out = {"bot": None, "problems": [], "error": None, "stopped": None, "names": {}, "readable": 0}
+    out = {"bot": None, "problems": [], "error": None, "stopped": None, "names": {}, "readable": 0, "setup": None}
     api = service(conn["provider"])
     try:
         asked = store.service({**conn, "bot": None}, CHECK_S)
         with readable(api.LABEL):
             out["bot"] = asked.bot = asked.me()
-            out["problems"] += asked.problems()
+            lacks = asked.problems(not conn["channels"])
+            out["problems"] += [text for _, text in lacks]
             for channel in conn["channels"]:
                 try:
                     seen = asked.probe(channel["id"])
@@ -724,8 +795,11 @@ def inspect(store: Store, conn: dict) -> dict:
                     seen = {"name": "", "read": False, "problem": str(exc)}
                 out["names"][channel["id"]] = clean(seen["name"], 80)
                 out["readable"] += seen["read"]
+                if seen.get("lacks"):
+                    lacks.append((seen["lacks"], f"{seen['problem'][:1].upper()}{seen['problem'][1:]}."))
                 if seen["problem"]:
                     out["problems"].append(f"#{channel['name'] or seen['name'] or channel['id']}: {seen['problem']}.")
+            out["setup"] = {"app": asked.app, "places": None if out["readable"] else places_of(asked), "lacks": lacks}
         if conn["channels"] and not out["readable"]:
             out["error"] = "The bot can read none of the channels."
     except Trouble as exc:
@@ -737,6 +811,16 @@ def inspect(store: Store, conn: dict) -> dict:
         out["problems"].append(f"{conn['token_env']} is also in the .env of {', '.join(copies)}, copied before. Remove that line there.")
     out["problems"] = [clean(p[:1].upper() + p[1:], 400) for p in out["problems"]]
     return out
+
+
+def places_of(asked) -> int | None:
+    """In how many servers, channels or groups the bot is. None when the service does not let it ask."""
+    try:
+        return asked.places()
+    except Trouble as exc:
+        if exc.kind != "refused":
+            raise
+        return None
 
 
 def mark_of(conn: dict, token: str) -> str:
@@ -755,7 +839,7 @@ def verify(store: Store, args: argparse.Namespace) -> dict:
         if now["edit"] == conn["edit"]:
             api, bot = service(now["provider"]), found["bot"]
             count = len(now["channels"])
-            now.update(state="failed" if found["error"] else "ok", checked_at=ticket.now(), error=found["error"], bot=bot or now.get("bot"),
+            now.update(state="failed" if found["error"] else "ok", checked_at=ticket.now(), error=found["error"], bot=bot or now.get("bot"), setup=found["setup"],
                        stopped=mark_of(now, store.token(now)) if found["stopped"] else None,
                        detail=clean(f"{bot['name']} on {api.LABEL} · {count or 'no'} channel{'' if count == 1 else 's'}") if bot and not found["error"] else None)
             for channel in now["channels"]:
@@ -772,9 +856,10 @@ def pick(store: Store, args: argparse.Namespace) -> dict:
     def ask():
         asked = store.service(conn, CHECK_S)
         asked.bot = asked.bot or asked.me()
-        return asked.channels() if args.cmd == "channels" else asked.people(conn, args.query or "")
-    found = [{**r, **{k: clean(r[k], 80) for k in ("name", "place") if k in r}} for r in attempt(conn, ask)]
-    return {args.cmd: found}
+        return asked.channels() if args.cmd == "channels" else (asked.people(conn, args.query or ""), 0)
+    found, hidden = attempt(conn, ask)
+    found = [{**r, **{k: clean(r[k], 80) for k in ("name", "place") if k in r}} for r in found]
+    return {args.cmd: found, **({"hidden": hidden} if args.cmd == "channels" else {})}
 
 
 # ---------------------------------------------------------------- who runs this
@@ -1143,6 +1228,8 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
                 said = said[:1].upper() + said[1:] + " Director tries again."
         else:
             now.update(state="ok", stopped=None, bot=asked.bot)
+            if (now.get("setup") or {}).get("places") == 0:
+                now["setup"]["places"] = None  # it reads a channel, so it was invited since the last check
             said = " ".join(f"#{room_of(now, channel)}: {why}." for channel, why in dict(problems).items())
         if said and said != now.get("error"):
             note(box, now, "failed", why=clean(said))
@@ -1562,9 +1649,13 @@ def run(store: Store, args: argparse.Namespace) -> int:
     elif args.cmd == "env":
         out = env_report(store)
         text = [f"{out['path']}: {out['state']} · {', '.join(out['names']) or 'no name'}"]
+    elif args.cmd == "next":
+        out = next_step(store, args)
+        text = [f"{out['step']}: {out['text']}", *([f"{out['link']['label']}: {out['link']['url']}"] if out["link"] else []), f"Guide: {out['guide']}"]
     elif args.cmd in ("channels", "people"):
         out = pick(store, args)
         text = [f"{r['id']:<22} {r['name']}" for r in out[args.cmd]] or ["Nothing found."]
+        text += [f"{out['hidden']} more that the bot cannot read."] if out.get("hidden") else []
     elif args.cmd == "poll":
         out = poll(store)
         text = [", ".join(f"{k} {len(v) if isinstance(v, list) else v}" for k, v in out.items())]
@@ -1597,7 +1688,7 @@ def run(store: Store, args: argparse.Namespace) -> int:
             out = shown(store, saved, find(saved, args.id))
         else:
             out = {"add": add, "set": change, "on": switch, "off": switch, "check": verify}[args.cmd](store, args)
-        text = [describe(out), *(f"  {p}" for p in out.get("problems", []))]
+        text = [describe(out), *(f"  {p}" for p in out.get("problems", [])), *([f"  Next: {out['next']['text']}"] if args.cmd == "check" else [])]
     print(json.dumps(connect.scrub(out), ensure_ascii=False) if args.json else connect.scrub("\n".join(text)))
     return 0
 
@@ -1616,7 +1707,7 @@ def parser() -> argparse.ArgumentParser:
                        ("env", "whether .env can hold a token, and the names in it"), ("add", "add a connection (the user, on the A2A page)"),
                        ("set", "change the given fields only (the user)"), ("rm", "remove a connection (the user)"), ("on", "turn it on (the user)"),
                        ("off", "turn it off (the user)"), ("check", "ask the service what the bot can do, without writing there"),
-                       ("channels", "the channels the bot can see (the user)"), ("people", "the people it can see (the user)"),
+                       ("next", "the one thing to do now to make a bot work, for a service or a connection"), ("channels", "the channels the bot can read (the user)"), ("people", "the people it can see (the user)"),
                        ("poll", "look at the connections that are due. director-watch runs it"), ("inbox", "the outside messages that wait (the lead)"),
                        ("read", "read the messages of a ticket (the lead)"), ("reply", "answer them, as a draft or at once (the lead)"),
                        ("post", "start a message in a channel, if the user allowed it (the lead)"), ("send", "send a draft, or another text (the user)"),
@@ -1625,6 +1716,8 @@ def parser() -> argparse.ArgumentParser:
         common(p, default=argparse.SUPPRESS)
         if cmd in ("show", "set", "rm", "on", "off", "check", "channels", "people"):
             p.add_argument("id", metavar="ID")
+        if cmd == "next":
+            p.add_argument("which", metavar="ID|PROVIDER", help="a connection, or " + ", ".join(PROVIDERS))
         if cmd == "add":
             p.add_argument("provider", choices=PROVIDERS, metavar="PROVIDER", help=", ".join(PROVIDERS))
         if cmd in ("add", "set"):
