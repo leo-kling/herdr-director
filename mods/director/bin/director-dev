@@ -3144,8 +3144,10 @@ def commits_only_in(root: Path, tip: str, refs: list[str]) -> list[str]:
 
 
 def changed_files(work: Path) -> list[str]:
-    return git_out(work, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all",
-                   "--ignore-submodules=none").splitlines()
+    """One line for each, for people to read: accents as they are written, and a mark for what is not UTF-8."""
+    said = git_out(work, "--no-optional-locks", "-c", "core.quotePath=false", "status", "--porcelain", "--untracked-files=all",
+                   "--ignore-submodules=none")
+    return os.fsencode(said).decode("utf-8", "replace").rstrip("\n").split("\n") if said else []
 
 
 def submodule_commits(work: Path) -> list[str]:

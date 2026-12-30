@@ -297,6 +297,15 @@ def test_remove_waits_for_the_work_to_be_merged(lab):
     lab.add("one")  # the same slug again
 
 
+def test_uncommitted_names_are_shown_as_they_are_written(lab):
+    lab.add("one")
+    put(lab.copies / "one/été.txt")
+    assert "1 uncommitted change: été.txt." in lab.cli("worktree", "remove", "one", code=1)
+    if sys.platform == "linux":  # macOS refuses such a name
+        put(Path(os.fsdecode(os.fsencode(lab.copies / "one") + b"/caf\xe9")))
+        assert "2 uncommitted changes: caf\N{REPLACEMENT CHARACTER}, été.txt." in lab.cli("worktree", "remove", "one", code=1)
+
+
 def test_remove_accepts_a_cherry_pick_and_keeps_a_feature_branch(lab):
     lab.add("one")
     lab.commit(cwd=lab.copies / "one", message="Fix", fix="1\n")
