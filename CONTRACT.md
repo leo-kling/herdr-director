@@ -3465,3 +3465,4 @@ statusline command with the same stdin and prints its output. Use `DIRECTOR_USER
 (empty disables delegation), otherwise `statusLine.command` in the account's absolute
 `$CLAUDE_CONFIG_DIR/settings.json` (default `~/.claude/settings.json`). Ignore project and project-local
 settings, relative config directories and self-references. With no delegated output, print a compact line.
+The command has 10 seconds. What it leaves in the background is not waited for.

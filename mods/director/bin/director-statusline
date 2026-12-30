@@ -95,12 +95,14 @@ def user_command() -> str | None:
 def run_user(cmd: str, raw: bytes) -> str:
     """The user's command's stdout ('' on failure or timeout)."""
     import subprocess  # slow to load, and most users have no command
+    import tempfile
     try:
-        res = subprocess.run(cmd, shell=True, input=raw, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                             timeout=USER_TIMEOUT_S, check=False)
+        with tempfile.TemporaryFile() as out:  # not a pipe: what the command leaves in the background would hold it open
+            subprocess.run(cmd, shell=True, input=raw, stdout=out, stderr=subprocess.DEVNULL, timeout=USER_TIMEOUT_S, check=False)
+            out.seek(0)
+            return out.read().decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
         return ""
-    return res.stdout.decode("utf-8", "replace")
 
 
 def _num(value: object) -> float | None:
