@@ -170,7 +170,10 @@ export function pollDevCards(view, cx) {
         const number = TicketsPart.devNumber(dev_number);
         if (typeof dev === "string" && dev && number) cards.numbers[dev] ??= { dev, dev_instance, number };
       }
-    } catch { cards = null; } // Clear stale ticket data and retry on the next poll.
+    } catch { // Keep the last cards through one failed read. The counts still show the error.
+      cards = state.count === "!" ? null : state.cards;
+      team = state.team;
+    }
     finally { view.readingCards = false; }
     if (view.reviewState() !== state) return;
     if (cards && team !== state.team) { state.team = team; redraw(); } // the lead's header shows a name too

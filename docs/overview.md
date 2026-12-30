@@ -50,6 +50,8 @@ Click a pin to go back to the message in the lead's terminal. If Director cannot
 
 ## The dev team
 
+If a ticket read fails with the Inspector closed, the bar shows **!** and the devs keep their ticket details until the next check.
+
 Each row is one dev: the title of its ticket, its progress and its step, and who it is (a [teammate](team.md), or **Dev #3**). The groups are **Needs attention**, **Working**, **In review**, **Waiting to start** and **Idle**.
 
 - Click a row to see that dev's terminal. **All devs** brings the list back.

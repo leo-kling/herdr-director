@@ -272,6 +272,9 @@ test("only review tickets with a checked-out dev branch survive refresh", async 
   assert.ok(h.shows("In review"));
   h.error = true;
   await h.tick(2000);
+  assert.equal(h.pageState("board").count, "!");
+  assert.ok(h.shows("In review"), "one failed read keeps the last cards");
+  await h.tick(2000);
   assert.ok(h.render().includes("No dev running"));
 });
 
