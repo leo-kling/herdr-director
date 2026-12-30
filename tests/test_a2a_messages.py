@@ -233,7 +233,7 @@ def test_a_dropped_draft_comes_back_to_the_lead(a2a):
 
 
 @pytest.mark.parametrize("change, words", [
-    (("set", "team", "--config", '{"rights": {"reply": "off"}}'), "Answers are off"), (("off", "team"), "is off"), (("rm", "team"), "was removed"),
+    (("set", "team", "--config", '{"rights": {"reply": "off"}}'), "Team is in Read only. A reply can leave once You check is chosen"), (("off", "team"), "is off"),
     (("set", "team", "--config", '{"channels": []}'), "no longer a channel"), (("set", "team", "--config", '{"allowed": []}'), "no longer hears")])
 def test_rights_removed_between_the_draft_and_send(a2a, change, words):
     pinged(a2a)
@@ -799,6 +799,26 @@ def test_forget_cannot_destroy_a_pending_receipt(a2a):
     a2a("lead", "reply", "A-1", "--text", "Hello", code=5)
     assert "pending" in a2a("user", "forget", "A-1", code=4)
     assert a2a("lead", "read", "A-1")["unknown"]
+
+
+def test_a_removed_connection_takes_its_conversations_along(a2a):
+    pinged(a2a, rights={"reply": "on"})
+    a2a.fail_send("/messages$", 502)
+    a2a("lead", "reply", "A-1", "--text", "Hello", code=5)  # nobody knows its end
+    store = a2a.api.Store(a2a.data, str(a2a.root))
+    with store.edit(quiet=True) as box:
+        box.data["items"]["A-2"] = {**json.loads(json.dumps(box.data["items"]["A-1"])), "connection": "other", "sending": None}
+        box.data["items"]["A-1"]["sending"].update(unknown=None, at=a2a.api.stamp())
+        box.data["last"] = 2
+        for name in ("team", "other"):
+            a2a.api.note(box, {"id": name}, "failed", why="Discord took too long")
+    assert "is leaving now" in a2a("user", "rm", "team", code=4) and len(conversations(a2a)) == 2
+    with store.edit(quiet=True) as box:
+        box.data["items"]["A-1"]["sending"]["unknown"] = True
+    a2a("user", "rm", "team")
+    assert list(a2a.saved()["items"]) == ["A-2"] and {row["connection"] for row in store.load(".log")["entries"]} == {"other"}
+    assert [row["id"] for row in a2a("user", "history")["items"]] == ["A-2"]
+    a2a("lead", "read", "A-1", code=3)
 
 
 def test_only_the_last_500_closed_conversations_are_kept(a2a):

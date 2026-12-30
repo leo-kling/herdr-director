@@ -41,7 +41,7 @@ async function keepWords(view, id, { root }) {
   if (now.draft.text === edit.draft.text) change(view, id, { draft: now.draft });
   else if (typed !== now.draft.text && typed.trim().endsWith(now.draft.text.trim())) drop(view, id);
 }
-// act: { root, gone(), done(cx) }. done reads what was saved.
+// act: { root, gone(), done(cx), sent(id, cx), held }. done reads what was saved. held: why no reply leaves now, in the place of Send.
 function run(view, id, word, act, cx, work) {
   if (editOf(view, id).busy) return;
   change(view, id, { busy: word, error: null });
@@ -51,6 +51,7 @@ function run(view, id, word, act, cx, work) {
       await work();
       await act.done(cx); // the draft leaves the screen with its buttons, never before
       drop(view, id);
+      if (word === "send") act.sent(id, cx);
     } catch (e) {
       await keepWords(view, id, act);
       change(view, id, { busy: null, discarding: null, error: a2aMessage(e) });
@@ -60,7 +61,7 @@ function run(view, id, word, act, cx, work) {
 }
 function send(view, id, act, cx, shown = editOf(view, id).draft) {
   const text = typedIn(view, id) ?? shown.text;
-  if (!text.trim() || partsOf(act.provider, text) > PARTS) return;
+  if (act.held || !text.trim() || partsOf(act.provider, text) > PARTS) return;
   run(view, id, "send", act, cx, () => sendDraft(act.root, id, { draft: shown, text, again: act.unsure, gone: act.gone }));
 }
 // Escape in the field: the words stay, and the keys go back to the page. True when it was one of these fields.
@@ -92,14 +93,16 @@ export function replyBox(t, view, id, item, act, { main = true } = {}) {
     .when(long, el => el.child(text(t, long, "small", parts > PARTS ? t.danger : t.muted).whitespace_normal()))
     .when(item.unsure, el => el.child(text(t, "The connection was cut while this left. Look at the conversation first: send it again only if it is not there.", "small", t.attention).whitespace_normal()))
     .when(moved, el => el.child(text(t, "This conversation changed meanwhile. Cancel your edit to read it again.", "small", t.attention).whitespace_normal()))
+    .when(act.held, el => el.child(text(t, act.held, "small", t.attention).whitespace_normal()))
     .when(edit.error, el => el.child(text(t, edit.error, "small", t.danger).role("alert").whitespace_normal()));
   if (edit.discarding != null) return box.child(line(8).flex_wrap().child(text(t, "Discard this reply? Nothing is sent.", "control", t.text).min_w(0).whitespace_normal())
     .child(smallButton(t, view, name + "-keep", "Keep", on(cx => { change(view, id, { discarding: null }); cx.notify(); }), "ghost"))
     .child(smallButton(t, view, name + "-drop", "Discard", on(cx => run(view, id, "drop", act, cx, () => a2aCommand(act.root, ["discard", id, `--if-revision=${edit.discarding}`]))), "danger", null, { loading: busy === "drop" })));
   return box.child(line(8).flex_wrap()
-    .child(button(t, view, name + "-send", item.unsure ? "Send again" : edit.editing ? "Send my version" : "Send", !now.trim() || parts > PARTS || moved ? null : on(cx => send(view, id, act, cx, edit.editing ? edit.draft : draft)),
-      main ? "primary" : "secondary", null, { loading: busy === "send", tip: `Goes to ${item.channel} on ${service(item.provider)?.label ?? "the service"}${edit.editing ? ` (${keyText("mod-enter")})` : ""}` }))
-    .child(edit.editing ? button(t, view, name + "-cancel", "Cancel", on(cx => { drop(view, id); cx.notify(); }), "ghost") : button(t, view, name + "-edit", "Edit", on(cx => startEdit(view, id, draft, act, cx)), "ghost"))
+    .when(!act.held, el => el.child(button(t, view, name + "-send", item.unsure ? "Send again" : edit.editing ? "Send my version" : "Send", !now.trim() || parts > PARTS || moved ? null : on(cx => send(view, id, act, cx, edit.editing ? edit.draft : draft)),
+      main ? "primary" : "secondary", null, { loading: busy === "send", tip: `Goes to ${item.channel} on ${service(item.provider)?.label ?? "the service"}${edit.editing ? ` (${keyText("mod-enter")})` : ""}` })))
+    .when(edit.editing, el => el.child(button(t, view, name + "-cancel", "Cancel", on(cx => { drop(view, id); cx.notify(); }), "ghost")))
+    .when(!edit.editing && !act.held, el => el.child(button(t, view, name + "-edit", "Edit", on(cx => startEdit(view, id, draft, act, cx)), "ghost")))
     .when(!edit.editing, el => el.child(button(t, view, name + "-discard", "Discard", on(cx => { change(view, id, { discarding: draft.revision }); cx.notify(); }), "ghost"))));
 }
 

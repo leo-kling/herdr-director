@@ -705,6 +705,7 @@ def change(store: Store, args: argparse.Namespace) -> dict:
         start_over(box, conn, kept.symmetric_difference(c["id"] for c in before["channels"]) | set(conn["shared"]).symmetric_difference(before["shared"]), "written before the channel was added or its sharing changed")
         conn["pins"] = {c: pin for c, pin in conn.get("pins", {}).items() if c in kept}
         conn["accepted"] = {c: pin for c in kept if (pin := pins.accepted(conn, c))}  # whoever leaves the list takes the yes of the user along, for good
+        conn["refused"] = {c: mark for c, mark in conn.get("refused", {}).items() if c in kept}
         reflect(store, box)
         schedule(store, box)
     return refreshed(store, box.data, conn)
@@ -766,14 +767,19 @@ def token_names(data: Path, root: str) -> set[str]:
 
 
 def remove(store: Store, args: argparse.Namespace) -> dict:
+    """The connection with its conversations: nothing else could show or forget them. One whose end nobody knows goes too, or a dead bot could never be removed."""
     with store.edit(args.if_revision) as box:
         conn = find(box.data, args.id)
+        if any(op["connection"] == conn["id"] and leaving_now(op) for op in operations(box.data)):
+            raise Refused(f"A message of {conn['name']} is leaving now. Try again in a minute.")
         if conn["token_in"] == "private":
             store.secrets.write(store.entry(conn), {"token": None})
         box.data["connections"].remove(conn)
         left_behind(box.data, conn)
         for part in ("cursors", "counts", "held", "open", "gave"):
             box.data[part].pop(conn["id"], None)
+        box.data["items"] = {ident: item for ident, item in box.data["items"].items() if item["connection"] != conn["id"]}
+        box.log, box.logged = [row for row in box.log if row.get("connection") != conn["id"]], True
         box.save()
         schedule(store, box)
     return {"id": conn["id"], "revision": box.data["revision"], "token_left": conn["token_env"] if conn["token_in"] == "env_file" else None}
@@ -1832,21 +1838,23 @@ def refreshed(store, saved, conn):
 
 
 def pin(store: Store, args: argparse.Namespace) -> dict:
-    """Follow one exact text, the one that the user read, or none."""
+    """Follow one exact text, the one that the user read, or none. A text that they refused never asks again: only another one does."""
     with store.edit() as box:
         conn = find(box.data, args.id)
         if args.channel not in pins.channels(conn):
             raise Refused(f"{clean(args.channel, 40)} is not a Discord channel of {conn['name']}.")
-        held = conn.setdefault("accepted", {})
-        if args.drop:
-            held.pop(args.channel, None)
+        held, refused, now = conn.setdefault("accepted", {}), conn.setdefault("refused", {}), conn.get("pins", {}).get(args.channel)
+        if args.drop is not None:
+            before = held.pop(args.channel, None)
+            if mark := args.drop or (now or {}).get("mark") or before and pins.mark(before["text"]):
+                refused[args.channel] = mark
         else:
-            now = conn.get("pins", {}).get(args.channel)
             if not now or not now.get("mark") or now["mark"] != args.accept:
                 raise Refused("The pinned message changed since. Read it again.")
             if not pins.allowed(conn, now["by"]):
                 raise Refused("Who wrote it is no longer in the list.")
             held[args.channel] = {"id": now["id"], "by": now["by"], "text": now["text"], "accepted_at": ticket.now()}
+            refused.pop(args.channel, None)
         box.save()
         schedule(store, box)
     return shown(store, box.data, conn)
@@ -2174,7 +2182,7 @@ def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "",
     if ask:
         helper(conn, ask["id"])
     if conn["rights"]["reply"] == "off":
-        raise Refused(f"Answers are off for {name}. The user can turn them on, on the A2A page.")
+        raise Refused(f"{name} is in Read only. A reply can leave once You check is chosen on the A2A page.")
     if what == "mark" and (ident not in saved["items"] or not conn["rights"]["react"]):
         raise Refused(f"{name} marks no message.")
     if what == "claim" and (why := next(filter(None, (refusal(conn, m["author"]) for m in item["messages"])), "") or busy(store, saved, conn, item["channel"], item["mine"])):
@@ -2915,7 +2923,7 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--channel", required=True, metavar="C", help="its id")
             which = p.add_mutually_exclusive_group(required=True)
             which.add_argument("--accept", metavar="MARK", help="the mark of the text that was read")
-            which.add_argument("--drop", action="store_true", help="follow no pinned text there")
+            which.add_argument("--drop", nargs="?", const="", metavar="MARK", help="follow no pinned text there, and do not ask again for the one with this mark (default: the one of now)")
         if cmd in ("reply", "post"):
             p.add_argument("--ask", default="", metavar="BOT", help="mention this bot of the list, on Discord. Nobody else is ever mentioned")
         if cmd == "post":

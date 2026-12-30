@@ -21,7 +21,7 @@ You make a bot, give its token to Director, then choose which channels it reads,
 1. While Director is open on the project, a small program looks for new messages, every 10 seconds at first. **Looking costs nothing:** no model runs.
 2. It drops each message that your rules do not accept: another channel, somebody who is not in your list, no mention of the bot.
 3. A message that passes makes a **conversation**, `A-1`, `A-2` and so on, or joins the one of the same place while that one is open. **This wakes your lead, and uses your plan.** Your lead is told once, then again only after it has read.
-4. Your lead reads and writes a reply. At first, the reply waits for you: nothing leaves before you press **Send**. A dot on **A2A** in the bar says that a reply, or pinned rules, wait for you.
+4. Your lead reads and writes a reply. At first, the reply waits for you: nothing leaves before you press **Send**. A dot on **A2A** in the bar says that a reply, or pinned rules, wait for you. In a narrow window, the dot is on **More**.
 
 So the people who can wake your lead are those you list, in the channels you list. At first, 30 messages an hour pass, all of them together. The others wait for the next hour.
 
@@ -48,15 +48,15 @@ You need a server where you have the right **Manage Server**. On your own server
 
 ### Give it to Director
 
-5. Open the **A2A** page in the bar, or press `G` then `A`. Press **Connect** beside **Discord** (after a first bot, **Add a connection** shows it), paste the token in **Token of the bot** and press **Save and check**. Then close the page with the token. It goes to the `.env` of your project. To choose another place or name, open **Name and storage** first: see [where the token is](#where-the-token-is).
+5. Open **A2A** in the bar. In a narrow window, it is under **More**. Press **Connect** beside **Discord** (after a first bot, **Add a connection** shows it), paste the token in **Token of the bot** and press **Save and check**. If the page says that Git does not ignore `.env`, tick **Ignore .env** first. Then close the page with the token. It goes to the `.env` of your project. To choose another place or name, open **Name and storage** first: see [where the token is](#where-the-token-is).
 6. **Invite the bot.** The page says that the bot is in no server yet. Press **Invite the bot**, choose your server and authorize it. Then press **Check again**.
-7. **Choose the channel.** Under **Channels**, press **Add a channel** and pick one. A private channel is not in the list until you add the bot to it, in the settings of the channel in Discord.
-8. **Choose who may write.** Under **People**, press **Add someone** and pick yourself. If the channel has a pinned message, the page also asks you to [read it](#pin-the-rules-of-a-channel).
+7. **Choose the channel.** The list of channels opens by itself after **Check again**. Pick one, then press **Done**. To open the list later, press **Add a channel**. A private channel is not in the list until you add the bot to it, in the settings of the channel in Discord.
+8. **Choose who may write.** The list of people opens after **Done**. Pick yourself, then press **Done**. To open the list later, press **Add someone**. If the channel has a pinned message, the page also asks you to [read it](#pin-the-rules-of-a-channel).
 
 ### Get the first answer
 
 9. In the channel, write `@`, choose the bot in the list that opens, then ask: "What does this project do?". The bot puts eyes on your message when it takes it.
-10. Within a minute or two, the reply of your lead is on the **A2A** page, under **Replies for you to send**. Read it and press **Send**. It is now in Discord.
+10. Within a minute or two, the reply of your lead waits for you: the page of the connection says **1 reply for you to send**. Press **Open**, read it and press **Send**. It is now in Discord. To go back to the list of all replies, press **A2A** at the top left.
 
 Nothing came? See [If something goes wrong](#if-something-goes-wrong).
 
@@ -110,11 +110,11 @@ To use a pinned message:
 
 1. Write the rules in the channel, then pin the message. Discord asks for the right **Pin Messages**. Where [the first free team replies](#a-channel-with-several-teams), **Copy a text to pin** gives you a start.
 2. Within a minute, the text shows on the page of the connection, near the channel. To see it at once, press **Check now**, under **More**.
-3. Read it, then press **Accept these rules**. Until then, your lead does not follow it.
+3. Read it, then press **Accept these rules**. Until then, your lead does not follow it. **Do not follow** says no: the page asks again only if the text changes.
 
 The newest pin counts, and the person who wrote it must be in your list. With **Anyone there**, any person can be its author, but never a bot. The page says why a pin is not used: its author is not in your list or is a bot, or the bot lacks **Read Message History**.
 
-If the text changes, the page shows the difference. Your lead keeps the text you accepted until you press **Accept the new rules**. **Stop following them** drops it.
+If the text changes, the page shows the difference. Your lead keeps the text you accepted until you press **Accept the new rules**. **Stop following them** drops it, and says no to the text that is pinned now.
 
 ## A channel with several teams
 
@@ -141,7 +141,7 @@ In both, Director stops after 6 replies in a row without a person. The first cho
 
 Open a connection, then look at **Activity**: its conversations, newest first, and what was refused, held or failed, with the reason. Click a conversation to read all of it, with the last answers of your lead. The filter shows **All**, **Conversations** or **Problems**, and the search looks for a person or for words.
 
-A conversation closes after 24 hours without a message, and stays there to read. Director keeps the last 500 closed ones, on this computer. **Forget** deletes one from Director for good. What was sent stays in Discord, Slack or Telegram.
+A conversation closes after 24 hours without a message, and stays there to read. Director keeps the last 500 closed ones, on this computer. **Forget** deletes one from Director for good. When you remove a connection, all of its conversations are deleted too, and the tickets stay. What was sent stays in Discord, Slack or Telegram.
 
 Director keeps a message as it was when it read it. If somebody edits or deletes it later, your lead does not see that.
 
@@ -231,7 +231,7 @@ Open the connection. **Next step** says what is missing, with a button for it. T
 | **another program reads the messages of this bot** | One Telegram bot answers for one program. Stop the other one, or make another bot |
 | **… requests wait: …** | No team took them. After the colon, why yours takes none now |
 | **Git already follows this file** or **This .env is a link** | Under **Name and storage**, choose **In Director** for **Keep the token** |
-| **… is already in …/.env** | Leave the token empty to use the one that is there, or turn on **Replace it** |
+| **… is already in …/.env** | Press **Save and check** to use the one that is there, or turn on the switch to replace it |
 | **… is also in the .env of …** | A dev's copy still holds the token. Remove that line there |
 | **Director does not know whether the last answer left** | The network stopped at the wrong moment. Wait a minute, then send it again: on Discord and Slack, Director looks for it first and does not send it twice. If it still asks, or on Telegram, look at the channel, then press **Send again** only if the reply is not there |
 | **1 of 2 parts left** | A long reply leaves in several messages, and one of them did not. **Send again** sends only the rest |

@@ -11,7 +11,7 @@ import { settings } from "herdr";
 import { buttonSize, radius, size } from "./director.js";
 import { boxRows, button, checkbox, createInput, crumbs, emptyState, groupHeader, iconButton, initControls, input, line, modeIcon, modeInk, pressable, releaseControls, removeInput, scrollPage, segmented, select, settingRow, settingRows, showToast, smallButton, spaced, statusIcon, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
 import { pageFrame, viewHeader } from "./shell.js";
-import { CHANGED, FILTERS, GUIDE, MODES, PIN_TEXT, SERVICES, a2aCommand, a2aMessage, activityOf, askersOf, changed, channelName, lastMessage, liveOf, mayPost, mayReact, modeOf, modeWords, named, names, nextOf, readA2a, readLive, readLog, reasonOf, requestsOf, rightsLine, rulesWait, rulesWords, safeUrl, service, setupTicket, sharedWords, standingOf, waitingItems, whole } from "./a2a-model.js";
+import { CHANGED, FILTERS, GUIDE, MODES, PIN_TEXT, SERVICES, a2aCommand, a2aMessage, activityOf, anyoneWords, askersOf, changed, channelName, heldWords, lastMessage, liveOf, mayPost, mayReact, modeOf, modeWords, named, names, nextOf, readA2a, readLive, readLog, reasonOf, requestsOf, rightsLine, rulesWait, rulesWords, safeUrl, service, setupTicket, sharedWords, standingOf, tryWords, waitingItems, whole } from "./a2a-model.js";
 import { leaveReply, messageExcerpt, replyBox, replyBusy, replyTexts, talkRows } from "./a2a-talk.js";
 import { saveArgs, ticketCommand, ticketQueue } from "./ticket-model.js";
 import { ago, dateTime } from "./terms.js";
@@ -52,7 +52,10 @@ export class A2aPart {
     this.scroll.release();
     this.directorFocus = this.scroll = this.form = this.fields = this.pick = null;
   }
-  get act() { return { root: this.root, gone: () => Boolean(this.closed), done: cx => this.closed ? null : this.read(cx) }; }
+  act(item) {
+    return { root: this.root, gone: () => Boolean(this.closed), done: cx => this.closed ? null : this.read(cx), held: heldWords(this.entry(item.connection)),
+      sent: (id, cx) => { if (!this.closed) showToast(this, cx, { text: `Sent to ${item.channel}`, ...(this.talkId !== id && { action: { label: "Open", run: cx => this.openTalk(id, cx) } }) }); } };
+  }
   // A project switch waits for this.
   get busy() { return Boolean(this.writing || this.asked?.sending || this.form?.saving || this.form && this.typed || replyBusy(this)); }
   get typed() { return FIELDS.some(key => this.field(key)?.value() !== this.form.start[key]); }
@@ -378,12 +381,13 @@ export class A2aPart {
     this.change(cx, this.openId, entry => ({ shared: [...entry.shared.filter(other => other !== id), ...(on ? [id] : [])] }));
     this.check(cx, this.openId); // a shared channel needs one more permission
   }
-  // mark: the text that the page showed. Null: follow no pinned text there.
-  followPin(cx, { channel }, mark) {
+  // The yes or the no is for the text that the page showed. After a no, only another text asks again.
+  followPin(cx, { channel, mark }, yes) {
     const id = this.openId, at = key => this.directorFocus?.get(`a2a-pin-${channel}-${key}`);
     // The button that was pressed goes away: the keyboard goes to the button that takes its place, or back to the page.
-    if (["use", "stop"].some(key => at(key)?.is_focused?.())) (mark && at("show") || this.owner.keys)?.focus();
-    this.write(cx, id, () => a2aCommand(this.root, ["pin", id, `--channel=${channel}`, mark ? `--accept=${mark}` : "--drop"]));
+    if (["use", "no", "stop"].some(key => at(key)?.is_focused?.())) (mark && at("show") || this.owner.keys)?.focus();
+    if (!yes) this.unfolded.delete(channel);
+    this.write(cx, id, () => a2aCommand(this.root, ["pin", id, `--channel=${channel}`, yes ? `--accept=${mark}` : mark ? `--drop=${mark}` : "--drop"]));
   }
   drop(cx, key, id) { // who leaves the list keeps no right
     this.giving?.delete(id);
@@ -590,11 +594,11 @@ export class A2aPart {
       .when(more, el => el.child(more)), key, open, `${last?.name ?? "Someone"}, ${item.channel}. Open the conversation`);
   }
   draftRow(t, id, item, first) {
-    return v_flex().id("a2a-row-" + id).w_full().gap(4).pt(8).pb(4).child(this.from(t, id, item, messageExcerpt(t, item, true))).child(replyBox(t, this, id, item, this.act, { main: first }));
+    return v_flex().id("a2a-row-" + id).w_full().gap(4).pt(8).pb(4).child(this.from(t, id, item, messageExcerpt(t, item, true))).child(replyBox(t, this, id, item, this.act(item), { main: first }));
   }
   waitingRow(t, id, item, last) {
     return v_flex().id("a2a-row-" + id).w_full().gap(2).py(4).when(!last, el => el.border_b_1().border_color(t.divider)).child(this.from(t, id, item, messageExcerpt(t, item)))
-      .when(item.draft?.stale, el => el.child(replyBox(t, this, id, item, this.act)));
+      .when(item.draft?.stale, el => el.child(replyBox(t, this, id, item, this.act(item))));
   }
   // One connection in words. The color only repeats them. tip: what is as it should be.
   stateOf(entry) {
@@ -731,12 +735,19 @@ export class A2aPart {
     const before = [this.failure(t), this.sleeping(t),
       v_flex().w_full().gap(8).child(line(8).child(uiIcon(t, at?.id ?? "a2a", 20, t.text)).child(text(t, name, "title", t.text).font_semibold().min_w(0).truncate())).when(!card || checking || this.problems.has(id) || !entry.enabled, el => el.child(this.status(t, entry)))
         .children(problems.map(said => line(6).items_start().child(line(0).h(16).flex_none().child(statusIcon(t, "warning"))).child(this.note(t, named(said, 300), t.text).flex_1()))),
-      card, this.modes(t, narrow, entry), this.channels(t, narrow, entry), this.people(t, narrow, entry)];
+      this.toSend(t, entry), card, this.modes(t, narrow, entry), this.channels(t, narrow, entry), this.people(t, narrow, entry)];
     if (this.toActivity) { // back from a conversation
       this.toActivity = false;
       this.scroll?.scroll_to_item(rowsOf(before));
     }
     return { header, body: this.body(t, narrow, [...before, this.activity(t, narrow, entry), this.others(t, narrow, entry, stuck)]) };
+  }
+  // The reply is in Activity, maybe under the edge of the window: the newest one opens from here.
+  toSend(t, entry) {
+    const drafts = waitingItems(this.data).drafts.filter(({ item }) => item.connection === entry.id), many = drafts.length !== 1;
+    return drafts.length > 0 && line(8).id("a2a-to-send").w_full().px(12).py(8).rounded(radius.card).bg(t.tile).child(uiIcon(t, "note", 16, t.action))
+      .child(this.note(t, `${drafts.length} ${many ? "replies" : "reply"} ${mayReact(entry) ? "for you to send" : many ? "wait. Read only sends nothing" : "waits. Read only sends nothing"}`, t.text, "control").flex_1())
+      .child(smallButton(t, this, "a2a-to-send-open", many ? "Open the last one" : "Open", (_, cx) => this.openTalk(drafts[0].id, cx), "secondary"));
   }
   // The one choice that says what the lead may do there. Without a room for the icons, the words stay.
   modes(t, narrow, entry) {
@@ -785,7 +796,9 @@ export class A2aPart {
       return [ask ? el : el.border_b_1().border_color(t.divider), ask && ask.border_b_1().border_color(t.divider)];
     };
     const hint = [anyone ? "Everyone there reaches your lead. A bot does only if you add it here." : "A message from someone else is left alone.", entry.provider === "discord" && "Private messages to the bot are not read."].filter(Boolean).join(" ");
-    return this.section(t, "People", hint, [this.choice(t, narrow, "a2a-people", { label: "Who may write", value: entry.people, options: PEOPLE }, (people, cx) => this.change(cx, id, () => ({ people }))).border_b_1().border_color(t.divider),
+    return this.section(t, "People", hint, [this.choice(t, narrow, "a2a-people", { label: "Who may write", value: entry.people, options: PEOPLE }, (people, cx) => this.change(cx, id, () => ({ people }))).when(!anyone, el => el.border_b_1().border_color(t.divider)),
+      anyone && line(6).w_full().items_start().pb(8).border_b_1().border_color(t.divider).child(line(0).h(16).flex_none().child(statusIcon(t, "warning"))).child(this.note(t, anyoneWords(entry), t.text).flex_1()),
+      anyone && entry.allowed.length > 0 && this.note(t, "People you know: no limit of 5 messages an hour.").pt(8),
       picking && this.picker(t, entry), entry.allowed.map(row), !entry.allowed.length && !picking && !anyone && this.note(t, "Nobody yet. Every message is left alone.").py(12)], !picking && this.pickButton(t, "people", "Add someone"));
   }
   pickButton(t, kind, label) { return smallButton(t, this, "a2a-pick-" + kind, label, (_, cx) => this.startPick(kind, cx), "secondary", uiIcon(t, "plus", buttonSize.smallIcon)); }
@@ -793,7 +806,7 @@ export class A2aPart {
   /* The pinned rules of a channel, under it: a sentence, then the text while it waits for a yes, or on a click. The lead follows a text only once the user accepted it.
    * Each line is a row: a long text is higher than the window, and Tab must reach the buttons under it. */
   rules(t, entry, pin) {
-    const said = rulesWords(pin, entry), { state, channel } = pin, id = "a2a-pin-" + channel, url = safeUrl(pin.url), waits = rulesWait(pin), held = ["accepted", "gone"].includes(state), open = waits || held && this.unfolded.has(channel);
+    const said = rulesWords(pin, entry), { state, channel } = pin, id = "a2a-pin-" + channel, url = safeUrl(pin.url), waits = rulesWait(pin), held = ["accepted", "refused", "gone"].includes(state), open = waits || held && this.unfolded.has(channel);
     if (!said) return [];
     const act = (key, label, run, variant = "secondary") => smallButton(t, this, `${id}-${key}`, label, (_, cx) => run(cx), variant), wrong = ["other", "unreadable"].includes(state);
     const lines = words => String(words ?? "").split("\n").map(part => part.trim() ? this.note(t, part, t.secondary, "control") : div().flex_none().h(6));
@@ -807,8 +820,9 @@ export class A2aPart {
       .child(text(t, { "+": "New", "-": "Before" }[sign] ?? "", "small", t.muted).flex_none().w(44)).child(this.note(t, words || " ", sign === " " ? t.muted : t.text, "control").flex_1().when(sign === "-", el => el.line_through())))
       : lines(state === "new" ? pin.text : pin.accepted || pin.text);
     return [first, ...boxRows(t, [...shown.map(el => div().w_full().px(12).pt(8).child(el)),
-      line(8).flex_wrap().px(12).pt(8).pb(12).when(waits, el => el.child(act("use", state === "changed" ? "Accept the new rules" : "Accept these rules", cx => this.followPin(cx, pin, pin.mark))))
-        .when(pin.accepted, el => el.child(act("stop", "Stop following them", cx => this.followPin(cx, pin, null), "ghost")))
+      line(8).flex_wrap().px(12).pt(8).pb(12).when(waits || state === "refused", el => el.child(act("use", state === "changed" ? "Accept the new rules" : "Accept these rules", cx => this.followPin(cx, pin, true))))
+        .when(state === "new", el => el.child(act("no", "Do not follow", cx => this.followPin(cx, pin, false), "ghost")))
+        .when(pin.accepted, el => el.child(act("stop", "Stop following them", cx => this.followPin(cx, pin, false), "ghost")))
         .when(url, el => el.child(smallButton(t, this, id + "-open", "Open in Discord", (_, cx) => cx.open_url(url), "ghost", uiIcon(t, "external", 12, t.muted), { tip: url })))])];
   }
 
@@ -818,7 +832,7 @@ export class A2aPart {
     const some = query || filter !== "all" || all.length > 0;
     const tools = some && (narrow ? v_flex().gap(8) : line(12)).w_full().py(8).child(segmented(t, this, "a2a-filter", { label: "Show", value: filter, options: FILTERS, onChange: value => { this.filter = value; this.most = ROWS; } }))
       .child(div().flex_1().min_w(0).when(narrow, el => el.w_full()).child(input(t, this, "a2a-search", { label: "Search the activity", icon: "search" })));
-    const empty = query ? `Nothing here has “${named(query)}”.` : filter === "problems" ? "No problem. Everything that came was taken." : "Nothing yet. A conversation shows here with its answers as soon as somebody writes.";
+    const empty = query ? `Nothing here has “${named(query)}”.` : filter === "problems" ? "No problem. Everything that came was taken." : `Nothing yet. ${tryWords(entry) ?? "A conversation shows here once this connection works and somebody writes."}`;
     return this.section(t, "Activity", "", [tools, ...shown.map((row, i) => row.item ? this.talkRow(t, row.id, row.item) : this.logRow(t, row, i)), !all.length && this.note(t, empty).py(12),
       left > 0 && line(0).pt(8).child(smallButton(t, this, "a2a-more-rows", `Show ${Math.min(left, ROWS)} more`, (_, cx) => { this.most += ROWS; cx.notify(); }, "ghost").ml(-6))]);
   }
@@ -849,11 +863,11 @@ export class A2aPart {
     return { header, body: this.body(t, narrow, [
       v_flex().w_full().gap(4).child(text(t, `${last?.name ?? "Someone"} in ${item.channel}`, "title", t.text).font_semibold().whitespace_normal())
         .child(line(6).flex_wrap().child(markOf(t, icon, color)).child(text(t, words, "small", t.secondary)).children(item.tickets.map(ticket => smallButton(t, this, "a2a-ticket-" + ticket, ticket, (_, cx) => this.openTicket?.(ticket, cx), "secondary", null, { tip: "Open the ticket made from this conversation" }))))
-        .child(this.note(t, askers.length ? `${names(askers)} can ask for changes to the project.` : "Your lead only answers here. It changes nothing in the project.")),
+        .child(this.note(t, askers.length ? `${names(askers)} can ask for changes to the project.` : `Your lead only ${entry?.rights.reply === "off" ? "reads" : "answers"} here. It changes nothing in the project.`)),
       this.forgetting && v_flex().w_full().gap(8).p(12).rounded(radius.card).bg(t.tile).child(this.note(t, `Forget ${id}? Its messages and answers leave this computer for good. What was sent stays ${item.provider ? `on ${service(item.provider).label}` : "there"}${item.tickets.length ? ", and its tickets stay on the Board" : ""}.`, t.text, "control"))
         .child(line(8).child(button(t, this, "a2a-forget-no", "Keep", (_, cx) => { this.forgetting = false; cx.notify(); }, "ghost")).child(button(t, this, "a2a-forget-yes", "Forget", saving ? null : (_, cx) => this.forget(cx), "danger-solid", null, { loading: saving }))),
       problem && this.note(t, problem, t.danger, "control").role("alert"),
-      spaced(8, talkRows(t, this, id, item, this.act, { whole: this.wholeTalk, earlier: cx => { this.wholeTalk = true; cx.notify(); } }))]) };
+      spaced(8, talkRows(t, this, id, item, this.act(item), { whole: this.wholeTalk, earlier: cx => { this.wholeTalk = true; cx.notify(); } }))]) };
   }
 
   // ── More: what is set once ──
@@ -907,7 +921,7 @@ export class A2aPart {
     return [settingRow(t, { label: "Name", narrow, control: line(0).w(narrow ? "100%" : CONTROL).child(input(t, this, "a2a-name", { label: "Name" })) }),
       settingRow(t, { label: "Token", hint: entry.token_in === "private" ? "In Director's private store on this computer." : `${entry.token_env} in ${this.root}/.env`, narrow, error: entry.token === "missing" && "It is missing.",
         control: smallButton(t, this, "a2a-token-new", entry.token === "missing" ? "Add the token" : "Replace", (_, cx) => this.startForm(entry.provider, cx, entry)) }),
-      this.removing ? settingRow(t, { label: `Remove ${name}?`, hint: "Its conversations and tickets stay. A token in .env stays there too.", narrow, control: line(8)
+      this.removing ? settingRow(t, { label: `Remove ${name}?`, hint: "Its conversations are deleted from this computer. Its tickets stay. A token in .env stays there too.", narrow, control: line(8)
         .child(button(t, this, "a2a-remove-no", "Keep", (_, cx) => { this.removing = false; cx.notify(); }, "ghost")).child(button(t, this, "a2a-remove-yes", "Remove", saving ? null : (_, cx) => this.remove(cx), "danger-solid")) })
         : settingRow(t, { label: "Remove", hint: "Nobody can reach your lead through it any more.", narrow, control: button(t, this, "a2a-remove", "Remove", (_, cx) => { this.removing = true; cx.notify(); }, "danger") })];
   }

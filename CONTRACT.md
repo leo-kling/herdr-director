@@ -936,9 +936,9 @@ Only ids count, never names. A bot, a webhook or an anonymous administrator is r
 | `env` | anyone | `{path, state, names, fits, shared}` of the `.env` where a token goes. `state` is `ready`, `not_ignored`, `tracked` or `link`. `fits` lists, for each service, the names whose value looks like the token of a bot. Names only, never a value. `shared` means other accounts can read it |
 | `add PROVIDER --name N [--config JSON] [--secrets-file F] [--ignore-env] [--replace]` | the user | A connection may have no channel yet. `--config` holds only the fields to change. `rights` and `limits` merge key by key. Only `--secrets-file` takes `token` and `instructions` |
 | `set ID [--name N] [--config JSON] [--secrets-file F] [--ignore-env] [--replace] [--if-revision N]` | the user | The same for one connection |
-| `on ID`, `off ID`, `rm ID [--if-revision N]` | the user | What was written while it was off is not handled. `rm` leaves the line in `.env` and names it in `token_left` |
+| `on ID`, `off ID`, `rm ID [--if-revision N]` | the user | What was written while it was off is not handled. `rm` also deletes the conversations of the connection and its lines of the log. Tickets stay. Exits 4 while one of its messages is leaving. It leaves the line in `.env` and names it in `token_left` |
 | `check ID` | anyone | The row with `problems`, one sentence each: the token, each channel, missing rights. Writes nothing on the service. Exits 0 also when it refuses, with `state: failed` and `error`. `error` can also be set while `state` is `ok` |
-| `pin ID --channel C --accept MARK\|--drop` | the user | Follow the pinned text whose `mark` is given, or none. Exits 4 when it changed since |
+| `pin ID --channel C --accept MARK\|--drop [MARK]` | the user | Follow the pinned text whose `mark` is given, or none. `--accept` exits 4 when it changed since. `--drop` keeps the mark as refused (by default the text of now): this text does not ask again, another one does |
 | `channels ID`, `people ID [--query Q]` | the user | `{channels: [{id, name, place}], hidden}` and `{people: [{id, name, bot}]}`, to pick from. `hidden` counts the Discord channels and threads that the bot cannot read: they are not listed. Telegram only knows who wrote in the last 24 hours |
 
 `next` is the first thing that is missing before a conversation can start: `{"step", "text", "link": {"label", "url"} or null, "guide"}`. The rows of `list`, `show` and `check` hold it as the last check saw it, without a request.
@@ -1082,7 +1082,7 @@ Each team has its own bot, Director and data. Nothing passes between them but Di
   While its end is not known, this team cannot reply. Each look after 75 seconds reads the channel, 500 messages at most, and the next one goes on from there: found, the conversation closes; not there, it leaves if it still may, or the request stays with this team.
 
 `pins` is `[{channel, name, state, text, accepted, accepted_at, changes, author, url, mark}]`, one for each Discord channel. Only the user and lead get more than `state`. The newest eligible text counts. With `listed` its author must be in `allowed`. With `anyone` any person counts, never a bot.
-`state` is `none` (nothing pinned), `new`, `accepted`, `changed`, `gone`, `other` (ineligible author named in `author`) or `unreadable` (check Read Message History). `changes` is `[[" "|"-"|"+", line]]`.
+`state` is `none` (nothing pinned), `new`, `accepted`, `changed`, `refused` (the user said no to this very text), `gone`, `other` (ineligible author named in `author`) or `unreadable` (check Read Message History). `changes` is `[[" "|"-"|"+", line]]`.
 The private connection keeps `rules_wait`, the number of new or changed texts, zero when off. Read pins on `add`, `on`, `set` and `check`. Read `last_pin_timestamp` every minute and the pins when it moves, or every 10 minutes for edits. Only the accepted text reaches the lead as instructions. Delete acceptance when its author loses permission.
 `read --json` gives `instructions: {own, pinned}`, `taken`, `in_thread`, `left` (replies before the stop) and `bots` (those that may be asked).
 

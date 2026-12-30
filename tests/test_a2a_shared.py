@@ -811,6 +811,36 @@ def test_a_pinned_text_is_followed_once_the_user_accepts_it(teams):
     assert pins(red)["state"] == "none" and "Answer in French" not in red.run("lead", "read", "A-1")[1]
 
 
+def test_a_refused_text_does_not_ask_again_until_it_changes(teams):
+    red = teams["red"]
+    waits = lambda: red.saved()["connections"][0]["rules_wait"]
+    drop = lambda *mark: red("user", "pin", "team", "--channel", CHANNEL, "--drop", *mark)["pins"][0]
+    text = teams.say("Welcome!")
+    teams.world.pin(CHANNEL, text)
+    look_again(red, full=False)
+    first = pins(red)["mark"]
+    assert (pins(red)["state"], waits()) == ("new", 1)
+    assert (drop("0" * 12)["state"], waits()) == ("new", 1), "a text that the user did not read still asks"
+    now = drop(first)
+    assert (now["state"], now["text"], now["accepted"], now["mark"], waits()) == ("refused", "Welcome!", "", first, 0)
+    look_again(red)
+    red("user", "check", "team")
+    assert (pins(red)["state"], waits()) == ("refused", 0)
+    red("user", "pin", "team", "--channel", CHANNEL, "--accept", first)
+    assert pins(red)["state"] == "accepted", "the user can still say yes"
+    assert (drop()["state"], waits()) == ("refused", 0), "to stop following them is a no to the same text"
+    teams.world.edit(CHANNEL, text, "Answer in French.")
+    look_again(red)
+    assert (pins(red)["state"], waits()) == ("new", 1), "another text is another question"
+    red("user", "pin", "team", "--channel", CHANNEL, "--accept", pins(red)["mark"])
+    teams.world.pins.clear()
+    look_again(red)
+    assert pins(red)["state"] == "gone" and drop()["state"] == "none"
+    teams.world.pin(CHANNEL, text)
+    look_again(red)
+    assert pins(red)["state"] == "refused", "pinned again, it is still the text that was refused"
+
+
 def test_only_the_newest_pin_of_a_listed_person_counts(teams):
     red = teams["red"]
     for who, text in (("ada", "first"), ("lin", "second"), ("otherbot", "from a bot"), ("mallory", "from a stranger")):

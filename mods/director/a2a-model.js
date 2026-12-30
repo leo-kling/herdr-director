@@ -246,11 +246,24 @@ export function rulesWords(pin, { people }) {
     new: [`${who} pinned rules.`, "Your lead follows them only once you accept them. They give nobody new rights."],
     changed: [`${who} changed the pinned rules.`, "Your lead follows the text from before until you accept this one."],
     accepted: [`Follows the rules pinned by ${who}.`, ""],
+    refused: [`Your lead does not follow the rules pinned by ${who}.`, "You are asked again if their text changes."],
     gone: ["These rules are no longer pinned.", "Your lead still follows the text you accepted."],
     other: bot ? [`The rules pinned by ${who} are not followed: ${who} is a bot.`, "A person has to pin them."]
       : [`The rules pinned by ${who} are not followed: ${who} is not in your list.`, `Add ${who} under People, or ask somebody of the list to pin them.`],
     unreadable: ["The bot cannot read what is pinned here.", "Give it Read Message History in this channel, then check again."] }[pin.state] ?? null;
 }
+/* How to try a connection that is ready, by what it reads. null while something is missing: the page says that above. */
+export function tryWords(entry) {
+  const [room] = entry.channels, bot = named(entry.bot?.name).replace(/^@/, "");
+  if (!room || !entry.enabled || !["ready", "rules_wait"].includes(nextOf(entry)?.step)) return null;
+  const where = channelName(entry.provider, room.name ?? room.id);
+  if (entry.shared.includes(room.id)) return `To try it, write a request in ${where}. The first free team takes it.`;
+  return entry.listen === "all" ? `To try it, write a question in ${where}.` : bot ? `To try it, write @${bot} and a question in ${where}.` : `To try it, mention the bot and ask a question in ${where}.`;
+}
+// What Anyone there exposes, by whether replies leave by themselves.
+export const anyoneWords = entry => `Every member can use your plan and try to trick your lead.${mayPost(entry) ? " Its replies leave without you." : ""}`;
+// Why no reply leaves this connection, or null. The mode is the user's: a reply that waits stays there.
+export const heldWords = entry => entry?.rights.reply === "off" ? `${named(entry.name) || entry.id} is in Read only. Choose You check to send this reply.` : null;
 // What a shared channel means, under its row.
 export const sharedWords = entry => entry.rights.reply === "off" ? "In Read only, your team takes no request here."
   : `Each request goes to one team only. Not for a discussion.${entry.rights.reply === "ask" ? " Your bot opens a thread to take a request, before you check the reply." : ""}`;

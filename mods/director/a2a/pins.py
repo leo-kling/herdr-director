@@ -15,6 +15,10 @@ def allowed(conn, author):
     return conn["people"] == "anyone" or any(p["id"] == author for p in conn["allowed"])
 
 
+def mark(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
 def accepted(conn, channel):
     held = conn.get("accepted", {}).get(channel)
     return held if held and channel in channels(conn) and allowed(conn, held["by"]) else None
@@ -28,7 +32,9 @@ def state(conn, channel):
         return now["state"]
     if not allowed(conn, now["by"]):
         return "other"
-    return "new" if not held else "accepted" if now["text"] == held["text"] else "changed"
+    if not held:
+        return "refused" if conn.get("refused", {}).get(channel) == now["mark"] else "new"
+    return "accepted" if now["text"] == held["text"] else "changed"
 
 
 def rows(conn, private):
@@ -91,4 +97,4 @@ def keep(conn, found, tidy, url):
             text = tidy(message["text"], 4000)
             if text:
                 pins[channel] = {"id": message["id"], "by": message["author"]["id"], "author": tidy(message["author"]["name"], 60), "text": text,
-                                 "url": message["url"] if url.fullmatch(message["url"]) else "", "mark": hashlib.sha256(text.encode()).hexdigest()[:12]}
+                                 "url": message["url"] if url.fullmatch(message["url"]) else "", "mark": mark(text)}

@@ -327,7 +327,7 @@ def test_one_bot_in_two_projects_sends_two_messages(a2a, tmp_path, monkeypatch, 
 
 
 @pytest.mark.parametrize("change, words", [
-    (("off", "team"), "is off"), (("set", "team", "--config", '{"rights": {"reply": "off"}}'), "Answers are off"), (("set", "team", "--config", '{"rights": {"reply": "ask"}}'), "The user sends"),
+    (("off", "team"), "is off"), (("set", "team", "--config", '{"rights": {"reply": "off"}}'), "is in Read only"), (("set", "team", "--config", '{"rights": {"reply": "ask"}}'), "The user sends"),
     (("set", "team", "--config", '{"channels": []}'), "no longer a channel"), (("set", "team", "--config", '{"allowed": []}'), "no longer hears"),
     (("set", "team", "--config", '{"token_env": "OTHER_BOT"}'), "was not checked")])
 def test_the_next_part_stays_when_the_user_changes_their_mind(a2a, monkeypatch, change, words):
@@ -461,7 +461,7 @@ def test_a_give_back_follows_the_rules_of_a_reply(teams):
     teams.say()
     teams.look("red")
     setting(red, rights={"reply": "off"})
-    assert "Answers are off" in red("lead", "give-back", "A-1", code=4)
+    assert "is in Read only" in red("lead", "give-back", "A-1", code=4)
     setting(red, rights={"reply": "ask"}, limits={"replies_hour": 1})
     teams["red"].fail_send(f"{CHANNEL}/messages$", 403, body={"code": 50013})
     red("lead", "give-back", "A-1", code=1)
@@ -910,7 +910,7 @@ def test_a_claim_whose_author_left_the_list_goes_back_to_the_others(teams, monke
     if replies == "off":
         for _ in range(2):
             look(red)
-        assert "must go back to the other teams, and cannot. Answers are off" in red("user", "show", "team")["error"] and teams.world.sent == []
+        assert "must go back to the other teams, and cannot. Team is in Read only" in red("user", "show", "team")["error"] and teams.world.sent == []
         assert red.saved(".wake")["wakes"] == {} and red.saved()["counts"]["team"].get("replies", []) == []
         setting(red, rights={"reply": "on"})
     look(red)
