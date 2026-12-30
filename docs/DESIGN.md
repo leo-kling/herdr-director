@@ -7,7 +7,8 @@ Use the open D at 16 px or larger with a quarter of its width clear on each side
 Use `directorMark(t)` for the in-app mark. It draws the mono mask, in coral by default and in the current action color for
 custom accents. Draw the D at 16 px beside other icons: `Director-mono-16.svg` has its edges on whole pixels, and so has
 `Director-mono-14.svg` in the 14 px tile of a tab. Never draw it with `image()`: Herdr shrinks a picture without smoothing,
-and a small D gets steps on a screen at scale 1. Keep the graphite icon in New tab.
+and a small D gets steps on a screen at scale 1. Keep the graphite icon in New tab: Herdr draws
+it with `image()` at 14 and 16 px, so the file has the 14 px drawing and says 28 px.
 Use the wordmark on dark backgrounds at 136 px or wider. The banner, icon, wordmark and presentation-only motion SVG live in
 `assets/brand/`. Reserve the line pattern for the banner and decision card. Keep reading surfaces plain.
 

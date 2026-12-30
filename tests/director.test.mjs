@@ -276,6 +276,10 @@ test("the D is drawn, never a large picture made smaller, and its small drawings
     assert.ok(edges.length >= 5 && edges.every(Number.isInteger), `${size}: ${edges}`);
   }
   assert.match(file(directorMarkPath.match(/([^/]+)\.svg$/)[1]), /width="18" height="18"/, "Herdr shrinks a larger picture without smoothing in a notice");
+  // Herdr draws the launcher icon with image() too, at 14 and 16 px.
+  const icon = file("Director-icon");
+  assert.ok(icon.includes('width="28" height="28" viewBox="0 0 14 14"'), "twice the size of a list, on the same whole pixels");
+  assert.ok(icon.includes(file("Director-mono-14").match(/ d="[^"]+"/)[0]), "the drawing made for 14 px");
 });
 
 test("activity and hover use native timing only while enabled, focus stays immediate", () => {
