@@ -769,6 +769,70 @@ test("a conflict ends when the disk is back to what the edits started from", asy
   assert.equal(read(file), "mine");
 });
 
+test("a file read again after an undo is not in conflict", async t => {
+  const { file, cx, read, until, fire, start } = following(t), editor = await start();
+  editor.code.type("mine");
+  writeFileSync(file, "theirs");
+  fire(file);
+  await until(() => editor.conflict, "conflict");
+  editor.code.type("disk"); // undo
+  writeFileSync(file, "theirs again");
+  fire(file);
+  await until(() => editor.code.value() === "theirs again", "reloaded");
+  assert.equal(editor.conflict, false);
+  editor.code.type("theirs and mine");
+  editor.save(cx);
+  await until(() => !editor.saving, "saved");
+  assert.equal(read(file), "theirs and mine");
+});
+
+test("the editor says when a link leads outside the project", async t => {
+  const { dir, file, cx, until, fire, draw, editor } = following(t), root = dir + "/shop", says = () => draw().filter(label => /outside the project/.test(label));
+  mkdirSync(root + "/src", { recursive: true });
+  writeFileSync(root + "/src/a.txt", "a");
+  symlinkSync(file, root + "/out.txt");
+  symlinkSync("src/a.txt", root + "/in.txt");
+  editor.where = () => {}; // asks Git which worktree this is
+  symlinkSync(root, dir + "/link"); // the project itself is behind a link
+  for (const [name, found] of [["out.txt", [`This link leads outside the project. Save changes ${realpathSync(file)}.`]], ["in.txt", []], ["src/a.txt", []]]) {
+    editor.open(dir + "/link/" + name, cx, dir + "/link");
+    await until(() => editor.code, name);
+    assert.deepEqual(says(), found, name);
+  }
+  rmSync(root + "/src/a.txt");
+  symlinkSync(file, root + "/src/a.txt");
+  for (let i = 0; i < 3; i++) fire(dir + "/link/src/a.txt"); // the two files before it still have a watch
+  await until(() => says().length, "a file that becomes such a link");
+});
+
+test("a file that could not be opened opens when it is asked for again", async t => {
+  const { file, open, cx, flush } = fixture(t), later = file + ".later", editor = await open(later);
+  assert.equal(editor.error, "File not found");
+  writeFileSync(later, "now here");
+  editor.request(later, null, cx);
+  await flush();
+  assert.deepEqual([editor.error, editor.code.value()], [null, "now here"]);
+});
+
+test("a damaged draft is said, and the next edits are kept again", async t => {
+  const { drafts, names, open, flush, click } = fixture(t);
+  let editor = await open();
+  editor.code.type("mine");
+  await flush();
+  await editor.close();
+  writeFileSync(drafts + "/" + names()[0], '{"file":"');
+  editor = await open();
+  assert.match(editor.draftError, /damaged/);
+  editor.code.type("an hour of work");
+  await flush();
+  assert.equal(editor.draftError, null);
+  await editor.close();
+  assert.equal(names().length, 1);
+  editor = await open();
+  await click(editor, "director-editor-recover");
+  assert.equal(editor.code.value(), "an hour of work");
+});
+
 // The notes of a dev, as notes.js gives them to the panel.
 class Notes {
   constructor(owner, target) { Object.assign(this, target, { made: true }); Notes.all.push(this); }
@@ -1175,6 +1239,38 @@ test("a very large new file is listed without its lines, and never read", async 
   const { byRel, sum, uncounted } = await measure();
   assert.deepEqual(byRel.get("dump.sql"), { rel: "dump.sql", code: "?" });
   assert.deepEqual([sum.files, sum.a, uncounted], [2, 2, 1]);
+});
+
+test("a list that cannot be read again stays, and says that it is the last one", async () => {
+  let late = false;
+  const { part, labels, lists } = files(async (cmd, args) => {
+    if (args.includes("worktree")) return { code: 0, stderr: "", stdout: `worktree /repo\nHEAD ${"a".repeat(40)}\nbranch refs/heads/main\n` };
+    if (late) throw new Error("timed out");
+    return { code: 0, stderr: "", stdout: args.includes("--numstat") ? "1\t2\told.js\0" : args.includes("--raw") ? ":100644 100644 aaaa bbbb M\0old.js\0" : "" };
+  });
+  const tasks = [], cx = { notify() {}, spawn(run) { tasks.push(run(cx)); }, sleep: () => new Promise(() => {}) };
+  Object.assign(part.view, { onScreen: () => true, devs: () => [], space: () => ({ id: "s" }), reviewState: () => null });
+  Object.assign(part, { tickets: { root: "/repo", poll() {} }, watch() {} });
+  const scan = async () => { part.refresh(cx); await tasks.shift(); labels.length = 0; part.render(); lists.at(-1).draw(0, 1); return [...labels]; };
+  const said = "Showing the last list read. timed out";
+  let shown = await scan();
+  assert.ok(shown.includes("old.js") && !shown.includes(said));
+  late = true;
+  shown = await scan();
+  assert.ok(shown.includes("old.js") && shown.includes(said));
+  late = false;
+  assert.ok(!(await scan()).includes(said));
+});
+
+test("a folder that cannot be listed says so", async () => {
+  const { part, labels } = files(async cmd => cmd === "sh" ? { code: 1, stdout: "", stderr: "Permission denied" } : { code: 0, stdout: "", stderr: "" });
+  const tasks = [], cx = { notify() {}, spawn(run) { tasks.push(run(cx)); } };
+  Object.assign(part, { filter: "all", treeRoot: "/repo", entries: new Map([["", [{ name: "big", dir: true }]]]), stats: { root: "/repo", items: [], sum: git.totals([]) } });
+  part.toggleFolder("big", cx);
+  await tasks.shift();
+  labels.length = 0;
+  part.render();
+  assert.ok(labels.some(label => /^big cannot be listed: .*Permission denied/.test(label)), labels.join("\n"));
 });
 
 // The real refresh loop on a fake clock: 100 ms steps, each scan taking scanMs. events: { <ms>: [paths] }.

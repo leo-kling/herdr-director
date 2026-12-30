@@ -175,10 +175,12 @@ async function loadDraft(file) {
   const header = /^([a-f0-9]{64}\.)(\d+)\n/.exec(raw);
   if (!header) throw new Error("Cannot read draft header");
   const revision = Number(header[2]);
-  const saved = revision ? JSON.parse(raw.slice(header[0].length)) : null;
-  if (revision && (saved?.file !== file || typeof saved.base !== "string" || typeof saved.text !== "string"))
-    throw new Error("Invalid editor draft");
-  return { folder, prefix: header[1], file, revision, saved: saved?.text === saved?.base ? null : saved };
+  let saved = null, damaged = false;
+  if (revision) {
+    try { saved = JSON.parse(raw.slice(header[0].length)); } catch {}
+    damaged = saved?.file !== file || typeof saved.base !== "string" || typeof saved.text !== "string";
+  }
+  return { folder, prefix: header[1], file, revision, damaged, saved: damaged || saved?.text === saved?.base ? null : saved }; // the next draft takes its place
 }
 
 async function checkpoint(draft, base, text, last = false) {
@@ -307,7 +309,7 @@ export class EditorPart {
   // A file asked for by the Files column (through the timer's queue, which redraws afterwards).
   request(file, root, cx) {
     if (!file) return;
-    if (file === this.file) { if (root) this.root = norm(root); return; }
+    if (file === this.file && !this.error) { if (root) this.root = norm(root); return; }
     if ((this.dirty && !this.recovery) || this.discarding) this.pending = { file, root }; else this.open(file, cx, root);
   }
 
@@ -317,7 +319,7 @@ export class EditorPart {
     this.code?.release(); this.code = null;
     this.gen = (this.gen ?? 0) + 1; // ends the previous follow() loop, even when the same file is reopened (Reload)
     if (root) this.root = norm(root);
-    Object.assign(this, { file, real: null, linked: false, readonly: false, crlf: false, base: null,
+    Object.assign(this, { file, real: null, outside: false, linked: false, readonly: false, crlf: false, base: null,
       dirty: false, conflict: false, missing: false, error: null, msg: null, pending: null, armed: 0, lang: null,
       draft: null, draftError: null, recovery: false, saving: false, discarding: false, saveError: null,
       unfinished: null, attributes: null, // a save not finished yet; the file's attributes when last read
@@ -340,6 +342,7 @@ export class EditorPart {
         catch (e) { if (this.gen === gen) this.draftError = `Draft unavailable: ${String(e).slice(0, 120)}`; }
         if (this.gen !== gen) return; // reopened meanwhile (another file, or Reload): that open owns the editor
         this.draft = draft;
+        if (draft?.damaged) this.draftError = "The draft kept for this file is damaged and cannot be recovered. Your next edits are kept as usual.";
         const saved = draft?.saved;
         if (disk === null && !saved) { this.error = "File not found"; return; }
         this.recovery = Boolean(saved && saved.text !== disk);
@@ -396,14 +399,14 @@ try:
     if stat.S_ISDIR(info.st_mode):
         sys.exit(print("folder"))
     print(info.st_size, info.st_nlink, int(os.access(sys.argv[1], os.W_OK)), flush=True)
-    sys.stdout.buffer.write(os.fsencode(os.path.realpath(sys.argv[1])))
+    sys.stdout.buffer.write(b"\\0".join(os.fsencode(os.path.realpath(path)) for path in sys.argv[1:]))
 except FileNotFoundError:
-    print("missing")`, file)).trim();
+    print("missing")`, file, ...(this.root ? [this.root] : []))).trim();
     if (out === "missing") return null;
     if (out === "folder") return out;
-    const [, size, links, writable, real] = /^(\d+) (\d+) ([01])\n(.+)$/s.exec(out) ?? [];
+    const [, size, links, writable, paths = ""] = /^(\d+) (\d+) ([01])\n(.+)$/s.exec(out) ?? [], [real, root] = paths.split("\0");
     if (!size) throw new Error("Invalid file size from python3");
-    if (file === this.file) Object.assign(this, { real, linked: Number(links) > 1, readonly: writable === "0" });
+    if (file === this.file) Object.assign(this, { real, outside: Boolean(root) && file.startsWith(this.root + "/") && !real.startsWith(root.replace(/\/$/, "") + "/"), linked: Number(links) > 1, readonly: writable === "0" });
     return Number(size);
   }
 
@@ -495,7 +498,7 @@ except FileNotFoundError:
         } catch { paths = null; await cx.sleep(5000); }
         if (this.gen !== gen || !this.code) return;
         if (paths && !this.touches(paths, file)) continue;
-        const { linked, readonly } = this;
+        const { linked, readonly, outside } = this;
         let size, disk, base, attributes;
         try {
           // A read that overlaps Save can return the text from before it: read again after the save.
@@ -516,7 +519,7 @@ except FileNotFoundError:
           if (!this.missing && !this.recovery) { this.missing = true; this.conflict = false; cx.notify(); }
           continue;
         }
-        if (this.missing || this.linked !== linked || this.readonly !== readonly) { this.missing = false; cx.notify(); }
+        if (this.missing || this.linked !== linked || this.readonly !== readonly || this.outside !== outside) { this.missing = false; cx.notify(); }
         if (size > MAX_BYTES) { this.msg = "The file on disk is now over 1 MB: not reloaded"; cx.notify(); continue; }
         if (disk == null || disk.includes("\0")) continue;
         if (disk === this.base) { // back to what the edits started from
@@ -528,7 +531,7 @@ except FileNotFoundError:
           this.base = disk; this.crlf = onlyCRLF(disk); this.code.set_value(disk); this.setText(disk);
           try { this.code.set_selected_range(r); } catch {}
           if (this.findOpen) this.search(false);
-          this.msg = "Reloaded: changed on disk";
+          this.msg = "Reloaded: changed on disk"; this.conflict = false;
         } else this.conflict = true;
         cx.notify();
       }
@@ -832,7 +835,8 @@ except FileNotFoundError:
         .border_b_1().border_color(t.divider).child("A dev is working in this worktree and may change this file while you edit it.")))
       .children([this.missing && "This file was deleted on disk. Save creates it again.",
         this.readonly && !this.missing && "This file is read-only. Save replaces it anyway.",
-        this.linked && !this.missing && "This file has other hard links. Save separates it from them."].filter(Boolean)
+        this.linked && !this.missing && "This file has other hard links. Save separates it from them.",
+        this.outside && !this.missing && `This link leads outside the project. Save changes ${this.real}.`].filter(Boolean)
         .map(text => div().flex_none().px(16).py(8).text_size(13).text_color(t.attention).border_b_1().border_color(t.divider).child(text)))
       .when(Boolean(this.saveError), el => el.child(div().flex_none().px(16).py(8).text_size(13).text_color(t.danger).child(this.saveError)))
       .when(Boolean(this.draftError), (el) => el.child(div().flex_none().p(8).text_size(12).text_color(t.danger).child(this.draftError)))

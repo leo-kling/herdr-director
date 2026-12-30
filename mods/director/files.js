@@ -394,7 +394,7 @@ export class FilesPart {
         this.stats = stats; this.error = stats.error || null;
         if (this.filter === "all") await this.loadTree(root, cx);
       } catch (e) {
-        if (!this.closed) this.error = cut(String(e?.message ?? e), 200);
+        if (!this.closed) this.error = (this.stats ? "Showing the last list read. " : "") + cut(String(e?.message ?? e), 200);
       } finally {
         this.loading = false;
         this.restUntil = Date.now() + Math.max(REST_MS, Date.now() - this.lastAt);
@@ -557,7 +557,7 @@ export class FilesPart {
       this.folders.add(path);
       const root = this.treeRoot;
       cx.spawn(async (cx) => {
-        try { await this.loadFolders([path], root, cx); } catch (e) { this.error = cut(String(e?.message ?? e), 200); }
+        try { await this.loadFolders([path], root, cx); } catch (e) { this.error = `${path} cannot be listed: ${cut(String(e?.message ?? e), 200)}`; }
         cx.notify();
       });
     }
@@ -934,6 +934,7 @@ export class FilesPart {
     if (this.newFile) list.child(this.newFileRow(t, this.newFile, warnings));
     if (!S) return body.child(list.child(note(this.error || "Loading…", this.error && t.danger)));
     if (S.error) return body.child(list.child(note(S.error, t.danger)));
+    if (this.error) body.child(note(this.error, t.danger));
     if (S.items.length) body.child(line(6).id("director-files-totals").flex_none().h(28).pl(12).pr(16).when(S.label, el => el.tooltip(S.label))
       .child(rowText(t, plural(S.sum.files, "changed file")).flex_1().min_w(0))
       .child(rowText(t, `+${thousands(S.sum.a)}`, t.working).flex_none()).child(rowText(t, `−${thousands(S.sum.d)}`, t.danger).flex_none()));
