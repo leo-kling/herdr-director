@@ -135,6 +135,21 @@ test("the setup goes on when Settings closes, and the next Settings adds the age
   assert.equal(h.agents.filter(call => call.startsWith("add local-model")).length, 1);
 });
 
+test("the page looks often during a setup, and rarely while nothing runs", async () => {
+  const h = host(), looks = async turns => { let n = 0; h.part.look = async () => { n++; }; for (let i = 0; i < turns; i++) h.part.tick(cx); await settle(); return n; };
+  await h.open();
+  assert.equal(await looks(10), 2);
+  h.part.now = { ...empty, setup: { state: "running", model: big } };
+  assert.equal(await looks(10), 10);
+  h.part.now = { ...ready, state: "starting" };
+  assert.equal(await looks(10), 10);
+  h.part.now = empty;
+  h.page.view = null;
+  assert.equal(await looks(10), 0, "the page is closed");
+  h.page.view = "local";
+  assert.equal(await looks(1), 1, "at once when it opens again");
+});
+
 test("pause, resume and cancel", async () => {
   const h = host();
   await h.open();

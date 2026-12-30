@@ -10,7 +10,7 @@ import { button, groupHeader, line, progressBar, settingGroup, settingRow, small
 
 export const LOCAL = "acp:local-model", LOCAL_ID = "local-model";
 export const localCli = { path: null }; // the UI sandbox puts its stand-in here
-const LOOK_MS = 1200, TRY_MS = 420000; // the small task takes 5 minutes at most, after the start of the model
+const LOOK_MS = 1200, QUIET_LOOKS = 5, TRY_MS = 420000; // the small task takes 5 minutes at most, after the start of the model
 // The setup the user accepted: {items, agent}. It goes on when Settings closes, and the next Settings adds its agent.
 let going = null;
 const message = e => String(e?.message ?? e).slice(0, 300);
@@ -47,7 +47,12 @@ export class LocalPart {
   added() { return this.page.added(LOCAL); }
   works() { return Boolean(this.now?.mode && this.now.trial?.ok); }
   shown() { const { view, owner } = this.page; return view === "local" || !view && owner.section === "agents" && owner.agentPage === LOCAL; }
-  tick(cx) { if (this.shown() || this.now?.setup?.state === "running") cx.spawn(cx => this.look(cx)); }
+  // Each look starts a Python program: while nothing is on its way, one turn in QUIET_LOOKS is enough.
+  tick(cx) {
+    const runs = this.now?.setup?.state === "running", shown = this.shown(), soon = runs || this.now?.state === "starting";
+    this.turns = shown || runs ? (this.turns ?? -1) + 1 : null;
+    if (runs || shown && (soon || this.turns % QUIET_LOOKS === 0)) cx.spawn(cx => this.look(cx));
+  }
   watch(cx) { cx.timer?.every(LOOK_MS, cx => this.tick(cx)); }
 
   async look(cx) {
