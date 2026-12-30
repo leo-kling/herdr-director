@@ -606,10 +606,12 @@ test("activity: conversations and what did not get through, newest first, with a
   const h = host({ connections: [bot("team"), bot("other")], items: {
     "A-1": talk({ messages: [message("m1", "Which version is live?", { at: at(10) })], sent: [{ id: "s", text: "Version 2.4.1", at: at(11) }], state: "closed" }),
     "A-2": talk({ messages: [message("m2", "Thank you", { at: at(20) })], state: "answered" }), "A-3": talk({ connection: "other", messages: [message("m3", "Elsewhere")] }) } });
-  h.log = [line("received", 10, { id: "A-1" }), line("sent", 11, { id: "A-1" }), line("refused", 15, { why: "not in the list", times: 3 }), line("held", 30, { who: "Sam", why: "30 an hour" }), line("post", 31), line("refused", 32, { connection: "other", who: "Eve" })];
+  h.log = [line("received", 10, { id: "A-1" }), line("sent", 11, { id: "A-1" }), line("refused", 15, { why: "not in the list", times: 3 }), line("held", 30, { who: "Sam", why: "30 messages this hour, your limit" }), line("post", 31), line("refused", 32, { connection: "other", who: "Eve" })];
   await h.poll();
   let screen = await h.press("a2a-connection-team"), words = said(await h.poll());
-  assert.match(words, /Your lead started a message[\s\S]*Waits for the next hour[\s\S]*Your limit is 30 messages an hour\.[\s\S]*Thank you[\s\S]*Not taken[\s\S]*Mallory · #general · 3 times[\s\S]*Mallory is not in your list of people\.[\s\S]*Which version is live\?[\s\S]*Version 2\.4\.1/);
+  assert.match(words, /Your lead started a message[\s\S]*Waits for the next hour[\s\S]*Your limit is 30 an hour\.[\s\S]*Thank you[\s\S]*Not taken[\s\S]*Mallory · #general · 3 times[\s\S]*Mallory is not in your list of people\.[\s\S]*Which version is live\?[\s\S]*Version 2\.4\.1/);
+  assert.equal(h.reasonOf({ who: "Eve", why: "5 messages this hour from someone outside the list" }), "Eve is not in your list, and has 5 messages an hour at most.");
+  assert.equal(h.reasonOf({ who: "", why: "The waiting list is full." }), "The waiting list is full.");
   assert.match(words, /#general · No answer needed/);
   assert.match(words, /#general · Answered/);
   assert.doesNotMatch(words, /Elsewhere|\bEve\b|Received/);
