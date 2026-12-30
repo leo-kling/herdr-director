@@ -46,7 +46,7 @@ class Model:
                 pass
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.http.daemon_threads = True
-        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        threading.Thread(target=self.http.serve_forever, args=(0.02,), daemon=True).start()
         local.key(self.data)
         self.connection = {"url": f"http://127.0.0.1:{self.http.server_port}/v1", "model": "local", "context": 65536, "key_file": str(self.data / "local/key")}
 

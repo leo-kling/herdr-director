@@ -11,8 +11,25 @@ from pathlib import Path
 
 import pytest
 
+from helpers.cli import run_cli
+
 BIN = Path(__file__).resolve().parents[1] / "mods/director/bin"
 OLD, OLD_S = "2024-01-01T00:00:00Z", 1704067200
+
+
+# A scan uses wall time for the cache and UTC for ticket ages. Move both in the child only.
+CLOCK = """
+import datetime, runpy, sys, time
+at = float(sys.argv[1])
+class Clock(datetime.datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return cls.fromtimestamp(at, tz)
+datetime.datetime = Clock
+time.time = lambda: at
+sys.argv = sys.argv[2:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
 
 
 def dev(slug="one", state="working", turn=1, instance=None):
@@ -33,7 +50,7 @@ def project(tmp_path):
     def save(*items):
         (root / ".director/tickets.json").write_text(json.dumps(dict(version=1, next=100, tickets=items)))
 
-    def run(*devs, cmd="scan", claim=False, token=None):
+    def run(*devs, cmd="scan", claim=False, token=None, at=None):
         args = [BIN / "director-watch", cmd, "--root", root, "--data", data]
         if token:
             args.extend(["--token", token])
@@ -41,7 +58,11 @@ def project(tmp_path):
             args.extend(["--devs", json.dumps(devs)])
         if claim:
             args.append("--claim")
-        return json.loads(subprocess.check_output(args))
+        if at is not None:
+            return json.loads(subprocess.check_output([sys.executable, "-c", CLOCK, str(at), *args]))
+        result = run_cli([BIN.parent / "cached.py", *args], cwd=Path.cwd())
+        result.check_returncode()
+        return json.loads(result.stdout)
 
     def board():
         return json.loads(subprocess.check_output([BIN / "director-ticket", "board", "--root", root,
@@ -287,12 +308,12 @@ def quiet(project):
 
     past = int(time.time()) - 60
 
-    def rest(*devs, claim=False):
+    def rest(*devs, claim=False, at=None):
         for _ in range(2):  # the first scan's own write is too recent to rely on
             for folder in (root, data):
                 for file in folder.rglob("*"):
                     os.utime(file, (past, past))
-            run(*devs, claim=claim)
+            run(*devs, claim=claim, at=at)
         saved = path().with_suffix(".quiet")
         last = json.loads(saved.read_text())
         saved.write_text(json.dumps(dict(last, answer={"pending": 99, "last_woken": None})))
@@ -391,12 +412,13 @@ def test_any_change_brings_a_full_scan(quiet, change):
 def test_two_minutes_are_not_stretched_by_the_last_answer(quiet, fields, kind):
     (root, data, save, run, _, path), rest = quiet
     (root / ".director/runs/one/report.json").unlink()
-    near = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 112))
+    start = int(time.time())
+    near = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(start - 112))
     save(item(**dict(fields, updated_at=near)))
-    last = rest()
-    assert last["until"] <= time.time() + 8
-    time.sleep(max(0, last["until"] - time.time()) + 0.1)
-    assert run()["pending"] == 1 and json.loads(path().read_text())["events"][0]["kind"] == kind
+    last = rest(at=start)
+    assert last["until"] == start + 8
+    assert run(at=last["until"] - 0.1)["pending"] == 99
+    assert run(at=last["until"] + 0.1)["pending"] == 1 and json.loads(path().read_text())["events"][0]["kind"] == kind
 
 
 def test_wakes_continue_after_the_clock_moves_back(project):

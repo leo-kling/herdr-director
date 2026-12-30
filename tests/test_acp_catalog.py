@@ -21,6 +21,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from helpers.cli import run_cli
+
 sys.path.insert(0, str(Path(__file__).resolve().parent / "acp"))
 import npm  # noqa: E402  pylint: disable=wrong-import-position
 
@@ -158,8 +160,10 @@ class Agents:
         env = {"HOME": str(self.app), "HERDR_APP_HOME": str(self.app), "PATH": f"{self.path}:/usr/bin:/bin",
                "DIRECTOR_ACP_REGISTRY": f"{self.web.url}/registry.json", "LANG": "en_US.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "DIRECTOR_ACP_WAIT": "0",
                "HTTPS_PROXY": "http://127.0.0.1:9", **self.env}  # nothing outside this machine is ever reached
-        return subprocess.run([sys.executable, self.tools / "director-agents", *map(str, args)], env=env, cwd=self.app.parent,
-                              capture_output=True, text=True, timeout=60, **more)
+        command = [self.tools / "director-agents", *map(str, args)]
+        if more or "HC_TERMINAL_ID" in env:  # a pre-exec resource limit, or a check of the command's parents
+            return subprocess.run([sys.executable, *command], env=env, cwd=self.app.parent, capture_output=True, text=True, timeout=60, **more)
+        return run_cli(command, env=env, cwd=self.app.parent, timeout=60)
 
     def __call__(self, cmd, *args, code=0, **more):
         result = self.raw(cmd, "--json", *args, **more)

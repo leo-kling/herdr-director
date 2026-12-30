@@ -32,6 +32,7 @@ class Web:
         self.cuts = []  # for each of the next requests, the bytes to send before the connection is cut
         self.ranges, self.length, self.code = True, True, 200
         self.hold = None  # an event: the answer stops half way until it is set
+        self.trickle = True  # let a client close the connection before its buffers fill
         self.gone = threading.Event()  # the client closed the connection
         web = self
 
@@ -68,6 +69,9 @@ class Web:
             request.wfile.write(body[:half])
             if self.hold:
                 self.hold.wait(20)
+                if not self.trickle:
+                    request.wfile.write(body[half:])
+                    return
                 for at in range(half, len(body), 1000):
                     request.wfile.write(body[at:at + 1000])
                     self.gone.wait(.01)  # not all at once: it would fit in the system's buffers before the client can close
@@ -304,6 +308,7 @@ def test_a_pause_while_the_file_is_checked(here, monkeypatch):
 
 def test_progress_is_shown_when_nothing_comes(here, web):
     web.hold = threading.Event()
+    web.trickle = False  # once progress is shown, finish the transfer at full speed
     times = []
 
     def show(now):

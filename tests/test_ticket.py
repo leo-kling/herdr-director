@@ -16,9 +16,11 @@ from pathlib import Path
 
 import pytest
 
+from helpers.cli import run_cli
+
 CLI = Path(__file__).resolve().parents[1] / "mods" / "director" / "bin" / "director-ticket"
 # This file starts the command about 1,500 times: keep its compiled code, as Director does for its own calls.
-RUN = ["python3", CLI.parents[1] / "cached.py", CLI]
+RUN = [CLI.parents[1] / "cached.py", CLI]
 FILE = Path(".director/tickets.json")
 STAMP = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"
 
@@ -42,7 +44,7 @@ def isolate_terminal(monkeypatch, tmp_path_factory):
 
 
 def ticket(cwd, *args, exit_code=0):
-    result = subprocess.run([*RUN, *args], cwd=cwd, capture_output=True, text=True)
+    result = run_cli([*RUN, *args], cwd=cwd)
     assert result.returncode == exit_code, result.stderr
     if exit_code:
         assert result.stderr and not result.stdout
@@ -1379,7 +1381,7 @@ def test_a_file_changed_by_hand_says_what_is_wrong(tmp_path, change, code, said)
     (item if "title" in change else item["decisions"][0]).update(change)
     (tmp_path / FILE).write_text(json.dumps(raw))
     for args in (["list"], ["show", "T-1"]):
-        result = subprocess.run([*RUN, *args], cwd=tmp_path, capture_output=True, text=True)
+        result = subprocess.run(["python3", *RUN, *args], cwd=tmp_path, capture_output=True, text=True)
         assert result.returncode == code and said.format(tmp_path / FILE) in result.stderr and "Traceback" not in result.stderr
 
 
