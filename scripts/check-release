@@ -34,7 +34,7 @@ def main():
                                                                  "REQUESTS", "TEAM", "WORKFLOWS")), "mods/director/net.py",
                  "packaging/deb/control", "packaging/rpm/herdr-director.spec", "packaging/homebrew/README.md", "packaging/homebrew/Formula/herdr-director.rb",
                  "packaging/homebrew/.github/workflows/update.yml",
-                 "mods/director/connect/postgres.py", "mods/director/connect/mcp.py", *(f"mods/director/a2a/{name}.py" for name in ("discord", "slack", "telegram")), "migration/guide.py", "docs/docs.json",
+                 "mods/director/connect/postgres.py", "mods/director/connect/mcp.py", *(f"mods/director/a2a/{name}.py" for name in ("discord", "slack", "telegram", "live")), "migration/guide.py", "docs/docs.json",
                  *(f"mods/director/workflow/{name}.py" for name in ("graph", "n8n", "store", "bridge", "project", "ready")),
                  *(f"mods/director/local/{name}.py" for name in ("__init__", "catalog", "download", "server", "trial")), "mods/director/local-models.json",
                  "migration/upgrade.py", "migration/runtime.py", "migration/switch.py",
