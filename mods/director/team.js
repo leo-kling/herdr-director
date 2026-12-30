@@ -14,7 +14,7 @@ import { avatar, avatarColor, avatarColors, avatarFile, avatarIds, button, cell,
 import { untouched } from "./controls.js";
 import { pageFrame, viewHeader } from "./shell.js";
 
-const POLL_MS = 2000;
+const POLL_MS = 2000, RETRY_MS = 10000;
 const LIMITS = { name: 24, role: 40, focus: 300, instructions: 4000 };
 const MAX_MEMBERS = 24, MAX_AGENTS = 6;
 const NARROW = 720, PAGE = 960, ROW = 52;
@@ -269,7 +269,7 @@ export class TeamPart {
         const files = await Promise.all([teamPath(this.root), ...["state.json", "config.json", "agents.json", "acp/agents.json"].map(name => `${dataDir()}/${name}`)]
           .map(path => readTextFile(path).catch(() => undefined)));
         const seen = JSON.stringify(files);
-        if (seen !== this.seen) await this.load(cx, seen);
+        if (seen !== this.seen || now >= this.retryAt) await this.load(cx, seen);
       } finally { this.reading = false; }
       if (!this.others) await this.loadOthers(cx);
     });
@@ -282,13 +282,15 @@ export class TeamPart {
       await markLost([file.lead, ...file.members]);
       if (writes !== this.writes) return; // a save started while this read was in flight
       this.team = file;
+      this.retryAt = Infinity;
       this.error = null;
       this.seen = seen;
       if (this.form) this.mergeForm(file);
       await readTeam(this.root);
     } catch (e) {
       this.error = message(e);
-      this.seen = seen; // the same files give the same answer: wait for a change or Retry
+      this.seen = seen;
+      this.retryAt = Date.now() + RETRY_MS;
     }
     cx.notify();
   }

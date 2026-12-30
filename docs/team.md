@@ -65,6 +65,8 @@ You can also choose a teammate as the **Owner** of a [ticket](tickets.md).
 
 ## If something goes wrong
 
+If Team cannot read the list, it tries again after 10 seconds, even if you dismiss the notice.
+
 - **"Nobody can take a ticket now."** Every teammate is off, or none of their agents can run here. The message says which.
 - **"Your team is waiting".** The page is set to **Lead decides**. Choose another way to assign work.
 - **A teammate never gets work.** Make **What to give them** more precise, or name the teammate when you talk to the lead.

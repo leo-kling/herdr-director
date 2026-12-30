@@ -198,7 +198,23 @@ test("one file is compared per tick and a command only runs after a change", asy
   assert.ok(texts(h.draw()).includes("One more"));
 });
 
-test("a refused command shows its reason, keeps the page and waits for a change or a new try", async () => {
+test("a failed list retries after ten seconds even after Dismiss", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const h = host(talk());
+  await h.tick();
+  h.say("C-1", "two", "One more");
+  h.fail = verb => verb === "list" && "busy";
+  await h.tick();
+  await h.click("chat-error-close");
+  h.fail = () => null;
+  now += 9999;
+  assert.ok(!texts(await h.tick()).includes("One more"));
+  now++;
+  assert.ok(texts(await h.tick()).includes("One more"));
+});
+
+test("a refused command shows its reason and can be retried at once", async () => {
   const h = host(talk());
   h.fail = () => "invalid conversations file";
   let root = await h.tick();

@@ -112,7 +112,7 @@ export class ChatPart {
         // The index does not change when a dev resumes work.
         const status = this.mode !== "new" && this.chat && statusOf(this.chat);
         const waiting = status?.state === "waiting" && Array.isArray(status.on) && status.on.some(p => p.id !== "user");
-        if (seen !== this.seen || waiting && now >= this.statusAt) await this.load(cx, seen);
+        if (seen !== this.seen || now >= (this.retryAt ?? (waiting ? this.statusAt : Infinity))) await this.load(cx, seen);
         else if (this.log && (!this.log.error || now - this.log.failedAt >= RETRY_MS)) await this.loadMessages(cx); // those a read missed
       } finally { this.reading = false; }
     });
@@ -131,6 +131,7 @@ export class ChatPart {
       await readTeam(this.root); // pictures
       this.seen = seen;
       this.statusAt = Date.now() + STATUS_MS;
+      this.retryAt = null;
       // Marking a conversation read changes the file too, and nothing on screen.
       if (this.chats && !this.error && JSON.stringify(chats) === JSON.stringify(this.chats)) return await this.loadMessages(cx);
       this.chats = chats;
@@ -145,7 +146,8 @@ export class ChatPart {
       await this.loadMessages(cx);
     } catch (e) {
       this.error = message(e);
-      this.seen = seen; // the same file gives the same answer: wait for a change or Try again
+      this.seen = seen;
+      this.retryAt = Date.now() + RETRY_MS;
       cx.notify();
     }
   }

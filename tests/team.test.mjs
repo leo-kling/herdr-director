@@ -114,6 +114,26 @@ test("the page reads the team once and again only when one of its files changed"
   assert.deepEqual(h.calls.map(call => call[0]), ["list", "teams", "list"]);
 });
 
+test("a failed list retries after ten seconds even after Dismiss", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const h = host([mia]);
+  await h.open();
+  h.file.members.push(sam);
+  h.files[h.teamPath(h.file.root)] = JSON.stringify(h.file);
+  h.fail = verb => verb === "list" && ["busy", 1];
+  await h.open();
+  await h.click("team-dismiss-read");
+  h.fail = () => null;
+  now += 9999;
+  assert.ok(!texts(await h.open()).includes("Sam"));
+  now++;
+  assert.ok(texts(await h.open()).includes("Sam"));
+  now += 10000;
+  await h.open();
+  assert.equal(h.calls.filter(c => c[0] === "list").length, 3);
+});
+
 test("a row says who, what they do, their agent and what they are doing now", async () => {
   const h = host([mia, member("sam", { name: "Sam", active: false, agents: [{ engine: "claude", model: "opus", effort: "" }], problem: "Claude Code is not allowed." })]);
   await h.open();
