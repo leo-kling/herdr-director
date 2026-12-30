@@ -333,6 +333,31 @@ def test_picture_is_copied_under_its_hash(team, tmp_path, body, ext):
     assert source.read_bytes() == body
 
 
+def test_a_picture_stays_on_btrfs(team, tmp_path):
+    """There, a folder that stays open is listed once more as it was before the last file was written. Fedora uses btrfs."""
+    (tmp_path / "me.png").write_bytes(PNG)
+    (tmp_path / "btrfs.py").write_text("""import os, runpy, sys
+listed, seen, opened = os.listdir, {}, os.open
+def open_(*args, **more):
+    fd = opened(*args, **more)
+    seen.pop(fd, None)
+    return fd
+def listdir(path="."):
+    if not isinstance(path, int):
+        return listed(path)
+    before, seen[path] = seen.get(path), listed(path)
+    return seen[path] if before is None else before
+os.open, os.listdir = open_, listdir
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+""")
+    done = subprocess.run([sys.executable, tmp_path / "btrfs.py", BIN / "director-team", "add", "Mia", "--role", "Dev", "--avatar",
+                           f"image:{tmp_path / 'me.png'}"], cwd=team.root, capture_output=True, text=True, timeout=30,
+                          env={"HOME": str(team.app), "HERDR_APP_HOME": str(team.app), "PATH": f"{team.bin}:/usr/bin:/bin"})
+    assert done.returncode == 0, done.stderr
+    assert len(team.pictures()) == 1
+
+
 def test_unsafe_pictures_are_refused(team, tmp_path):
     good = tmp_path / "good.png"
     good.write_bytes(PNG)
