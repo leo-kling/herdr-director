@@ -3,6 +3,7 @@
 import { v_flex } from "gpui-base";
 import { button, closePopover, keyRouter, line, modeIcon, openCommands, openPopover, popover, statusIcon, terminalBack, text } from "./components.js";
 import { boardPages, buttonSize } from "./director.js";
+import { draftsOf } from "./a2a-model.js";
 import { ticketProgress } from "./ticket-model.js";
 import { awayDialog, newTicketDialog } from "./dialogs.js";
 import { pinCopied } from "./pins.js";
@@ -18,6 +19,7 @@ export const appPages = [
   { id: "chat", label: "Chat", icon: "chat", key: "c", tip: "What your agents say to each other" },
   { id: "team", label: "Team", icon: "team", key: "t", tip: "Who your lead can hand work to" },
   { id: "workflows", label: "Workflows", icon: "workflow", key: "w", tip: "Work that runs by itself" },
+  { id: "a2a", label: "A2A", icon: "a2a", key: "a", tip: "Who reaches your lead from Discord, Slack or Telegram" },
 ].filter(page => page.id === "overview" || boardPages.includes(page.id));
 
 // What a page has to say from outside: its count, and whether it waits for the user. The words go with the color.
@@ -26,6 +28,10 @@ export function pageState(view, { id, tip }) {
   if (id === "chat") {
     const waits = view.live?.chatWaits;
     return waits ? { waiting: true, tip: waits === 1 ? "A conversation waits for you" : `${waits} conversations wait for you` } : { tip };
+  }
+  if (id === "a2a") {
+    const drafts = draftsOf(tickets?.items);
+    return drafts ? { waiting: true, tip: drafts === 1 ? "A reply waits for you to send it" : `${drafts} replies wait for you to send them` } : { tip };
   }
   if (id !== "board" && id !== "decisions") return { tip };
   const found = id === "board" ? (tickets ? openCount(tickets) : known?.count) : tickets ? decisionCount(tickets) : known?.decisions;

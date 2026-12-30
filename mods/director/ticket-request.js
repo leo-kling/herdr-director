@@ -1,6 +1,7 @@
 // The pull request, the merge request or the issue of a ticket: what it says, its chip and its address. director-forge writes them
 // in tickets.json. The rest came from outside: a value that is not known is left out, and only an https address opens, on a click.
 import { line, statusIcon, text, uiIcon } from "./components.js";
+import { a2aOf } from "./a2a-model.js";
 import { radius } from "./director.js";
 import { ago } from "./terms.js";
 
@@ -35,18 +36,23 @@ export function issueOf(ticket) {
   const about = outsideBase(ticket?.issue, true), state = knownWord(ticket?.issue?.state, "open", "closed");
   return about && Object.assign(about, { state, look: ISSUE_LOOK[state ?? "unknown"] });
 }
+// The badge of a message from outside, as one more chip. It has no number, and a word only when its reply waits for the user.
+function talkOutside(ticket) {
+  const from = a2aOf(ticket), draft = from?.state === "draft" && !["done", "canceled"].includes(ticket.status);
+  return from && { a2a: true, kind: "A2A", short: "A2A", name: `A2A, ${from.label}`, author: from.author, url: from.url, at: null, unread: 0, state: null, over: true, look: ["a2a", draft ? "action" : "secondary", draft ? "Draft" : ""], where: from.channel };
+}
 // Each read of the board makes new tickets, so one is worked out once, not on each draw.
 const outsides = new WeakMap(), NONE = [];
 export function outsideOf(ticket) {
-  if (!ticket?.request && !ticket?.issue) return NONE;
-  if (!outsides.has(ticket)) outsides.set(ticket, [requestOf(ticket), issueOf(ticket)].filter(Boolean));
+  if (!ticket?.request && !ticket?.issue && !ticket?.a2a) return NONE;
+  if (!outsides.has(ticket)) outsides.set(ticket, [talkOutside(ticket), requestOf(ticket), issueOf(ticket)].filter(Boolean));
   return outsides.get(ticket);
 }
 
 export const sizeWords = ({ files, added, removed }) => `${outsideCount(files, "file")}, +${added} −${removed}`;
 const CHECK_WORDS = { none: "No checks", pending: "Checks running", passed: "Checks passed", failed: "Checks failed" };
 // What is known beside the state, in a few words each. Once it is over, only what stays true.
-export const requestFacts = about => [about.author && `By ${about.author}`, about.size && sizeWords(about.size),
+export const requestFacts = about => [about.author && `By ${about.author}`, about.where, about.size && sizeWords(about.size),
   ...about.issue || about.over ? [] : [CHECK_WORDS[about.checks], about.conflict && "Conflict", { changes: "Changes asked", approved: "Approved" }[about.review]],
   about.unread && `${about.unread} unread`].filter(words => words && words !== about.look[2]);
 export const outsideTip = about => [[about.name, about.state && about.state[0].toUpperCase() + about.state.slice(1)].filter(Boolean).join(" · "), ...requestFacts(about),
@@ -65,7 +71,7 @@ export function chipsOf(ticket, room) {
     const state = about.issue && about.state === "open" ? "" : about.look[2], said = [about.short, state].filter(Boolean).join(" ");
     const words = [about.unread ? `${said} · ${about.unread} unread` : said, about.unread ? `${said} · ${about.unread}` : said, said, about.short].find(words => left + chipWidth(words) <= room);
     if (!words) continue;
-    chips.push({ key: about.issue ? "issue" : "request", about, left, width: chipWidth(words), words });
+    chips.push({ key: about.a2a ? "a2a" : about.issue ? "issue" : "request", about, left, width: chipWidth(words), words });
     left += chipWidth(words) + CHIP.between;
   }
   return chips;

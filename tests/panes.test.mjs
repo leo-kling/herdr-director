@@ -1210,12 +1210,12 @@ test("leaving the Team page releases its menus, also one that was opened", async
 // Herdr frees a field when the view whose event made it closes, even if another view draws it. That view then shows
 // "This view could not be re-rendered: this input state has been released", for good.
 test("the bar and its pages own every field they draw, also when a dialog opened it", async () => {
-  const h = host(), { view } = await h.main(), parts = () => [view, view.board, view.decisions, view.chat, view.team, view.workflows].filter(Boolean);
+  const h = host(), { view } = await h.main(), parts = () => [view, view.board, view.decisions, view.chat, view.team, view.workflows, view.a2a].filter(Boolean);
   h.git = () => noGit;
   h.exec = (_, args) => args[1] === "board" ? { code: 0, stdout: JSON.stringify({ tickets: [{ id: "T-1", title: "Export", status: "todo", assignee: "dev", created_at: "2026-01-01T00:00:00Z" }] }) } : undefined;
   const turn = () => view.scoped(async () => { for (let i = 0; i < 2; i++) { await h.drain(); h.now += 500; view.followPage(h.cx); view.syncPage(h.cx); } await h.drain(); });
   const fields = () => parts().flatMap(part => [part.directorMenu?.input, ...(part.directorInputs?.values() ?? [])]).filter(Boolean);
-  for (const page of ["board", "decisions", "chat", "team", "workflows"]) {
+  for (const page of ["board", "decisions", "chat", "team", "workflows", "a2a"]) {
     view.scoped(() => view.goTo(page, h.cx));
     await turn();
   }

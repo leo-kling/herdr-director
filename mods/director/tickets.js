@@ -22,7 +22,7 @@ import { readView, viewOf } from "./ticket-filters.js";
 import { askingNow, confirmChange } from "./ticket-actions.js";
 import { boardCommands, boardDialog, boardKeys, presets, setupSearch } from "./ticket-toolbar.js";
 import { boardPage, boardShows, cancelDrag, followDrag, placeOf, readyColumns } from "./ticket-board.js";
-import { closePage, commitEdit, currentTicket, editTicket, leaveTexts, openPage, pageDirty, pageKeys, pageTexts, readCurrent, ticketSheet } from "./ticket-page.js";
+import { closePage, commitEdit, currentTicket, editTicket, followTalk, leaveTexts, openPage, pageDirty, pageKeys, pageTexts, readCurrent, ticketSheet } from "./ticket-page.js";
 import { checkOffer, closeDraft, draftDirty, draftForm, draftKeys, draftText, keepDraft, openDraft } from "./new-ticket.js";
 import { dateTime } from "./terms.js";
 const POLL_MS = 2000;
@@ -297,6 +297,7 @@ export class TicketsPart {
         // Names and pictures on cards. One small file, no process.
         const team = await readTeam(this.teamRoot);
         if (team !== this.team) { this.team = team; this.readyColumns(); cx.notify(); }
+        if (this.current && this.byId?.get(this.current.id)?.a2a && await followTalk(this)) cx.notify(); // the same: one file, no process
         const at = new Date(Date.now());
         this.synced = dateTime(at);
       } catch (e) {

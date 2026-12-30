@@ -100,7 +100,9 @@ export function host({ width = 1300, height = 690, platform } = {}) {
     };
   } };
   const imports = {
-    ...directorHost(element, undefined, { width, height }, { platform, readTextFile: async path => h.teams?.[path] ?? null, ui: { InputState: input, TextareaState: input } }),
+    ...directorHost(element, undefined, { width, height }, { platform, readTextFile: async path => h.teams?.[path] ?? h.a2a?.[path] ?? null,
+      // Only director-a2a and its private file come here.
+      exec: async (cmd, args) => { h.a2aCalls.push([cmd, ...args]); return { code: 0, stdout: "{}" }; }, ui: { InputState: input, TextareaState: input } }),
     h_flex: () => element(null, "row"), v_flex: () => element(null, "column"), div: element,
     InputState: input, TextareaState: input,
     props: () => ({ space: "s" }), openEditor: (path, ctx) => { h.editor = { path, ctx }; },
@@ -155,7 +157,7 @@ export function host({ width = 1300, height = 690, platform } = {}) {
   const newPart = () => new TicketsPart("/repo", { layout: "board" });
   const live = new Map([["fix", { engine: "codex", state: "idle", tint: "#4E8DEB" }]]);
   const h = { imports,
-    newPart, imports, teamPath: imports.teamPath, icons, labels, colors, scroll, tips, styles, widths, fields, jumps, terminals: [], zoom: 1, active: true, commands, clicks, storage, disk, items: tickets,
+    newPart, imports, teamPath: imports.teamPath, a2aPath: imports.a2aPath, a2aCalls: [], icons, labels, colors, scroll, tips, styles, widths, fields, jumps, terminals: [], zoom: 1, active: true, commands, clicks, storage, disk, items: tickets,
     elements, live, cx, pulses, keys, copied: [], opened: [], focused: null, timers, reads: [], revision: "opaque-1", now: Date.parse(today) + 300000,
     async show(id) { h.part.openTicket(id, cx); await h.render(); },
     // In the side panel Files draws the list: this part has something to show only once a ticket is open.

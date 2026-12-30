@@ -207,6 +207,9 @@ export function host({ startup } = {}) {
   imports.accentPicker = load("picker", "accentPicker", {
     Background: { linear_gradient: element }, PathBuilder: { fill: element }, window: { paint_path: () => element() },
   });
+  Object.assign(imports, load("a2a-model", "{ a2aOf, a2aPath, draftsOf, readA2a, sendDraft, a2aCommand }"));
+  Object.assign(imports, load("a2a-talk", "{ leaveReply, messageExcerpt, replyBox, replyBusy, replyTexts, ticketTalk }"));
+  Object.assign(imports, load("a2a", "{ A2aPart }", { viewHeader: (...args) => h.page.viewHeader(...args), pageFrame: (...args) => h.page.pageFrame(...args) }));
   const tickets = load("tickets", "{ TicketsPart, leftTicketTexts, listTickets, message, readBoard, saveArgs, ticketCommand, ticketQueue }", { TextareaState: imports.InputState, viewHeader: (...args) => h.page.viewHeader(...args) });
   Object.assign(imports, load("layout", "{ layoutAction, registerBar }"));
   const { leadEngine, ...notes } = load("notes", "{ NotesPart, leadEngine, leftNotes, notesDialog }", { ...tickets, ...git });

@@ -227,6 +227,11 @@ slots in use and the wake status. Filters in use add a second line. Each project
   A run lights up each step with its state and duration. The strip above the drawing says who has the next move and leads to the
   ticket or the question. **Runs** lists the past ones.
   Workflows that run commands ask for **Allow commands** once per project.
+- **A2A** (`a2a.js`, `a2a-model.js`) is one column of at most 720 px: replies to send, messages that wait for the lead, connections, what
+  happened. Without a connection it offers the three services and runs no command. A new bot asks for a name, its token and where to keep it.
+  A connection's page applies each choice at once and says in sentences what it may do now. While the page shows, it reads one file every
+  2 s and runs `director-a2a` only when connections or messages changed. A ticket from outside has an **A2A** badge, and its page shows the
+  conversation and the reply with **Send**, **Edit** and **Discard** (`a2a-talk.js`). Outside text is drawn as text, like in Chat.
 
 What needs attention, the most urgent first (`ticketNote`): a question for the user, failed CI, a dev that works on someone
 else's ticket or despite a pause, the reason of a block, a `Flagged:` comment, a canceled dependency, a report to read, what

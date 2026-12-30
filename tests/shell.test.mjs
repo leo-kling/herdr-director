@@ -13,7 +13,7 @@ test("a page opens in the same tab, over the terminals, and Overview gives the k
   h.exec = (_, args) => args[1] === "board" ? { code: 0, stdout: JSON.stringify({ tickets: [] }) } : undefined;
   h.panes.push({ pane: "feed", tab: "tab", terminal: "t-feed" });
   const click = id => { view.render(h.cx); h.clicks["director-" + id]({}, h.cx); };
-  const on = () => { view.render(h.cx); return ["overview", "decisions", "board", "chat", "team", "workflows"].filter(id => h.controls["director-" + id].aria_selected); };
+  const on = () => { view.render(h.cx); return ["overview", "decisions", "board", "chat", "team", "workflows", "a2a"].filter(id => h.controls["director-" + id].aria_selected); };
   h.focus = { pane: "feed", tab: "tab" };
   assert.deepEqual(on(), ["overview"]);
   click("board");
@@ -94,6 +94,7 @@ test("a page fades the bar as Herdr does over the terminals", async () => {
 
 test("a pass over the layout after a page leaves the bar in place", async () => {
   const h = host(), { view } = await settledTab(h);
+  view.barWidth = 1500;
   view.builtAt = h.now;
   const draw = () => { h.labels.length = 0; view.render(h.cx); return h.labels; };
   assert.ok(draw().includes("Board"));
@@ -424,7 +425,7 @@ test("New ticket preserves an open Board draft", async () => {
 });
 
 // The first frame after a click, as Herdr draws it: before any timer runs.
-const NAV = { overview: "director-overview", board: "director-board", decisions: "director-decisions", chat: "director-chat", team: "director-team", workflows: "director-workflows" };
+const NAV = { overview: "director-overview", board: "director-board", decisions: "director-decisions", chat: "director-chat", team: "director-team", workflows: "director-workflows", a2a: "director-a2a" };
 const PAGES = Object.keys(NAV).slice(1);
 async function navHost({ page = "board" } = {}) {
   const h = host(), { view } = await h.main();
@@ -439,7 +440,7 @@ async function navHost({ page = "board" } = {}) {
       h.labels.length = 0;
       view.render(h.cx);
       const on = Object.keys(NAV).filter(key => h.controls[NAV[key]]?.aria_selected);
-      const drawn = [["tickets-page", "board"], ["decisions-page", "decisions"], ["team-page", "team"], ["chat-page", "chat"], ["workflows-page", "workflows"]]
+      const drawn = [["tickets-page", "board"], ["decisions-page", "decisions"], ["team-page", "team"], ["chat-page", "chat"], ["workflows-page", "workflows"], ["a2a-page", "a2a"]]
         .filter(([id]) => h.childIds[id]).map(([, page]) => page);
       return { on: on.join(), drawn: drawn.join() };
     },
@@ -492,7 +493,7 @@ test("Chat has a dot while a conversation waits for the user, from the file the 
 });
 
 test("the keys of the app work on every page: G and a letter, C, ? and Cmd K", async () => {
-  const letters = { o: "overview", d: "decisions", b: "board", c: "chat", t: "team", w: "workflows" };
+  const letters = { o: "overview", d: "decisions", b: "board", c: "chat", t: "team", w: "workflows", a: "a2a" };
   for (const page of Object.keys(NAV)) {
     const n = await navHost({ page: page === "overview" ? null : page }), { view: tab } = n;
     if (page === "overview") await turnPage(n, tab);
@@ -741,10 +742,10 @@ test("the bar gives way in steps, the same for the same width on every page, at 
   };
   draw(1400);
   // Width, the pages in the bar, the words of the right side, then what the menu says on Overview and on Team.
-  for (const [width, out, word, calm, team] of [[1400, 6, true], [960, 6, false], [900, 4, false, "More", "Team"], [830, 3, false, "More", "Team"], [720, 2, false, "More", "Team"], [470, 0, false, "Overview", "Team"]]) {
+  for (const [width, out, word, calm, team] of [[1400, 7, true], [1030, 7, false], [960, 5, false, "More", "More"], [900, 4, false, "More", "Team"], [830, 3, false, "More", "Team"], [720, 2, false, "More", "Team"], [470, 0, false, "Overview", "Team"]]) {
     const names = said => [...PAGE_NAMES.slice(0, out), ...(said ? [said] : [])];
     const check = (drawn, said) => assert.deepEqual([drawn.out, drawn.labels.includes("Ask"), drawn.menu, drawn.labels.filter(label => [...PAGE_NAMES, "More"].includes(label))],
-      [PAGE_NAMES.slice(0, out), word, out < 6, names(said)], String(width));
+      [PAGE_NAMES.slice(0, out), word, out < 7, names(said)], String(width));
     const drawn = draw(width);
     check(drawn, calm);
     assert.equal(drawn.labels.includes("2"), out > 0, "a mark stays with its page");
@@ -803,7 +804,7 @@ test("the bar is one row, and the project menu holds the version, Settings, Rest
   const { view } = await h.main();
   view.reviewState().count = 12;
   const render = () => [...drawBar(h, view)];
-  const bar = ["project", "Overview", "Decisions", "Board", "12", "Chat", "Team", "Workflows", "Ask", "Cautious"];
+  const bar = ["project", "Overview", "Decisions", "Board", "12", "Chat", "Team", "Workflows", "A2A", "Ask", "Cautious"];
   assert.deepEqual(render(), bar);
   assert.equal(h.controls["director-bar"].h, 44);
   assert.equal(h.tips["director-board"], "Board · 12 open tickets");
@@ -868,7 +869,7 @@ test("the bar draws when it has nothing to say, and when it says it without an i
   const h = host();
   h.files["/app/mods/director/lead/LEAD.md"] = "playbook";
   const { view } = await h.main();
-  assert.deepEqual(drawBar(h, view, null), ["project", "Overview", "Decisions", "Board", "Chat", "Team", "Workflows", "Ask", "Cautious"]);
+  assert.deepEqual(drawBar(h, view, null), ["project", "Overview", "Decisions", "Board", "Chat", "Team", "Workflows", "A2A", "Ask", "Cautious"]);
   assert.equal(h.controls["director-notice"], undefined, "nothing to say");
   h.updatesStore.checking = true;
   assert.ok(drawBar(h, view, null).includes("Checking for updates…"));
@@ -975,6 +976,7 @@ test("a long notice keeps whole words beside Start lead, and its full tooltip", 
   h.files["/app/mods/director/lead/LEAD.md"] = "playbook";
   const { view, pane } = await h.main();
   pane.program = shell;
+  view.barWidth = 1500;
   const notice = view.notice = "Long notice ".repeat(100).trim(), said = () => drawBar(h, view, null).slice(-4)[0];
   assert.match(said(), /^Long notice (Long notice )+Long( notice)?…$/, "whole words only");
   assert.equal(h.tips["director-notice"], notice);
@@ -1338,6 +1340,7 @@ test("one or two late status answers change nothing, then the bar says it is slo
     return { "t-lead": { engine: "claude", session_id: null, context: { percent: 10 } } };
   } });
   const { view } = await settledTab(h);
+  view.barWidth = 1500;
   const bar = () => { h.labels.length = 0; view.renderBar(ui, h.cx); return h.labels.join("\n"); };
   await elapse(h, 5000);
   const batch = view.live.batch;
