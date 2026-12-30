@@ -690,15 +690,18 @@ def renamed(value: object, old: str, new: str) -> object:
         return {k: renamed(v, old, new) for k, v in value.items()}
     if isinstance(value, list):
         return [renamed(v, old, new) for v in value]
-    if not isinstance(value, str) or old not in value:
+    if not isinstance(value, str) or "$" not in value:
         return value
 
     def swap(match: re.Match) -> str:
         quote = match[2]
         return match[1] + quote + new.replace("\\", "\\\\").replace(quote, "\\" + quote) + quote
 
-    pattern = r"(\$\(\s*|\$node\[\s*|\$items\(\s*)(['\"`])" + re.escape(old) + r"\2"
-    return re.sub(pattern, swap, value)
+    for quote in "'\"`":
+        written = old.replace("\\", "\\\\").replace(quote, "\\" + quote)  # as swap writes it
+        names = "|".join(re.escape(name) for name in dict.fromkeys((written, old)))
+        value = re.sub(r"(\$\(\s*|\$node\[\s*|\$items\(\s*)(" + quote + ")(?:" + names + ")" + quote, swap, value)
+    return value
 
 
 def apply(workflow: dict, ops: object, bridge: str | None = None) -> dict:

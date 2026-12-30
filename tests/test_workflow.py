@@ -614,6 +614,17 @@ def test_edits_apply_together_or_not_at_all():
 @pytest.mark.parametrize("op", [
     {"op": "set", "node": "read", "path": "credentials.x", "value": "1"}, {"op": "set", "node": "read", "path": "url", "value": 3},
     {"op": "move", "node": "read", "x": "1", "y": 2}, {"op": "move", "node": "nope", "x": 1, "y": 2}, {"op": "rename", "node": "read", "name": "Tell"},
+def test_a_step_renamed_twice_keeps_what_names_it():
+    """Also when its first new name has a quote, which the expression then writes with a backslash."""
+    uses = {"single": "={{ $('Old').item.json.x }}", "double": '={{ $("Old").item.json.x }}', "node": '={{ $node["Old"].json.x }}',
+            "code": "return $items(`Old`).concat($( 'Old' ).all())", "text": "Old and 'Old'"}
+    body = flow(node("Old", "manualTrigger"), node("Use", "set", 200, parameters=uses), links=[("Old", "Use")])
+    for name in ("Bob's step", 'The "new" one', "A `b` \\ c", "Fetch"):
+        body = graph.apply(body, [{"op": "rename", "node": "old", "name": name}])
+    assert body["nodes"][1]["parameters"] == {k: v if k == "text" else v.replace("Old", "Fetch") for k, v in uses.items()}
+    assert list(body["connections"]) == ["Fetch"]
+
+
     {"op": "connect", "from": "read", "out": 4, "to": "tell", "in": 0}, {"op": "connect", "from": "read", "out": 0, "to": "start", "in": 0},
     {"op": "disconnect", "from": "start", "out": 0, "to": "tell", "in": 0}, {"op": "explode", "node": "read"}, "move",
 ])
