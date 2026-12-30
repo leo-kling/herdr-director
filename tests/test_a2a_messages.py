@@ -631,3 +631,12 @@ def test_discard_requires_the_revision_that_the_user_saw(a2a):
     a2a("user", "discard", "T-1", code=4)
     assert "changed since" in a2a("user", "discard", "T-1", "--if-revision", first["revision"], code=4)
     assert a2a("user", "read", "T-1")["draft"]["text"] == "Revised"
+
+
+def test_a_linked_env_stops_a_reply_even_with_a_private_token(a2a):
+    pinged(a2a, token_in="private", rights={"reply": "on"})
+    target = a2a.root / "elsewhere"
+    target.write_text("OTHER=1")
+    (a2a.root / ".env").symlink_to(target)
+    assert "secret" in a2a("lead", "reply", "T-1", "--text", "Hello", code=4)
+    assert not a2a.world.sent

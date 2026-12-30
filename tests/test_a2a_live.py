@@ -697,3 +697,84 @@ def test_director_watch_live_starts_the_real_process(world):
             os.kill(int(pid), signal.SIGTERM)
     wait(lambda: not world.live.running(world.data, BOT))
     assert world.gateway.closed == [1000]
+
+
+def test_a_clock_rollback_keeps_the_daily_stop(run, live, monkeypatch):
+    now = int(time.time())
+    bot = live.Live(run.data, BOT, TOKEN, run.gateway.url)
+    bot.starts = [now - 10] * live.STARTS
+    bot.say("stopped", "limit", next_at=now + live.DAY)
+    now -= 120
+    monkeypatch.setattr(time, "time", lambda: now)
+    monkeypatch.setattr(live, "start", lambda *_: pytest.fail("the day is not over"))
+    assert live.held(run.data, BOT, TOKEN, now, new=False, asked=True) == now + live.DAY
+    again = live.Live(run.data, BOT, TOKEN, run.gateway.url)
+    assert again.starts == [now] * live.STARTS
+    with pytest.raises(live.End) as end:
+        bot.gateway()
+    assert end.value.why == "limit" and end.value.until == now + live.DAY
+    assert not run.gateway.asked
+
+
+def test_the_process_only_inherits_what_it_uses(live, monkeypatch, tmp_path):
+    import io
+    found = {}
+
+    def capture(*args, **kwargs):
+        found.update(kwargs.get("env", os.environ))
+        return SimpleNamespace(stdin=io.BytesIO())
+
+    monkeypatch.setenv("DISCORD_BOT_TOKEN", TOKEN)
+    monkeypatch.setenv("OTHER_KEY", "stand-in")
+    monkeypatch.setenv("DIRECTOR_A2A_DISCORD_URL", "http://localhost:9000")
+    monkeypatch.setattr(subprocess, "Popen", capture)
+    live.start(tmp_path, BOT, TOKEN)
+    assert "OTHER_KEY" not in found and TOKEN not in found.values()
+    assert found["DIRECTOR_A2A_DISCORD_URL"] == "http://localhost:9000"
+
+
+def test_a_stop_file_cannot_be_a_link(run, live, tmp_path):
+    bot = live.Live(run.data, BOT, TOKEN, run.gateway.url)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.write_text(live.mark(bot.salt, TOKEN))
+    stop = live.home(run.data) / f"{BOT}.stop"
+    stop.symlink_to(elsewhere)
+    bot.look()
+    assert stop.is_symlink()
+
+
+def test_a_lease_link_is_not_an_open_project(run, live):
+    bot = live.Live(run.data, BOT, TOKEN, run.gateway.url)
+    run.lease.unlink()
+    run.lease.symlink_to("elsewhere")
+    with pytest.raises(live.End, match="No open project"):
+        bot.look()
+
+
+def test_a_link_cannot_redirect_a_lease_touch(world, tmp_path, monkeypatch):
+    shop = world.project()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.touch()
+    os.utime(elsewhere, (1, 1))
+    original = os.utime
+
+    def swap(path, *args, **kwargs):
+        shop.lease.unlink()
+        shop.lease.symlink_to(elsewhere)
+        original(path, *args, **kwargs)
+
+    monkeypatch.setattr(world.live, "held", lambda *a, **kw: 0)
+    monkeypatch.setattr(os, "utime", swap)
+    world.keep(shop)
+    assert elsewhere.stat().st_mtime == 1
+
+
+def test_a_linked_live_directory_gets_no_leases(world, tmp_path, monkeypatch):
+    shop = world.project()
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    shop.lease.parent.symlink_to(other)
+    monkeypatch.setattr(world.live, "held", lambda *a, **kw: 0)
+    with pytest.raises(OSError):
+        world.keep(shop)
+    assert not list(other.iterdir())

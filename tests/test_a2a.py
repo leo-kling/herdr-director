@@ -489,3 +489,42 @@ def test_only_the_user_and_lead_get_the_private_text(a2a):
     assert "--secrets-file" in a2a("user", "set", "team", "--config", '{"instructions":"in arguments"}', code=2)
     a2a("user", "set", "team", "--secrets-file", "-", text='{"instructions":""}')
     assert not a2a("dev:orders", "show", "team")["has_instructions"]
+
+
+@pytest.mark.parametrize("linked", ["info", "exclude"])
+def test_ignore_env_never_appends_through_a_link(a2a, linked):
+    (a2a.root / ".gitignore").write_text("")
+    path = a2a.root / ".git/info"
+    if linked == "exclude":
+        path = path / "exclude"
+    target = a2a.root / "elsewhere"
+    path.rename(target)
+    path.symlink_to(target)
+    exclude = a2a.root / ".git/info/exclude"
+    before = exclude.read_bytes()
+    a2a.add("discord", "--ignore-env", code=4)
+    assert exclude.read_bytes() == before and not (a2a.root / ".env").exists()
+
+
+@pytest.mark.parametrize("linked", ["worktrees", "copy", ".env"])
+def test_check_never_reads_a_link_in_a_dev_copy(a2a, linked):
+    a2a.add()
+    path = a2a.root / ".director/worktrees/copy/.env"
+    path.parent.mkdir(parents=True)
+    path.write_text("DISCORD_BOT_TOKEN=stand-in")
+    assert "copy" in str(a2a("lead", "check", "team")["problems"])
+    link = next(p for p in (path, *path.parents) if p.name == linked)
+    target = a2a.root / "elsewhere"
+    link.rename(target)
+    link.symlink_to(target)
+    assert not a2a("lead", "check", "team")["problems"]
+
+
+@pytest.mark.parametrize("endpoint, field", [("users", "username"), ("applications", "id")])
+def test_a_token_echo_is_never_saved(a2a, endpoint, field):
+    marker = "sample-identifier-only"
+    a2a.world.tokens["discord"] = a2a.token["discord"] = marker
+    a2a.add()
+    a2a.world.fail(f"/{endpoint}/@me$", 200, body={"id": FAKE.BOTS["discord"], field: marker})
+    a2a("lead", "check", "team")
+    assert marker not in json.dumps(a2a.saved())
