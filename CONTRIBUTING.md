@@ -74,6 +74,7 @@ scripts/check-push
 
 With `pytest` and `pytest-xdist` already installed, use `python3 -m pytest -q -n auto tests`. Without network, leave out what uv does not have yet, and `-n auto`
 with `pytest-xdist`. While you work, run only the files you touch: `python3 -m pytest -q tests/test_ticket.py`.
+Keep the temporary folder (`TMPDIR`, `--basetemp`) outside any Git checkout. In one, the tests would write to that project, so they refuse to start.
 
 GitHub runs the same commands, except `./install.sh --check`, which needs Herdr. It runs them in five parts at once ([tests.yml](.github/workflows/tests.yml)), for each pull request too. A new test file joins one by itself.
 `tests/test_release.py` checks that each file runs in exactly one part, and that GitHub and `mise.toml` use the same versions.

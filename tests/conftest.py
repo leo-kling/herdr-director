@@ -9,6 +9,7 @@ import pytest
 
 
 def pytest_configure(config):
+    outside_git(config.getoption("basetemp") or os.environ.get("PYTEST_DEBUG_TEMPROOT"), tempfile.gettempdir())
     # director-dev binds its settings paths at import, before fixtures run.
     home = tempfile.TemporaryDirectory(prefix="director-tests-")
     config.add_cleanup(home.cleanup)
@@ -17,9 +18,21 @@ def pytest_configure(config):
     kept = unsigned(os.environ)
     for name in set(os.environ) - set(kept):
         env.delenv(name)
+    for name in ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):  # a hook of Git has them: they name the real repository
+        env.delenv(name, raising=False)
     env.setenv("PATH", kept["PATH"])
     env.setenv("HERDR_APP_HOME", home.name)
     env.setenv("XDG_CACHE_HOME", home.name + "/cache")  # compiled code too (cached.py)
+
+
+def outside_git(*folders):
+    """Stop before the first test. In a checkout, a test's project would be that checkout: its tickets went to the real Board."""
+    for folder in filter(None, folders):
+        folder = Path(folder).resolve()
+        checkout = next((p for p in (folder, *folder.parents) if os.path.lexists(p / ".git")), None)
+        if checkout:
+            raise pytest.UsageError(f"The temporary folder {folder} is in the Git checkout {checkout}, so the tests would write to that project. "
+                                    "Use a folder outside: see --basetemp and TMPDIR.")
 
 
 @pytest.fixture(autouse=True)
