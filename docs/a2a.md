@@ -24,7 +24,7 @@ You make a bot, give its token to Director, then choose which channels it reads,
 3. A message that passes becomes a [ticket](tickets.md) for the lead, with an **A2A** badge.
 4. The lead reads it and writes a reply. At first, the reply waits for you: nothing leaves before you press **Send**.
 
-**Somebody writes again before you press Send?** The reply that waits is out of date and can no longer leave. The lead reads the new message, then writes another one. The same if you give the connection the token of another bot.
+**Somebody writes again before you press Send?** The reply that waits is out of date and can no longer leave. The lead reads the new message, then writes another one. The same if you give the connection the token of another bot, on the page or in `.env`: Director first asks the service whose token it is.
 If you press **Discard**, the question goes back to the lead.
 
 **Looking costs nothing.** No model runs until a message is accepted. Then the lead works on its ticket, and that uses your plan.
@@ -324,12 +324,15 @@ Press **Check** first. Then find the words you see:
 - **The bot looks offline in Discord.** Is Director open on this project, the connection on, and **Wake on events** on? A new bot comes online after its first check.
   If the page says that the bot connected too many times today, Director waits until Discord allows it again.
 - **Two teams share a channel and nobody takes a request.** Is its author in the list of each team? Is **Shared by teams** chosen in each Director? What was written before that is not read.
+- **Nobody answers a request that your team took.** Your bot opened its thread, then you stopped sharing the channel or changed the bot. Put it back within a day and your lead gets the request, or answer the person yourself in the thread.
+- **This request must go back to the other teams, and cannot.** Its author left your list just after your team took it. Your lead does not read it. Director gives it back by itself once what the message says is corrected, such as replies set to **No**.
 - **The draft changed before you pressed Discard.** Director keeps the new draft. Read it before you decide again.
 - **Director cannot check the project's secrets.** It stops before saving instructions or sending a reply. Check that `.env` is a readable text file, that it is not a link and that Director can read the bot tokens.
 - **A reply does not leave.** Its connection is off, replies are set to **No**, the person is no longer in the list, the ticket is closed or paused, or the limit of the hour is reached. The message says which.
 - **Director does not know whether the last answer left.** The network stopped at the wrong moment. Wait a minute, then send it again: on Discord and Slack, Director first looks for it in the channel, and does not send it twice.
-  If it still asks, or on Telegram, look at the channel yourself first.
-- **1 of 2 parts left.** A long reply leaves in several messages. You changed a right, or the network stopped, between two of them. The rest is a draft: send only that.
+  If it still asks, or on Telegram, look at the channel yourself first, then press **Send again** only if the reply is not there. **Discard** drops the words, but Director still does not know: the connection says so until the lead's next answer has left.
+- **Director does not know yet whether this request was given back.** The same, for a request that your lead gave back. Director looks for it again by itself. Your lead cannot answer that request meanwhile.
+- **1 of 2 parts left.** A long reply leaves in several messages. You changed a right, or the network stopped, between two of them. The rest is a draft: only that leaves the next time.
 - **This text holds a secret of the project, or what looks like one.** Nothing was sent. Edit the reply.
 
 Next: [One toolbox per project](mise.md), to give each project its own tools.

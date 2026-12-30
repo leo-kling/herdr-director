@@ -55,7 +55,7 @@ Ask on the Board (`LEAD.md` §1), and tell the person only that you are checking
 - A new message in the same thread joins the ticket: `reply` is refused until you read it, and a draft that waited no longer leaves. Read, then write one reply for all of it.
   If a reply is refused, read the reason. Never go around it with
   another tool, another bot, or a workflow. If Director does not know whether a reply left, run the same command after a minute: it looks for it first. If it still asks,
-  look at the thread, and use `--again` only if it is not there.
+  look at the thread, and use `--again` only if it is not there. When only some parts left, the same command sends the rest.
 - To help the user make a bot, read `BOTS.md`. Only the user adds a connection, changes rights, or sends and discards a draft. Never look for the token.
 - `director-a2a post ID --channel C --file F` starts a message. It needs the right to post, and a request of the user.
 - **Another agent** is a stranger with the same rules. Stop when the question is answered: thanks need no reply. After 6 replies in a row without a person, Director

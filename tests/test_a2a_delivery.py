@@ -133,7 +133,8 @@ def test_a_disk_that_refuses_after_the_message_left(a2a, monkeypatch, times):
     assert len(a2a.world.sent) == 1
 
 
-def test_a_kill_after_the_first_part_leaves_the_rest_as_a_draft(a2a, monkeypatch):
+@pytest.mark.parametrize("by", ["lead", "user"])
+def test_a_kill_after_the_first_part_leaves_only_the_rest_to_send(a2a, monkeypatch, by):
     pinged(a2a, rights={"reply": "on"})
     text = "x" * 1990 + "\n\n" + "y" * 100
 
@@ -143,9 +144,11 @@ def test_a_kill_after_the_first_part_leaves_the_rest_as_a_draft(a2a, monkeypatch
         after_first(patch, a2a, killed)
         a2a("lead", "reply", "T-1", "--text", text)
     later(monkeypatch)
-    assert "1 of 2 parts" in a2a("lead", "reply", "T-1", "--text", text, code=4)
-    a2a("user", "send", "T-1")
-    assert [s["text"][0] for s in a2a.world.sent] == ["x", "y"]
+    if by == "lead":
+        assert a2a("lead", "reply", "T-1", "--text", text)["result"] == "sent"
+    else:
+        assert a2a("user", "send", "T-1", "--file", "-", text=text)["result"] == "sent"
+    assert [s["text"][0] for s in a2a.world.sent] == ["x", "y"] and a2a.saved()["items"]["T-1"]["draft"] is None
 
 
 def test_a_message_that_the_lead_starts_is_not_doubled(a2a, monkeypatch):
@@ -157,7 +160,155 @@ def test_a_message_that_the_lead_starts_is_not_doubled(a2a, monkeypatch):
     assert "--again" in a2a(*args, text="News", code=4) and len(a2a.world.sent) == 1
     a2a(*args, "--again", text="News")
     a2a(*args, text="News")
-    assert len(a2a.world.sent) == 3, "once its end is known, the same words can be said again"
+    assert len(a2a.world.sent) == 2, "Discord knows the first one by its nonce. Once its end is known, the same words can be said again"
+
+
+def test_another_message_does_not_clear_the_doubt_about_the_first(a2a, monkeypatch):
+    ready(a2a, "slack", rights={"post": True})
+    args = ("lead", "post", "team", "--channel", "general", "--file", "-")
+    with monkeypatch.context() as patch:
+        no_receipt(patch, a2a.world)
+        a2a(*args, text="News", code=5)
+    a2a(*args, text="Other")
+    assert "--again" in a2a(*args, text="News", code=4)
+    later(monkeypatch)
+    look(a2a)
+    assert "--again" in a2a(*args, text="News", code=4) and [s["text"] for s in a2a.world.sent] == ["News", "Other"]
+
+
+TWO = "x" * 3990 + "\n\n" + "y" * 100
+
+
+def second_part_fails(patch, a2a, status, body=""):
+    service = a2a.api.service("slack").Service
+    send = service.send
+
+    def sent(self, *args):
+        out = send(self, *args)
+        if len(a2a.world.sent) == 1:
+            a2a.world.fail("/chat.postMessage$", status, body=body)
+        return out
+    patch.setattr(service, "send", sent)
+
+
+@pytest.mark.parametrize("status, body, code", [(502, "", 5), (200, {"ok": False, "error": "is_archived"}, 1)])
+def test_the_same_command_sends_only_the_parts_that_are_not_there(a2a, monkeypatch, status, body, code):
+    pinged(a2a, "slack", rights={"reply": "on"}, limits={"replies_hour": 1})
+    args = ("lead", "reply", "T-1", "--text", TWO, "--done")
+    with monkeypatch.context() as patch:
+        second_part_fails(patch, a2a, status, body)
+        said = a2a(*args, code=code)
+    assert "1 of 2 parts left" in said and ("may have left" in said) == (status == 502)
+    later(monkeypatch)
+    assert a2a(*args)["result"] == "sent"
+    assert [s["text"][0] for s in a2a.world.sent] == ["x", "y"] and tickets(a2a)[0]["status"] == "done"
+    assert len(a2a.saved()["counts"]["team"]["replies"]) == 1, "one answer, one place"
+
+
+def test_the_rest_of_an_answer_is_a_draft_when_the_user_sends_them(a2a, monkeypatch):
+    pinged(a2a, "slack")
+    a2a("lead", "reply", "T-1", "--text", TWO)
+    with monkeypatch.context() as patch:
+        second_part_fails(patch, a2a, 502)
+        a2a("user", "send", "T-1", code=5)
+    later(monkeypatch)
+    assert a2a("lead", "reply", "T-1", "--text", TWO)["result"] == "draft"
+    assert a2a.saved()["items"]["T-1"]["draft"]["text"] == "y" * 100
+    a2a("user", "send", "T-1")
+    assert [s["text"][0] for s in a2a.world.sent] == ["x", "y"]
+
+
+def test_an_answer_that_left_is_sent_even_when_its_ticket_cannot_be_written(a2a, monkeypatch):
+    pinged(a2a, "slack", rights={"reply": "on"})
+    folder = a2a.api.ticket.Folder
+    write = folder.write
+
+    def refuse(self, name, *args, **more):
+        if name == "tickets.json" and a2a.world.sent:
+            raise OSError("no space left")
+        return write(self, name, *args, **more)
+    with monkeypatch.context() as patch:
+        patch.setattr(folder, "write", refuse)
+        assert a2a("lead", "reply", "T-1", "--text", "Hi", "--done")["result"] == "sent"
+    item = a2a.saved()["items"]["T-1"]
+    assert (item["sending"], item["draft"], tickets(a2a)[0]["status"]) == (None, None, "todo")
+    look(a2a)
+    assert tickets(a2a)[0]["status"] == "done", "the next look ends it"
+
+
+def test_the_same_words_elsewhere_are_not_taken_for_the_answer(a2a, monkeypatch):
+    pinged(a2a, rights={"reply": "on", "post": True})
+    a2a("lead", "post", "team", "--channel", "general", "--file", "-", text="Done")
+    args = ("lead", "reply", "T-1", "--text", "Done", "--done")
+    a2a.world.fail(f"{CHANNEL}/messages$", 502)
+    a2a(*args, code=5)
+    later(monkeypatch)
+    assert "--again" in a2a(*args, code=4) and tickets(a2a)[0]["status"] == "todo"
+    a2a(*args, "--again")
+    assert [bool(s["body"].get("message_reference")) for s in a2a.world.sent] == [False, True]
+
+
+def test_an_answer_to_another_question_is_no_doubt(a2a, monkeypatch):
+    pinged(a2a, rights={"reply": "on"})
+    a2a.world.fail(f"{CHANNEL}/messages$", 502)
+    a2a("lead", "reply", "T-1", "--text", "Hello", code=5)
+    room = a2a.world.rooms["discord"][CHANNEL]["messages"]
+    room.append({**room[-1], "id": a2a.world.number("discord"), "content": "Hello", "author": a2a.world.user(BOT["red"], "x", True), "message_reference": {"message_id": "5"}})
+    later(monkeypatch)
+    assert a2a("lead", "reply", "T-1", "--text", "Hello")["result"] == "sent" and len(a2a.world.sent) == 1
+
+
+def test_slack_can_name_the_bot_by_its_app_only(a2a, monkeypatch):
+    pinged(a2a, "slack", rights={"reply": "on"})
+    with monkeypatch.context() as patch:
+        no_receipt(patch, a2a.world)
+        a2a("lead", "reply", "T-1", "--text", "Hello", code=5)
+    del a2a.world.rooms["slack"][ROOM["slack"]]["messages"][-1]["user"]
+    later(monkeypatch)
+    assert a2a("lead", "reply", "T-1", "--text", "Hello")["result"] == "sent" and len(a2a.world.sent) == 1
+
+
+def test_a_discard_drops_the_words_and_keeps_the_doubt(a2a, monkeypatch):
+    pinged(a2a, "telegram")
+    a2a("lead", "reply", "T-1", "--text", "Hello")
+    with monkeypatch.context() as patch:
+        no_receipt(patch, a2a.world)
+        a2a("user", "send", "T-1", code=5)
+    a2a("user", "discard", "T-1", "--if-revision", a2a.saved()["items"]["T-1"]["revision"])
+    assert "whether the last answer left" in a2a("user", "show", "team")["error"], "the user sees it on the page"
+    later(monkeypatch)
+    look(a2a)
+    assert a2a("lead", "read", "T-1")["unknown"] and "does not know whether your last answer left" in a2a.run("lead", "read", "T-1")[1]
+    assert "--again" in a2a("lead", "reply", "T-1", "--text", "Hello", code=4)
+    a2a("lead", "reply", "T-1", "--text", "Hello", "--again")
+    assert "--again" in a2a("user", "send", "T-1", code=4) and len(a2a.world.sent) == 1, "a draft says nothing either"
+    a2a("user", "send", "T-1", "--again")
+    assert len(a2a.world.sent) == 2 and a2a("user", "show", "team")["error"] is None
+
+
+def test_a_cut_is_said_on_the_page(a2a, monkeypatch):
+    pinged(a2a, "telegram")
+    a2a("lead", "reply", "T-1", "--text", "Hello")
+
+    def cut(*_):
+        raise Crash
+    with monkeypatch.context() as patch, pytest.raises(Crash):
+        patch.setattr(a2a.api.service("telegram").Service, "send", cut)
+        a2a("user", "send", "T-1")
+    look(a2a)
+    assert a2a.saved()["items"]["T-1"]["sending"]["unknown"] is None, "it can still be leaving"
+    later(monkeypatch)
+    look(a2a)
+    assert a2a.saved()["items"]["T-1"]["sending"]["unknown"] is True, "the page then offers Send again"
+
+
+def test_a_place_is_released_by_the_message_that_holds_it(a2a, monkeypatch):
+    pinged(a2a, rights={"reply": "on"}, limits={"replies_hour": 1})
+    now, ticks = int(time.time()), iter(range(10 ** 6))
+    monkeypatch.setitem(a2a.globals, "stamp", lambda: now + next(ticks))
+    a2a.world.fail("/messages$", 403, body={"code": 50013})
+    a2a("lead", "reply", "T-1", "--text", "Hi", code=1)
+    assert a2a.saved()["counts"]["team"]["replies"] == []
 
 
 def test_one_bot_in_two_projects_sends_two_messages(a2a, tmp_path, monkeypatch, capsys, caplog):
@@ -229,6 +380,80 @@ def test_a_clock_set_back_does_not_block_for_longer_than_an_hour(a2a, monkeypatc
     assert "limit" in a2a("lead", "reply", "T-1", "--text", "Again", code=75)
     monkeypatch.setitem(a2a.globals, "stamp", lambda: now - 3500)
     a2a("lead", "reply", "T-1", "--text", "Again")
+
+
+# ---------------------------------------------------------------- whose token this is
+
+
+@pytest.mark.parametrize("looked", [False, True])
+@pytest.mark.parametrize("how", ["line", "connection"])
+def test_a_draft_does_not_leave_through_a_token_that_changed_in_env(a2a, how, looked):
+    pinged(a2a)
+    a2a("lead", "reply", "T-1", "--text", "From Red")
+    if how == "line":
+        env = a2a.root / ".env"
+        env.write_text(env.read_text().replace(TOKEN["red"], TOKEN["blue"]))
+    else:
+        a2a.token["discord"] = TOKEN["blue"]
+        a2a.add("discord", "--replace", name="Other", channels=[{"id": OTHER["discord"]}])
+    if looked:
+        look(a2a)
+        assert a2a.saved()["connections"][0]["bot"]["id"] == BOT["blue"] and "another bot" in a2a.saved()["items"]["T-1"]["draft"]["stale"]
+    said = a2a("user", "send", "T-1", "--if-revision", a2a.saved()["items"]["T-1"]["revision"], code=4)
+    assert ("another bot" if looked else "was not checked") in said and a2a.world.sent == []
+    if looked:
+        a2a("lead", "reply", "T-1", "--text", "From Blue")
+        a2a("user", "send", "T-1")
+        assert [(s["text"], s["by"]) for s in a2a.world.sent] == [("From Blue", BOT["blue"])]
+
+
+def test_check_takes_the_new_bot_of_a_token(a2a):
+    pinged(a2a)
+    a2a("lead", "reply", "T-1", "--text", "From Red")
+    env = a2a.root / ".env"
+    env.write_text(env.read_text().replace(TOKEN["red"], TOKEN["blue"]))
+    assert a2a("user", "check", "team")["bot"]["id"] == BOT["blue"]
+    assert "another bot" in a2a("user", "send", "T-1", code=4) and a2a.world.sent == []
+
+
+def test_a_token_that_changes_between_two_parts_stops_the_rest(a2a, monkeypatch):
+    pinged(a2a, rights={"reply": "on"})
+    env = a2a.root / ".env"
+    with monkeypatch.context() as patch:
+        after_first(patch, a2a, lambda: env.write_text(env.read_text().replace(TOKEN["red"], TOKEN["blue"])))
+        assert "was not checked" in a2a("lead", "reply", "T-1", "--text", "x" * 1990 + "\n\nthe end of it", code=4)
+    assert len(a2a.world.sent) == 1
+
+
+def test_a_second_try_of_a_post_asks_again_about_the_bot_it_mentions(a2a, monkeypatch):
+    allowed = [person("discord"), {"id": BOT["blue"], "bot": True, "name": "Shop agent"}]
+    ready(a2a, rights={"post": True}, allowed=allowed)
+    a2a.world.fail(r"/messages$", 429, {"Retry-After": "1"}, {"retry_after": 1})
+    monkeypatch.setattr(a2a.api.time, "sleep", lambda _: by_user(a2a, "set", "team", "--config", json.dumps({"allowed": allowed[:1]})))
+    assert "not a bot of the list" in a2a("lead", "post", "team", "--channel", "general", "--ask", "Shop agent", "--file", "-", text="News", code=4)
+    assert a2a.world.sent == []
+
+
+@pytest.mark.parametrize("ping", [False, True])
+@pytest.mark.parametrize("change", [{"allowed": []}, {"rights": {"reply": "off"}}])
+def test_a_claim_asks_again_about_its_author_and_the_rights(teams, monkeypatch, change, ping):
+    red, root = teams["red"], teams.say(ping=ping)
+    put = red.api.Requests.put
+
+    def meanwhile(self, ident, now, **more):
+        if more.get("leaves"):
+            by_user(red, "set", "team", "--config", json.dumps(change))
+        return put(self, ident, now, **more)
+    with monkeypatch.context() as patch:
+        patch.setattr(red.api.Requests, "put", meanwhile)
+        look(red)
+    if ping and "rights" in change:  # the person asked this team by its name
+        assert teams.took() == {"red": ["T-1"]}
+        return
+    assert teams.world.opened == {} and not red.saved()["counts"].get("team", {}).get("tickets")
+    if not ping:
+        teams.look("green", "blue")
+        assert teams.took() == {"green": ["T-1"]} and teams.world.opened[root]["owner"] == BOT["green"]
 
 
 # ---------------------------------------------------------------- give back
@@ -306,6 +531,100 @@ def test_a_give_back_that_nobody_can_look_for_stays_open(teams, monkeypatch):
     assert red.saved()["items"]["T-1"]["giving"], "not known is not unsent"
     teams.look("red")
     assert tickets(red)[0]["status"] == "canceled"
+
+
+def test_a_second_give_back_that_cannot_start_does_not_take_the_request_back(teams, monkeypatch):
+    red, blue = teams["red"], teams["blue"]
+    teams.say()
+    teams.look("red")
+    with monkeypatch.context() as patch:
+        no_receipt(patch, teams.world)
+        red("lead", "give-back", "T-1", code=5)
+    teams.look("blue")
+    env = red.root / ".env"
+    kept = env.read_text()
+    env.write_text("")
+    assert "Nothing was sent" not in red("lead", "give-back", "T-1", code=5)
+    env.write_text(kept)
+    assert "given back" in red("lead", "reply", "T-1", "--text", "Red", code=4)
+    later(monkeypatch)
+    teams.look("red")
+    assert tickets(red)[0]["status"] == "canceled" and teams.took() == {"red": ["T-1"], "blue": ["T-1"]}
+
+
+@pytest.mark.parametrize("left", [False, True])
+def test_a_give_back_is_looked_for_through_a_long_history(teams, monkeypatch, left):
+    red = teams["red"]
+    teams.say()
+    teams.look("red")
+    for _ in range(600 if left else 0):
+        teams.say("background", who="otherbot")
+    with monkeypatch.context() as patch:
+        if left:
+            no_receipt(patch, teams.world)
+        else:
+            teams.world.fail(CHANNEL + "/messages$", 502)
+        red("lead", "give-back", "T-1", code=5)
+    for _ in range(0 if left else 600):
+        teams.say("background", who="otherbot")
+    later(monkeypatch)
+    look(red)
+    assert red.saved()["items"]["T-1"]["giving"] and "whether this request was given back" in red("user", "show", "team")["error"]
+    look(red)
+    assert tickets(red)[0]["status"] == "canceled" and len(teams.world.sent) == 1 and red("user", "show", "team")["error"] is None
+
+
+@pytest.mark.parametrize("status, code", [(502, ""), (403, {"code": 50013})])
+def test_a_give_back_that_fails_later_goes_on_or_wakes_the_lead(teams, monkeypatch, status, code):
+    red = teams["red"]
+    root = teams.say()
+    teams.look("red")
+    teams.world.fail(CHANNEL + "/messages$", 502)
+    red("lead", "read", "T-1")
+    red("lead", "give-back", "T-1", code=5)
+    later(monkeypatch)
+    teams.world.fail(f"{CHANNEL}/messages/{root}$", status, body=code)
+    look(red)
+    if status == 502:
+        assert red.saved()["items"]["T-1"]["giving"] and red.saved(".wake")["wakes"] == {}
+        look(red)
+        assert tickets(red)[0]["status"] == "canceled" and len(teams.world.sent) == 1
+    else:
+        assert red.saved(".wake")["wakes"] and not red.saved()["items"]["T-1"]["giving"], "the request is still for this lead"
+
+
+def test_a_new_draft_is_not_dropped_when_the_old_answer_is_found_late(a2a, monkeypatch):
+    pinged(a2a)
+    a2a("lead", "reply", "T-1", "--text", "First")
+    with monkeypatch.context() as patch:
+        no_receipt(patch, a2a.world)
+        a2a("user", "send", "T-1", code=5)
+    a2a.world.fail(f"{CHANNEL}/messages$", 502)  # nobody can look for it now
+    a2a("lead", "reply", "T-1", "--text", "Second", "--again")
+    assert "had left after all" in a2a("user", "send", "T-1", "--again", code=4)
+    now = a2a("user", "read", "T-1")
+    assert (now["state"], now["draft"]["text"], [s["text"] for s in now["sent"]]) == ("draft", "Second", ["First"])
+
+
+def test_a_give_back_holds_its_own_place_in_the_limit(teams, monkeypatch):
+    red, args = teams["red"], ("lead", "post", "team", "--channel", CHANNEL, "--file", "-")
+    setting(red, limits={"replies_hour": 1}, rights={"post": True})
+    teams.say()
+    teams.look("red")
+    teams.world.fail(CHANNEL + "/messages$", 502)
+    red("lead", "give-back", "T-1", code=5)
+    later(monkeypatch, 3700)
+    look(red)
+    assert tickets(red)[0]["status"] == "canceled"
+    assert "limit" in red(*args, text="Second", code=75), "it left now, so it counts now"
+
+
+def test_a_give_back_of_a_deleted_request_costs_nothing(teams):
+    red = teams["red"]
+    setting(red, limits={"replies_hour": 1}, rights={"post": True})
+    teams.world.delete("discord", CHANNEL, (teams.say(), teams.look("red"))[0])
+    assert red("lead", "give-back", "T-1")["result"] == "deleted"
+    red("lead", "post", "team", "--channel", CHANNEL, "--file", "-", text="Hi")
 
 
 # ---------------------------------------------------------------- a question that nobody read
@@ -493,16 +812,6 @@ def test_a_group_that_is_added_starts_from_that_moment(a2a):
     assert look(a2a)["received"] == 0
 
 
-def test_a_cursor_of_an_earlier_version_of_telegram_keeps_its_groups(a2a):
-    ready(a2a, "telegram")
-    path = a2a.data / "a2a" / f"{a2a.api.key_of(str(a2a.root))}.json"
-    saved = a2a.saved()
-    del saved["cursors"]["team"]["*"]["rooms"]
-    path.write_text(json.dumps(saved))
-    a2a.world.say("telegram", ROOM["telegram"], "hello", ping=True)
-    assert look(a2a)["received"] == 1
-
-
 def test_a_message_that_waits_is_no_request_once_the_channel_is_shared(a2a):
     ready(a2a, limits={"tickets_hour": 1})
     for n in range(2):
@@ -514,7 +823,7 @@ def test_a_message_that_waits_is_no_request_once_the_channel_is_shared(a2a):
     assert look(a2a, seconds=3700)["failed"] == 0 and len(tickets(a2a)) == 1
 
 
-def test_a_message_kept_by_an_earlier_version_does_not_stop_the_looks(a2a):
+def test_a_message_that_waits_in_a_shared_channel_does_not_stop_the_looks(a2a):
     ready(a2a, limits={"tickets_hour": 1})
     for n in range(2):
         a2a.world.say("discord", CHANNEL, str(n), ping=True)
@@ -562,6 +871,83 @@ def test_what_is_written_before_the_ticket_is_made_joins_it(teams, monkeypatch, 
     teams.look("red", "green", "blue", "red")
     assert teams.took() == {"red": ["T-1"]} and len(red.saved()["counts"]["team"]["tickets"]) == 1
     assert [m["text"].split()[-1] for m in red("lead", "read", "T-1")["messages"]] == ["broken", "one"]
+
+
+@pytest.mark.parametrize("how", ["sharing", "bot"])
+def test_a_claim_that_nobody_can_answer_is_a_problem_on_the_page(teams, monkeypatch, how):
+    red = teams["red"]
+    root = claimed(teams, monkeypatch)
+
+    def put(first):
+        if how == "sharing":
+            return setting(red, shared=[CHANNEL] if first else [])
+        red("user", "set", "team", "--secrets-file", "-", "--replace", text=json.dumps({"token": TOKEN["red" if first else "blue"]}))
+    put(False)
+    teams.look("red", "red")
+    said = red("user", "show", "team")["error"]
+    assert tickets(red) == [] and "Nobody answers a request" in said and {"sharing": "no longer shared", "bot": "another bot"}[how] in said
+    put(True)
+    teams.look("red", "red")
+    assert teams.took() == {"red": ["T-1"]} and red.saved()["items"]["T-1"]["claim"] == root and red("user", "show", "team")["error"] is None
+
+
+def test_a_claim_that_nobody_answers_is_forgotten_after_a_day(teams, monkeypatch):
+    red = teams["red"]
+    claimed(teams, monkeypatch)
+    setting(red, shared=[])
+    later(monkeypatch, 25 * 3600)
+    look(red)
+    assert red.saved()["open"]["team"] == {} and red("user", "show", "team")["error"] is None
+    assert "no answer for a day" in red("lead", "log")["entries"][0]["why"]
+
+
+@pytest.mark.parametrize("replies", ["on", "off"])
+def test_a_claim_whose_author_left_the_list_goes_back_to_the_others(teams, monkeypatch, replies):
+    red = teams["red"]
+    claimed(teams, monkeypatch)
+    setting(red, allowed=[person("discord", "lin"), {"id": BOT["blue"], "bot": True, "name": "Shop agent"}], rights={"reply": replies})
+    look(red)
+    assert red.saved(".wake")["wakes"] == {} and "lamp" not in json.dumps(red.saved()["items"]), "its words are not for the lead"
+    if replies == "off":
+        for _ in range(2):
+            look(red)
+        assert "must go back to the other teams, and cannot. Answers are off" in red("user", "show", "team")["error"] and teams.world.sent == []
+        assert red.saved(".wake")["wakes"] == {} and red.saved()["counts"]["team"].get("replies", []) == []
+        setting(red, rights={"reply": "on"})
+    look(red)
+    assert [s["text"] for s in teams.world.sent] == [red.api.FREE_AGAIN] and tickets(red)[0]["status"] == "canceled"
+    assert red("user", "show", "team")["error"] is None and [(e["what"], e["why"]) for e in red("lead", "log")["entries"]][0] == ("returned", "")
+    teams.look("blue")
+    assert teams.took() == {"red": ["T-1"], "blue": ["T-1"]} and "lamp" in teams["blue"]("lead", "read", "T-1")["messages"][0]["text"]
+
+
+@pytest.mark.parametrize("steps", [(["off"], ["on"]), (["set", '{"shared": []}'], ["set", json.dumps({"shared": [CHANNEL]})])])
+def test_what_a_look_read_during_a_change_is_dropped(teams, monkeypatch, steps):
+    red, root = teams["red"], teams.say()
+    teams.look("red")
+    teams.world.say("discord", root, "before", ping=True)
+    service = red.api.service("discord").Service
+    read = service.look
+
+    def change(name, config=None):
+        parsed = red.api.parser().parse_args(["--root", str(red.root), "--data", str(red.data), name, "team", *(["--config", config] if config else [])])
+        (red.api.change if config else red.api.switch)(red.api.Store(red.data, str(red.root)), parsed)
+
+    def interrupted(self, scope, cursor):
+        if scope.get("thread") != root:
+            return read(self, scope, cursor)
+        change(*steps[0])
+        teams.world.say("discord", root, "meanwhile", ping=True)
+        out = read(self, scope, cursor)
+        change(*steps[1])
+        return out
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "look", interrupted)
+        look(red)
+    teams.look("red", "red")
+    teams.world.say("discord", root, "after", ping=True)
+    look(red)
+    assert [m["text"].split()[-1] for m in red("lead", "read", "T-1")["messages"]] == ["broken", "after"]
 
 
 def test_a_thread_waits_while_its_claim_cannot_be_looked_for(teams, monkeypatch):
@@ -661,11 +1047,6 @@ def test_a_place_that_cannot_be_one_is_never_kept(a2a):
     a2a.world.fail("/messages$", 200, body=[{"id": None}])
     assert look(a2a)["failed"] == 1 and CHANNEL not in a2a.saved()["cursors"].get("team", {})
     look(a2a)
-    path = a2a.data / "a2a" / f"{a2a.api.key_of(str(a2a.root))}.json"
-    saved = a2a.saved()
-    saved["cursors"]["team"][CHANNEL]["after"] = "None"  # an earlier version did
-    path.write_text(json.dumps(saved))
-    assert look(a2a)["failed"] == 0
     a2a.world.say("discord", CHANNEL, "Question", ping=True)
     assert look(a2a)["received"] == 1
 
