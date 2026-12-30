@@ -43,6 +43,8 @@ You need a server where you may add a bot. Discord explains each screen in [its 
 4. **Invite it.** Copy the link of the same page, open it and choose your server. In a private channel, also add the bot to the channel.
 5. **Copy the token.** On the **Bot** page, press **Reset Token**. Discord shows it once. Go on to [Add it to Director](#add-it-to-director).
 
+For Director, a thread is a channel of its own: it reads one only if you list it too.
+
 **To revoke it,** press **Reset Token** again: the old one stops working. To remove the bot, take it out of your server.
 
 ## Slack
@@ -66,6 +68,8 @@ You need a workspace where you may install an app. An administrator may have to 
 
 If you change the scopes later, install the app again.
 
+Mention the bot in the channel itself. It then follows the thread of that message. It does not see a first mention in an older thread.
+
 **To revoke it,** open your app on [your apps](https://api.slack.com/apps) and choose [**Revoke all tokens**](https://docs.slack.dev/faq). Install it again to get a new one.
 
 ## Telegram
@@ -76,7 +80,7 @@ Telegram explains each command in [its own guide](https://core.telegram.org/bots
 2. **Choose what it sees in a group.** A new bot is in [privacy mode](https://core.telegram.org/bots/features#privacy-mode): it gets the replies to its messages and commands such as `/ask@your_bot`, and Telegram does not promise it a plain mention.
    To let it see every message, write `/setprivacy` to @BotFather and choose **Disable**. Director still applies your rules to what it sees.
 3. **Add it to the group.** If you changed privacy mode after that, take the bot out and add it again.
-4. **Write a message** in the group. Telegram gives a bot no list of its groups, so Director only knows those where somebody wrote. Then go on to [Add it to Director](#add-it-to-director).
+4. **Write a message** in the group. Telegram gives a bot no list of its groups or their members, so Director only knows who wrote, and where, in the last 24 hours. Then go on to [Add it to Director](#add-it-to-director).
 
 Use one bot for each project. Telegram gives each message once, so two programs that read the same bot take messages from each other. A bot that already has a webhook cannot be used this way.
 
@@ -84,36 +88,44 @@ Use one bot for each project. Telegram gives each message once, so two programs 
 
 ## Add it to Director
 
-1. Open the **A2A** page in the bar, or press `G` then `A`. Choose the service.
-2. Paste the token in its field, never in the chat with the lead. Choose [where it is kept](#where-the-token-is).
-3. Press **Check**. It says the name of the bot, what it can read and write, and what is missing.
-4. Choose the channels and the people, then the rights. The first ones are the safest.
-5. **Test it.** From a listed account, mention the bot in the channel: "What does this project do?". Within a minute, a ticket with an **A2A** badge appears. The lead writes a draft: read it, then press **Send**.
+1. Open the **A2A** page in the bar, or press `G` then `A`, and choose the service.
+2. Paste the token in **Token of the bot**, never in the chat with the lead. **Keep the token** says [where it goes](#where-the-token-is).
+3. Press **Save and check**. Director says if the bot works, and what is missing. **Check** does it again later.
+4. Under **Channels**, press **Add a channel**. Under **People**, press **Add someone**. Then [choose the rights](#choose-the-rights). Each choice applies at once.
+5. **Test it.** From a listed account, mention the bot in the channel: "What does this project do?". Within a minute, a ticket with an **A2A** badge appears. The lead writes a reply: read it, then press **Send**.
 
-The page also has a switch to turn a connection off, and a log of what was received, refused and sent. A connection belongs to one project.
+**What happened**, on the same page, lists what was received, not taken and sent. A connection belongs to one project. Its switch turns it off.
+
+**A channel or a person is not in the list?** Check that the bot is in the channel, ask the person to write there, then press **Look again**. You can also paste an ID:
+
+- Discord: turn on Developer Mode, then right-click the channel or the person. [Discord shows how](https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID).
+- Slack: open the channel in a browser. Its ID is the last part of the address, and starts with `C`. For a person, open the profile, then **More → Copy member ID**. [Slack shows how](https://slack.com/help/articles/360003827751).
+- Telegram shows no ID. Use the list.
 
 ## Choose the rights
 
+**What it may do now**, on the page of a connection, says all of it in sentences. Read it after each change.
+
 | Setting | At first | What another choice exposes |
 | --- | --- | --- |
-| Which messages | Those that mention the bot | **All**: each message in the channel becomes work for the lead, and uses your plan |
-| Which people | Those you list | **Anyone**: every member of the channel can ask, those who join later too |
-| Reply | A draft waits for you | **On**: the lead's text leaves without you. Nobody reads it first |
-| React | On | The bot puts eyes on a message it took, and a check mark when the ticket is done. No model runs for this |
-| Start a message | Off | The lead can write in a listed channel when nobody asked |
-| Ask for changes | Nobody | The people you choose can have the project changed. Your [decisions](decisions.md) and your [Integration](integration.md) setting still apply |
+| **It reads** | **Mentions of the bot** | **Every message**: each one becomes work for the lead, and uses your plan |
+| **Who may write** | **People I choose**, by account and not by name | **Anyone there**: every member of the channel, those who join later too |
+| **May reply** | **I send each one** | **On its own**: the reply leaves without you. Nobody reads it first. With **No**, nothing goes back |
+| **May start a message** | Off | The lead can write in a listed channel when nobody asked |
+| **Marks the messages it took** | On | The bot puts eyes on a message it took, and a check mark (a thumb up on Telegram) when the ticket is done. No model runs for this |
+| Beside each person | **Gets answers** | **Can ask for changes**: this person can have the project changed. Your [decisions](decisions.md) and your [Integration](integration.md) setting still apply |
 
-There are also limits, each hour: 10 tickets and 20 replies at first. Above the first one, messages wait for the next hour, and the page says so.
+**Limits** holds two numbers for each hour: 10 new tickets and 20 replies at first. Above the first one, messages wait for the next hour, and the page says so.
 
 ### Answer when somebody pings
 
-For a team's channel. You keep the rights of the start: mentions only, the people you list, a draft for each reply. When a few drafts were good as they were, you can let replies leave by themselves.
+For a team's channel. You keep the rights of the start: mentions only, the people you choose, and you send each reply. When a few replies were good as they were, you can choose **On its own**.
 
 *What it exposes:* what the lead knows of the project, to these people, after you read it.
 
 ### Answer everybody in one channel
 
-For a help channel. List that channel only, then choose all messages and anyone. Keep replies as drafts, and nobody who can ask for changes.
+For a help channel. List that channel only, then choose **Every message** and **Anyone there**. Keep **I send each one**, and nobody who can ask for changes.
 
 *What it exposes:* your plan, because each message can start a model, up to the limit of the hour. And if you let replies leave alone, a stranger can try to make the lead say what is in your project. Do it only for a project that is public already.
 
@@ -122,13 +134,13 @@ For a help channel. List that channel only, then choose all messages and anyone.
 Two projects, each with its own Director and its own bot, in the same channel.
 
 1. In each Director, list the channel, and add **the other bot** to the people. A bot that you did not list is never answered.
-2. Keep mentions only, so that each one speaks when it is called.
-3. Let replies leave by themselves on both sides, or press **Send** for each one.
+2. Keep **Mentions of the bot**, so that each one speaks when it is called.
+3. Choose **On its own** on both sides, or press **Send** for each reply.
 4. On Telegram, also turn on [Bot-to-Bot Communication Mode](https://core.telegram.org/bots/features#bot-to-bot-communication) for both bots in @BotFather. Without it, bots do not see each other.
 
 After 6 replies in a row without a person in the conversation, Director stops, so that two agents cannot go on for ever. Write in the thread to let them continue.
 
-*What it exposes:* the other agent can send anything, also what somebody else made it say. Do not let it ask for changes, unless you would let everybody who can talk to it do the same.
+*What it exposes:* the other agent can send anything, also what somebody else made it say. Leave it on **Gets answers**, unless you would let everybody who can talk to it do the same.
 
 ## For an agent
 
@@ -160,9 +172,9 @@ If you are the lead, a message reaches you as a ticket. Read the chapter `A2A.md
 
 Who has the token can read and write as your bot. You choose one of two places:
 
-- **In `.env`, at the root of the project** (the choice of the start). The page shows the path and the name, such as `DISCORD_BOT_TOKEN`. Director refuses a `.env` that is in Git. If Git does not
-  ignore the file, Director asks you, then ignores it on this computer only: nothing changes for the others who work on the project.
-- **Kept in Director**: in your login Keychain on macOS, in a private file on other systems. It is never in the project.
+- **In .env** (the choice at first): the `.env` file at the root of the project. The page shows the path and the name, such as `DISCORD_BOT_TOKEN`. Director refuses a `.env` that is in Git. If Git does not
+  ignore the file, tick **Ignore .env**: this works on this computer only, and changes nothing for the others who work on the project.
+- **In Director**: in your login Keychain on macOS, in a private file on other systems. It is never in the project.
 
 Director never writes the token in a ticket, a log or an error. It leaves it out when it copies `.env` for a dev. It also refuses to send a reply that contains it.
 
@@ -180,12 +192,12 @@ Director never writes the token in a ticket, a log or an error. It leaves it out
 ### You lost the token, or somebody saw it
 
 1. **Revoke it first**, at the service: [Discord](#discord), [Slack](#slack) or [Telegram](#telegram). To turn off the connection is not enough: the token would still work for somebody else.
-2. Put the new token in the connection on the **A2A** page, then press **Check**.
+2. On the **A2A** page, open the connection and press **Replace the token**. Then press **Check**.
 3. Read the last messages of the bot in its channels, to see if somebody used it.
 4. If it was in a commit, the new token is enough. The old one stays in the history, but opens nothing.
 
 ## If something goes wrong
 
-- **Nothing arrives.** Is Director open on this project, and the connection on? Look at the log of the page: it says why a message was refused.
+- **Nothing arrives.** Is Director open on this project, and the connection on? Look at **What happened**: **Not taken** gives the reason.
 
 Next: [One toolbox per project](mise.md), to give each project its own tools.
