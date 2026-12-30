@@ -4,7 +4,7 @@ Somebody asks a question about `acme-shop` in your Discord. With A2A, short for 
 
 You make a bot, give its token to Director, then choose which channels it reads, who it answers and what it may do. The bot is yours: Director has no server in between.
 
-![The A2A page: a reply of the lead that waits for you to send it, a message that waits for the lead, and three connections, one with a refused token](screenshots/a2a.png)
+![The A2A page: a reply of the lead that waits for you to send it, a message that waits for the lead, and three connections with their modes, one with pinned rules to read and one with a refused token](screenshots/a2a.png)
 
 - [What happens, and what it costs](#what-happens-and-what-it-costs)
 - [Discord](#discord): from nothing to the first answer. Also [Slack](#slack) and [Telegram](#telegram)
@@ -21,7 +21,7 @@ You make a bot, give its token to Director, then choose which channels it reads,
 1. While Director is open on the project, a small program looks for new messages, every 10 seconds at first. **Looking costs nothing:** no model runs.
 2. It drops each message that your rules do not accept: another channel, somebody who is not in your list, no mention of the bot.
 3. A message that passes makes a **conversation**, `A-1`, `A-2` and so on, or joins the one of the same place while that one is open. **This wakes your lead, and uses your plan.** Your lead is told once, then again only after it has read.
-4. Your lead reads and writes a reply. At first, the reply waits for you: nothing leaves before you press **Send**.
+4. Your lead reads and writes a reply. At first, the reply waits for you: nothing leaves before you press **Send**. A dot on **A2A** in the bar says that a reply, or pinned rules, wait for you.
 
 So the people who can wake your lead are those you list, in the channels you list. At first, 30 messages an hour pass, all of them together. The others wait for the next hour.
 
