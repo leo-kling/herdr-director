@@ -10,8 +10,9 @@ import { settings } from "herdr";
 import { buttonSize, radius, size } from "./director.js";
 import { button, checkbox, createInput, crumbs, emptyState, iconButton, initControls, input, line, pressable, releaseControls, removeInput, segmented, select, settingGroup, settingRow, smallButton, statusIcon, syncControls, text, toggle, uiIcon } from "./components.js";
 import { pageFrame, viewHeader } from "./shell.js";
-import { CHANGED, GUIDE, SERVICES, a2aCommand, a2aMessage, channelName, lastMessage, missingOf, named, readA2a, rightsLine, rightsOf, safeUrl, service, waitingItems, whole } from "./a2a-model.js";
+import { CHANGED, GUIDE, SERVICES, a2aCommand, a2aMessage, channelName, lastMessage, named, nextOf, readA2a, rightsLine, rightsOf, safeUrl, service, setupTicket, waitingItems, whole } from "./a2a-model.js";
 import { leaveReply, messageExcerpt, replyBox, replyBusy, replyTexts } from "./a2a-talk.js";
+import { saveArgs, ticketCommand, ticketQueue } from "./ticket-model.js";
 import { ago, dateTime } from "./terms.js";
 
 const POLL_MS = 2000, CHECK_MS = 60000, NARROW = 600, FOUND = 8, LOG = 30, LOG_FIRST = 8, CONTROL = 280;
@@ -23,6 +24,8 @@ const PEOPLE = [{ value: "listed", label: "People I choose" }, { value: "anyone"
 const PLACES = [{ value: "env_file", label: "In .env" }, { value: "private", label: "In Director" }];
 const REPLIES = [{ value: "off", label: "No" }, { value: "ask", label: "I send each one" }, { value: "on", label: "On its own" }];
 const REPLY_HINT = { off: "Messages become tickets, and nothing goes back.", ask: "The reply is a draft here and on its ticket until you press Send.", on: "Replies go out at once, under the name of the bot." };
+// What the user does at the service, or with the token: a connection shows it apart, with its buttons. The other steps are on its page already.
+const HELPED = ["no_token", "token_refused", "not_invited", "intent_off", "scopes_missing", "privacy_on", "webhook_set", "channel_closed"], BROKEN = ["no_token", "token_refused", "unreachable", "channel_closed"];
 const DID = {
   received: ["reply", "secondary", "Received"], refused: ["shield", "muted", "Not taken"], skipped: ["minus", "muted", "Left alone"], held: ["clock", "secondary", "Waits for the next hour"],
   draft: ["note", "secondary", "Draft written"], sent: ["check", "working", "Sent"], post: ["check", "working", "Started a message"], failed: ["error", "danger", "Failed"],
@@ -32,7 +35,7 @@ export class A2aPart {
   // owner: the Herdr view this page is drawn in. root: the main checkout. openTicket(id, cx).
   constructor(root, owner, { openTicket } = {}) {
     Object.assign(this, { root, owner, openTicket, view: "list", list: null, data: null, log: [], error: null, form: null, pick: null, openId: null, removing: false, allLog: false,
-      services: null, env: null, writing: 0, writes: 0, checking: new Set(), problems: new Map(), reports: new Map() }); // reports: what the last check found, by connection
+      services: null, env: null, writing: 0, writes: 0, checking: new Set(), problems: new Map(), reports: new Map(), asked: null }); // reports: what the last check found, by connection
   }
   init(cx) {
     this.scroll = ScrollHandle.new();
@@ -48,7 +51,7 @@ export class A2aPart {
   }
   get act() { return { root: this.root, gone: () => Boolean(this.closed), done: cx => this.closed ? null : this.read(cx) }; }
   // A project switch waits for this.
-  get busy() { return Boolean(this.writing || this.form?.saving || this.form && this.typed || replyBusy(this)); }
+  get busy() { return Boolean(this.writing || this.asked?.sending || this.form?.saving || this.form && this.typed || replyBusy(this)); }
   get typed() { return FIELDS.some(key => this.field(key)?.value() !== this.form.start[key]); }
   get texts() { return this.directorFocus ? [...this.form && this.typed ? [[this.root + "\nnew", "changed"]] : [], ...replyTexts(this, this.root)] : []; }
   field(key) { return this.directorInputs?.get("a2a-" + key); }
@@ -73,7 +76,7 @@ export class A2aPart {
     this.savers = null;
     this.clearToken();
     for (const key of [...FIELDS, "pick", ...Object.keys(NUMBERS)]) removeInput(this, "a2a-" + key);
-    Object.assign(this, { view, openId: id, form: null, pick: null, removing: false, adding: false, wrong: null });
+    Object.assign(this, { view, openId: id, form: null, pick: null, removing: false, adding: false, wrong: null, asked: this.asked?.sending ? this.asked : null });
     this.scroll?.scroll_to_item(0);
     this.owner.keys?.focus();
     cx.notify();
@@ -120,11 +123,29 @@ export class A2aPart {
         const [services, env] = await Promise.all([a2aCommand(this.root, ["providers"]), a2aCommand(this.root, ["env"])]);
         this.services = rows(services);
         this.env = env;
+        this.useFound();
       } catch (e) { if (this.form) this.form.error ??= { text: a2aMessage(e) }; }
       cx.notify();
     });
   }
   about(id) { return this.services?.find(row => row.provider === id); }
+  // The names of .env whose value looks like a token of this service, and that no connection uses.
+  found() {
+    const names = this.env?.fits?.[this.form?.provider], taken = new Set((this.list ?? []).filter(row => row.token_in !== "private").map(row => row.token_env));
+    return this.form && !this.form.id && this.form.place === "env_file" ? (Array.isArray(names) ? names : []).filter(name => typeof name === "string" && !taken.has(name)) : [];
+  }
+  // A token that is there under another name than the usual one is offered first, as long as nothing was typed.
+  useFound() {
+    const { form } = this, [name] = this.found();
+    if (!name || this.typed || this.env.names?.includes(form.start.env)) return;
+    this.takeName(name);
+    form.start.env = name;
+  }
+  takeName(name) {
+    this.field("env").set_value(name);
+    this.form.error = null;
+    this.field("env").focus();
+  }
   guide(id) { return safeUrl(this.about(id)?.url) ?? GUIDE + (id ? "#" + id : ""); }
 
   // ── Changing ──
@@ -171,19 +192,43 @@ export class A2aPart {
     this.savers = null;
     this.write(cx, id, async cx => { await a2aCommand(this.root, ["rm", id]); this.show("list", cx); });
   }
-  // Beside the page, which stays usable.
-  check(cx, id) {
+  // Beside the page, which stays usable. then(step, cx) gets what is missing now.
+  check(cx, id, then) {
     if (this.checking.has(id)) return;
     this.checking.add(id);
     this.problems.delete(id);
     cx.notify();
     cx.spawn(async cx => {
+      let step = null;
       try {
+        await this.queue; // a choice made just before
         const out = await a2aCommand(this.root, ["check", id], { timeout: CHECK_MS });
+        step = out.next?.step;
         this.reports.set(id, (Array.isArray(out.problems) ? out.problems : []).filter(said => typeof said === "string"));
       } catch (e) { this.problems.set(id, a2aMessage(e)); }
       this.checking.delete(id);
       this.lastAt = null;
+      if (this.closed) return;
+      if (this.pick?.id === id && this.pick.kind === "channels" && !this.pick.loading) this.look(cx); // invited meanwhile
+      if (step && this.openId === id) then?.(step, cx);
+      cx.notify();
+    });
+  }
+  // A check, then the channels once there is a choice to make.
+  goOn(cx, id) {
+    this.check(cx, id, (step, cx) => { if (step === "no_channel" && !this.pick && !this.form) this.startPick("channels", cx); });
+  }
+  // A ticket like any other for the lead, which then helps the user as its playbook says. Nothing else starts from here.
+  askLead(cx, provider, id = null) {
+    if (this.asked?.sending || this.asked?.ticket) return;
+    const asked = this.asked = { sending: true };
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        const out = JSON.parse(await ticketCommand(saveArgs(this.root, null, { ...setupTicket(provider, id), assignee: "lead", status: "todo" }, ticketQueue())) || "null");
+        asked.ticket = out?.id ?? out?.ticket?.id ?? null;
+      } catch (e) { asked.error = a2aMessage(e); }
+      asked.sending = false;
       cx.notify();
     });
   }
@@ -241,8 +286,7 @@ export class A2aPart {
       const entry = this.entry(id);
       if (!entry) return this.show("list", cx);
       this.openOne(id, cx);
-      this.check(cx, id);
-      if (!entry.channels.length) this.startPick("channels", cx);
+      this.goOn(cx, id);
     });
   }
 
@@ -254,7 +298,9 @@ export class A2aPart {
     cx.notify();
   }
   endPick(cx) {
+    const { id, added } = this.pick;
     this.pick = null;
+    if (added) this.check(cx, id); // says at once what the bot lacks in a new channel
     removeInput(this, "a2a-pick");
     this.owner.keys?.focus();
     cx.notify();
@@ -264,11 +310,16 @@ export class A2aPart {
     pick.loading = true;
     pick.error = null;
     cx.spawn(async cx => {
-      let found = null;
-      try { found = rows((await a2aCommand(this.root, [pick.kind, pick.id, ...(query ? [`--query=${query}`] : [])]))[pick.kind]).filter(row => row.id != null); }
+      let found = null, hidden = 0;
+      try {
+        const out = await a2aCommand(this.root, [pick.kind, pick.id, ...(query ? [`--query=${query}`] : [])]);
+        found = rows(out[pick.kind]).filter(row => row.id != null);
+        hidden = Number(out.hidden) || 0;
+      }
       catch (e) { if (turn === pick.turn) pick.error = a2aMessage(e); }
       if (this.pick !== pick || turn !== pick.turn) return;
       pick.loading = false;
+      pick.hidden = hidden;
       // What a search adds to the first list. A workspace can have more people than one answer holds.
       if (found) pick.rows = [...new Map([...pick.rows ?? [], ...found].map(row => [String(row.id), { ...row, id: String(row.id), asked: row.asked ?? query.toLowerCase() }])).values()];
       cx.notify();
@@ -288,6 +339,7 @@ export class A2aPart {
   add(cx, { id, name }) {
     const { kind } = this.pick, key = kind === "channels" ? "channels" : "allowed", item = { id: String(id), name: String(name ?? id) };
     this.field("pick").set_value("");
+    this.pick.added = kind === "channels";
     this.change(cx, this.openId, entry => ({ [key]: [...entry[key].filter(row => String(row.id) !== item.id), item] }));
   }
   drop(cx, key, id) {
@@ -360,7 +412,7 @@ export class A2aPart {
       this.note(t, "It works while Director is open on this project. A message costs nothing until it passes your rules.")]) };
   }
   catalog(t, title) {
-    return this.section(t, title, "", SERVICES.map(({ id, label, hint }, i) => line(12).w_full().min_h(56).py(8).when(i < SERVICES.length - 1, el => el.border_b_1().border_color(t.divider))
+    return this.section(t, title, "You never made a bot? Your lead can do it with you, or a guide names each button.", SERVICES.map(({ id, label, hint }, i) => line(12).w_full().min_h(56).py(8).when(i < SERVICES.length - 1, el => el.border_b_1().border_color(t.divider))
       .child(uiIcon(t, id, 20, t.text)).child(v_flex().flex_1().min_w(0).gap(2).child(text(t, label, "control", t.text).font_medium()).child(this.note(t, hint)))
       .child(smallButton(t, this, "a2a-add-" + id, "Connect", (_, cx) => this.startForm(id, cx)).accessibility_label("Connect " + label))));
   }
@@ -396,9 +448,9 @@ export class A2aPart {
     if (this.checking.has(id)) return { tone: "secondary", text: "Checking…", busy: true };
     if (problem) return { tone: "danger", text: problem };
     if (!entry.enabled) return { tone: "muted", text: "Off. Nothing is read or sent" };
+    const next = nextOf(entry);
+    if (next && !["ready", "unchecked"].includes(next.step)) return { tone: BROKEN.includes(next.step) ? "danger" : "attention", text: next.text };
     if (entry.state === "failed") return { tone: "danger", text: named(entry.error, 200) || "Does not work" };
-    const missing = missingOf(entry);
-    if (missing) return { tone: "attention", text: missing };
     const most = entry.limits.tickets_hour;
     if (entry.held > 0) return { tone: "attention", text: `${most} ticket${most === 1 ? "" : "s"} this hour, your limit. ${entry.held} message${entry.held === 1 ? " waits" : "s wait"} for the next hour` };
     const looked = ago(entry.looked_at ?? entry.checked_at);
@@ -442,16 +494,54 @@ export class A2aPart {
     const { form } = this, at = service(form.provider);
     const back = cx => this.escape(cx);
     return { header: viewHeader(t, this, { title: crumbs(t, this, "a2a-back", "A2A", `Connect ${at.label}`, back), back, right: [this.guideButton(t, at.id, narrow ? "Guide" : `How to make a ${at.label} bot`)] }),
-      body: this.body(t, narrow, [this.needs(t, at), this.tokenFields(t, narrow), this.formEnd(t, "Save and check")]) };
+      body: this.body(t, narrow, [this.needs(t, at), this.ways(t, at, narrow),
+        v_flex().w_full().gap(20).child(this.section(t, "2. Give its token to Director", "", [this.tokenFields(t, narrow)])).child(this.formEnd(t, "Save and check"))]) };
   }
   needs(t, at) {
     const rights = this.about(at.id)?.rights;
     return v_flex().w_full().gap(6).child(line(8).child(uiIcon(t, at.id, 20, t.text)).child(text(t, `Connect ${at.label}`, "title", t.text).font_semibold()))
-      .child(this.note(t, `Make a bot on ${at.label}, invite it, then paste its token. The guide shows each step. Next, you choose where it listens and to whom.`, t.secondary, "control"))
+      .child(this.note(t, `Make a bot on ${at.label}, then give its token to Director. Next, Director gives you the link that invites it, and you choose where it listens and to whom.`, t.secondary, "control"))
       .when(Array.isArray(rights) && rights.length, el => el.child(this.note(t, `The bot needs: ${rights.map(right => named(right?.name, 80)).filter(Boolean).join(", ")}.`)));
   }
+  // The two ways to make a bot. Each says what happens before it starts.
+  ways(t, at, narrow) {
+    const create = this.about(at.id)?.create, url = safeUrl(create?.url);
+    return this.section(t, "1. Make the bot", "Skip this if you have its token.", [settingGroup(t, null, [
+      settingRow(t, { label: "With your lead", narrow, control: this.askButton(t, at.id),
+        hint: "It opens each page in your browser and fills in what it can, after your yes. It stops where only you can act: sign in, copy the token, authorize the bot. "
+          + "Without a browser tool, it guides you one step at a time. This uses your plan.", error: this.askedLine(t) }),
+      settingRow(t, { label: "On your own", narrow, hint: `The guide names each button${at.id === "slack" ? ". Slack opens with the permissions already filled in" : ""}.`,
+        control: line(8).child(this.guideButton(t, at.id, "Open the guide")).when(url, el => el.child(smallButton(t, this, "a2a-create", named(create?.label) || "Create the bot", (_, cx) => cx.open_url(url), "secondary",
+          uiIcon(t, "external", 12, t.muted), { tip: `Opens ${(url ?? GUIDE).split("/")[2]}` }))) })])]);
+  }
+  // It then opens the ticket. A button that waits or is off loses the keyboard, so this one never is.
+  askButton(t, provider, id) {
+    const ticket = this.openTicket && this.asked?.ticket;
+    return smallButton(t, this, "a2a-ask", ticket ? `Open ${ticket}` : "Ask the lead", (_, cx) => ticket ? this.openTicket(ticket, cx) : this.askLead(cx, provider, id), "secondary", null,
+      { tip: ticket ? "" : "Makes a ticket for your lead. It asks you before it changes anything" });
+  }
+  // Under the button that asked, until the page changes.
+  askedLine(t) {
+    const { asked } = this;
+    if (!asked || asked.sending) return null;
+    return asked.error ? asked.error : line(0).role("status").child(this.note(t, `${asked.ticket ?? "Your request"} is with your lead. Go on in its terminal, on Overview.`, t.working));
+  }
+  // What to do now for a bot that is not ready, with the page to open and the two ways again.
+  nextCard(t, entry) {
+    const next = nextOf(entry), checking = this.checking.has(entry.id), asked = this.askedLine(t);
+    if (!next || !HELPED.includes(next.step)) return null;
+    const token = ["no_token", "token_refused"].includes(next.step);
+    return v_flex().id("a2a-next").w_full().flex_none().gap(8).p(12).rounded(radius.card).bg(t.tile).child(line(6).child(statusIcon(t, "warning")).child(text(t, "Next step", "control", t.text).font_medium()))
+      .child(this.note(t, next.text, t.text, "control"))
+      .child(line(8).flex_wrap()
+        .when(next.link, el => el.child(smallButton(t, this, "a2a-next-link", next.link.label, (_, cx) => cx.open_url(next.link.url), "secondary", uiIcon(t, "external", 12, t.muted), { tip: next.link.url })))
+        .child(token ? smallButton(t, this, "a2a-next-token", next.step === "no_token" ? "Enter the token" : "Replace the token", (_, cx) => this.startForm(entry.provider, cx, entry), "secondary")
+          : smallButton(t, this, "a2a-next-check", checking ? "Checking…" : "Check again", (_, cx) => this.goOn(cx, entry.id), "secondary"))
+        .child(this.askButton(t, entry.provider, entry.id)))
+      .when(asked, el => el.child(typeof asked === "string" ? this.note(t, asked, t.danger).role("alert") : asked));
+  }
   tokenFields(t, narrow) {
-    const { form } = this, wrong = key => form.error?.field === key && form.error.text, env = this.envNow(), wide = el => narrow ? el.w_full() : el.w(CONTROL), used = env.there && !form.replace;
+    const { form } = this, wrong = key => form.error?.field === key && form.error.text, env = this.envNow(), wide = el => narrow ? el.w_full() : el.w(CONTROL), used = env.there && !form.replace, found = this.found();
     const box = (key, label, look) => wide(line(0)).child(input(t, this, "a2a-" + key, { label, error: Boolean(wrong(key)), ...look }));
     return settingGroup(t, null, [
       !form.id && settingRow(t, { label: "Name", narrow, error: wrong("name"), control: box("name", "Name") }),
@@ -460,6 +550,9 @@ export class A2aPart {
         hint: form.place === "env_file" ? `In ${env.path}, at the root of the project.` : "In Director's private store on this computer. Nothing is written in the project." },
       place => { Object.assign(form, { place, error: null }); }),
       form.place === "env_file" && settingRow(t, { label: "Its name there", narrow, error: wrong("env"), hint: env.there ? `${env.name} is already in this file.` : "", control: box("env", "Its name in .env", { mono: true }) }),
+      found.some(name => name !== env.name) && settingRow(t, { label: "Already in .env", narrow, hint: `These look like the token of a ${service(form.provider).label} bot. Director shows their names, never the tokens.`,
+        control: line(4).flex_wrap().children(found.slice(0, 4).map(name => smallButton(t, this, "a2a-found-env-" + name, name, form.saving || name === env.name ? null : (_, cx) => { this.takeName(name); cx.notify(); },
+          "secondary", name === env.name ? uiIcon(t, "check", 12, t.text) : null, { tip: `Use ${name}` }))) }),
       env.there && this.flag(t, narrow, "a2a-replace", { label: "Replace it", on: form.replace, disabled: form.saving,
         hint: form.replace ? "The token you paste takes its place." : "Off: Director uses the one that is there." }, on => { form.replace = on; form.error = null; }),
       env.open && settingRow(t, { label: "Git does not ignore .env here", hint: "Director adds /.env to .git/info/exclude, a list on this computer only, so that the token is never committed.", narrow, error: wrong("ignore"),
@@ -481,10 +574,11 @@ export class A2aPart {
       button(t, this, "a2a-check", "Check", checking || !entry.enabled ? null : (_, cx) => this.check(cx, id), "ghost", null, { loading: checking, tip: "Try the token and each channel now" }),
       toggle(t, "a2a-on", `${name}, on`, entry.enabled, (on, cx) => this.flip(cx, id, on), false, true)] });
     if (this.form) return { header, body: this.body(t, narrow, [this.section(t, "Another token", `For ${name}.`, [this.tokenFields(t, narrow)]), this.formEnd(t, "Replace the token")]) };
-    const problems = this.reports.get(id) ?? [];
+    const card = this.nextCard(t, entry), problems = (this.reports.get(id) ?? []).filter(said => said !== entry.next?.text);
     return { header, body: this.body(t, narrow, [
-      v_flex().w_full().gap(8).child(line(8).child(uiIcon(t, at?.id ?? "a2a", 20, t.text)).child(text(t, name, "title", t.text).font_semibold().min_w(0).truncate())).child(this.status(t, entry))
+      v_flex().w_full().gap(8).child(line(8).child(uiIcon(t, at?.id ?? "a2a", 20, t.text)).child(text(t, name, "title", t.text).font_semibold().min_w(0).truncate())).when(!card || checking || this.problems.has(id) || !entry.enabled, el => el.child(this.status(t, entry)))
         .children(problems.map(said => line(6).items_start().child(line(0).h(16).flex_none().child(statusIcon(t, "warning"))).child(this.note(t, named(said, 300), t.text).flex_1()))),
+      card,
       this.chosen(t, entry, "channels", "Channels", "Other channels are never handled."),
       settingGroup(t, null, [
         this.choice(t, narrow, "a2a-listen", { label: "It reads", value: entry.listen, options: LISTEN,
@@ -522,16 +616,18 @@ export class A2aPart {
     const choice = (row, words, tag) => { const key = "a2a-found-" + row.id, take = (_, cx) => this.add(cx, row);
       return pressable(t, this, line(8).id(key).w_full().h(size.compactRow).px(8).rounded(radius.action).hover(s => s.bg(t.hover)).child(text(t, words, "control", t.text).min_w(0).truncate())
         .when(tag, el => el.child(text(t, tag, "small", t.muted).flex_none())).child(div().flex_1()).child(uiIcon(t, "plus", 14, t.muted)), key, take, "Add " + words); };
-    const empty = channels ? entry.provider === "telegram" ? "Telegram names a group only once someone wrote in it. Write to the bot there, then look again." : "The bot sees no other channel. Invite it to one, then look again."
+    const next = nextOf(entry), alone = channels && next?.step === "not_invited", { hidden } = pick;
+    const unseen = channels && hidden > 0 && `${hidden} ${hidden === 1 ? "channel or thread is" : "channels or threads are"} not listed: the bot cannot read ${hidden === 1 ? "it" : "them"}. On Discord, give it View Channels and Read Message History there, then look again.`;
+    const empty = alone ? next.text : channels ? entry.provider === "telegram" ? "Telegram names a group only once someone wrote in it. Write to the bot there, then look again." : "The bot sees no other channel. Invite it to one, then look again."
       : typed ? "Nobody found with this name. Paste their ID instead: the guide says where it is." : entry.channels.length ? "Nobody wrote there lately. Type a name, or paste an ID." : "Choose a channel first. Or paste an ID.";
     return v_flex().w_full().gap(4).py(8).border_b_1().border_color(t.divider)
       .child(line(4).w_full().child(div().flex_1().min_w(0).child(input(t, this, "a2a-pick", { label: channels ? "Search a channel" : "Search a person", icon: "search" })))
-        .child(iconButton(t, this, "a2a-pick-again", uiIcon(t, "retry"), "Look again", pick.loading ? null : (_, cx) => { this.look(cx); cx.notify(); }))
+        .child(iconButton(t, this, "a2a-pick-again", uiIcon(t, "retry"), "Look again", pick.loading ? null : (_, cx) => { alone ? this.check(cx, entry.id) : this.look(cx); cx.notify(); }))
         .child(smallButton(t, this, "a2a-pick-done", "Done", (_, cx) => this.endPick(cx), "ghost")))
       .children([id && choice({ id, name: id }, id, "Add this ID"), ...found.slice(0, FOUND).map(row => choice(row, name(row), row.bot ? "Bot" : named(row.place))),
         pick.error && this.note(t, pick.error, t.danger).px(8).py(4),
         pick.loading && line(8).px(8).h(size.compactRow).child(statusIcon(t, "working", { label: "Working" })).child(this.note(t, channels ? "Looking for its channels…" : "Looking for people…")),
-        !found.length && !id && !pick.loading && !pick.error && this.note(t, empty).px(8).py(4), found.length > FOUND && this.note(t, `${found.length - FOUND} more. Type to narrow the list.`).px(8).py(4)].filter(Boolean));
+        !found.length && !id && !pick.loading && !pick.error && (alone || !unseen) && this.note(t, empty).px(8).py(4), !pick.loading && unseen && this.note(t, unseen).px(8).py(4), found.length > FOUND && this.note(t, `${found.length - FOUND} more. Type to narrow the list.`).px(8).py(4)].filter(Boolean));
   }
   limits(t, narrow) {
     const number = (key, label, hint, unit) => settingRow(t, { label, hint, narrow, error: this.wrong?.key === key && this.wrong.text,

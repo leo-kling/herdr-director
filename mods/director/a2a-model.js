@@ -111,12 +111,18 @@ export function whole(entry) {
     rights: { react: rights.react !== false, reply: ["off", "on"].includes(rights.reply) ? rights.reply : "ask", post: rights.post === true, work: Array.isArray(rights.work) ? rights.work : [] },
     limits: { tickets_hour: 10, replies_hour: 20, ...limits }, every: entry.every ?? 10 };
 }
-// What stands between a connection and its first message, in the order of the page. null when it can work.
-export function missingOf(entry) {
-  if (entry.token === "missing") return `Needs its token, ${entry.token_env}`;
-  if (!entry.channels.length) return "Choose a channel to start";
-  if (entry.people === "listed" && !entry.allowed.length) return "Choose who may write to your lead";
-  return null;
+// The first thing that is missing, in the words of director-a2a: { step, text, link: { label, url } or null }. It alone works that out.
+// Its words are also for the lead and the terminal: a screen leaves out where the button is.
+export function nextOf(entry) {
+  const { step, text, link } = entry.next ?? {}, url = safeUrl(link?.url);
+  return typeof step === "string" && typeof text === "string" ? { step, text: named(text, 400).replace(/,? on the A2A page(?=\.|,)/g, ""), link: url && { label: named(link.label), url } } : null;
+}
+// What the lead is asked when the user wants help. Nothing from outside goes in it: a service, and the id of a connection.
+export function setupTicket(provider, id) {
+  const { label } = service(provider);
+  return { title: `Set up a ${label} bot with the user`,
+    detail: `The user asked for this on the A2A page. Read the chapter \`BOTS.md\` of your playbook, then follow it with them for ${label}.\n\n\`director-a2a next ${id ?? provider}\` says what is missing now. `
+      + "Only the user signs in, handles the token, authorizes the bot and chooses the rights." };
 }
 // Everything it may do, one sentence each: [allowed, words].
 export function rightsOf(entry) {

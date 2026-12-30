@@ -926,14 +926,30 @@ Only ids count, never names. A bot, a webhook or an anonymous administrator is r
 
 | Command | Who | Effect |
 |---|---|---|
-| `providers` | anyone | The form of each service, as `director-connect providers`, with `rights: [{name, why}]` that the bot needs. `url` is the part of the guide |
-| `list`, `show ID` | anyone | `{connections: [row], revision}`, or one row with `revision`. A row is C with `token` (`saved` or `missing`), `waiting` (tickets without an answer or a draft), `drafts`, `held` (messages that wait for the next hour), `today: {tickets, replies}`, `looked_at` and `next_at` |
-| `env` | anyone | `{path, state, names}` of the `.env` where a token goes. `state` is `ready`, `not_ignored`, `tracked` or `link`. Names only, never a value |
+| `providers` | anyone | The form of each service, as `director-connect providers`, with `rights: [{name, why}]` that the bot needs. `url` is the part of the guide. `create: {label, url}` opens the page of the service that makes the bot, and for Slack an app with its bot and scopes filled in |
+| `list`, `show ID` | anyone | `{connections: [row], revision}`, or one row with `revision`. A row is C with `token` (`saved` or `missing`), `waiting` (tickets without an answer or a draft), `drafts`, `held` (messages that wait for the next hour), `today: {tickets, replies}`, `looked_at`, `next_at` and `next` |
+| `next ID\|PROVIDER` | anyone | Asks the service like `check`, then gives one answer: `{connection, provider, step, text, link, guide}`. For a provider: its newest connection, or how to start, with `connection: null`. See below |
+| `env` | anyone | `{path, state, names, fits}` of the `.env` where a token goes. `state` is `ready`, `not_ignored`, `tracked` or `link`. `fits` lists, for each service, the names whose value looks like the token of a bot. Names only, never a value |
 | `add PROVIDER --name N [--config JSON] [--secrets-file F] [--ignore-env] [--replace]` | the user | A connection may have no channel yet. `--config` holds only the fields to change. `rights` and `limits` merge key by key |
 | `set ID [--name N] [--config JSON] [--secrets-file F] [--ignore-env] [--replace] [--if-revision N]` | the user | The same for one connection |
 | `on ID`, `off ID`, `rm ID [--if-revision N]` | the user | What was written while it was off is not handled. `rm` leaves the line in `.env` and names it in `token_left` |
 | `check ID` | anyone | The row with `problems`, one sentence each: the token, each channel, missing rights. Writes nothing on the service. Exits 0 also when it refuses, with `state: failed` and `error`. `error` can also be set while `state` is `ok` |
-| `channels ID`, `people ID [--query Q]` | the user | `{channels: [{id, name, place}]}` and `{people: [{id, name, bot}]}`, to pick from. Telegram only knows who wrote in the last 24 hours |
+| `channels ID`, `people ID [--query Q]` | the user | `{channels: [{id, name, place}], hidden}` and `{people: [{id, name, bot}]}`, to pick from. `hidden` counts the Discord channels and threads that the bot cannot read: they are not listed. Telegram only knows who wrote in the last 24 hours |
+
+`next` is the first thing that is missing before a message can become a ticket: `{"step", "text", "link": {"label", "url"} or null, "guide"}`. The rows of `list`, `show` and `check` hold it as the last check saw it, without a request.
+The page, the guide and the lead that helps the user all use it. No model runs for it. The steps, in this order:
+
+| `step` | What is missing |
+|---|---|
+| `no_token` | The token: no connection yet, or its line left `.env` |
+| `off` | The connection is off |
+| `token_refused` | The service refused the token, or it does not look like one |
+| `unchecked`, `unreachable` | A check. The service did not answer the last one |
+| `not_invited` | The bot is in no server (Discord), no channel (Slack) or no group (Telegram). `link` invites it: on Discord with the scope `bot` and the 5 permissions, without the Installation page |
+| `intent_off`, `scopes_missing`, `privacy_on`, `webhook_set` | Message Content Intent (Discord), scopes (Slack), Group Privacy or a webhook (Telegram) |
+| `no_channel`, `channel_closed` | A channel to read. The bot can read none of those that are listed |
+| `nobody` | A person who may write |
+| `ready` | Nothing |
 
 **Messages**
 
@@ -957,6 +973,7 @@ Only ids count, never names. A bot, a webhook or an anonymous administrator is r
 - An answer that holds a secret of `.env` or the shape of one is refused. It mentions nobody. It is split at the limit of the service, in 4 messages at most.
 - If the connection is cut while an answer leaves, Director does not send it again by itself: it exits 5, and `--again` is needed after a look at the conversation.
 - The first look only notes the newest message. A service that asks to wait is obeyed. When it does not answer, the wait doubles up to 15 minutes. A refused token is not used again until it changes or `check` accepts it.
+- Discord makes a role with the name of the bot in each server. A mention of that role (`tags.bot_id` is the bot) counts as a mention of the bot. Any other role and `@everyone` do not.
 - Slack: a thread is followed once its first message mentions the bot. Discord: a thread is a channel of its own, to be listed. Telegram: one connection per bot, and messages older than a day are lost.
 
 **The token** goes to `.env` at the root of the main checkout by default, on the line `NAME=value`. Every other line, the comments and the file mode stay, and a new file is 0600. Director refuses a `.env` that is tracked or is a link. If Git does not

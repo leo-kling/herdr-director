@@ -1,18 +1,26 @@
 """Slack for director-a2a, over its Web API (see CONTRACT.md, "A2A"). What people wrote is data: this file only gives it one form."""
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 URL = "https://slack.com/api"
 LABEL, ENV, LIMIT, LOOKS = "Slack", "SLACK_BOT_TOKEN", 4000, 8  # LOOKS: 50 calls a minute are allowed
 THREADED = True  # a thread is a list of messages of its own
-TOKEN = r"xoxb-[\w-]{4,250}"
+TOKEN = SHAPE = r"xoxb-[\w-]{4,250}"
+MANAGE, PAGE = "https://api.slack.com/apps", "Open your apps"
 CHANNEL, PERSON = r"[CGD][A-Z0-9]{2,20}", r"[UWB][A-Z0-9]{2,20}"
+HERE = "channel"  # what a bot is added to
 HINT = "People and agents ping your app in a channel."
 RIGHTS = [("channels:read", "List public channels."), ("channels:history", "Read public channels the bot is in."), ("groups:read", "List private channels."),
           ("groups:history", "Read private channels the bot is in."), ("users:read", "Show names."), ("chat:write", "Answer."),
           ("reactions:write", "Mark a message it took.")]
+# Slack makes the app from this: its name, its bot and the scopes above.
+MANIFEST = {"display_information": {"name": "Director"}, "features": {"bot_user": {"display_name": "Director", "always_online": False}},
+            "oauth_config": {"scopes": {"bot": [name for name, _ in RIGHTS]}}}
+CREATE = f"{MANAGE}?new_app=1&manifest_json={quote(json.dumps(MANIFEST, separators=(',', ':')), safe='')}"
 MARKS = {"seen": "eyes", "done": "white_check_mark"}
 AUTH = {"invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired", "org_login_required", "user_removed_from_team"}
 WORDS = {"not_in_channel": "the bot is not in this channel, so invite it there", "channel_not_found": "the bot cannot see this channel, so invite it there",
@@ -41,6 +49,10 @@ def pause(_headers) -> object:
     return 0
 
 
+def invite(_bot: dict, _app: str) -> str:
+    return ""  # somebody writes /invite in the channel
+
+
 def moment(ts: str) -> str:
     return datetime.fromtimestamp(float(ts), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -52,7 +64,7 @@ def order(ts: str) -> tuple:
 
 class Service:
     def __init__(self, call, bot: dict | None = None):
-        self.call, self.bot, self.names = call, bot or {}, {}
+        self.call, self.bot, self.names, self.app = call, bot or {}, {}, ""
 
     def ask(self, method: str, **query) -> dict:
         return self.call("GET", f"/{method}?" + "&".join(f"{k}={self.call.quote(str(v))}" for k, v in query.items()))
@@ -143,11 +155,15 @@ class Service:
 
     # -------- check, and what to pick from
 
-    def problems(self) -> list[str]:
+    def problems(self, _alone: bool) -> list[tuple[str, str]]:
         self.ask("auth.test")
         granted = self.call.headers.get("X-OAuth-Scopes")
         absent = [name for name, _ in RIGHTS if name not in re.split(r"[\s,]+", granted)] if granted is not None else []
-        return [f"The app lacks {', '.join(absent)}. Add {'it' if len(absent) == 1 else 'them'} under OAuth & Permissions, then install the app again."] if absent else []
+        return [("scopes_missing", f"The app lacks {', '.join(absent)}. Add {'it' if len(absent) == 1 else 'them'} under OAuth & Permissions, then install the app again.")] if absent else []
+
+    def places(self) -> int:
+        """The channels it is in."""
+        return sum(r.get("is_member") is True for r in self.rooms())
 
     def probe(self, channel: str) -> dict:
         room = self.ask("conversations.info", channel=channel)["channel"]
@@ -166,10 +182,13 @@ class Service:
                 break
         return rows
 
-    def channels(self) -> list[dict]:
-        rows = self.pages("conversations.list", "channels", types="public_channel,private_channel", exclude_archived="true")
+    def rooms(self) -> list[dict]:
+        return self.pages("conversations.list", "channels", types="public_channel,private_channel", exclude_archived="true")
+
+    def channels(self) -> tuple[list[dict], int]:
+        rows = self.rooms()
         rows.sort(key=lambda r: (r.get("is_member") is not True, r.get("name") or ""))  # those it is in come first
-        return [{"id": r["id"], "name": str(r.get("name") or ""), "place": "" if r.get("is_member") else "the bot is not in it"} for r in rows]
+        return [{"id": r["id"], "name": str(r.get("name") or ""), "place": "" if r.get("is_member") else "the bot is not in it"} for r in rows], 0
 
     def people(self, _conn: dict, query: str) -> list[dict]:
         rows = [u for u in self.pages("users.list", "members") if not u.get("deleted") and u["id"] != "USLACKBOT"]

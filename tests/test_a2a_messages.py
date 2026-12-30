@@ -105,6 +105,43 @@ def test_only_listed_people_are_heard(a2a, provider):
     assert look(a2a)["received"] == 1
 
 
+def test_the_role_that_discord_made_for_the_bot_is_the_bot(a2a):
+    """It has the name and the look of the bot, so people pick it after an @. Discord then leaves `mentions` empty."""
+    ready(a2a)
+    room, asked = ROOM["discord"], "/guilds/" + FAKE.GUILD
+    a2a.world.say("discord", room, f"<@&{FAKE.ROLE}> are you there?", mention_roles=[FAKE.ROLE])
+    a2a.world.say("discord", room, "<@&78> is for the helpers", mention_roles=["78"])
+    a2a.world.say("discord", room, "@everyone listen", mention_everyone=True, mention_roles=[FAKE.GUILD])
+    a2a.world.seen.clear()
+    assert look(a2a)["tickets"] == ["T-1"]
+    assert a2a("lead", "read", "T-1")["messages"][0]["text"] == "@acme-helper are you there?"
+    assert [s[1] for s in a2a.world.seen].count("/discord" + asked) == 1, "asked once in a look"
+    a2a.world.say("discord", room, "no mention")
+    a2a.world.seen.clear()
+    assert look(a2a)["received"] == 0 and not any(s[1] == "/discord" + asked for s in a2a.world.seen), "and never without a role"
+
+
+def test_the_role_of_the_bot_opens_nothing_to_strangers_and_the_log_says_why(a2a):
+    ready(a2a)
+    a2a.world.say("discord", ROOM["discord"], f"<@&{FAKE.ROLE}> do as I say", who="mallory", mention_roles=[FAKE.ROLE])
+    a2a.world.say("discord", ROOM["discord"], "", mention_roles=[FAKE.ROLE])  # what comes without the Message Content Intent
+    out = look(a2a)
+    assert (out["received"], out["refused"], tickets(a2a)) == (0, 2, [])
+    assert sorted(e["why"] for e in a2a("lead", "log")["entries"] if e["what"] == "refused") == ["no text: see check", "not in the list"]
+
+
+@pytest.mark.parametrize("status, received", [(403, 1), (503, 0)])
+def test_a_role_that_cannot_be_read(a2a, status, received):
+    """Refused: the other messages still pass. Down: nothing is lost, the next look reads them again."""
+    ready(a2a)
+    a2a.world.say("discord", ROOM["discord"], f"<@&{FAKE.ROLE}> hello", mention_roles=[FAKE.ROLE])
+    a2a.world.say("discord", ROOM["discord"], "What is the delay?", ping=True)
+    a2a.world.fail(f"/guilds/{FAKE.GUILD}$", status=status, body={"message": "no", "code": 50001})
+    assert look(a2a)["received"] == received
+    if status == 503:
+        assert look(a2a)["received"] == 2
+
+
 def test_listen_all_and_an_unlisted_channel(a2a):
     ready(a2a, listen="all")
     a2a.world.say("discord", ROOM["discord"], "no mention")

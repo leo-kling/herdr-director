@@ -46,13 +46,20 @@ const settle = async () => { while (jobs.length) { const now = jobs; jobs = []; 
 const ROOT = "/work/acme-shop", PRIVATE = "/app/data/director/drafts/connection.x", TOKEN = "stand-in-token";
 const bot = (id, more = {}) => ({ id, provider: "discord", name: id, enabled: true, token_env: "DISCORD_BOT_TOKEN", token_in: "env_file", channels: [{ id: "100001", name: "general" }], listen: "mentions", people: "listed",
   allowed: [{ id: "200001", name: "Sam" }], rights: { react: true, reply: "ask", post: false, work: [] }, limits: { tickets_hour: 10, replies_hour: 20 }, every: 10, state: "ok", checked_at: new Date().toISOString(), detail: null, error: null,
-  token: "saved", waiting: 0, drafts: 0, today: { tickets: 0, replies: 0 }, held: 0, looked_at: new Date().toISOString(), ...more });
+  token: "saved", next: { step: "ready", text: "Ready.", link: null, guide: "" }, waiting: 0, drafts: 0, today: { tickets: 0, replies: 0 }, held: 0, looked_at: new Date().toISOString(), ...more });
 const message = (id, text, more = {}) => ({ id, author: { id: "200001", name: "Sam", bot: false }, text, at: "2026-01-05T10:00:00Z", url: "https://discord.com/channels/1/2/3", files: [], ...more });
 const talk = more => ({ connection: "team", provider: "discord", channel: "100001", channel_name: "general", thread: "1", may: "answer", messages: [message("m1", "Is the shop open?")], draft: null, sent: [], state: "new", revision: 1, ...more });
 const drafted = (text, more = {}) => talk({ state: "draft", draft: { text, at: "2026-01-05T10:05:00Z" }, revision: 2, ...more });
 
+const next = (step, text, link = null) => ({ next: { step, text, link, guide: "https://leok.dev/director/docs/a2a/#discord" } });
+const INVITE = "https://discord.com/oauth2/authorize?client_id=8001&scope=bot&permissions=274877975616", CREATE = "https://discord.com/developers/applications?new_application=true";
+// The part of director-a2a that says what is missing, for what these tests choose. The real one is in tests/test_a2a.py.
+const step = entry => !entry.next ? undefined : entry.next.step !== "ready" && entry.next.step !== "no_channel" && entry.next.step !== "nobody" ? entry.next
+  : !entry.channels.length ? next("no_channel", "Choose the channels that the bot reads, on the A2A page.").next
+  : entry.people === "listed" && !entry.allowed.length ? next("nobody", "Choose who may write to your lead, on the A2A page.").next : next("ready", "Ready.").next;
+
 function host({ connections = [], items = {}, env = { path: ROOT + "/.env", state: "ready", names: [] } } = {}) {
-  const h = { file: connections.length || Object.keys(items).length ? { version: 1, root: ROOT, revision: 1, connections, items, cursors: {}, counts: {} } : null, env, log: [], calls: [], given: [], files: {}, fail: () => null,
+  const h = { file: connections.length || Object.keys(items).length ? { version: 1, root: ROOT, revision: 1, connections, items, cursors: {}, counts: {} } : null, env, log: [], calls: [], tickets: [], given: [], files: {}, fail: () => null,
     channels: [{ id: "100001", name: "general" }, { id: "100002", name: "support" }], people: [{ id: "200001", name: "Sam", bot: false }, { id: "200002", name: "Ada's agent", bot: true }] };
   const find = id => h.file.connections.find(entry => entry.id === id);
   h.exec = async (command, argv) => {
@@ -66,13 +73,13 @@ function host({ connections = [], items = {}, env = { path: ROOT + "/.env", stat
     const failure = h.fail(verb, args);
     if (failure) return { code: failure[1] ?? 1, stdout: "", stderr: `director-a2a: ${failure[0]}\n` };
     const value = name => args.find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3), out = answer => ({ code: 0, stdout: JSON.stringify(answer) });
-    if (verb === "providers") return out([{ provider: "discord", label: "Discord", hint: "", icon: "discord", url: "https://leok.dev/director/docs/a2a/#discord", fields: [{ key: "token", kind: "secret" }], rights: [{ name: "Read Message History", why: "" }] }]);
+    if (verb === "providers") return out([{ provider: "discord", label: "Discord", hint: "", icon: "discord", url: "https://leok.dev/director/docs/a2a/#discord", fields: [{ key: "token", kind: "secret" }], rights: [{ name: "Read Message History", why: "" }], create: { label: "Create the bot", url: CREATE } }]);
     if (verb === "env") return out(h.env);
-    if (verb === "list") return out({ revision: h.file.revision, connections: h.file.connections });
+    if (verb === "list") return out({ revision: h.file.revision, connections: h.file.connections.map(entry => ({ ...entry, next: step(entry) })) });
     if (verb === "log") return out({ entries: h.log });
-    if (verb === "channels") return out({ channels: h.channels });
+    if (verb === "channels") return out({ channels: h.channels, hidden: h.hidden ?? 0 });
     if (verb === "people") return out({ people: h.people });
-    if (verb === "check") return out({ ...find(id), problems: h.problems ?? [] });
+    if (verb === "check") return out({ ...find(id), next: step(find(id)), problems: h.problems ?? [] });
     if (value("if-revision") && ["set"].includes(verb) && Number(value("if-revision")) !== h.file.revision) return { code: 4, stderr: "director-a2a: It changed since.\n" };
     h.file = structuredClone(h.file ?? { version: 1, root: ROOT, revision: 0, connections: [], items: {}, cursors: {}, counts: {} });
     h.file.revision++;
@@ -85,6 +92,9 @@ function host({ connections = [], items = {}, env = { path: ROOT + "/.env", stat
     return out({});
   };
   Object.assign(h, directorHost(element, () => null, { height: 800, zoom: 1 }, { ui: { InputState: State, TextareaState: State }, exec: (...args) => h.exec(...args),
+    // As for the Workflows page: tests/ticket_changes.test.mjs covers the arguments of these three.
+    ticketQueue: () => "/queue.json", saveArgs: (root, id, changes, queue) => [root, id, changes, queue],
+    ticketCommand: async args => { h.tickets.push(args); const failure = h.fail("ticket", args); if (failure) throw new Error(failure[0]); return JSON.stringify({ id: "T-31" }); },
     readTextFile: async path => { assert.equal(path, h.a2aPath(ROOT)); h.reads = (h.reads ?? 0) + 1; return h.file && JSON.stringify(h.file); },
     writeTextFile: async (path, text, expected) => { assert.equal(h.files[path], expected); h.files[path] = text; } }));
   h.t = { ...palette("dark"), ...h.directorTheme() };
@@ -144,12 +154,143 @@ test("a new bot: the token goes through a private file, then its channels are as
   assert.deepEqual(JSON.parse(h.given[0]), { token: TOKEN });
   assert.deepEqual(h.files, {}, "the private file is gone");
   assert.ok(h.verbs().includes("check") && h.verbs().includes("channels"));
-  assert.match(said(screen), /Choose a channel to start/);
+  assert.match(said(screen), /Choose the channels that the bot reads/);
   assert.match(said(screen), /#support/);
   screen = await h.press("a2a-found-100002");
   assert.deepEqual(h.file.connections[0].channels, [{ id: "100002", name: "support" }]);
   assert.match(said(screen), /Choose who may write to your lead/);
   assert.deepEqual(h.file.connections[0].allowed, []);
+});
+
+test("two ways to make a bot: each says what happens, and the lead gets a ticket like any other", async () => {
+  const h = host();
+  await h.poll();
+  let screen = await h.press("a2a-add-discord");
+  assert.match(said(screen), /fills in what it can, after your yes\. It stops where only you can act: sign in, copy the token, authorize the bot/);
+  assert.match(said(screen), /Without a browser tool, it guides you one step at a time\. This uses your plan/);
+  h.click("a2a-create");
+  assert.equal(cx.opened, CREATE);
+  h.click("a2a-guide-discord");
+  assert.equal(cx.opened, "https://leok.dev/director/docs/a2a/#discord");
+  assert.deepEqual(h.tickets, [], "nothing starts before the button");
+  screen = await h.press("a2a-ask");
+  assert.equal(h.tickets.length, 1);
+  const [root, id, { detail, ...ticket }, queue] = h.tickets[0];
+  assert.deepEqual([root, id, ticket, queue], [ROOT, null, { title: "Set up a Discord bot with the user", assignee: "lead", status: "todo" }, "/queue.json"]);
+  assert.match(detail, /`BOTS\.md`[\s\S]*director-a2a next discord`/);
+  assert.match(said(screen), /T-31 is with your lead/);
+  assert.match(said(byId(screen, "a2a-ask")), /Open T-31/);
+  await h.press("a2a-ask");
+  assert.equal(h.opened, "T-31");
+  assert.equal(h.tickets.length, 1, "asked once");
+  assert.deepEqual(h.verbs(), ["providers", "env"], "asking for help connects nothing");
+  h.part.show("list", cx);
+  await h.press("a2a-add-discord");
+  h.fail = verb => verb === "ticket" && ["the tickets cannot be read"];
+  screen = await h.press("a2a-ask");
+  assert.match(said(screen), /the tickets cannot be read/);
+  assert.ok(byId(screen, "a2a-ask").calls.on_click, "and again after a failure");
+});
+
+test("a bot in no server: the page says so and gives the link, then goes on with its channels", async () => {
+  const h = host(), alone = next("not_invited", "The token works, but the bot is in no server yet. Open the invite link.", { label: "Invite the bot", url: INVITE }).next;
+  await h.poll();
+  await h.press("a2a-add-discord");
+  h.field("token").type(TOKEN);
+  h.fail = verb => { if (verb === "check") h.file.connections[0].next ??= alone; };
+  const exec = h.exec;
+  h.exec = async (...args) => { const out = await exec(...args); if (h.file?.connections[0]?.next?.step === "ready") h.file.connections[0].next = alone; return out; };
+  let screen = await h.press("a2a-save");
+  await h.poll();
+  screen = h.draw();
+  assert.match(said(screen), /Next step/);
+  assert.match(said(screen), /the bot is in no server yet/);
+  assert.ok(!h.verbs().includes("channels"), "there is nothing to choose from yet");
+  h.click("a2a-next-link");
+  assert.equal(cx.opened, INVITE);
+  // Who asks for the channels all the same reads why there is none.
+  h.channels = [];
+  screen = await h.press("a2a-pick-channels");
+  assert.equal(texts(screen).filter(words => /in no server yet/.test(words)).length, 2);
+  // Invited: Check again goes on by itself.
+  h.exec = exec;
+  h.channels = [{ id: "100002", name: "support" }];
+  h.hidden = 3;
+  h.file = structuredClone(h.file);
+  h.file.connections[0].next = next("no_channel", "").next;
+  screen = await h.press("a2a-next-check");
+  screen = await h.poll();
+  assert.match(said(screen), /#support/);
+  assert.match(said(screen), /3 channels or threads are not listed: the bot cannot read them/);
+  assert.equal(byId(screen, "a2a-next"), undefined);
+  // A new channel is checked once the choice is over.
+  await h.press("a2a-found-100002");
+  h.calls.length = 0;
+  await h.press("a2a-pick-done");
+  assert.ok(h.verbs().includes("check"));
+});
+
+test("a bot that was invited since: Check again opens the list of its channels", async () => {
+  const h = host({ connections: [bot("team", { channels: [], ...next("not_invited", "The bot is in no server yet.") })] });
+  await h.poll();
+  await h.press("a2a-connection-team");
+  await h.press("a2a-next-check");
+  assert.equal(h.part.pick, null, "still in no server");
+  h.file = structuredClone(h.file);
+  h.file.connections[0].next = next("no_channel", "").next;
+  await h.press("a2a-next-check");
+  assert.equal(h.part.pick?.kind, "channels");
+});
+
+test("a step that the user does at the service has its page, and help from the lead for this connection", async () => {
+  const link = { label: "Open the Bot page", url: "https://discord.com/developers/applications/select/bot" }, words = "Message Content Intent is off.";
+  assert.match(said(await host({ connections: [bot("new", { channels: [], ...next("no_channel", "") })] }).poll()), /Choose the channels that the bot reads\./, "without the name of the page");
+  const h = host({ connections: [bot("team", next("intent_off", words, link)), bot("old", { token: "missing", ...next("no_token", "DISCORD_BOT_TOKEN is missing.", { label: "x", url: "javascript:alert(1)" }) }), bot("before", { next: undefined })] });
+  h.problems = [words, "#general: the bot lacks Add Reactions."];
+  assert.match(said(await h.poll()), /Message Content Intent is off/);
+  await h.press("a2a-connection-team");
+  let screen = await h.press("a2a-check");
+  assert.equal(texts(screen).filter(text => text === words).length, 1, "said once");
+  assert.match(said(screen), /the bot lacks Add Reactions/);
+  h.click("a2a-next-link");
+  assert.equal(cx.opened, link.url);
+  await h.press("a2a-ask");
+  assert.match(h.tickets[0][2].detail, /director-a2a next team/);
+  h.part.openOne("old", cx);
+  screen = h.draw();
+  assert.equal(byId(screen, "a2a-next-link"), undefined, "only an https address opens");
+  screen = await h.press("a2a-next-token");
+  assert.match(said(screen), /Another token/);
+  h.part.openOne("before", cx);
+  assert.match(said(h.draw()), /Works/);
+});
+
+test("a token that is in .env under another name is offered, and used without a paste", async () => {
+  const h = host({ env: { path: ROOT + "/.env", state: "ready", names: ["API", "BOT_TWO", "DISCORD_TOKEN"], fits: { discord: ["DISCORD_TOKEN", "BOT_TWO"] } } });
+  await h.poll();
+  let screen = await h.press("a2a-add-discord");
+  assert.equal(h.field("env").value(), "DISCORD_TOKEN");
+  assert.equal(h.part.busy, false, "offered, not typed");
+  assert.match(said(screen), /DISCORD_TOKEN is already in this file/);
+  assert.match(said(screen), /BOT_TWO/);
+  assert.equal(byId(screen, "a2a-token"), undefined, "nothing to paste");
+  screen = await h.press("a2a-found-env-BOT_TWO");
+  assert.match(said(screen), /BOT_TWO is already in this file/);
+  await h.press("a2a-found-env-DISCORD_TOKEN");
+  await h.press("a2a-save");
+  const add = h.calls.find(([verb]) => verb === "add");
+  assert.ok(add.includes('--config={"token_in":"env_file","token_env":"DISCORD_TOKEN"}') && !add.includes("--secrets-file"));
+  // The usual name stays when it is there, and what was typed is never changed.
+  const other = host({ env: { path: ROOT + "/.env", state: "ready", names: ["DISCORD_BOT_TOKEN", "DISCORD_TOKEN"], fits: { discord: ["DISCORD_TOKEN"] } } });
+  await other.poll();
+  await other.press("a2a-add-discord");
+  assert.equal(other.field("env").value(), "DISCORD_BOT_TOKEN");
+  const typed = host({ env: { path: ROOT + "/.env", state: "ready", names: ["DISCORD_TOKEN"], fits: { discord: ["DISCORD_TOKEN"] } } });
+  await typed.poll();
+  typed.click("a2a-add-discord");
+  typed.field("token").type(TOKEN);
+  await settle();
+  assert.equal(typed.field("env").value(), "DISCORD_BOT_TOKEN");
 });
 
 test("a .env that Git does not ignore: a question, and nothing is saved without its box", async () => {
@@ -247,9 +388,9 @@ test("a choice made elsewhere meanwhile is kept", async () => {
 });
 
 test("the state of a connection says what stands in the way, limits included", async () => {
-  const h = host({ connections: [bot("a", { token: "missing" }), bot("b", { state: "failed", error: "Discord refused this token." }), bot("c", { held: 3, limits: { tickets_hour: 1, replies_hour: 20 } }), bot("d", { enabled: false }), bot("e", { people: "anyone", allowed: [] })] });
+  const h = host({ connections: [bot("a", { token: "missing", ...next("no_token", "DISCORD_BOT_TOKEN is missing in .env.") }), bot("b", { state: "failed", error: "Discord refused this token." }), bot("c", { held: 3, limits: { tickets_hour: 1, replies_hour: 20 } }), bot("d", { enabled: false }), bot("e", { people: "anyone", allowed: [] })] });
   const words = said(await h.poll());
-  for (const sentence of [/Needs its token, DISCORD_BOT_TOKEN/, /Discord refused this token/, /1 ticket this hour, your limit\. 3 messages wait for the next hour/, /Off\. Nothing is read or sent/, /Anyone in the channel · You send each reply · Answers only/]) assert.match(words, sentence);
+  for (const sentence of [/DISCORD_BOT_TOKEN is missing/, /Discord refused this token/, /1 ticket this hour, your limit\. 3 messages wait for the next hour/, /Off\. Nothing is read or sent/, /Anyone in the channel · You send each reply · Answers only/]) assert.match(words, sentence);
   h.part.flip(cx, "a", false);
   await settle();
   assert.equal(h.file.connections[0].enabled, false);
@@ -420,7 +561,7 @@ test("the field of a ticket: nothing is drawn from a broken one", () => {
 });
 
 test("every screen draws at every width, light and dark", async () => {
-  const h = host({ connections: [bot("team"), bot("ops", { provider: "slack", channels: [] })], items: { "T-4": drafted("Yes."), "T-5": talk() } });
+  const h = host({ connections: [bot("team"), bot("ops", { provider: "slack", channels: [], ...next("not_invited", "The bot is in no channel yet.", { label: "Invite the bot", url: INVITE }) })], items: { "T-4": drafted("Yes."), "T-5": talk() } });
   h.log = [{ at: "2026-01-05T10:00:00Z", connection: "team", what: "received", who: "Sam", channel: "general", ticket: "T-4", why: "" }, { at: "2026-01-05T10:00:00Z", connection: "team", what: "odd", who: "", channel: "", ticket: null, why: "Not on the list" }];
   await h.poll();
   for (const theme of ["dark", "light"]) for (const width of [1400, 700, 380]) {

@@ -89,7 +89,7 @@ def test_providers_describe_every_form(a2a):
     found = a2a("lead", "providers")
     assert [p["provider"] for p in found] == list(PROVIDERS)
     for provider in found:
-        assert set(provider) == {"provider", "label", "hint", "icon", "url", "fields", "rights"}
+        assert set(provider) == {"provider", "label", "hint", "icon", "url", "fields", "rights", "create"}
         assert [f["key"] for f in provider["fields"]] == ["token", "token_env"] and provider["fields"][0]["kind"] == "secret"
         assert all(set(r) == {"name", "why"} for r in provider["rights"])
 
@@ -101,7 +101,8 @@ def test_a_connection_lives_through_every_command(a2a, provider):
                    "channels": [{"id": ROOM[provider], "name": "general"}], "listen": "mentions", "people": "listed", "allowed": [person(provider)],
                    "rights": {"react": True, "reply": "ask", "post": False, "work": []}, "limits": {"tickets_hour": 10, "replies_hour": 20}, "every": 10,
                    "state": "unchecked", "checked_at": None, "detail": None, "error": None, "bot": None, "token": "saved", "waiting": 0, "drafts": 0, "held": 0,
-                   "today": {"tickets": 0, "replies": 0}, "looked_at": None, "next_at": row["next_at"], "revision": 1}
+                   "today": {"tickets": 0, "replies": 0}, "looked_at": None, "next_at": row["next_at"], "revision": 1,
+                   "next": {"step": "unchecked", "text": row["next"]["text"], "link": None, "guide": f"{A2A.GUIDE}#{provider}"}}
     checked = a2a("dev:orders", "check", "team")
     assert (checked["state"], checked["error"], checked["problems"], checked["revision"]) == ("ok", None, [], 1), checked
     assert checked["bot"]["id"] == FAKE.BOTS[provider] and checked["detail"].endswith("· 1 channel")
@@ -168,7 +169,8 @@ def test_the_token_goes_into_env_and_nothing_else_changes(a2a):
     path = a2a.root / ".env"
     path.write_bytes(b"# shop\r\nexport API=1 # one\r\n\r\nDISCORD_BOT_TOKEN_OLD=x\r\nLAST='a b'")
     path.chmod(0o640)
-    assert a2a("lead", "env") == {"path": str(path), "state": "ready", "names": ["API", "DISCORD_BOT_TOKEN_OLD", "LAST"]}
+    assert a2a("lead", "env") == {"path": str(path), "state": "ready", "names": ["API", "DISCORD_BOT_TOKEN_OLD", "LAST"],
+                                  "fits": {"discord": [], "slack": [], "telegram": []}}
     a2a.add()
     assert path.read_bytes() == b"# shop\r\nexport API=1 # one\r\n\r\nDISCORD_BOT_TOKEN_OLD=x\r\nLAST='a b'\r\nDISCORD_BOT_TOKEN=fake-discord-token\r\n"
     assert stat.S_IMODE(path.stat().st_mode) == 0o640
@@ -286,3 +288,143 @@ def test_nothing_answers(a2a):
 def test_the_command_runs_alone(a2a):
     done = subprocess.run([sys.executable, BIN / "director-a2a", "list", "--root", a2a.root, "--data", a2a.data], env=os.environ, capture_output=True, text=True, check=False)
     assert done.returncode == 0 and "No A2A connection yet" in done.stdout, done.stderr
+
+
+# ---------------------------------------------------------------- what to do next
+
+
+def step(a2a, which="team", who="lead"):
+    out = a2a(who, "next", which)
+    assert set(out) == {"connection", "provider", "step", "text", "link", "guide"} and out["guide"] == f"{A2A.GUIDE}#{out['provider']}"
+    assert out["link"] is None or out["link"]["url"].startswith("https://")
+    return out
+
+
+def test_each_missing_step_of_a_discord_bot_in_order(a2a):
+    world = a2a.world
+    first = step(a2a, "discord")
+    assert (first["connection"], first["step"], first["link"]["url"]) == (None, "no_token", "https://discord.com/developers/applications?new_application=true")
+    world.invited["discord"], world.flags = False, 0
+    a2a.add(channels=[], allowed=[])
+    world.tokens["discord"] = "changed"
+    assert step(a2a)["step"] == "token_refused"
+    world.tokens["discord"] = FAKE.TOKENS["discord"]
+    row = step(a2a, "discord")  # the service finds its connection
+    assert (row["connection"], row["step"]) == ("team", "not_invited") and "in no server yet" in row["text"]
+    assert row["link"] == {"label": "Invite the bot", "url": f"https://discord.com/oauth2/authorize?client_id={FAKE.APP}&scope=bot&permissions={FAKE.EVERYTHING}"}
+    assert a2a("user", "channels", "team") == {"channels": [], "hidden": 0}
+    world.invited["discord"] = True
+    assert step(a2a)["step"] == "intent_off"
+    world.flags = 1 << 18
+    assert step(a2a)["step"] == "no_channel"
+    a2a("user", "set", "team", "--config", json.dumps({"channels": [{"id": ROOM["discord"], "name": "general"}]}))
+    assert step(a2a)["step"] == "nobody"
+    a2a("user", "set", "team", "--config", json.dumps({"allowed": [person("discord")]}))
+    done = step(a2a, who="dev:orders")
+    assert done["step"] == "ready" and "mention the bot in #general from an account of the list" in done["text"]
+    a2a("user", "off", "team")
+    assert step(a2a)["step"] == "off"
+    a2a("user", "on", "team")
+    (a2a.root / ".env").write_text("OTHER=1\n")
+    assert step(a2a)["step"] == "no_token" and "DISCORD_BOT_TOKEN is missing in" in step(a2a)["text"]
+    (a2a.root / ".env").write_text("DISCORD_BOT_TOKEN=wrong/shape\n")
+    assert step(a2a)["step"] == "token_refused" and "does not look like" in step(a2a)["text"]
+    assert "No A2A connection is called irc" in a2a("lead", "next", "irc", code=3)
+
+
+def test_the_list_says_the_step_that_the_last_check_saw_without_asking_the_service(a2a):
+    a2a.world.invited["discord"] = False
+    a2a.add(channels=[])
+    seen = step(a2a)
+    asked = len(a2a.world.seen)
+    (row,) = a2a("user", "list")["connections"]
+    assert row["next"] == {k: seen[k] for k in ("step", "text", "link", "guide")} and len(a2a.world.seen) == asked
+    assert "setup" not in row
+
+
+def test_the_next_step_when_the_service_is_down_or_closed(a2a):
+    a2a.add()
+    a2a.world.fail(".", status=503, times=1)
+    assert step(a2a)["step"] == "unreachable"
+    a2a.world.rooms["discord"][ROOM["discord"]]["closed"] = True
+    closed = step(a2a)
+    assert closed["step"] == "channel_closed" and "client_id=" in closed["link"]["url"]
+    a2a.world.invited["discord"] = False
+    assert step(a2a)["step"] == "not_invited", "taken out of the server"
+
+
+def test_the_next_steps_of_slack(a2a):
+    from urllib.parse import parse_qs, urlsplit
+    link = urlsplit(step(a2a, "slack")["link"]["url"])
+    query = parse_qs(link.query)
+    assert (link.netloc, link.path, query["new_app"]) == ("api.slack.com", "/apps", ["1"])
+    made = json.loads(query["manifest_json"][0])
+    assert made["oauth_config"]["scopes"]["bot"] == FAKE.SCOPES.split(",") and len(made["display_information"]["name"]) <= 35
+    guide = (REPO / "docs/a2a.md").read_text(encoding="utf-8")
+    assert guide.count("](https://api.slack.com/apps?") == 1 and f"]({A2A.service('slack').CREATE})" in guide, "the guide opens the same app"
+    a2a.world.invited["slack"], a2a.world.scopes = False, "chat:write"
+    a2a.add("slack", channels=[], allowed=[])
+    invited = step(a2a)
+    assert invited["step"] == "not_invited" and invited["text"].endswith("write /invite @acme-helper") and invited["link"] is None
+    a2a.world.invited["slack"] = True
+    assert step(a2a)["step"] == "scopes_missing"
+    a2a.world.scopes = FAKE.SCOPES
+    assert step(a2a)["step"] == "no_channel"
+
+
+def test_the_next_steps_of_telegram(a2a):
+    a2a.world.privacy_off = False
+    a2a.add("telegram", channels=[], allowed=[])
+    invited = step(a2a)
+    assert (invited["step"], invited["link"]["url"]) == ("not_invited", "https://t.me/acme_helper_bot?startgroup")
+    a2a.world.webhook = "https://example.com/hook"
+    assert step(a2a)["step"] == "webhook_set", "it hides the groups"
+    a2a.world.webhook = ""
+    a2a.world.say("telegram", ROOM["telegram"], "hello")
+    assert step(a2a)["step"] == "privacy_on"
+    a2a("user", "set", "team", "--config", json.dumps({"channels": [{"id": ROOM["telegram"], "name": "Acme shop"}]}))
+    assert step(a2a)["step"] == "privacy_on"
+    a2a.world.member = "administrator"  # sees every message
+    assert step(a2a)["step"] == "nobody"
+    a2a("user", "set", "team", "--config", '{"people": "anyone"}')
+    assert "mention the bot in Acme shop." in step(a2a)["text"]
+    a2a.world.webhook = "https://example.com/hook"
+    assert step(a2a)["step"] == "webhook_set"
+
+
+def test_env_names_what_looks_like_a_token_and_never_its_value(a2a):
+    real = "M" + "a" * 25 + ".Gabcde." + "b" * 30
+    telegram = "123456789:" + "c" * 35
+    (a2a.root / ".env").write_text(f"DISCORD_TOKEN=fake-discord-token\nBOT={real}\nDISCORD_CLIENT_ID=123456789012\nPASSWORD=correct-horse\nSLACK={FAKE.TOKENS['slack']}\nTG={telegram}\nlower={real}\nDISCORD_TOKEN_TWO=\n")
+    out = a2a("lead", "env")
+    assert out["fits"] == {"discord": ["BOT", "DISCORD_TOKEN"], "slack": ["SLACK"], "telegram": ["TG"]}
+    said = json.dumps(out)
+    assert not any(value in said for value in (real, telegram, "correct-horse"))
+    row = step(a2a, "slack")
+    assert row["step"] == "no_token" and row["link"] is None and "SLACK is already in" in row["text"]
+    a2a.add(token=False, token_env="DISCORD_TOKEN")
+    assert step(a2a)["step"] == "ready"
+
+
+def test_only_channels_that_the_bot_can_read_are_offered(a2a):
+    world, (general, support) = a2a.world, (ROOM["discord"], OTHER["discord"])
+    world.rooms["discord"][support]["closed"] = True
+    world.threads = [{"id": "310", "name": "open", "type": 11, "parent_id": general}, {"id": "311", "name": "in a closed channel", "type": 11, "parent_id": support},
+                     {"id": "312", "name": "private", "type": 12, "parent_id": general}, {"id": "313", "name": "private, joined", "type": 12, "parent_id": general, "joined": True},
+                     {"id": "314", "name": "of a channel nobody named", "type": 11, "parent_id": "999"}]
+    a2a.add(channels=[])
+    out = a2a("user", "channels", "team")
+    assert ([r["name"] for r in out["channels"]], out["hidden"]) == (["general", "open", "private, joined"], 4)
+    world.permissions = 1 << 3  # an administrator reads everything
+    assert a2a("user", "channels", "team")["hidden"] == 1
+    world.permissions = 1 << 10  # it sees them, without their history
+    assert a2a("user", "channels", "team")["channels"] == []
+
+
+def test_choosing_channels_forgets_what_was_said_without_them(a2a):
+    a2a.world.privacy_off = False
+    a2a.world.say("telegram", ROOM["telegram"], "hello")
+    a2a.add("telegram", channels=[])
+    assert step(a2a)["step"] == "privacy_on"
+    row = a2a("user", "set", "team", "--config", json.dumps({"channels": [{"id": "1001", "name": "Ada"}]}))
+    assert row["next"]["step"] == "ready", "a private chat has no privacy mode"
