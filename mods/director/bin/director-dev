@@ -2957,7 +2957,16 @@ def local_files(root: Path) -> dict[str, str]:
     return found
 
 
-def copy_file(source: Path, dest: Path) -> None:
+def a2a_names(root: Path) -> tuple[set[str], Callable[[str, set[str]], str] | None]:
+    """The names in .env that hold a token of director-a2a, and how to leave them out. A dev has no use for them."""
+    api = ticket_api()
+    if not os.path.lexists(api.data_dir() / "a2a" / f"{api.event_path(api.data_dir(), str(root)).stem}.json"):
+        return set(), None
+    a2a = runpy.run_path(str(Path(__file__).resolve().with_name("director-a2a")))
+    return a2a["token_names"](api.data_dir(), str(root)), a2a["leave_out"]
+
+
+def copy_file(source: Path, dest: Path, change: Callable[[bytes], bytes] | None = None) -> None:
     fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as src:
         mode = os.fstat(fd).st_mode
@@ -2966,14 +2975,17 @@ def copy_file(source: Path, dest: Path) -> None:
         out = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
             with os.fdopen(out, "wb") as dst:
-                shutil.copyfileobj(src, dst)
+                if change:
+                    dst.write(change(src.read()))
+                else:
+                    shutil.copyfileobj(src, dst)
                 os.fchmod(dst.fileno(), mode & 0o777)
         except OSError:
             dest.unlink()  # half a file
             raise
 
 
-def copy_link(root: Path, work: Path, path: str) -> None:
+def copy_link(root: Path, work: Path, path: str, change: Callable[[bytes], bytes] | None = None) -> None:
     source, dest = root / path, work / path
     points_to = os.readlink(source)
     real = source.resolve()
@@ -2984,7 +2996,7 @@ def copy_link(root: Path, work: Path, path: str) -> None:
     if not os.path.isabs(points_to) and own.exists() and own.resolve().is_relative_to(work):
         os.symlink(points_to, dest)
     elif real.is_file():
-        copy_file(real, dest)
+        copy_file(real, dest, change)
     else:
         raise ValueError("a link to a folder" if real.is_dir() else "a broken link")
 
@@ -3007,16 +3019,29 @@ def copy_local_files(root: Path, work: Path) -> tuple[list[str], list[dict]]:
     # The base branch can have other ignore rules: there, a copied secret would show up as a file to commit.
     ignored = ignored_paths(work, waiting)
     copied = {}
+    try:
+        names, leave_out = a2a_names(root)
+        unknown = ""
+    except (OSError, ValueError) as exc:
+        names, leave_out, unknown = set(), None, f"it may hold an A2A token: {exc}"
+
+    def change(raw: bytes) -> bytes:
+        return leave_out(raw.decode("utf-8", "surrogateescape"), names).encode("utf-8", "surrogateescape")
     for path in sorted(waiting, key=lambda path: (root / path).is_symlink()):  # links last: they need their target
         if path not in ignored:
             skipped[path] = "Git does not ignore it on this branch"
             continue
+        # A link can give another name to .env.
+        env = any(name.startswith(".env") for name in (Path(path).name, (root / path).resolve().name))
+        if env and unknown:
+            skipped[path] = unknown
+            continue
         try:
             (work / path).parent.mkdir(parents=True, exist_ok=True)
             if (root / path).is_symlink():
-                copy_link(root, work, path)
+                copy_link(root, work, path, change if env and names else None)
             else:
-                copy_file(root / path, work / path)
+                copy_file(root / path, work / path, change if env and names else None)
             copied[found[path]] = True
         except OSError as exc:
             skipped[path] = exc.strerror or str(exc)
