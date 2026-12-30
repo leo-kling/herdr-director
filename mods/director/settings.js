@@ -984,9 +984,9 @@ function sectionList(view, t) {
     cx.stop_propagation();
     if (names[next]) go(names[next], cx);
   };
-  return v_flex().id("s-sections").role("tab_list").flex_none().w(NAV).h_full().min_h(0).overflow_y_scroll().bg(t.backdrop).rounded_bl(radius.dialog - 1).border_r_1().border_color(t.divider).px(8).py(12).gap(16)
+  return v_flex().id("s-sections").role("tab_list").flex_none().w(NAV).h_full().min_h(0).overflow_y_scroll().bg(t.backdrop).rounded_bl(radius.dialog - 1).border_r_1().border_color(t.divider).px(8).py(12).gap(12)
     .children(sections().map(([title, items]) => v_flex().w_full().gap(1)
-      .child(text(t, title, "small", t.muted).font_medium().px(8).pb(4))
+      .child(text(t, title, "small", t.muted).font_medium().mx(8).pb(4).mb(4).border_b_1().border_color(t.divider))
       .children(items.map(([key, label]) => {
         const on = key === view.section;
         return line(0).id("s-section-" + key).relative().w_full().h(28).px(8).rounded(radius.action).cursor_pointer().role("tab").aria_selected(on).accessibility_label(label)
