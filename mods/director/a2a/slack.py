@@ -80,7 +80,7 @@ class Service:
     # -------- a look
 
     def scopes(self, conn: dict, follow: list, _cursors: dict) -> list[dict]:
-        """The channels, and the threads with an open ticket: their messages are not in the history of the channel."""
+        """The channels, and the threads with an open conversation: their messages are not in the history of the channel."""
         return [*({"key": c["id"], "channel": c["id"]} for c in conn["channels"]),
                 *({"key": f"{f['channel']}:{f['thread']}", "channel": f["channel"], "thread": f["thread"], "after": f["last"]} for f in follow)]
 

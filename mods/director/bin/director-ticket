@@ -54,8 +54,6 @@ REQUEST_CHOICES = {
 FORGE_HOSTS = ("github", "gitlab")
 FORGE_STATES = {"request": ("draft", "open", "merged", "closed"), "issue": ("open", "closed")}
 FORGE_WORDS = {"checks": ("none", "pending", "passed", "failed"), "review": ("none", "changes", "approved")}
-# Where an outside message came from. The addresses are those director-a2a makes.
-A2A_WORDS = {"provider": ("discord", "slack", "telegram"), "may": ("answer", "work"), "state": ("new", "draft", "sent", "closed")}
 A2A_URL = re.compile(r"https://(?:discord\.com|[a-z0-9-]+(?:\.enterprise)?\.slack\.com|t\.me)/[\w@/?=&.-]{1,300}", re.ASCII)
 INTEGRATION_LEVELS = ("ask", "merge", "push", "auto")
 LEAD_DECISIONS = ("decided_by_lead", "reverted")
@@ -489,14 +487,14 @@ def forge_of(ticket: dict, kind: str) -> dict | None:
 
 
 def a2a_of(ticket: dict) -> dict | None:
-    """The usable `a2a` of a ticket, for one that came from outside. Only director-a2a writes it, and a broken one is none."""
+    """The source of work requested in an outside conversation. Never trust a field from the project."""
     link = ticket.get("a2a")
-    if (not isinstance(link, dict) or any(link.get(k) not in words for k, words in A2A_WORDS.items())
-            or not isinstance(link.get("connection"), str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", link["connection"])
-            or not all(isinstance(link.get(k), str) and len(link[k]) <= 80 and not unsafe(link[k]) for k in ("channel", "author"))
-            or not isinstance(link.get("url"), str) or link["url"] and not A2A_URL.fullmatch(link["url"])):
+    if (not isinstance(link, dict) or link.get("provider") not in ("discord", "slack", "telegram")
+            or not isinstance(link.get("conversation"), str) or not re.fullmatch(r"A-[1-9][0-9]*", link["conversation"])
+            or not isinstance(link.get("message"), str) or not re.fullmatch(r"[0-9.]{1,80}", link["message"])
+            or not all(isinstance(link.get(k), str) and len(link[k]) <= 80 and not unsafe(link[k]) for k in ("channel_name", "who"))):
         return None
-    return {k: link[k] for k in ("provider", "connection", "channel", "author", "url", "may", "state")}
+    return {k: link[k] for k in ("provider", "conversation", "channel_name", "who", "message")}
 
 
 def set_forge(ticket: dict, kind: str, link: dict) -> bool:
@@ -1239,7 +1237,7 @@ def show(ticket: dict, index: TicketIndex, names: dict[str, str]) -> None:
             print(f'{kind}: {found["url"]} · {" · ".join(said)}')
     outside = a2a_of(ticket)
     if outside:
-        print(f'a2a: {outside["author"]} in #{outside["channel"]} on {outside["provider"]} · may {outside["may"]} · {outside["state"]} · director-a2a read {ticket["id"]}')
+        print(f'a2a: {outside["who"]} in #{outside["channel_name"]} on {outside["provider"]} · director-a2a read {outside["conversation"]}')
     ci = ticket.get("ci")
     if isinstance(ci, dict):
         print(f'CI {ci.get("state")} · {ci.get("revision")} · {ci.get("pr") or "no PR"}'
@@ -2157,7 +2155,18 @@ def write_command(meta: Folder, root: str, args: argparse.Namespace) -> int:
         ticket, event = add_ticket(data, args)
         if ticket["status"] == "review":
             remember_report(meta, root, ticket)
-        if event and queue:
+        if args.conversation is not None or args.message is not None:
+            if args.by != "lead" or not args.conversation or not args.message:
+                raise Refused("Only the lead can add work with --from A-n --message N.")
+            a2a = sibling("director-a2a")
+            try:
+                with a2a["work_source"](root, args.conversation, args.message) as (source, linked):
+                    ticket["a2a"] = source
+                    meta.write("tickets.json", dump(data))
+                    linked.append(ticket["id"])
+            except (a2a["Unknown"], a2a["Refused"]) as exc:
+                raise Refused(str(exc)) from exc
+        elif event and queue:
             with queue as q:
                 save_user_request(meta, root, data, q, ticket, event, args.comment)
         else:
@@ -2730,6 +2739,9 @@ def parser() -> argparse.ArgumentParser:
         if cmd == "implement":
             p.add_argument("--confirm", required=True, help="token from report ID after explicit user approval")
             p.set_defaults(by="user", kind="change", status="todo", comment=None, json=True)
+        if cmd == "add":
+            p.add_argument("--from", dest="conversation", metavar="A-n", help="the A2A conversation that asked for this work")
+            p.add_argument("--message", type=int, metavar="N", help="its message number as shown by director-a2a read")
         if cmd in ("add", "set"):
             p.add_argument("--kind", choices=TICKET_KINDS)
             p.add_argument("title" if cmd == "add" else "--title")

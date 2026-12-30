@@ -3,7 +3,7 @@
 
     seed-a2a TOOL ROOT URL
 
-TOOL is the installed director-a2a, URL where the stand-in fake-a2a already serves. Everything goes through the command itself: only who runs it is given here.
+TOOL is the installed director-a2a, URL where the stand-in fake-a2a already serves. The command creates the data. The sandbox supplies the caller and ages one conversation.
 The tokens are invented, and kept in the sandbox's project: the sandbox sets DIRECTOR_SECRETS=file.
 """
 import contextlib
@@ -51,21 +51,35 @@ def look():
     store = a2a.Store(a2a.ticket.data_dir(), root)
     with store.edit(quiet=True) as box:
         a2a.schedule(store, box, {c["id"]: {"at": 0} for c in box.data["connections"]})
-    return run("lead", "poll")["tickets"]
+    return run("lead", "poll")["conversations"]
 
 
-support, requests = {"id": "300000000000000002", "name": "support"}, {"id": "300000000000000004", "name": "requests"}  # requests: several teams share it
-ask("/_room", {"channel": requests["id"], "name": requests["name"]})
+support, orders, requests = ({"id": "30000000000000000" + n, "name": name} for n, name in (("2", "support"), ("5", "orders"), ("4", "requests")))  # requests: several teams share it
+for room in orders, requests:
+    ask("/_room", {"channel": room["id"], "name": room["name"]})
 teams = [{"id": "900000000000000002", "name": "Shop agent", "bot": True}]
-add("discord", "Shop community", "fake-discord-token", [support, requests], shared=[requests["id"]], rights={"work": [ADA["discord"]]}, every=300,
+add("discord", "Shop community", "fake-discord-token", [support, orders, requests], shared=[requests["id"]], every=300,
     allowed=[{"id": ADA["discord"], "name": "Ada"}, {"id": LIN["discord"], "name": "Lin"}, *teams], instructions="Answer in a few sentences. Ask for the order number when it is missing.")
-add("slack", "Team Slack", "xoxb-fake-slack-token", [{"id": "CSUPPORT1", "name": "support"}], rights={"reply": "on"}, every=300)
+add("slack", "Team Slack", "xoxb-fake-slack-token", [{"id": "CSUPPORT1", "name": "support"}], mode="talk", every=300)
 add("telegram", "Delivery group", "4242:refused-token", [{"id": "-1001234567890", "name": "Acme shop"}])  # this token is refused
 rules = ask("/_say", {"provider": "discord", "channel": requests["id"], "who": "ada", "text": "How this channel works\nOne request per message. The first free team answers in its thread.\n"
                       "For agents: answer in English, in a few sentences."})["id"]
 ask("/_pin", {"channel": requests["id"], "id": rules})  # it waits for the user to accept it
+other = ask("/_say", {"provider": "discord", "channel": orders["id"], "who": "mallory", "text": "Orders go here."})["id"]
+ask("/_pin", {"channel": orders["id"], "id": other})
+run("user", "check", "shop-community")
 look()
-for provider, room, who, text in (("discord", support["id"], "ada", "Can the order page show the delivery date?"),
+ask("/_say", {"provider": "discord", "channel": support["id"], "who": "ada", "text": "Where can I see my last order?", "ping": True})
+old, = look()
+run("lead", "read", old)
+run("lead", "reply", old, "--text", "Open Orders in your account. The newest order is first.")
+run("user", "send", old)
+store = a2a.Store(a2a.ticket.data_dir(), root)
+with store.edit(quiet=True) as box:
+    item = box.data["items"][old]
+    item["messages"][0]["at"] = a2a.iso(a2a.stamp() - 90120)
+    item["sent"][0]["at"] = a2a.iso(a2a.stamp() - 90000)
+for provider, room, who, text in (("discord", orders["id"], "ada", "Can the order page show the delivery date?"),
                                   ("discord", support["id"], "lin", "How long do I have to send a lamp back?"),
                                   ("slack", "CSUPPORT1", "lin", "Which version is live on the test shop?")):
     ask("/_say", {"provider": provider, "channel": room, "who": who, "text": text, "ping": True})
@@ -75,7 +89,7 @@ by_text = {i: run("user", "read", i)["messages"][0]["text"] for i in made}
 for ident, text in by_text.items():
     if "lamp" in text:
         run("lead", "read", ident)
-        run("lead", "reply", ident, "--done", "--text", "You have 30 days after the delivery. The return label is on your order page.")  # a draft, which waits for Send
+        run("lead", "reply", ident, "--text", "You have 30 days after the delivery. The return label is on your order page.")  # a draft, which waits for Send
     if "version" in text:
         run("lead", "read", ident)
         run("lead", "reply", ident, "--text", "Version 2.4.1, since this morning.")
