@@ -15,10 +15,11 @@ const PARTS = {
   main: ["common", "notes", "dialogs", "settings", "pins", "overview", "commands", "proposal", "startup", "offer", "shell", "cover", "ticket-request", "decisions", "main"],
 };
 const read = part => readFileSync(new URL("../mods/director/" + part + ".js", import.meta.url), "utf8");
-// The fakes of exec read the command and its arguments: the launcher that common.js puts before some of them is dropped here, once.
-const withoutLauncher = exec => (cmd, args, opts) => exec(cmd, args[0]?.endsWith("/cached.py") ? args.slice(1) : args, opts);
+// The fakes of exec read the command and its arguments: the launcher that cachedPython puts before some of them is dropped here, once.
+const withoutLauncher = (run, home, name, args, options, env = []) =>
+  run(env.length ? "env" : "python3", [...env, ...env.length ? ["python3"] : [], `${home}/mods/director/bin/${name}`, ...args], options);
 export const moduleSource = (name, launcher = false) => (PARTS[name] ?? [name]).map(part =>
-  (launcher ? read(part) : read(part).replace("exec(interpreter(name)", () => `(${withoutLauncher})(exec)(interpreter(name)`)).replace(/^import {.*$/gm, "").replace(/^export (default )?/gm, "")).join("\n");
+  (launcher ? read(part) : read(part).replaceAll("cachedPython(", () => `(${withoutLauncher})(`)).replace(/^import {.*$/gm, "").replace(/^export (default )?/gm, "")).join("\n");
 
 // Without a result, all that the module itself exports: a new component needs no change here.
 function load(name, result, imports) {

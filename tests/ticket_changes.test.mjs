@@ -7,30 +7,33 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { devEngine, devTerminalName, validDevSlug } from "../mods/director/director.js";
+import { cachedPython, devEngine, devTerminalName, validDevSlug } from "../mods/director/director.js";
 import { moduleSource } from "./director-host.js";
 
 const bin = fileURLToPath(new URL("../mods/director/bin", import.meta.url));
 // Run by a lead or a dev, the tests must not speak for its terminal: director-ticket would add a warning about its playbook.
-const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("HC_")));
+const outside = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("HC_")));
 
 function project(t, ...tickets) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "director-changes-"))), root = join(home, "acme-shop"), app = join(home, "app");
   t.after(() => rmSync(home, { recursive: true, force: true }));
+  const env = { ...outside, XDG_CACHE_HOME: join(home, "cache") };
   mkdirSync(root);
   mkdirSync(join(app, "mods/director"), { recursive: true });
   cpSync(bin, join(app, "mods/director/bin"), { recursive: true });
-  const cli = (...args) => execFileSync("python3", [join(app, "mods/director/bin/director-ticket"), "--root", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env });
+  cpSync(join(bin, "../cached.py"), join(app, "mods/director/cached.py"));
+  const cli = (...args) => execFileSync("python3", [join(app, "mods/director/cached.py"), join(app, "mods/director/bin/director-ticket"), "--root", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env });
   const queue = join(app, "data/director/ticket-queue.json"), tasks = [], h = { root, cli, queue, sets: [], interrupts: [], terminals: [], told: [], asked: [], tasks };
   for (const args of tickets) cli("add", ...args);
   const run = (cmd, args) => new Promise(resolve => {
     if (cmd === "hc") { h.interrupts.push(args); return resolve({ code: 0, stdout: "", stderr: "" }); }
-    if (args[1] === "set") { h.sets.push(args.slice(2)); h.beforeSet?.(args); }
+    const asked = args.slice(1); // without the launcher
+    if (asked[1] === "set") { h.sets.push(asked.slice(2)); h.beforeSet?.(asked); }
     execFile(cmd, args, { env }, (e, stdout, stderr) => resolve({ code: e ? e.code : 0, stdout, stderr }));
   });
-  const model = Function("exec", "appHome", "terminals", "createHash", "devEngine", "devTerminalName", "validDevSlug", "teammate", moduleSource("ticket-model")
+  const model = Function("exec", "appHome", "terminals", "createHash", "devEngine", "devTerminalName", "validDevSlug", "teammate", "cachedPython", moduleSource("ticket-model", true)
     + "\nreturn { changeTickets, changed, canUndo, savedChanges, forgetChanges, savingKeys, shownTicket, changeRefused, saveArgs }")(
-    run, () => app, () => h.terminals, createHash, devEngine, devTerminalName, validDevSlug, (_, id) => ({ sam: { name: "Sam" }, mia: { name: "Mia" } })[id] ?? null);
+    run, () => app, () => h.terminals, createHash, devEngine, devTerminalName, validDevSlug, (_, id) => ({ sam: { name: "Sam" }, mia: { name: "Mia" } })[id] ?? null, cachedPython);
   const cx = { notify() {}, spawn: fn => { tasks.push(fn(cx)); } };
   Object.assign(h, model, {
     stored: () => JSON.parse(readFileSync(join(root, ".director/tickets.json"), "utf8")).tickets, // no process, unlike show

@@ -2850,8 +2850,8 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       const root = this.project;
       try {
         const folder = this.folder(), queue = `${appHome()}/data/director/ticket-queue.json`;
-        const cli = (args) => exec("python3", [`${appHome()}/mods/director/bin/director-ticket`, ...args,
-          "--root", folder, ...(args[0] === "show" ? [] : ["--queue", queue])], { timeout: 15000 }).catch(() => null);
+        const cli = (args) => tool("director-ticket", [...args,
+          "--root", folder, ...(args[0] === "show" ? [] : ["--queue", queue])], 15000).catch(() => null);
         // Ask the CLI only when the queue holds something it has not already answered for this folder.
         const queued = await readTextFile(queue).catch(() => undefined);
         if (queued === null || (typeof queued === "string" && !/"events":\s*\[\s*\{/.test(queued))) return;

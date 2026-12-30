@@ -1,10 +1,11 @@
-// common.js's own command lines, run by the real Python. The other tests see them without the launcher (director-host.js).
+// The command lines of tool() and of cachedPython(), run by the real Python. The other tests see them without the launcher (director-host.js).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { cachedPython } from "../mods/director/director.js";
 import { moduleSource } from "./director-host.js";
 
 function installed(t) {
@@ -12,25 +13,32 @@ function installed(t) {
   t.after(() => rmSync(home, { recursive: true, force: true }));
   mkdirSync(join(mod, "bin"), { recursive: true });
   cpSync(new URL("../mods/director/cached.py", import.meta.url), join(mod, "cached.py"));
-  for (const name of ["director-status", "director-watch", "director-dev", "director-ticket"])
+  for (const name of ["director-status", "director-watch", "director-dev", "director-ticket", "director-local"])
     writeFileSync(join(mod, "bin", name), "import json, sys\nprint(json.dumps(sys.argv))\nsys.exit(2 if 'refuse' in sys.argv else 0)\n");
   const exec = (cmd, args) => new Promise(done => {
     calls.push(args);
     execFile(cmd, args, { env: { ...process.env, XDG_CACHE_HOME: join(home, "cache") } }, (error, stdout, stderr) => done({ code: error?.code ?? 0, stdout, stderr }));
   });
-  const tool = Function("exec", "appHome", moduleSource("common", true) + "\nreturn tool;")(exec, () => home);
-  return { mod, calls, tool };
+  const tool = Function("exec", "appHome", "cachedPython", moduleSource("common", true) + "\nreturn tool;")(exec, () => home, cachedPython);
+  return { home, mod, exec, calls, tool };
 }
 
 test("commands the window starts again and again go through the launcher, the others start directly", async t => {
   const { mod, calls, tool } = installed(t);
-  for (const name of ["director-status", "director-watch", "director-dev", "director-ticket"]) {
+  for (const name of ["director-status", "director-watch", "director-dev", "director-ticket", "director-local"]) {
     const path = join(mod, "bin", name), r = await tool(name, ["a", "--b"], 5000);
     assert.deepEqual([r.code, JSON.parse(r.stdout)], [0, [path, "a", "--b"]], r.stderr);
-    assert.deepEqual(calls.splice(0), [[...(name === "director-ticket" ? [] : [join(mod, "cached.py")]), path, "a", "--b"]]);
+    assert.deepEqual(calls.splice(0), [[...(name === "director-local" ? [] : [join(mod, "cached.py")]), path, "a", "--b"]]);
   }
   assert.equal((await tool("director-status", ["refuse"], 5000)).code, 2);
   assert.equal(calls.length, 1, "a command that refuses its arguments is not started twice");
+});
+
+test("a command that needs a variable goes through the launcher too", async t => {
+  const { home, mod, exec, calls } = installed(t), path = join(mod, "bin/director-ticket");
+  const r = await cachedPython(exec, home, "director-ticket", ["a"], {}, ["HERDR_APP_HOME=" + home]);
+  assert.deepEqual([r.code, JSON.parse(r.stdout)], [0, [path, "a"]]);
+  assert.deepEqual(calls, [["HERDR_APP_HOME=" + home, "python3", join(mod, "cached.py"), path, "a"]]);
 });
 
 test("a status still comes while an update has not brought the launcher yet", async t => {

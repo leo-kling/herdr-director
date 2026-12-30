@@ -5,7 +5,7 @@ import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { createHash } from "crypto";
 import { exec, appHome, props, readTextFile, terminals } from "herdr";
-import { agentIdentity, devEngine, devTerminalName, radius, shareWork, validDevSlug } from "./director.js";
+import { agentIdentity, cachedPython, devEngine, devTerminalName, radius, shareWork, validDevSlug } from "./director.js";
 import { acpName, isAcp, smallButton } from "./components.js";
 import { openEditor } from "./editor.js";
 import { ago, duration } from "./terms.js";
@@ -64,7 +64,6 @@ export function sortTickets(items) {
 
 // Every change goes through director-ticket, which holds the project's ticket lock for the lead and the view
 // alike. By absolute path through python3, so neither PATH nor a lost +x bit matters.
-const ticketCli = () => `${appHome()}/mods/director/bin/director-ticket`;
 // The user's own actions, outside any checkout: only these are ever sent to the lead.
 export const ticketQueue = () => `${appHome()}/data/director/ticket-queue.json`;
 
@@ -74,7 +73,7 @@ let ticketWrites = 0;
 
 export async function ticketCommand(args, run = exec) {
   let r;
-  try { r = await run("python3", [ticketCli(), ...args], { timeout: 15000 }); }
+  try { r = await cachedPython(run, appHome(), "director-ticket", args, { timeout: 15000 }); }
   finally { if (changesTickets(args)) ticketWrites++; } // even a failed command may have written
   if (r?.code === 0) return r.stdout;
   const error = new Error((r?.stderr || r?.stdout || `director-ticket exited ${r?.code}`).replace(/director-ticket: /g, "").trim());

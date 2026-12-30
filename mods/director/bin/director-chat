@@ -26,8 +26,12 @@ from types import SimpleNamespace
 
 
 def sibling(name: str) -> SimpleNamespace:
-    """The installed tools are extensionless siblings."""
-    return SimpleNamespace(**runpy.run_path(str(Path(__file__).resolve().with_name(name))))
+    """The installed tools are extensionless siblings. cached.py keeps their compiled code; a copy in another folder has none."""
+    path = Path(__file__).resolve().with_name(name)
+    launcher = path.parents[1] / "cached.py"
+    if launcher.is_file():
+        return SimpleNamespace(**vars(runpy.run_path(str(launcher))["load"](str(path))))
+    return SimpleNamespace(**runpy.run_path(str(path)))
 
 
 ticket = sibling("director-ticket")  # no-follow private files, locks, tickets and the team
