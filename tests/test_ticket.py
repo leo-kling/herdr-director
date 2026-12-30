@@ -1940,9 +1940,9 @@ def test_view_and_delivery_in_node(tmp_path):
     assert steps["error"]["error"] == "T-2 paused; its dev's terminal changed, so nothing was interrupted"
     assert steps["sent, turn missed"]["sends"][0].startswith("Director: the user forced T-1 now")
     assert steps["before 30 s"]["sends"] == []
-    assert steps["recovered"]["sends"] == ['Director: the user closed T-2: "Fix it". Stop working on it: stop its dev, '
-                                           'remove its worktree once its work is merged; ask the user before dropping '
-                                           'unmerged work.']
+    assert steps["recovered"]["sends"] == ['Director: the user closed T-2: "Fix it". Stop its dev. Remove its worktree only once its work '
+                                           'is merged. Never drop unmerged work on your own: closures in director-dev decisions '
+                                           'says whether to ask.']
     assert steps["nothing left"] == {"sends": [], "interrupts": []}
     saved = {t["id"]: t for t in json.loads(path.read_text())["tickets"]}
     assert saved["T-1"]["notify_lead"] is None and saved["T-2"]["notify_lead"] is None
