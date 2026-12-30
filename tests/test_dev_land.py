@@ -712,6 +712,93 @@ def test_a_ticket_added_before_the_end_of_a_landing_stops_it(w, monkeypatch, bra
     assert code == 0 and not w.copy().exists() and w.tickets()["T-1"]["status"] == ("review" if branches else "done"), said
 
 
+# ---- a ticket that somebody took back during the last tests
+
+
+@pytest.mark.parametrize("change, now", [
+    (("--status", "todo", "--assignee", "user"), "in todo, for user"), (("--assignee", "lead"), "in review, for lead"), (("--dev", "other"), "in review, for other"),
+    (("--status", "backlog"), None), (("--status", "doing"), None),
+])
+def test_a_ticket_taken_back_during_the_last_tests_is_left(w, monkeypatch, change, now):
+    w.give()
+    seen = shown(w)
+    during_the_last_tests(w, monkeypatch, lambda: w.ticket("set", "T-1", *change, "--by", "user", "--comment", "I need to finish this"))
+    code, said = w.land("cart", "--reviewed", seen)
+    row = w.tickets()["T-1"]
+    wanted = dict(zip(change[::2], change[1::2]))
+    assert code == 0 and "cart is merged into main, and the tests pass there." in said and "T-1 is done" not in said, said
+    assert all(row[key[2:]] == value for key, value in wanted.items()) and row["status"] != "done" and (w.root / "shop.py").exists()
+    assert "T-1 was changed since this work was read, so it stays as it is" in said and "tell the user that this work is merged" in said
+    if now:  # it left this dev, whose work is merged
+        assert now in said and not w.terminal() and not w.copy().exists() and "Its dev is closed" in said
+    else:  # the user gave it back to the same dev
+        assert "Its dev and its copy stay, for T-1." in said and w.terminal() and w.copy().exists()
+    before = w.tickets()["T-1"]
+    assert w.land()[0] == 2 and w.tickets()["T-1"] == before
+
+
+def test_a_ticket_given_back_to_its_dev_goes_on_in_the_same_copy(w, monkeypatch):
+    w.turns["cart"].append(w.work(code=GOOD + "\n\ndef more():\n    return 1\n"))
+    w.give()
+    seen = shown(w)
+    during_the_last_tests(w, monkeypatch, lambda: w.ticket("set", "T-1", "--status", "todo", "--by", "user", "--comment", "One more case"))
+    assert w.land("cart", "--reviewed", seen)[0] == 0
+    code, said = w.give(goal="More", first=False)
+    assert code == 0 and len(w.sent) == 2, said
+    code, said = w.reviewed()
+    assert code == 0 and "T-1 is done" in said and "def more" in (w.root / "shop.py").read_text() and not w.copy().exists()
+
+
+def test_a_ticket_paused_during_the_last_tests_keeps_its_dev(w, monkeypatch):
+    w.give()
+    seen = shown(w)
+    during_the_last_tests(w, monkeypatch, lambda: w.ticket("set", "T-1", "--paused", "yes", "--by", "user"))
+    code, said = w.land("cart", "--reviewed", seen)
+    assert code == 2 and "is merged into main, and the tests pass there. The user paused T-1 since, so nothing was closed." in said, said
+    assert w.terminal() and w.copy().exists() and w.tickets()["T-1"]["status"] == "review"
+    w.ticket("set", "T-1", "--paused", "no", "--by", "user")
+    code, said = w.land()
+    assert code == 0 and "T-1 is done, its dev is closed." in said and not w.copy().exists()
+
+
+def test_a_ticket_that_was_in_todo_is_closed_too(w, monkeypatch):
+    w.give()
+    w.ticket("add", "In the same work", "--assignee", "dev", "--dev", "cart")
+    seen = shown(w)
+
+    def dies(*_):
+        raise SystemExit(143)
+    with monkeypatch.context() as patch:
+        patch.setattr(dd, "close_task", dies)
+        assert w.land("cart", "--reviewed", seen)[0] == 143
+    code, said = w.land()
+    assert code == 0 and "T-1, T-2 is done" in said and {row["status"] for row in w.tickets().values()} == {"done"}, said
+
+
+def test_a_ticket_added_during_the_last_tests_keeps_the_dev(w, monkeypatch):
+    w.give()
+    seen = shown(w)
+    during_the_last_tests(w, monkeypatch, lambda: w.ticket("add", "Next", "--assignee", "dev", "--dev", "cart", "--status", "doing"))
+    code, said = w.land("cart", "--reviewed", seen)
+    assert code == 0 and "T-1 is done.\nIts dev and its copy stay, for T-2." in said and w.terminal() and w.copy().exists(), said
+    assert w.tickets()["T-2"]["status"] == "doing"
+
+
+def test_with_branches_a_ticket_taken_back_is_left_too(w, monkeypatch):
+    w.settings(branches=True)
+    w.give()
+    seen, real = shown(w), dd.feature_branch
+
+    def branch(*args):
+        w.ticket("set", "T-1", "--status", "todo", "--assignee", "user", "--by", "user")
+        return real(*args)
+    monkeypatch.setattr(dd, "feature_branch", branch)
+    code, said = w.land("cart", "--reviewed", seen)
+    row = w.tickets()["T-1"]
+    assert code == 0 and "cart is ready on the branch feat/t-1-cart" in said and "tell the user that this work is ready" in said, said
+    assert (row["status"], row["assignee"]) == ("todo", "user") and "stays in review" not in said and not w.copy().exists()
+
+
 # ---- the tests count only on the branch that has the merge
 
 

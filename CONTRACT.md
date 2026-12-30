@@ -2102,7 +2102,9 @@ engine options of `start`. Repeat `--check` for each command.
    undoes the merge and follows **Merge conflicts** in Decisions. These checks count only on the branch that has the merge, and for the commit they started on. When the main folder is on another
    branch before or after them, also in a call that goes on after an interruption, or when the branch has a new commit after them, it refuses: the merge, the dev, the copy and the ticket stay as
    they are, the other branch is not touched, and the same command goes on once the user is back.
-5. It closes the dev, the copy and the ticket. Called again after an interruption, it goes on from the last step done. A ticket that the user opened
+5. It closes the ticket, the dev and the copy. A ticket is closed only while it is as it was when the work was read: same dev, still a dev's, same status. One that the user or somebody else
+   changed since stays as it is, and the lead is told that the work is merged and who has the ticket now. When it still has this dev, or when the slug got a newer ticket meanwhile, the dev and
+   its copy stay. A ticket paused since stops the closing: exit 2, and the same command goes on after the pause. Called again after an interruption, it goes on from the last step done. A ticket that the user opened
    again after that is refused, and stays open: `give` with the same slug makes a new copy for it. A copy that changed after the merge stays, as with a new stash in a
    submodule, and the lead is told where it is and to tell the user. This is read last, once Herdr has said that no dev runs there. When Herdr cannot say it, the copy stays too. A commit
    that comes while Git removes the copy stays on its branch.
@@ -2141,7 +2143,8 @@ the dev works, or in the same second as the end of its turn, counts as the dev's
 runs `git merge` itself is stopped only by the guard of `director-acp`, on a short playbook, and as far as that guard sees.
 
 **The record** of a task is `data/director/tasks/<sha256 of the root>/<slug>.json` (mode 0600, one command at a time): title, scope, checks, ticket,
-hashes of the goals, last send, where the dev left its branch, the commit that was tested, the question to the user, how often failing checks went back to the dev, and the merge. It is outside the project, but it is not a
+hashes of the goals, last send, where the dev left its branch, the commit that was tested, the question to the user, how often failing checks went back to the dev, and the merge with its tickets and
+their status. It is outside the project, but it is not a
 wall: a dev runs with the user's rights.
 
 ## CLI help
