@@ -146,9 +146,9 @@ class Service:
             out.append(("privacy_on", PRIVACY[:1].upper() + PRIVACY[1:] + "."))
         return out
 
-    def places(self) -> int:
-        """The groups and chats where somebody wrote lately."""
-        return 0 if self.ask("getWebhookInfo").get("url") else len(self.channels()[0])
+    def places(self) -> int | None:
+        """The groups and chats where somebody wrote lately. None when a webhook takes the messages: nobody can tell."""
+        return None if self.ask("getWebhookInfo").get("url") else len(self.channels()[0])
 
     def probe(self, channel: str) -> dict:
         chat = self.ask("getChat", chat_id=int(channel))

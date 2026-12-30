@@ -377,6 +377,9 @@ def test_the_next_steps_of_telegram(a2a):
     a2a.add("telegram", channels=[], allowed=[])
     invited = step(a2a)
     assert (invited["step"], invited["link"]["url"]) == ("not_invited", "https://t.me/acme_helper_bot?startgroup")
+    a2a.world.webhook = "https://example.com/hook"
+    assert step(a2a)["step"] == "webhook_set", "it hides the groups"
+    a2a.world.webhook = ""
     a2a.world.say("telegram", ROOM["telegram"], "hello")
     assert step(a2a)["step"] == "privacy_on"
     a2a("user", "set", "team", "--config", json.dumps({"channels": [{"id": ROOM["telegram"], "name": "Acme shop"}]}))
