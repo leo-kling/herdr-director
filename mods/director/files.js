@@ -105,9 +105,11 @@ except FileExistsError:
 
 // Run grep on untracked files, except symlinks: Git stores a link as one line of text, so "<link><mark>" stands for it.
 // -cH counts lines, a last line without a newline included, as Git does. -lI lists the text files that are not empty.
-// (Listing the binary ones with -L fails on macOS.)
-const GREP = 'flags=$1 mark=$2; shift 2; for f do shift; if [ -L "$f" ]; then printf "%s%s\\n" "$f" "$mark"; else set -- "$@" "$f"; fi; done; '
-  + '[ $# -eq 0 ] || LC_ALL=C exec grep "$flags" -s "" -- "$@"';
+// (Listing the binary ones with -L fails on macOS.) A file over 16 MiB is left out: it would be read whole at each scan.
+// find finds them all at once, for names it is given as "./name".
+const GREP = 'flags=$1 mark=$2; shift 2; for f do shift; if [ -L "$f" ]; then printf "%s%s\\n" "$f" "$mark"; else set -- "$@" "./$f"; fi; done; '
+  + '[ $# -eq 0 ] || LC_ALL=C exec find "$@" -prune ! -size +16777216c -exec grep "$flags" -s "" {} +';
+const listed = out => String(out ?? "").replace(/^\.\//gm, "");
 
 async function worktreeList(folder) {
   const wt = await exec("env", ["LC_ALL=C", "git", ...READ, "worktree", "list", "--porcelain"], { cwd: folder, timeout: 10000 });
@@ -445,8 +447,8 @@ export class FilesPart {
     if (counted.length) {
       const grep = (flags, mark) => exec("sh", ["-c", GREP, "files", flags, mark, ...counted], { cwd: root, timeout: 10000 }).catch(() => null);
       const [c, l] = await Promise.all([grep("-cH", ":1"), grep("-lI", "")]);
-      counts = parseCounts(c?.stdout);
-      const text = l && l.code >= 0 && l.code <= 2 && new Set(l.stdout.split("\n")); // else stopped before the end
+      counts = parseCounts(listed(c?.stdout));
+      const text = l && l.code >= 0 && l.code <= 2 && new Set(listed(l.stdout).split("\n")); // else stopped before the end
       binary = new Set(text ? counted.filter((rel) => counts[rel] > 0 && !text.has(rel)) : []);
     }
     for (const rel of untracked) {
@@ -468,7 +470,7 @@ export class FilesPart {
     const sum = totals(list);
     const unread = us.code === 0 ? null : cut(us.stderr?.trim(), 200) || "git status failed";
     return { root, label, isMain, unread, items: list, byRel: new Map(list.map((it) => [it.rel, it])), dirLines, dirStates, sum, partial,
-      uncounted: Math.max(0, untracked.length - counted.length) };
+      uncounted: untracked.filter(rel => counts[rel] == null && !rel.endsWith("/")).length };
   }
 
   // ── "All": a lazy tree of the selected worktree ──
@@ -945,7 +947,7 @@ export class FilesPart {
       .when(Boolean(S.unread), (el) => el.child(note(`New files cannot be listed: ${S.unread}`, t.attention)))
       .when(Boolean(S.partial), (el) => el.child(note("Too many files for Git to list here: some are missing", t.attention)))
       .when(S.items.length > MAX_ROWS, (el) => el.child(note(`Showing ${thousands(MAX_ROWS)} of ${thousands(S.items.length)} files`)))
-      .when(S.uncounted > 0, (el) => el.child(note(`Lines not counted for ${plural(S.uncounted, "untracked file")} (over ${MAX_UNTRACKED})`))));
+      .when(S.uncounted > 0, (el) => el.child(note(`Lines not counted for ${plural(S.uncounted, "untracked file")}: more than ${MAX_UNTRACKED}, or too large`))));
   }
 
   renderTree(body, list, note, t) {

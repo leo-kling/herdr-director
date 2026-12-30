@@ -4,7 +4,7 @@ import test from "node:test";
 import { directorHost, moduleSource } from "./director-host.js";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, truncateSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as git from "../mods/director/gitstat.js";
 import * as terms from "../mods/director/terms.js";
@@ -1165,6 +1165,16 @@ test("new binary files count as binary, new symlinks as one line and new text as
   for (const [rel, a] of [["-notes.txt", 2], ["latin1.txt", 1], ["empty", 0], ["link", 1], ["dangling", 1]])
     assert.deepEqual(byRel.get(rel), { rel, code: "?", a, d: 0 }, rel);
   assert.deepEqual(sum, { files: 6, a: 5, d: 0, bin: 1 });
+});
+
+test("a very large new file is listed without its lines, and never read", async t => {
+  const { root, measure } = repository(t);
+  writeFileSync(root + "/dump.sql", "a\n");
+  writeFileSync(root + "/small.sql", "a\nb\n");
+  truncateSync(root + "/dump.sql", 17 * 1024 ** 2);
+  const { byRel, sum, uncounted } = await measure();
+  assert.deepEqual(byRel.get("dump.sql"), { rel: "dump.sql", code: "?" });
+  assert.deepEqual([sum.files, sum.a, uncounted], [2, 2, 1]);
 });
 
 // The real refresh loop on a fake clock: 100 ms steps, each scan taking scanMs. events: { <ms>: [paths] }.
