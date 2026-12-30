@@ -1245,7 +1245,7 @@ def test_a_busy_conversation_is_checked_once_and_can_be_answered(a2a, provider):
     assert a2a("lead", "read", "A-1")["messages"][-1]["text"] == "Only two"
     a2a.world.seen.clear()
     a2a("lead", "reply", "A-1", "--text", "Two")
-    assert len(a2a.world.seen) == 2 and len(a2a.world.sent) == 1
+    assert len(a2a.world.seen) == (3 if provider == "discord" else 2) and len(a2a.world.sent) == 1
 
 
 def test_a_correction_while_discord_asks_to_wait_stops_the_retry(a2a, monkeypatch):

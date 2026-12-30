@@ -183,7 +183,7 @@ class World:
         if path == "/gateway/bot":
             return {"url": self.url.replace("http", "ws"), "shards": 1, "session_start_limit": {"total": 1000, "remaining": 999, "reset_after": 0, "max_concurrency": 1}}
         if path == "/applications/@me":
-            return {"id": APP, "flags": self.flags}
+            return {"id": APP, "flags": self.flags, "bot_public": getattr(self, "public", False)}
         if path == "/users/@me/guilds":
             return [{"id": GUILD, "name": "Acme"}] if self.invited["discord"] else []
         if not self.invited["discord"]:
@@ -211,7 +211,7 @@ class World:
             return self.thread(parts[1])
         if len(parts) == 2:
             last = [at for _, at in self.pins.get(parts[1], [])]
-            return {"last_pin_timestamp": last[-1] if last else None, "id": parts[1], "name": room["name"], "type": 0, "guild_id": GUILD, "permission_overwrites": self.overwrites(room)}
+            return {"last_pin_timestamp": last[-1] if last else None, "id": parts[1], "name": room["name"], "type": room.get("type", 0), "guild_id": GUILD, "permission_overwrites": self.overwrites(room)}
         if parts[2:] == ["messages", "pins"]:
             by_id = {m["id"]: m for m in room["messages"]}
             return {"items": [{"pinned_at": at, "message": by_id[i]} for i, at in reversed(self.pins.get(parts[1], [])) if i in by_id], "has_more": False}
