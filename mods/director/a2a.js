@@ -537,7 +537,7 @@ export class A2aPart {
         control: line(8).child(this.guideButton(t, at.id, "Open the guide")).when(url, el => el.child(smallButton(t, this, "a2a-create", named(create?.label) || "Create the bot", (_, cx) => cx.open_url(url), "secondary",
           uiIcon(t, "external", 12, t.muted), { tip: `Opens ${(url ?? GUIDE).split("/")[2]}` }))) })])]);
   }
-  // It then opens the ticket. A button that waits or is off loses the keyboard, so this one never is.
+  // It then opens the ticket. It is never off, so that a second press always does something.
   askButton(t, provider, id) {
     const ticket = this.openTicket && this.asked?.ticket;
     return smallButton(t, this, "a2a-ask", ticket ? `Open ${ticket}` : "Ask the lead", (_, cx) => ticket ? this.openTicket(ticket, cx) : this.askLead(cx, provider, id), "secondary", null,
