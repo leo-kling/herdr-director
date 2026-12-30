@@ -358,6 +358,22 @@ test("a run that waits for someone is read less often than one that works", asyn
   assert.equal(next("waiting", 3100), "run");
 });
 
+test("a list that takes long is read less often", async t => {
+  const p = open(t), real = Date.now;
+  t.after(() => { Date.now = real; });
+  await p.read("status", "list");
+  const now = real(), next = ago => { p.part.due = { status: now, list: now - ago }; return p.part.nextRead(); };
+  Date.now = () => now;
+  p.part.command = async () => { Date.now = () => now; return []; };
+  const reads = async ms => { Date.now = () => now - ms; await p.part.read_list(null); };
+  await reads(300);
+  assert.equal(next(4000), "list", "a quick one keeps its pace");
+  await reads(3000);
+  assert.deepEqual([next(4000), next(14999), next(15000)], [null, null, "list"]);
+  await reads(29000);
+  assert.equal(next(60000), "list", "never more than a minute");
+});
+
 test("a run that cannot be read says why, and is not asked for every second", async t => {
   let broken = true;
   const p = open(t, { fail: ([verb]) => broken && ["run-show", "runs"].includes(verb) && [verb === "runs" ? "n8n refused the API key" : "Unknown run: 99", 3] });

@@ -168,7 +168,7 @@ export class WorkflowsPart {
       : !this.ready ? null
         : o && !o.history ? late("flow", 5000) && "flow"
           : o?.shown && (!o.run || liveRun(o.run)) && late("run", o.run?.status === "waiting" ? 3000 : 1000) ? "run"
-            : late("list", 4000) ? "list"
+            : late("list", this.listEvery ?? 4000) ? "list"
               : o?.panel === "runs" && late("runs", 5000) ? "runs" : null;
   }
   async read(task, cx) {
@@ -206,7 +206,9 @@ export class WorkflowsPart {
     if (status.state !== "starting") this.setupFailed = status.state === "ready" ? null : this.setupFailed;
   }
   async read_list(o) {
-    const list = await this.command(["list", ...(this.all ? ["--all"] : [])]);
+    const from = Date.now(), list = await this.command(["list", ...(this.all ? ["--all"] : [])]);
+    // With many workflows a list takes seconds of processor time: it never uses more than a fifth of the time.
+    this.listEvery = Math.min(60000, Math.max(4000, 5 * (Date.now() - from)));
     const quiet = !this.error && this.same("list", list);
     this.error = null;
     this.list = list;

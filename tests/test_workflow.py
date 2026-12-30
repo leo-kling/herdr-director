@@ -191,7 +191,7 @@ class FakeN8n:
             rows = [r for r in self.runs.values() if query.get("workflowId") in (None, r["workflowId"])]
             wanted = query.get("status")  # n8n leaves out the running ones unless they are asked for
             rows = [r for r in rows if (r["status"] == wanted if wanted else r["status"] != "running")]
-            return 200, {"data": [{k: v for k, v in r.items() if k not in ("data", "workflowData")} for r in reversed(rows)]}
+            return 200, {"data": [{k: v for k, v in r.items() if k not in ("data", "workflowData")} for r in reversed(rows)][:int(query.get("limit", 100))]}
         run = self.runs.get(ident)
         if not run:
             return 404, {"message": "Not Found"}
@@ -746,6 +746,30 @@ def test_the_open_tickets_say_when_they_moved_and_what_they_ask(team):
     team.ticket("decide", "add", "--by", "user", "--wait", "--why=x", "--recommend=Yes", "--option", "Yes", "a", "--option", "No", "b", first["id"], "Which one?")
     rows = {t["title"]: t for t in team.call("tickets", method="GET")[1]["tickets"]}
     assert (rows["Price"]["questions"], rows["Colour"]["questions"]) == (1, 0) and rows["Price"]["updated_at"].endswith("Z")
+
+
+def test_a_list_asks_once_about_the_workflows_that_rarely_run(world, monkeypatch):
+    busy, old, waits, never = (world.save({**SHOP, "name": name})["id"] for name in ("Busy", "Old", "Waits", "Never"))
+    done, asks = world.n8n.run(old, "success"), world.n8n.run(waits, "waiting")
+    for _ in range(cli.RECENT):
+        world.n8n.run(busy)
+
+    def listed():
+        seen = len(world.n8n.seen)
+        rows = {row["name"]: row["last_run"] and (row["last_run"]["id"], row["last_run"]["status"]) for row in world.run("list")}
+        return rows, len(world.n8n.seen) - seen
+
+    first, asked = listed()
+    assert first["Old"] == (done, "success") and first["Waits"] == (asks, "waiting") and first["Never"] is None
+    assert asked == 3 + 3
+    assert listed() == (first, 3 + 1)  # only the one that waits, which can end without being recent
+    newer = world.n8n.run(old, "error")
+    assert listed()[0]["Old"] == (newer, "error")
+    for _ in range(cli.RECENT):
+        world.n8n.run(busy)
+    later = time.time() + cli.QUIET_S
+    monkeypatch.setattr(cli.time, "time", lambda: later)
+    assert listed()[0]["Old"] == (newer, "error")  # asked again
 
 
 def test_run_follow_cancel_and_retry(world):

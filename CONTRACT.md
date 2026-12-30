@@ -698,7 +698,7 @@ one they already have. Say it in one line on the setup screen, with a link to th
 
 - `status.local` is null or `{container, port, running}`, `bridge` is `{running, port, url, commands, problem}` (`url` is the address as seen from n8n, null when n8n cannot reach this machine),
   `docker` is `ready`, `stopped` or `missing`, and `progress` one line while a setup runs ("Downloading n8n").
-- `last_run` is null or `{id, status, started_at, duration}`. `live` is the id of a run that is running or waiting, else null. `mine` says it belongs to this project, `project` names the project it belongs to, when known.
+- `last_run` is null or `{id, status, started_at, duration}`. Of a workflow that is not among the 250 latest runs it is asked for apart, 20 workflows at a time, and remembered for 5 minutes in `quiet.json`, beside the settings. `live` is the id of a run that is running or waiting, else null. `mine` says it belongs to this project, `project` names the project it belongs to, when known.
 - A run in `runs` is `{id, workflow, name, status, mode, started_at, stopped_at, duration, retry_of}`. `status` is `queued`, `running`, `waiting`, `success`, `error` or `canceled`.
 - `run-show` prints a run with `error` and `nodes: [{id, name, state, started_at, duration, times, items, output, truncated, error, waiting}]` in the workflow's order. `state` is `pending`, `running`, `waiting`, `success`,
   `error`, `canceled` or `skipped` (the run ended without it). `items` counts what left each output, `times` how often it ran, `output` is JSON text of the last time.
