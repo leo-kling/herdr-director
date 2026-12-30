@@ -9,7 +9,7 @@ import { div } from "gpui-kit";
 import { v_flex, ScrollHandle } from "gpui-base";
 import { createHash } from "crypto";
 import { appHome, exec, pickFiles, readTextFile, settings } from "herdr";
-import { buttonSize, radius, size } from "./director.js";
+import { buttonSize, cachedPython, radius, size } from "./director.js";
 import { avatar, avatarColor, avatarColors, avatarFile, avatarIds, button, cell, checkMark, createInput, crumbs, createList, emptyState, engineIcon, iconButton, initControls, input, keyText, line, menu, openMenu, popover, pressable, releaseControls, removeInput, row, rowText, rowTitle, showToast, statusIcon, statusName, smallButton, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
 import { untouched } from "./controls.js";
 import { pageFrame, viewHeader } from "./shell.js";
@@ -108,8 +108,7 @@ export const teamOf = root => teams.get(root)?.team ?? null;
 export const teammate = (root, id) => typeof id === "string" && id ? teamOf(root)?.byId.get(id) ?? { id, name: id, unknown: true } : null;
 
 async function teamCommand(root, args, run = exec) {
-  const r = await run("env", [`HERDR_APP_HOME=${appHome()}`, "python3", `${appHome()}/mods/director/bin/director-team`,
-    "--root", root, ...args], { timeout: 15000 });
+  const r = await cachedPython(run, appHome(), "director-team", ["--root", root, ...args], { timeout: 15000 }, [`HERDR_APP_HOME=${appHome()}`]);
   if (r?.code === 0) return r.stdout;
   // argparse prints its usage first and Python its traceback: the last line says what went wrong.
   const error = new Error((r?.stderr || "").trim().split("\n").at(-1).replace(/^director-team(?: \w+)?: (?:error: )?/, "")

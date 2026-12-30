@@ -3054,9 +3054,10 @@ at each start. Without a writable cache the command still runs. `common.js:tool`
 is a copy in `~/.local/bin`, with no launcher beside it.
 In the tests, `moduleSource` of `tests/director-host.js` drops the launcher before a fake `exec` sees it.
 
-`director-team`, `director-agents`,
-`director-connect`, `director-github`, `director-forge` and the modules `workflow/`, `local/`, `runtimes.py` and `forge.py` read the other commands through `load`, and
-`director-workflow` starts `director-connect` through the launcher for each request to n8n. A command alone in `~/.local/bin` reads the others as plain scripts.
+The Workflows, Team, Agents and Local model pages start their commands in the same way, through `director.js:cachedPython`.
+`director-team`, `director-agents`, `director-connect`, `director-github`, `director-forge` and the modules `workflow/`, `local/`, `runtimes.py`
+and `forge.py` read the other commands through `load`, and `director-workflow` starts `director-connect` through the launcher for each
+request to n8n. A command alone in `~/.local/bin` reads the others as plain scripts.
 
 ### Private project events and `director-watch`
 

@@ -91,6 +91,15 @@ export async function shareWork(jobs, key, view, cx, start) {
   }
 }
 
+/* Starts a command of bin/ through cached.py, which keeps its compiled code. While an update has not brought it yet, without it.
+ * run: exec of Herdr. home: Herdr's folder. env: variables as "NAME=value". */
+export async function cachedPython(run, home, name, args, options, env = []) {
+  const mod = `${home}/mods/director`, [command, ...before] = [...(env.length ? ["env", ...env] : []), "python3"];
+  const start = (...launcher) => run(command, [...before, ...launcher, `${mod}/bin/${name}`, ...args], options);
+  const r = await start(`${mod}/cached.py`);
+  return r?.code === 2 && /can't open file .*cached\.py/.test(r.stderr) ? start() : r;
+}
+
 export function agentIdentity(t, engine) {
   if (engine === "claude") return { symbol: "asterisk", color: t.appearance === "light" ? light.action : dark.action, name: "Claude Code" };
   if (engine === "codex") return { symbol: "slashes", color: t.doing, name: "Codex" };
