@@ -83,6 +83,7 @@ def test_linux(monkeypatch, tmp_path):
              "/proc/cpuinfo": "processor\t: 0\nmodel name\t: AMD Ryzen 7\n\nprocessor\t: 1\nmodel name\t: other\n"}
     monkeypatch.setattr(runtimes, "machine", lambda: "linux-x64")
     monkeypatch.setattr(catalog, "open", lambda name, **_: io.StringIO(files[name]), raising=False)
+    monkeypatch.setattr(catalog.shutil, "disk_usage", lambda path: SimpleNamespace(free=10**12))  # Fedora's /tmp is in memory, and small
     here = catalog.computer(tmp_path)
     assert (here["system"], here["chip"], here["memory"], here["available"]) == ("linux-x64", "AMD Ryzen 7", 16282192 * 1024, 9000000 * 1024)
     assert catalog.choose(here, LIST, "2026-12-26", {})["recommended"] == "nine", "it was sold with 16 GB"

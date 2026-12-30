@@ -1103,6 +1103,8 @@ class FakeHC:
 def fake(monkeypatch, tmp_path):
     """Install a FakeHC and a virtual clock (sleep advances it)."""
     monkeypatch.setattr(cd, "SETTINGS_DIR", tmp_path / "private")
+    # Under 20 GB free, a start first looks for caches to empty. Fedora's /tmp is in memory, and often smaller than that.
+    monkeypatch.setattr(cd.disk(), "free", lambda path: 10**12)
     monkeypatch.chdir(tmp_path)
     run = subprocess.run
     clock = {"t": 0.0}
