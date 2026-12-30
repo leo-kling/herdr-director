@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent / "helpers"))
-from tasks import CHECK, GOOD, WRONG, World, dd  # noqa: E402  pylint: disable=wrong-import-position
+from tasks import CHECK, GOOD, TEST, WRONG, World, dd  # noqa: E402  pylint: disable=wrong-import-position
 
 
 @pytest.fixture
@@ -15,6 +15,13 @@ def w(tmp_path, monkeypatch, capsys, caplog):
     world = World(tmp_path, monkeypatch, capsys, caplog)
     world.turns["cart"] = [world.work()]
     return world
+
+
+def shown(w, *args, slug="cart"):
+    """The hash of the work that land has just shown."""
+    code, text = w.land(slug, *args)
+    assert code == 0 and "Nothing is merged yet" in text, text
+    return re.search(r"--reviewed ([0-9a-f]{10})", text)[1]
 
 
 def refused(w, said, *args, slug="cart"):
@@ -550,6 +557,60 @@ def test_a_commit_made_during_the_merge_is_not_merged(w, monkeypatch):
     assert code == 0 and "Its copy stays" in said and (w.copy() / "late.txt").exists()
     assert (w.root / "shop.py").exists() and not (w.root / "late.txt").exists()
     assert w.git("log", "-1", "--format=%s") == "Merge branch 'director/cart'"
+
+
+@pytest.mark.parametrize("late", ["file", "edit", "commit", "tests"])
+def test_what_is_saved_in_the_copy_at_the_last_moment_is_kept(w, monkeypatch, late):
+    """The last look at Herdr is slow: an editor can save in the copy meanwhile."""
+    w.give()
+    seen, saved = shown(w), []
+
+    def hc(command, *args, **kwargs):
+        if command == "ls" and not w.terminal() and not saved:
+            if late == "tests":  # what tests leave behind is nobody's work
+                (w.copy() / "__pycache__").mkdir()
+            name = {"edit": "shop.py", "tests": "__pycache__/shop.pyc"}.get(late, "late.txt")
+            w.write(name, "only here", w.copy())
+            if late == "commit":
+                w.git("add", "-A", cwd=w.copy())
+                w.git("commit", "-qm", "Late", cwd=w.copy())
+            saved.append(name)
+        return w.hc(command, *args, **kwargs)
+    monkeypatch.setattr(dd, "hc_call", hc)
+    code, said = w.land("cart", "--reviewed", seen)
+    assert code == 0 and saved and "T-1 is done" in said, said
+    if late == "tests":
+        assert not w.copy().exists() and "Its copy stays" not in said
+        return
+    assert f"Its copy stays: {w.copy()}. It changed after the merge. Tell the user." in said
+    assert (w.copy() / saved[0]).read_text() == "only here" and "director/cart" in w.git("branch")
+
+
+def test_a_commit_made_while_git_removes_the_copy_stays_on_its_branch(w, monkeypatch):
+    w.give()
+    seen, real = shown(w), dd.git_out
+
+    def git_out(cwd, *args, **kwargs):
+        if args[:2] == ("worktree", "remove"):
+            w.git("commit", "-q", "--allow-empty", "-m", "Late", cwd=w.copy())
+        return real(cwd, *args, **kwargs)
+    monkeypatch.setattr(dd, "git_out", git_out)
+    code, said = w.land("cart", "--reviewed", seen)
+    assert code == 0 and "The branch director/cart stays" in said and "Its copy stays" not in said, said
+    assert w.git("log", "-1", "--format=%s", "director/cart") == "Late"
+
+
+def test_a_copy_stays_when_herdr_cannot_say_who_works_there(w, monkeypatch):
+    w.give()
+    seen = shown(w)
+
+    def hc(command, *args, **kwargs):
+        if command == "ls" and not w.terminal():
+            raise OSError("no answer")
+        return w.hc(command, *args, **kwargs)
+    monkeypatch.setattr(dd, "hc_call", hc)
+    code, said = w.land("cart", "--reviewed", seen)
+    assert code == 0 and "Its copy stays" in said and "Cannot check whether a dev runs there" in said and w.copy().exists(), said
 
 
 def test_branches_turned_on_during_the_tests_stop_the_merge(w, monkeypatch):

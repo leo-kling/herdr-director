@@ -2100,7 +2100,8 @@ engine options of `start`. Repeat `--check` for each command.
    undoes the merge and follows **Merge conflicts** in Decisions.
 5. It closes the dev, the copy and the ticket. Called again after an interruption, it goes on from the last step done. A ticket that the user opened
    again after that is refused, and stays open: `give` with the same slug makes a new copy for it. A copy that changed after the merge stays, as with a new stash in a
-   submodule, and the lead is told to tell the user.
+   submodule, and the lead is told where it is and to tell the user. This is read last, once Herdr has said that no dev runs there. When Herdr cannot say it, the copy stays too. A commit
+   that comes while Git removes the copy stays on its branch.
 
 **A lead on a short playbook merges only after the user's yes on the Board**, for each version of the code. The other leads merge at step 4 as above.
 

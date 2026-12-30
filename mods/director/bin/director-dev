@@ -3233,7 +3233,8 @@ def refuse_lost_work(root: Path, work: Path, tips: list[str], refs: list[str]) -
                          "pass --force to lose it.")
 
 
-def worktree_remove(root: Path, name: str, into: str = "", force: bool = False) -> dict:
+def worktree_remove(root: Path, name: str, into: str = "", force: bool = False, landed: str = "") -> dict:
+    """landed: the commit that land read, tested and merged. Nothing else may go with the copy."""
     slug = ticket_api().validate_slug(name)
     work = root / ".director/worktrees" / slug
     refuse_running_dev(root, slug, force)  # slow, so what the copy holds is read after it
@@ -3250,7 +3251,13 @@ def worktree_remove(root: Path, name: str, into: str = "", force: bool = False) 
     if into and not target:
         raise ValueError(f"--into needs a branch: {into} is not one.")
     keep = target == ref or not tip
-    if not force:
+    leftovers = []
+    if landed:
+        nested = work.is_dir() and (unfinished_step(work) or submodule_commits(work))
+        leftovers = changed_files(work) if work.is_dir() else []  # last, just before Git removes the copy
+        if nested or real_changes(leftovers) or tip not in ("", landed) or (listed or {}).get("HEAD", landed) != landed:
+            raise ValueError("It changed after the merge.")
+    elif not force:
         tips = [] if keep else [tip]
         if listed and "detached" in listed:
             tips.append(listed["HEAD"])
@@ -3258,9 +3265,11 @@ def worktree_remove(root: Path, name: str, into: str = "", force: bool = False) 
         refuse_lost_work(root, work, tips, refs)
     if listed:
         # Git wants --force for a copy with submodules, even a clean one. Its work was checked above.
-        forced = force or (work / ".gitmodules").exists()
+        forced = force or bool(leftovers) or (work / ".gitmodules").exists()
         git_out(root, "worktree", "remove", *["--force"] * forced, str(work))
     if not keep:
+        if not force and commit_of(root, ref) != tip:
+            raise ValueError(f"The branch {record['branch']} stays: it had a new commit when its copy was removed.")
         git_out(root, "branch", "-q", "-D", "--", record["branch"])
     left = listed.get("branch", "") if listed else ""
     return {"slug": slug, "path": str(work), "removed": "" if keep else record["branch"],
@@ -5034,8 +5043,13 @@ def still_given(items: list[dict], ident: str) -> None:
     ready_ticket(item)
 
 
+def real_changes(changes: list[str]) -> list[str]:
+    """The files of these changes, without what tests leave behind."""
+    return [line[3:] for line in changes if not (line.startswith("??") and LEFTOVERS.search(line[3:].strip('"')))]
+
+
 def dirty(folder: Path) -> list[str]:
-    return [line[3:] for line in changed_files(folder) if not (line.startswith("??") and LEFTOVERS.search(line[3:].strip('"')))]
+    return real_changes(changed_files(folder))
 
 
 def moved_submodules(root: Path) -> list[str]:
@@ -5770,11 +5784,10 @@ def close_task(root: Path, name: str, record: dict, save: Callable[[], None], sh
         stop(name)
     left, copy = "", copies(root).get(name)
     if copy:
-        work = Path(copy["worktree"])
-        if copy["HEAD"] != tip or work.is_dir() and (dirty(work) or submodule_commits(work)):
-            left = f"\nIts copy stays, because it changed after the merge: {copy['worktree']}. Tell the user."
-        else:
-            worktree_remove(root, name, branch, force=True)
+        try:
+            worktree_remove(root, name, branch, landed=tip)
+        except ValueError as exc:
+            left = (f"\nIts copy stays: {copy['worktree']}. " if os.path.lexists(copy["worktree"]) else "\n") + f"{exc} Tell the user."
     rows = {item["id"]: item for item in ticket_rows(str(root))}
     for ident in record["tickets"]:
         if branch:
