@@ -300,7 +300,7 @@ export class TicketsPart {
           const created = this.byId.get(this.created);
           if (created) {
             this.created = null;
-            this.tell({ text: this.shows(created) ? `${created.id} created` : `${created.id} created. The current filters hide it.`,
+            this.tell(this.layout === "dialog" ? { text: `${created.id} created` } : { text: this.shows(created) ? `${created.id} created` : `${created.id} created. The current filters hide it.`,
               action: { label: "Open", run: cx => this.openTicket(created.id, cx) } }, cx);
           }
           if (this.current) readCurrent(this, cx);
@@ -376,7 +376,7 @@ export class TicketsPart {
   // New ticket alone, in an overlay of Herdr. See initNewTicket in overview.js.
   dialog(t) {
     const root = v_flex().id("ticket-new").w_full().overflow_hidden().rounded(radius.dialog).bg(t.raised).text_color(t.text).font_family(t.type.ui);
-    return this.keys.root(this.draft ? root.child(draftForm(t, this, { project: this.project })) : root);
+    return this.keys.root(this.draft ? root.relative().child(draftForm(t, this, { project: this.project })).child(toastLayer(t, this)) : root);
   }
   // The ticket open in the side panel, or the one being written. The list is drawn in files.js.
   panel(t, live) {

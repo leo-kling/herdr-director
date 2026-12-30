@@ -48,7 +48,9 @@ To see how often the announced range was right, ask the lead for the statistics 
 1. Press **C**, or **+** in the bar.
 2. Type a title. The description is optional.
 3. Look at the status. In **Backlog**, nothing happens until you move the ticket. In **To do**, the window says **Your lead is told**.
-4. Press **Create**.
+4. Press **Create**. With **Create more** on, the window shows the new ticket number and stays open for the next one.
+
+In a list grouped by label, **+** beside a label gives the new ticket that label.
 
 The rest has a default: the owner is **Dev**, which lets the lead decide who does it. If you close the window with text in it, Director keeps it and offers it again.
 

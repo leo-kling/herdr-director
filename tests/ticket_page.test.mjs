@@ -461,6 +461,21 @@ test("Esc keeps what was typed for the next time, and Discard drops it", async (
   assert.ok(!h.has(/^Not created yet/));
 });
 
+test("Create more shows the confirmation inside the standalone dialog", async () => {
+  const h = host();
+  await h.open("dialog");
+  h.part.newTicket(h.cx);
+  h.part.draft.more = true;
+  h.part.created = "T-9";
+  h.items = [ticket(9, "backlog")];
+  h.part.refresh(h.cx);
+  await h.render();
+  h.labels.length = 0;
+  h.part.dialog(h.imports.directorTheme(null, false));
+  assert.ok(h.labels.includes("T-9 created"));
+  assert.ok(!h.labels.includes("Open"));
+});
+
 test("a refused creation keeps the text, and Create more starts the next one with the same properties", async () => {
   const h = await compose();
   await h.type("ticket-new-title", "One");
