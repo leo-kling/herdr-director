@@ -63,7 +63,6 @@ def person(user: dict) -> dict:
 class Service:
     def __init__(self, call, bot: dict | None = None):
         self.call, self.bot, self.app, self.roles, self.bot_roles, self.rooms = call, bot or {}, "", {}, {}, {}
-
         self.unreadable = set()
 
     def room(self, channel):
@@ -123,11 +122,11 @@ class Service:
     def look(self, scope: dict, cursor: dict | None) -> dict:
         """since, in a cursor: the moment of the first look at this channel. A thread with nothing read yet starts there."""
         channel, thread = scope["channel"], scope.get("thread", "")
-        self.room(channel)
+        home = self.room(channel)
         if thread:
             cursor = cursor or {"after": scope["after"], "guild": scope["guild"], "runs": 0, "last": ""}
         elif not cursor:
-            guild = str(self.room(channel)["guild_id"])
+            guild = str(home["guild_id"])
             rows = self.call("GET", f"/channels/{channel}/messages?limit=1")
             after = str(rows[0]["id"]) if rows else "0"
             # Threads can have newer messages than the channel, also those that Discord put away: its own clock counts for them.
@@ -186,10 +185,10 @@ class Service:
         return {"id": str(row["id"]), "channel": channel, "author": author, "text": text, "at": row["timestamp"],
                 "url": f"https://discord.com/channels/{guild or '@me'}/{thread or channel}/{row['id']}",
                 "files": [str(f.get("filename")) for f in row.get("attachments") or []], "thread": thread,
-                "reply_to": str((row.get("message_reference") or {}).get("message_id") or ""), "ping": self.bot["id"] in named or called,
+                "reply_to": str((row.get("message_reference") or {}).get("message_id") or ""), "ping": self.bot["id"] in named or called or str((about.get("author") or {}).get("id")) == self.bot["id"],
                 "mine": author["id"] == self.bot["id"], "others": bool(others or not called and self.bots_called(row, guild)),
                 "threaded": threaded(row), "follows": threaded(about), "pinned": row.get("pinned") is True,
-                "quote": {"name": person(about["author"])["name"], "text": self.plain(about.get("content"), {})} if about.get("author") else None}
+                "quote": {**person(about["author"]), "text": self.plain(about.get("content"), {})} if about.get("author") else None}
 
     def bots_called(self, row: dict, guild: str) -> bool:
         """Whether a role that it mentions is the one of a bot."""

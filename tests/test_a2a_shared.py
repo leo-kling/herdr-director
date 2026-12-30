@@ -152,7 +152,7 @@ def test_a_mention_is_for_that_team_only(teams):
     asked = teams.say(ping="otherbot")
     teams.look("red", "green")
     assert teams.took() == {}
-    teams["blue"].runs = False  # an ordinary A2A ticket: it waits for the lead there, not in the channel
+    teams["blue"].runs = False  # an ordinary conversation: it waits for the lead there, not in the channel
     teams.look("blue")
     assert teams.took() == {"blue": ["A-1"]} and teams.world.opened[asked]["owner"] == BOT["blue"]
     teams.say(f"<@{BOT['red']}> or you", ping="thirdbot", mentions=[FAKE.World.user(BOT["red"], "acme-helper", True), FAKE.World.user(BOT["green"], "g", True)])
@@ -260,7 +260,7 @@ class Crash(BaseException):
     pass
 
 
-@pytest.mark.parametrize("where", ["before", "lost", "after", "ticket"])
+@pytest.mark.parametrize("where", ["before", "lost", "after", "conversation"])
 def test_a_crash_loses_no_request_and_doubles_none(teams, monkeypatch, where):
     red, asked, opens = teams["red"], teams.say(), teams.world.open_thread
 
@@ -873,3 +873,13 @@ def test_a_helpers_reply_does_not_prevent_a_handoff(teams):
     teams.look("green")
     assert conversations(teams["red"])[0]["state"] == "closed"
     assert teams["green"]("lead", "read", "A-1")["taken"]
+
+
+def test_the_oldest_unclaimed_request_leaves_a_full_list(teams, monkeypatch):
+    red = teams["red"]
+    red.runs = False
+    monkeypatch.setitem(red.globals, "HELD", 2)
+    sent = [teams.say(str(n)) for n in range(3)]
+    teams.look("red")
+    assert list(red.saved()["open"]["team"]) == sent[1:]
+    assert "oldest request" in json.dumps(red("user", "log"))
