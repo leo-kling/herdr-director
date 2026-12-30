@@ -1167,10 +1167,10 @@ class App:
         me, id_, lines = self.me["id"], chat["id"], []
         for n, q in pending(chat, me):
             lines.append(f"#{n} waits for your vote: director-chat vote {id_} {n} OPTION_NUMBER" if q["kind"] == "poll" else
-                         f'#{n} waits for your answer: director-chat send {id_} --reply-to {n} "…". '
+                         f'#{n} waits for your answer: director-chat send {id_} "…" --reply-to {n}. '
                          f"For a plain yes: director-chat react {id_} {n} agree")
         for n in for_anyone(chat, me, unseen=True):
-            lines.append(f'#{n} asks anyone. If you know, answer, even if it is not part of your task: director-chat send {id_} --reply-to {n} "…". '
+            lines.append(f'#{n} asks anyone. If you know, answer, even if it is not part of your task: director-chat send {id_} "…" --reply-to {n}. '
                          f"If you do not know: director-chat react {id_} {n} seen")
         return lines
 

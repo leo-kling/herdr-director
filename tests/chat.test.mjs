@@ -84,8 +84,9 @@ function host(logs = {}, chats = {}) {
   h.exec = async (command, argv) => {
     assert.equal(command, "env");
     assert.deepEqual(argv.slice(argv.indexOf("--root"), argv.indexOf("--json") + 1), ["--root", "/work/acme-shop", "--json"]);
-    const [verb, id, ...rest] = argv.slice(argv.indexOf("--json") + 1);
-    h.calls.push([verb, id, ...rest].filter(arg => arg !== undefined));
+    const asked = argv.slice(argv.indexOf("--json") + 1), at = asked.findIndex((arg, i) => i && !arg.startsWith("--"));
+    const [verb] = asked, id = asked[at], rest = [...asked.slice(1, at), ...asked.slice(at + 1)];
+    h.calls.push(asked);
     const failed = h.fail(verb);
     if (failed) return { code: 4, stdout: "", stderr: `director-chat: ${failed}\n` };
     const chat = h.chats.find(c => c.id === id), done = result => ({ code: 0, stdout: JSON.stringify(result), stderr: "" });
@@ -787,7 +788,7 @@ test("a question for the user is answered with yes, no, or words", async () => {
   h.part.composer.type("Only the items");
   h.part.composer.submit({ secondary: true });
   await settle();
-  assert.deepEqual(h.ran("send"), [["send", "C-1", "--reply-to=2", "--", "Only the items"]]);
+  assert.deepEqual(h.ran("send"), [["send", "--reply-to=2", "C-1", "--", "Only the items"]]);
   await h.click("chat-yes-2");
   assert.deepEqual(h.ran("react"), [["react", "C-1", "2", "agree"]]);
   await h.click("chat-no-2");
@@ -829,7 +830,7 @@ test("the user asks a question or starts a poll from the message field, to some 
   await settle();
   h.part.composer.type("Who knows the port?");
   await h.click("chat-send");
-  assert.deepEqual(h.ran("ask")[0], ["ask", "C-1", "--to=anyone", "--", "Who knows the port?"]);
+  assert.deepEqual(h.ran("ask")[0], ["ask", "--to=anyone", "C-1", "--", "Who knows the port?"]);
   assert.equal(h.part.kind, "message", "the next one is a message again");
   h.part.setKind("question", cx);
   assert.match(texts(byId(h.draw(), "chat-foot")).join(" "), /^For Anyone who knows /);
@@ -840,7 +841,7 @@ test("the user asks a question or starts a poll from the message field, to some 
   h.closeMenu(h.part, cx);
   h.part.composer.type("Is it ready?");
   await h.click("chat-send");
-  assert.deepEqual(h.ran("ask")[1], ["ask", "C-1", "--to=dev-1,lead", "--", "Is it ready?"]);
+  assert.deepEqual(h.ran("ask")[1], ["ask", "--to=dev-1,lead", "C-1", "--", "Is it ready?"]);
   h.part.setKind("poll", cx);
   assert.match(texts(byId(h.draw(), "chat-foot")).join(" "), /^For Everyone here /);
   h.part.composer.type("Which unit?");
@@ -965,7 +966,7 @@ test("a question prepared during Send still goes to the chosen dev", async () =>
   await settle();
   p.send(cx);
   await settle();
-  assert.deepEqual(h.ran("ask"), [["ask", "C-1", "--to=dev-2", "--", "Which one?"]]);
+  assert.deepEqual(h.ran("ask"), [["ask", "--to=dev-2", "C-1", "--", "Which one?"]]);
 });
 
 test("a reply chosen during Send keeps its message number", async () => {
@@ -977,7 +978,7 @@ test("a reply chosen during Send keeps its message number", async () => {
   await settle();
   p.send(cx);
   await settle();
-  assert.deepEqual(h.ran("send")[1], ["send", "C-1", "--reply-to=2", "--", "Two"]);
+  assert.deepEqual(h.ran("send")[1], ["send", "--reply-to=2", "C-1", "--", "Two"]);
 });
 
 test("typing while opening a conversation starts its next message", async () => {

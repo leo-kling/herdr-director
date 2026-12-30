@@ -408,9 +408,10 @@ export class ChatPart {
     const settings = ({ kind, to, reply, choices, options }) => JSON.stringify([kind, to, reply, choices, options]);
     const sent = settings(this.draft()), reset = { kind: "message", to: null, reply: null, choices: 2 };
     this.write(cx, "chat-send", async cx => {
-      this.sent(await chatCommand(this.root, kind === "question" ? ["ask", chat.id, "--to=" + who, "--", text]
+      // An option between the ID and the text would make Python before 3.12 refuse the text.
+      this.sent(await chatCommand(this.root, kind === "question" ? ["ask", "--to=" + who, chat.id, "--", text]
         : kind === "poll" ? ["poll", chat.id, ...options.map(words => "--option=" + words), ...(who ? ["--to=" + who] : []), "--", text]
-          : ["send", chat.id, ...(reply ? ["--reply-to=" + reply] : []), "--", text]), log, cx);
+          : ["send", ...(reply ? ["--reply-to=" + reply] : []), chat.id, "--", text]), log, cx);
       const key = this.key(chat.id);
       if (this.selected !== chat.id || !this.composer) {
         const draft = drafts.get(key);

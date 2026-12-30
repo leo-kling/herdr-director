@@ -744,7 +744,7 @@ def test_a_question_waits_until_its_answer(world):
     assert {p["id"]: p["task"] for p in asked["chat"]["people"]} == {"dev:auth": None, "dev:billing": "Task", "lead": None}
     text = world.text("t3", "read", "C-1")
     assert "Dev #2 waits for an answer to #2" in text and "Mia · Dev #3, who has read it; Lead, who is idle and is being woken." in text
-    assert text.rstrip().endswith('director-chat send C-1 --reply-to 2 "…". For a plain yes: director-chat react C-1 2 agree')
+    assert text.rstrip().endswith('director-chat send C-1 "…" --reply-to 2. For a plain yes: director-chat react C-1 2 agree')
     assert world.ok("t3", "inbox")[0]["why"] == ["question"]  # reading is not answering
     # The first answer ends it for all: the lead's reminder goes, the one who asked is woken once.
     answer = world.ok("t3", "send", "C-1", "30 minutes", "--reply-to", 2)
@@ -785,7 +785,7 @@ def test_who_answers_without_saying_to_what(world):
     world.ok("t2", "ask", "C-1", "Grams?", "--to", "mia,user")
     assert world.ok("t4", "send", "C-1", "@dev-2 grams", "--reply-to", 3)["chat"]["status"]["state"] == "waiting"  # not asked
     still = world.text("t3", "send", "C-1", "@sam look at this")
-    assert "#3 waits for your answer: director-chat send C-1 --reply-to 3" in still
+    assert '#3 waits for your answer: director-chat send C-1 "…" --reply-to 3' in still
     world.ok("t3", "read", "C-1")
     assert world.text("t3", "send", "C-1", "@dev-2 grams") == (
         "C-1 #6 sent, as the answer to #3. Nothing more to do: Dev #2 closes the conversation.\nWakes Dev #2.\n")
@@ -793,6 +793,13 @@ def test_who_answers_without_saying_to_what(world):
     assert world.ok("user", "send", "C-1", "@mia stop")["chat"]["status"]["state"] == "waiting"
     assert world.ok("user", "send", "C-1", "In cents")["message"]["metadata"]["reply_to"] == 7
     assert ask_of(world, 7)["state"] == "answered"
+
+
+def test_the_words_of_the_chat_page_are_read_by_every_python(world):
+    # chat.js writes its options before the ID: argparse before 3.12 refuses a text that comes after an option.
+    world.ok("t2", "open", "One", "--with", "mia,user", "--ask", "Grams?")
+    assert world.ok("user", "send", "--reply-to=2", "C-1", "--", "-20 grams")["message"]["metadata"]["reply_to"] == 2
+    assert world.ok("user", "ask", "--to=mia", "C-1", "--", "Which one?")["message"]["metadata"]["ask"]["to"] == ["dev:billing"]
 
 
 def test_a_question_to_the_user_shows_until_it_is_answered(world):
@@ -1103,7 +1110,7 @@ def test_a_question_to_anyone_reaches_the_lead_when_no_dev_knows(world, later):
     world.ok("t4", "react", "C-1", 2, "seen")
     assert later(1, *devs) == ["C-1"]
     assert world.ok("t1", "inbox")[0]["why"] == ["anyone"]
-    assert world.ok("t1", "send", "C-1", "--reply-to", 2, "It is")["woken"] == ["dev:auth"]
+    assert world.ok("t1", "send", "--reply-to", 2, "C-1", "It is")["woken"] == ["dev:auth"]
     world.ok("t1", "open", "Two", "--with", "anyone", "--ask", "Who has the key?")
     for terminal in ("t2", "t3", "t4"):
         world.ok(terminal, "react", "C-2", 2, "seen")
