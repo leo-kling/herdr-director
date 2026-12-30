@@ -24,7 +24,7 @@ A ticket moves through these statuses:
 
 On the left, above the tickets, choose **Open**, **Active**, **Backlog** or **All**. On the right, search (`/`), filter (`F`) and change the display (`Shift V`): cards or a list, how to group, how to sort, what each card shows. ⌘B switches between cards and list.
 
-Finished tickets leave this list. To find them, choose **All** and look under **Done**.
+Choose **All** to see every finished ticket under **Done**. A search includes closed tickets too. Press Esc to return to your view.
 
 With **Owner** shown, a card without a picture leaves the choice of dev to the lead. Open the ticket to see its owner.
 

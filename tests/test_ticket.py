@@ -1803,6 +1803,8 @@ def test_board_is_bounded(tmp_path):
     assert ack(project, queue, pending(project, queue))["acked"]
     view(project, queue, "set", "T-1", "--status", "done")  # pending close: always shown
     board = json.loads(ticket(project, "board", "--queue", str(queue), "--done", "1"))
+    full = json.loads(ticket(project, "board", "--done", "all"))
+    assert full["omitted_done"] == 0 and len(full["tickets"]) == 5
     assert board["root"] == str(project) and board["omitted_done"] == 1
     assert [t["id"] for t in board["tickets"]] in (["T-1", "T-3", "T-4", "T-5"], ["T-1", "T-2", "T-4", "T-5"])
     assert not any("history" in t for t in board["tickets"])

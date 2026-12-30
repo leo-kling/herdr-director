@@ -2382,12 +2382,12 @@ def watch_status(directory: Path, root: str) -> dict:
 
 
 def board(meta: Folder | None, root: str, args: argparse.Namespace) -> int:
-    """What the Tickets view shows, bounded: no history and only the most recently updated closed tickets."""
+    """What the Tickets view shows, without history. Limit closed tickets unless asked for all."""
     where = f"{root}/.director/tickets.json"
     data = parse_tickets(meta.read("tickets.json") if meta else None, where)
     with_ids(data["tickets"], where)
     queued, selected = read_queue(args.queue, root) if args.queue else ([], set())
-    done = sorted((t for t in data["tickets"] if t.get("status") in CLOSED and not t.get("notify_lead")
+    done = [] if args.done is None else sorted((t for t in data["tickets"] if t.get("status") in CLOSED and not t.get("notify_lead")
                    and not any(d["status"] in ("open", "deferred", *LEAD_DECISIONS)
                                for d in t.get("decisions", []))),
                   key=lambda t: str(t.get("updated_at", "")), reverse=True)
@@ -2797,7 +2797,7 @@ def parser() -> argparse.ArgumentParser:
         if cmd == "enqueue":
             p.add_argument("--outcome", choices=OUTCOMES)
         if cmd == "board":
-            p.add_argument("--done", type=int, default=DONE_SHOWN, metavar="N")
+            p.add_argument("--done", type=lambda n: None if n == "all" else int(n), default=DONE_SHOWN, metavar="N|all")
         if cmd in ("list", "show"):
             p.add_argument("--with-revision", action="store_true", help="include a revision for conditional set in JSON")
         if cmd == "list":

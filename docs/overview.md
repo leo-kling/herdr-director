@@ -13,6 +13,8 @@ The **lead** is the agent you talk to. The **devs** are the agents it gives the 
 3. **Look at Dev team**, in the middle. **Needs attention** comes first, then who is working and how far they are.
 4. **Talk to the lead.** Type in its terminal, as you would with any coding agent. Say what you want, not who should do it.
 
+A ticket link opens the ticket even if it has long been closed.
+
 You do not need to talk to the devs. The lead tells them what to do, answers them and checks their work.
 
 ## The lead

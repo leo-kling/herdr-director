@@ -146,6 +146,10 @@ export class TicketsPart {
 
   // ── The Board page: its keys, and what an action is for ──
   get onTickets() { return this.layout === "board" && ["board", "list"].includes(this.view.boardView); }
+  get ticketView() { return this.search?.trim() ? { ...this.view, view: "all" } : this.view; }
+  get allDone() {
+    return this.layout === "board" ? this.view.boardView === "decisions" || this.onTickets && this.ticketView.view === "all" : this.view.showDone;
+  }
   // A question about a change, open on a ticket. See requestChange in ticket-actions.js.
   get prompt() { return askingNow(this); }
   pageKeys() {
@@ -235,7 +239,7 @@ export class TicketsPart {
       cx.notify();
     }
     if (this.layout === "board" && this.items && !this.error) takeChanges(this, cx);
-    if (!this.reading && !this.saving && (this.lastAt == null || now - this.lastAt >= POLL_MS)) this.refresh(cx);
+    if (!this.reading && !this.saving && (this.lastAt == null || this.allDone && this.omitted && !this.readAll || now - this.lastAt >= POLL_MS)) this.refresh(cx);
     else if (!this.saving && !this.reading && !this.loadingReason && now >= this.reasonRetryAt && this.onTickets) {
       // Resolve at most one ambiguous reason per tick, independent of layout callbacks.
       const ticket = this.open?.find(item => item.status === "blocked" && item.comments?.length > 1
@@ -247,11 +251,11 @@ export class TicketsPart {
   refresh(cx) {
     if (this.reading || this.saving) { this.lastAt = null; return; }
     this.reading = true; this.lastAt = Date.now();
+    this.readAll = this.allDone;
     const saved = savedChanges(this); // this read holds them
     cx.spawn(async (cx) => {
       try {
-        // Through the CLI: the whole store is read there, the view gets a bounded board.
-        const text = await readBoard(this.root, { queue: ticketQueue() }, this.owner, cx);
+        const text = await readBoard(this.root, { queue: ticketQueue(), done: this.readAll ? "all" : undefined }, this.owner, cx);
         if (this.lastAt == null || this.saving) return; // a save started while this read was in flight
         if (text !== this.text || this.error || saved.length) {
           const board = JSON.parse(text), items = board?.tickets;

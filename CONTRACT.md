@@ -3236,11 +3236,12 @@ a decision. Its revision starts at 1 and increases on every change.
 - `ack ID --kind K --revision N --queue FILE` (after delivery) clears `notify_lead` and stamps
   `notified_at` only if that exact event is queued and the ticket still holds that kind and revision; it
   removes the event either way and prints `{"acked": true|false}`. A newer notification stays pending.
-- `board [--queue FILE] [--done N]` is the view's read: `{root, path, tickets, omitted_done}`, tickets
+- `board [--queue FILE] [--done N|all]` is the view's read: `{root, path, tickets, omitted_done}`, tickets
   without `history`, closed tickets limited to the N (default 100) most recently updated (a closed ticket with a
   pending notification is always included), and `notify_queued` (bool) on tickets with a pending
   `notify_lead`. The view shows a pending notification that is not queued as **not sent** (it came with the
   project files) and never delivers it.
+  `--done all` includes every closed ticket. The Board uses it for **All**, search and Decisions, as does the Inspector when showing closed tickets.
   The view checks every 2 s but runs this command only when something may have changed. `readBoard`
   (ticket-model.js) compares the text of `tickets.json`, the delivery queue, `state.json` and the project's
   event queue, and shares one result between views that ask for the same root and options. If the

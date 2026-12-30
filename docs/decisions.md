@@ -9,7 +9,7 @@ It asks because the default level is **Cautious**. To be asked less, [choose wha
 | **Needs you** | Questions the lead asks you | Answer |
 | **Lead chose** | Choices it made alone. The work already follows them | Keep or revert, when you like |
 | **Later** | Questions you put off | Nothing until the day you chose |
-| **Done** | Everything settled | Nothing |
+| **Done** | Everything settled, including questions on closed tickets | Nothing |
 
 Only **Needs you** counts in the orange number of the bar.
 

@@ -3986,6 +3986,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     }
     if (!(board.items || board.error) || board.saving) return;
     if (asked.id.startsWith("D-") && this.boardFolder === asked.folder) {
+      if (!board.error && board.omitted && !board.decisions.some(d => d.id === asked.id)) return; // Decisions reads all closed tickets
       this.dropAsked(cx);
       return this.showDecision(asked.id, cx);
     }
@@ -3999,10 +4000,8 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       if (asked.id !== board.form?.ticket?.id) say(BOARD_EDITING);
       return;
     }
-    const ticket = board.items.find(item => item.id === asked.id);
-    if (!ticket) return say(`${asked.id} is no longer on this Board.`);
     this.showPage("board", cx);
-    board.startForm(ticket, cx);
+    board.openTicket(asked.id, cx); // show reads even an older ticket omitted from the list
   }
   // Every 500 ms, and at once when a page opens. Nothing here runs while Overview is on screen.
   syncPage(cx) {

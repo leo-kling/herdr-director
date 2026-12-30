@@ -911,6 +911,24 @@ test("the Team page gets every live dev of a teammate, by number, with its ticke
   assert.deepEqual(Array.from(work.get("sam"), w => [w.number, w.ticket]), [[1, undefined]]);
 });
 
+test("a link reads a closed ticket on its own when the Board omits it", async () => {
+  const h = host(), { view } = await h.main();
+  h.git = () => noGit;
+  const old = { id: "T-5", title: "Export", status: "done", assignee: "dev", created_at: "2026-01-01", revision: "r1" };
+  const decision = { id: "D-1", question: "Format?", status: "answered", linked_tickets: [old.id], options: [] };
+  const full = { tickets: [{ ...old, decisions: [decision] }], omitted_done: 0 };
+  h.exec = (_, args) => args[1] === "board" ? { code: 0, stdout: JSON.stringify(args.includes("all") ? full : { tickets: [], omitted_done: 30 }) }
+    : args[1] === "show" ? { code: 0, stdout: JSON.stringify(old) } : undefined;
+  await openPage(h, view);
+  view.openItem({ id: old.id, folder: "/project" }, h.cx);
+  await h.drain();
+  assert.equal(view.board.current?.full?.title, old.title);
+  view.openItem({ id: decision.id, folder: "/project" }, h.cx);
+  await h.drain();
+  view.syncPage(h.cx);
+  assert.equal(view.decisions.decision?.id, decision.id);
+});
+
 test("a decision opens for reading while tickets cannot be read", async () => {
   const b = await unreadableBoard();
   b.ask("D-1");
