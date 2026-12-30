@@ -138,7 +138,12 @@ def test_outside_messages_in_every_state(started):
     rows = json.loads(subprocess.check_output([SCRIPT.parents[1] / "mods/director/bin/director-a2a", "--root", folder / "acme-shop", "list", "--json"], env=env, text=True))["connections"]
     assert [(r["provider"], r["state"], r["waiting"], r["drafts"]) for r in rows] == [("discord", "ok", 1, 1), ("slack", "ok", 0, 0), ("telegram", "failed", 0, 0)]
     saved = json.loads((folder / "acme-shop/.director/tickets.json").read_text())["tickets"]
-    assert sorted(t["a2a"]["state"] for t in saved if "a2a" in t) == ["draft", "new", "sent"]
+    assert all("a2a" not in t for t in saved)
+    assert rows[0]["next"]["step"] == "rules_wait" and {pin["state"] for pin in rows[0]["pins"]} == {"new", "other", "none"}
+    folder = folder / "home/data/director/a2a"
+    state = next(json.loads(p.read_text()) for p in folder.glob("*.json") if len(p.stem) == 64)
+    assert sorted(i["state"] for i in state["items"].values()) == ["answered", "closed", "draft", "new"]
+    assert any(e["what"] == "refused" for e in json.loads(next(folder.glob("*.log.json")).read_text())["entries"])
 
 
 def test_the_window_opens_on_a_folder(started):
