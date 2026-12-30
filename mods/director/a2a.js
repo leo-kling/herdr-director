@@ -11,7 +11,7 @@ import { settings } from "herdr";
 import { buttonSize, radius, size } from "./director.js";
 import { boxRows, button, checkbox, createInput, crumbs, emptyState, groupHeader, iconButton, initControls, input, line, modeIcon, modeInk, pressable, releaseControls, removeInput, scrollPage, segmented, select, settingRow, settingRows, showToast, smallButton, spaced, statusIcon, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
 import { pageFrame, viewHeader } from "./shell.js";
-import { CHANGED, FILTERS, GUIDE, MODES, PIN_TEXT, SERVICES, a2aCommand, a2aMessage, activityOf, changed, channelName, lastMessage, liveOf, mayPost, mayReact, modeOf, modeWords, named, nextOf, readA2a, readLive, readLog, reasonOf, requestsOf, rightsLine, rulesWait, rulesWords, safeUrl, service, setupTicket, sharedWords, standingOf, waitingItems, whole } from "./a2a-model.js";
+import { CHANGED, FILTERS, GUIDE, MODES, PIN_TEXT, SERVICES, a2aCommand, a2aMessage, activityOf, askersOf, changed, channelName, lastMessage, liveOf, mayPost, mayReact, modeOf, modeWords, named, names, nextOf, readA2a, readLive, readLog, reasonOf, requestsOf, rightsLine, rulesWait, rulesWords, safeUrl, service, setupTicket, sharedWords, standingOf, waitingItems, whole } from "./a2a-model.js";
 import { leaveReply, messageExcerpt, replyBox, replyBusy, replyTexts, talkRows } from "./a2a-talk.js";
 import { saveArgs, ticketCommand, ticketQueue } from "./ticket-model.js";
 import { ago, dateTime } from "./terms.js";
@@ -603,15 +603,15 @@ export class A2aPart {
     if (problem) return { tone: "danger", text: problem };
     if (!entry.enabled) return { tone: "muted", text: "Off. Nothing is read or sent" };
     const next = nextOf(entry);
-    if (next && !["ready", "unchecked"].includes(next.step)) return { tone: BROKEN.includes(next.step) ? "danger" : "attention", text: next.text };
+    if (next && !["ready", "unchecked", "rules_wait"].includes(next.step)) return { tone: BROKEN.includes(next.step) ? "danger" : "attention", text: next.text };
     if (entry.state === "failed") return { tone: "danger", text: named(entry.error, 200) || "Does not work" };
     const most = entry.limits.messages_hour;
     if (entry.held > 0) return { tone: "attention", text: `${most} message${most === 1 ? "" : "s"} this hour, your limit. ${entry.held} more wait${entry.held === 1 ? "s" : ""} for the next hour` };
     if (entry.state !== "ok") return { tone: "muted", text: "Not checked yet" };
     const looked = ago(entry.looked_at ?? entry.checked_at), online = liveOf(entry), offline = online?.startsWith("Offline");
-    // One channel of several cannot be read: the rest works.
+    // One channel of several cannot be read, or its rules wait: the rest works.
     return entry.error ? { tone: "attention", text: named(entry.error, 200) }
-      : { tone: "working", text: ["Works", requestsOf(entry), offline && online].filter(Boolean).join(" · "), tip: [!offline && online, looked && `Looked for messages ${looked}`].filter(Boolean).join("\n") };
+      : { tone: next?.step === "rules_wait" ? "attention" : "working", text: ["Works", next?.step === "rules_wait" && "Pinned rules wait for your yes", requestsOf(entry), offline && online].filter(Boolean).join(" · "), tip: [!offline && online, looked && `Looked for messages ${looked}`].filter(Boolean).join("\n") };
   }
   status(t, entry) {
     const state = this.stateOf(entry);
@@ -842,14 +842,14 @@ export class A2aPart {
 
   // ── One conversation ──
   conversation(t, narrow) {
-    const { talkId: id, talk: item } = this, entry = this.list.find(row => row.id === item.connection), last = lastMessage(item), [icon, color, words] = standingOf(item), back = cx => this.back(cx), url = last?.url, problem = this.problems.get(id);
+    const { talkId: id, talk: item } = this, entry = this.list.find(row => row.id === item.connection), last = lastMessage(item), [icon, color, words] = standingOf(item), back = cx => this.back(cx), url = last?.url, askers = askersOf(item, entry), problem = this.problems.get(id);
     const from = this.entry() ? named(entry.name) || entry.id : "A2A", saving = this.writing > 0;
     const header = viewHeader(t, this, { title: crumbs(t, this, "a2a-back", from, id, back), back, right: [url && smallButton(t, this, "a2a-talk-open", narrow ? "Open" : `Open in ${service(item.provider)?.label ?? "the service"}`, (_, cx) => cx.open_url(url), "ghost", uiIcon(t, "external", 12, t.muted), { tip: url }),
       !this.forgetting && smallButton(t, this, "a2a-forget", "Forget", (_, cx) => { this.forgetting = true; cx.notify(); }, "ghost")] });
     return { header, body: this.body(t, narrow, [
       v_flex().w_full().gap(4).child(text(t, `${last?.name ?? "Someone"} in ${item.channel}`, "title", t.text).font_semibold().whitespace_normal())
         .child(line(6).flex_wrap().child(markOf(t, icon, color)).child(text(t, words, "small", t.secondary)).children(item.tickets.map(ticket => smallButton(t, this, "a2a-ticket-" + ticket, ticket, (_, cx) => this.openTicket?.(ticket, cx), "secondary", null, { tip: "Open the ticket made from this conversation" }))))
-        .child(this.note(t, item.work ? "Somebody here can ask for changes to the project." : "Your lead only answers here. It changes nothing in the project.")),
+        .child(this.note(t, askers.length ? `${names(askers)} can ask for changes to the project.` : "Your lead only answers here. It changes nothing in the project.")),
       this.forgetting && v_flex().w_full().gap(8).p(12).rounded(radius.card).bg(t.tile).child(this.note(t, `Forget ${id}? Its messages and answers leave this computer for good. What was sent stays ${item.provider ? `on ${service(item.provider).label}` : "there"}${item.tickets.length ? ", and its tickets stay on the Board" : ""}.`, t.text, "control"))
         .child(line(8).child(button(t, this, "a2a-forget-no", "Keep", (_, cx) => { this.forgetting = false; cx.notify(); }, "ghost")).child(button(t, this, "a2a-forget-yes", "Forget", saving ? null : (_, cx) => this.forget(cx), "danger-solid", null, { loading: saving }))),
       problem && this.note(t, problem, t.danger, "control").role("alert"),

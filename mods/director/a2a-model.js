@@ -106,14 +106,16 @@ export async function readLive(data) {
 }
 function itemOf(item) {
   const provider = service(item.provider)?.id ?? null, draft = item.draft && typeof item.draft.text === "string" ? { text: plain(item.draft.text), stale: named(item.draft.stale, 200), at: item.draft.at, revision: item.revision, ask: askOf(item.draft.ask?.name || item.draft.ask?.id) } : null;
-  return { provider, connection: item.connection, channel: channelName(provider, item.channel_name ?? item.channel), work: item.may === "work", state: item.state, draft,
+  return { provider, connection: item.connection, place: item.channel, thread: provider === "discord" && Boolean(item.thread), channel: channelName(provider, item.channel_name ?? item.channel), state: item.state, draft,
     tickets: (Array.isArray(item.tickets) ? item.tickets : []).filter(id => /^T-\d+$/.test(id)), unsure: item.sending?.unknown === true, // the connection was cut while a reply left
-    messages: list(item.messages).map(m => ({ id: m.id, name: named(m.author?.name) || "Someone", bot: m.author?.bot === true, text: plain(m.text), at: m.at, url: safeUrl(m.url),
+    messages: list(item.messages).map(m => ({ id: m.id, by: String(m.author?.id ?? ""), work: m.work === true, name: named(m.author?.name) || "Someone", bot: m.author?.bot === true, text: plain(m.text), at: m.at, url: safeUrl(m.url),
       files: (Array.isArray(m.files) ? m.files : []).map(file => named(file?.name ?? file, 80)).filter(Boolean) })),
     sent: list(item.sent).map(m => ({ id: m.id, text: plain(m.text), at: m.at, ask: askOf(m.ask) })) };
 }
 // The bot of another team that a reply mentions.
 const askOf = name => name ? named(name) : null;
+// Who can ask for changes in this conversation, as director-a2a decides it: they could when they wrote, and still can. In a thread, only of a shared channel.
+export const askersOf = (item, entry) => item.state === "closed" || (item.thread && !entry?.shared.includes(item.place)) ? [] : [...new Set(item.messages.filter(m => m.work && entry?.rights.work.includes(m.by)).map(m => m.name))];
 const time = at => Date.parse(at) || 0;
 export const lastMessage = item => item.messages.at(-1) ?? null;
 // Both sides of a conversation, oldest first.
@@ -187,7 +189,7 @@ export async function sendDraft(root, id, { draft, text, again = false, gone }) 
 
 // ── Words ──
 const many = (count, word, words = word + "s") => `${count} ${count === 1 ? word : words}`;
-const names = people => people.length > 3 ? `${people.slice(0, 2).join(", ")} and ${people.length - 2} others` : people.join(", ").replace(/, ([^,]*)$/, " and $1");
+export const names = people => people.length > 3 ? `${people.slice(0, 2).join(", ")} and ${people.length - 2} others` : people.join(", ").replace(/, ([^,]*)$/, " and $1");
 // A connection with every value it can miss, on the safe side.
 export function whole(entry) {
   const rights = entry.rights || {}, limits = entry.limits || {};
