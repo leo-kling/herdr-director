@@ -19,7 +19,8 @@ Keep a product answer, permission to run a command and approval to merge distinc
 
 The [open D](../mods/director/brand/Director.svg) frames a forward arrow. Use it at least 16 px wide
 with a quarter of its width clear on every side. Tint the [mono mark](../mods/director/brand/Director-mono.svg)
-for solid backgrounds. Use the [graphite icon](../assets/brand/Director-icon.svg) for New tab and the
+for solid backgrounds. At 16 px and in the 14 px tile of a tab, use the drawings made for these sizes,
+[16](../mods/director/brand/Director-mono-16.svg) and [14](../mods/director/brand/Director-mono-14.svg). Use the [graphite icon](../assets/brand/Director-icon.svg) for New tab and the
 [wordmark](../assets/brand/Director-wordmark.svg) on dark backgrounds at 136 px or wider.
 
 Use the [1280 × 420 banner](../assets/brand/Director-banner.png) for the repository and announcements.

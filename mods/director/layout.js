@@ -4,20 +4,21 @@ import { div, svg } from "gpui-kit";
 import { accentKey, actionColor, dark, defaultAccent, parseAccent } from "./accent.js";
 import { appHome, exec, notify, setShared, shared, terminals } from "herdr";
 
-// Keep the original icon as fallback for personal renderers with different image builders.
+// Drawn in every color: image() would shrink the large icon without smoothing. The icon stays for personal renderers with
+// different image builders.
 // The tile has its own dark background even on light tabs and terminal-colored headers.
 let lastColor, tint;
 const mark = {
   icon: "mods/director/brand/Director-icon.svg", tint: false,
   directorIcon() {
-    const color = parseAccent(shared(accentKey));
-    if (!color || color === defaultAccent) return null;
+    const color = parseAccent(shared(accentKey)) || defaultAccent;
     if (lastColor !== color) {
-      tint = actionColor(color, dark);
+      tint = color === defaultAccent ? color : actionColor(color, dark);
       lastColor = color;
     }
-    return div().size(14).flex_none().rounded(3).bg(dark.backdrop).flex().items_center().justify_center()
-      .child(svg("mods/director/brand/Director-mono.svg").size(11).text_color(tint));
+    // The drawing has its own margin and fills the tile, so its edges are on whole pixels.
+    return div().size(14).flex_none().rounded(3).bg(dark.backdrop)
+      .child(svg("mods/director/brand/Director-mono-14.svg").size(14).text_color(tint));
   },
 };
 const registry = globalThis[Symbol.for("director.layout.owners.v1")] ??= { bars: new Map(), rows: [] };

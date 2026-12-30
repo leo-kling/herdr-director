@@ -62,7 +62,7 @@ The tab has four regions; every pane is a copy of the `director` mod except the 
    While panes are made or sized (first opening, **Reset the layout**, a new layout, a window of another size), one loading screen
    covers the whole tab. It goes with a short fade once every pane has its size and its first content. It stays 0.4 to 25 s, never over
    another tab, a page or a dialog (`cover.js`). It shows
-   `brand/Director.svg` 40px, "Setting up Director…" 15px, a dim 12px phase and a 240×5px progress bar in the Director
+   the D 40px (`brand/Director-mono.svg` in coral or the accent), "Setting up Director…" 15px, a dim 12px phase and a 240×5px progress bar in the Director
    accent. In a pane below 140px high it is a row with a 16px icon, "Director" 13px, the same phase and a
    120×5px progress bar. The phase reads "Starting…", "Creating panes…", "Sizing panes…", "Balancing columns…" or "Loading the project…".
    Showing the Inspector uses it for about a second, with "Opening the Inspector…" and no phase. Hiding the Inspector is one move, without it.
@@ -466,7 +466,8 @@ first on its PATH, and `mods/director/lead/` holds `LEAD.md`, its chapters (`ISS
   `worktrees/`), project files through the editor, and `~/.claude*` / `~/.codex*` (session status, usage,
   account email; tokens are never read out), `~/.gemini/antigravity-cli/` (read only: `settings.json`'s model and
   its logs' sign-in line), and caches `agy models` / `agy usage` in `~/.cache/director/`.
-- **Art**: `brand/Director.svg` (bar, loader, Settings), `brand/Director-icon.svg` (New tab).
+- **Art**: `brand/Director-mono.svg` (loader), its small drawings `-16` (bar, small loader) and `-14` (tab, pane headers),
+  `brand/Director.svg` (notices), `brand/Director-icon.svg` (New tab, Agents list).
 - **Keys**: the section `"mod:director": {"ctrl-s": "director.save", "ctrl-f": "director.find", "ctrl-g":
   "director.goto", "f3": "director.find-next", "shift-f3": "director.find-prev"}`.
 
