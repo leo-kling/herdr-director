@@ -579,6 +579,7 @@ def test_an_answer_that_never_ends_is_dropped(a2a):
 @pytest.mark.parametrize("cut", range(1, 6))
 def test_a_kill_while_an_answer_leaves_never_sends_it_twice(a2a, monkeypatch, cut):
     pinged(a2a, rights={"reply": "on"})
+    a2a("lead", "read", "T-1")
     folder, count = a2a.api.ticket.Folder, [0]
     real = folder.write
 
@@ -603,10 +604,8 @@ def test_a_kill_while_an_answer_leaves_never_sends_it_twice(a2a, monkeypatch, cu
         assert code == 4 and "leaving now" in err, err
         clock = time.time
         monkeypatch.setattr(time, "time", lambda: clock() + 100)
-        assert "--again" in a2a("lead", "reply", "T-1", "--text", "Hello", code=4)
-        assert len(a2a.world.sent) == 1
-        a2a("lead", "reply", "T-1", "--text", "Hello", "--again")
-        assert len(a2a.world.sent) == 1, "Discord knows it as the same one"
+        a2a("lead", "reply", "T-1", "--text", "Hello")
+        assert len(a2a.world.sent) == 1, "Director finds it in the channel"
 
 
 def test_two_sends_at_once_leave_one_answer(a2a):

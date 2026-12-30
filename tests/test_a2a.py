@@ -27,6 +27,8 @@ def person(provider, name="ada"):
 class Setup:
     """A project, the stand-in services and the command, run in this process as the user, the lead or somebody else."""
 
+    reads = True  # the lead reads a ticket before it answers. False: a test says itself when it does
+
     def __init__(self, tmp, monkeypatch, capsys, caplog, beside=None):
         """beside: another Setup, whose services this one shares."""
         self.root, self.data = (tmp / "acme-shop").resolve(), tmp / "app/data/director"
@@ -47,6 +49,8 @@ class Setup:
 
     def run(self, who, *args, text=None):
         """(exit code, stdout, stderr)"""
+        if who == "lead" and args[0] == "reply" and self.reads and self.unread(args[1]):
+            self.run("lead", "read", args[1])
         self.globals["who"] = lambda store: who
         self.monkeypatch.setattr(sys, "stdin", io.StringIO(text or ""))
         self.caplog.clear()
@@ -55,6 +59,10 @@ class Setup:
         err = "\n".join(self.caplog.messages)
         self.said.append(done.out + done.err + err)
         return code, done.out, err
+
+    def unread(self, ident):
+        item = self.saved()["items"].get(ident)
+        return bool(item) and item["read"] < len(item["messages"])
 
     def __call__(self, who, *args, code=0, text=None):
         """The JSON of a command, or its sentence when it is refused."""

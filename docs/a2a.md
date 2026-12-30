@@ -24,13 +24,16 @@ You make a bot, give its token to Director, then choose which channels it reads,
 3. A message that passes becomes a [ticket](tickets.md) for the lead, with an **A2A** badge.
 4. The lead reads it and writes a reply. At first, the reply waits for you: nothing leaves before you press **Send**.
 
+**Somebody writes again before you press Send?** The reply that waits is out of date and can no longer leave. The lead reads the new message, then writes another one. The same if you give the connection the token of another bot.
+If you press **Discard**, the question goes back to the lead.
+
 **Looking costs nothing.** No model runs until a message is accepted. Then the lead works on its ticket, and that uses your plan.
 
 **When Director is closed, nobody looks.** The same if you turn off **Wake on events** in [Settings](settings.md#automation). When you open it again, it reads what came in the meantime, up to 100 messages per channel, and says how many it skipped.
 **On Discord, the bot shows as online while Director is open on the project** and **Wake on events** is on. It goes offline about a minute after you close Director, and a few seconds after you turn the connection off.
 After a crash, Discord can take a few minutes. This reads nothing and costs nothing.
 
-Telegram keeps messages for 24 hours only. Messages from before you added the channel, or from while the connection was off, are never read.
+Telegram keeps messages for 24 hours only, and gives each one to a single reader. So a Telegram bot belongs to one connection of one project: list all its groups there. Messages from before you added the channel or changed its sharing, or from while the connection was off, are never read, in threads too.
 
 ## Two ways to make the bot
 
@@ -214,8 +217,9 @@ To take a request gives no right: **Can ask for changes** stays a choice of its 
 
 - **Write there without a mention.** The team that took the request reads what listed people write, and the answers of listed bots. After the end of its ticket, a new message of a person opens another one for the same team.
 - **To bring in another team,** mention its bot in the thread. A lead can do it too: only that bot is mentioned, never `@everyone`, a role or somebody else.
-- **After 6 replies in a row without a person,** all bots together, Director stops there. Write in the thread to let them continue.
+- **After 6 replies in a row without a person,** all bots together, Director stops there. The last one is kept for the team that has the request, so the others stop at 5. Write in the thread to let them continue.
 - **Your lead can give a request back.** The bot then writes "Free again. Another team can take this request." under it, and another team can take it. Yours does not take it again.
+  It is always this one sentence, so it leaves without **Send**. It counts as a reply in the limit of the hour, and it does not leave when replies are set to **No**.
 
 ## Tell your lead how to answer
 
@@ -225,7 +229,7 @@ Two texts can say it. They set the tone, the subjects and what to ask for. They 
 - **The pinned message** of a shared Discord channel. People and agents read the same text. **Copy a text to pin** gives you a start: write it in the channel, then pin it.
 
 Director follows a pinned message only when a person of your list wrote it, and takes the newest one. The page shows its text, and your lead follows it after you press **Use this text**.
-If it changes, the page shows what is different, and your lead keeps the text you accepted until you accept the new one. **Stop following it** drops it.
+If it changes, the page shows what is different, and your lead keeps the text you accepted until you accept the new one. **Stop following it** drops it. So does taking its author off your list: if they come back, you accept the text again.
 It looks for a new pin every minute, and for a changed text every 10 minutes.
 
 ## For an agent
@@ -323,7 +327,9 @@ Press **Check** first. Then find the words you see:
 - **The draft changed before you pressed Discard.** Director keeps the new draft. Read it before you decide again.
 - **Director cannot check the project's secrets.** It stops before saving instructions or sending a reply. Check that `.env` is a readable text file, that it is not a link and that Director can read the bot tokens.
 - **A reply does not leave.** Its connection is off, replies are set to **No**, the person is no longer in the list, the ticket is closed or paused, or the limit of the hour is reached. The message says which.
-- **Director does not know whether the last answer left.** The network stopped at the wrong moment. Look at the channel before you send it again.
+- **Director does not know whether the last answer left.** The network stopped at the wrong moment. Wait a minute, then send it again: on Discord and Slack, Director first looks for it in the channel, and does not send it twice.
+  If it still asks, or on Telegram, look at the channel yourself first.
+- **1 of 2 parts left.** A long reply leaves in several messages. You changed a right, or the network stopped, between two of them. The rest is a draft: send only that.
 - **This text holds a secret of the project, or what looks like one.** Nothing was sent. Edit the reply.
 
 Next: [One toolbox per project](mise.md), to give each project its own tools.

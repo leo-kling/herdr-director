@@ -29,10 +29,11 @@ In a shared Discord channel, Director took the request for your team, before any
 
 - Your answer goes in the thread of the request. People of the list write there without a mention.
 - **You cannot do it?** `director-a2a give-back T-n` lets another team take it and closes your ticket. Do it early, before you answer. Your team does not get it again.
+  It leaves without the user, and counts as a reply. With replies off, it is refused: tell the user.
 - **You need another team:** `director-a2a reply T-n --file F --ask NAME`, without `--done`. NAME is a bot that `read` lists. Ask one clear question, and give what it needs: it reads
   only that message. Its answer comes back on your ticket. Then answer the person, with `--done`.
 - **Another team asks you:** an ordinary A2A ticket. Answer in the same thread, once.
-- 6 replies in a row without a person, all bots together, and Director stops there. `read` says how many are left: keep one for the answer.
+- 6 replies in a row without a person, all bots together, and Director stops there. The last one is for the team that has the request: the others stop at 5. `read` says how many are left: keep one for the answer.
 
 ## Write it
 
@@ -51,8 +52,10 @@ Ask on the Board (`LEAD.md` §1), and tell the person only that you are checking
 
 ## Limits
 
-- A new message in the same thread joins the ticket: read it again before you reply. If a reply is refused, read the reason. Never go around it with
-  another tool, another bot, or a workflow. If Director does not know whether a reply left, look at the thread, and use `--again` only if it is not there.
+- A new message in the same thread joins the ticket: `reply` is refused until you read it, and a draft that waited no longer leaves. Read, then write one reply for all of it.
+  If a reply is refused, read the reason. Never go around it with
+  another tool, another bot, or a workflow. If Director does not know whether a reply left, run the same command after a minute: it looks for it first. If it still asks,
+  look at the thread, and use `--again` only if it is not there.
 - To help the user make a bot, read `BOTS.md`. Only the user adds a connection, changes rights, or sends and discards a draft. Never look for the token.
 - `director-a2a post ID --channel C --file F` starts a message. It needs the right to post, and a request of the user.
 - **Another agent** is a stranger with the same rules. Stop when the question is answered: thanks need no reply. After 6 replies in a row without a person, Director

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from email.utils import parsedate_to_datetime
 
 URL = "https://discord.com/api/v10"
 LABEL, ENV, LIMIT, LOOKS = "Discord", "DISCORD_BOT_TOKEN", 2000, 25  # LOOKS: calls of one look at most
@@ -10,7 +11,7 @@ TOKEN = r"[\w.-]{8,200}"
 SHAPE = r"[MNO][\w-]{20,}\.[\w-]{5,}\.[\w-]{20,}"  # what a real one looks like, to find it among the names of .env
 CREATE = "https://discord.com/developers/applications?new_application=true"
 MANAGE, PAGE = "https://discord.com/developers/applications/select/bot", "Open the Bot page"  # Discord first asks for the application
-CHANNEL = PERSON = r"\d{5,20}"
+CHANNEL = PERSON = MESSAGE = r"\d{5,20}"
 HERE = "server"  # what a bot is added to
 HINT = "People and agents ping your bot in a channel."
 RIGHTS = [("View Channels", "Read the channels you list."), ("Read Message History", "Read what was written since the last look."),
@@ -73,7 +74,7 @@ class Service:
         """The channels, and the threads of the shared ones where somebody wrote: one more call for a server."""
         listed = [c["id"] for c in conn["channels"]]
         known = {c: cursors[c] for c in conn["shared"] if c in listed and cursors.get(c)}
-        out = [{"key": c, "channel": c} for c in listed]
+        out = [{"key": c, "channel": c, "shared": c in conn["shared"]} for c in listed]
         for guild in sorted({at["guild"] for at in known.values() if at.get("guild")}):
             for room in self.active(guild):
                 home, ident = str(room.get("parent_id")), str(room["id"])
@@ -109,7 +110,7 @@ class Service:
         return sorted(rows, key=lambda r: int(r["id"])), skipped
 
     def look(self, scope: dict, cursor: dict | None) -> dict:
-        """since, in a cursor: when this channel was first read. A thread with nothing read yet starts there."""
+        """since, in a cursor: the moment of the first look at this channel. A thread with nothing read yet starts there."""
         channel, thread = scope["channel"], scope.get("thread", "")
         if thread:
             cursor = cursor or {"after": scope["after"], "guild": scope["guild"], "runs": 0, "last": ""}
@@ -117,7 +118,9 @@ class Service:
             guild = str(self.call("GET", f"/channels/{channel}").get("guild_id") or "")
             rows = self.call("GET", f"/channels/{channel}/messages?limit=1")
             after = str(rows[0]["id"]) if rows else "0"
-            return {"messages": [], "cursor": {"after": after, "guild": guild, "since": after}, "skipped": 0}
+            # Threads can have newer messages than the channel, also those that Discord put away: its own clock counts for them.
+            threads = [int(r.get("last_message_id") or 0) for r in self.active(guild) if str(r.get("parent_id")) == channel] if scope.get("shared") and guild else []
+            return {"messages": [], "cursor": {"after": after, "guild": guild, "since": str(max(int(after), first_id(self.call.headers.get("Date")), *threads))}, "skipped": 0}
         after, guild = int(cursor["after"]), cursor.get("guild", "")
         rows, skipped = self.newer(thread or channel, after)
         now, messages = {**cursor, "after": str(rows[-1]["id"]) if rows else str(after)}, []
@@ -182,7 +185,10 @@ class Service:
                 "flags": 4, "nonce": nonce, "enforce_nonce": True}
         if reply_to and reply_to != thread:  # the message that a thread started from is not in it
             body["message_reference"] = {"message_id": reply_to, "fail_if_not_exists": False}
-        return str(self.call("POST", f"/channels/{thread or channel}/messages", body)["id"])
+        row = self.call("POST", f"/channels/{thread or channel}/messages", body)
+        if str(row.get("channel_id") or thread or channel) != (thread or channel):
+            raise LookupError("the receipt of another channel")
+        return str(row["id"])
 
     def mark(self, channel: str, message: str, mark: str) -> None:
         self.call("PUT", f"/channels/{channel}/messages/{message}/reactions/{MARKS[mark]}/@me")
@@ -217,16 +223,17 @@ class Service:
         """Discord opens one thread for a message, whoever asks first. A Trouble with the code TAKEN: somebody was faster."""
         self.call("POST", f"/channels/{channel}/messages/{ident}/threads", {"name": name})
 
-    def answered(self, channel: str, ident: str, text: str) -> bool:
-        """Whether this bot wrote this text there since then, as an answer to this message."""
-        rows, after = [], int(ident)
+    def own(self, channel: str, thread: str, after: str, bot: str) -> list[dict] | None:
+        """What this bot wrote there since then, oldest first. None when it is too much to read."""
+        rows, last = [], int(after)
         for _ in range(5):
-            page = self.call("GET", f"/channels/{channel}/messages?limit=100&after={after}")
+            page = self.call("GET", f"/channels/{thread or channel}/messages?limit=100&after={last}")
             rows += page
             if len(page) < 100:
-                break
-            after = max(int(r["id"]) for r in page)
-        return any(str(r["author"]["id"]) == self.bot["id"] and r.get("content") == text and str((r.get("message_reference") or {}).get("message_id") or "") == ident for r in rows)
+                return [{"id": str(r["id"]), "text": str(r.get("content") or ""), "reply_to": str((r.get("message_reference") or {}).get("message_id") or "")}
+                        for r in sorted(rows, key=lambda r: int(r["id"])) if str(r["author"]["id"]) == bot and r.get("type", 0) in SPOKEN]
+            last = max(int(r["id"]) for r in page)
+        return None
 
     def in_a_row(self, thread: str) -> int:
         """Replies of bots there since a person wrote, all bots together."""
@@ -343,6 +350,11 @@ def either(bits) -> int:
     for b in bits:
         out |= b
     return out
+
+
+def first_id(date: str | None) -> int:
+    """The first id that Discord can give at this date of an answer: ids hold their time."""
+    return max(0, int(parsedate_to_datetime(date).timestamp() * 1000) - 1420070400000) << 22 if date else 0
 
 
 def threaded(row: dict) -> bool:
