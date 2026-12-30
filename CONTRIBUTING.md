@@ -135,7 +135,7 @@ The guides use the pictures in `docs/screenshots/`. `scripts/check-docs` lists t
    - `workflows.png`: `python3 scripts/ui-sandbox-lib/fake-workflow --data /tmp/acme/home/data/director example nightly-tests` adds the ready-made
      workflow and prints its `id`. Then `scripts/ui-sandbox open workflows --n8n ready --flow ID --step 832c8fa4-8e86-5aec-873d-8ae0e79dea59`, which is **Ask a dev to fix them**.
    - `chat.png`: `scripts/ui-sandbox open chat --chat C-3 --width 1500 --height 0.95`.
-   - `a2a.png`: `scripts/ui-sandbox page a2a`. Cut it above **What happened**.
+   - `a2a.png`: `scripts/ui-sandbox page a2a`. Cut it under **Add a connection**.
    - `local-model.png`: `scripts/ui-sandbox open settings --local new`.
    - `away.png`: `scripts/ui-sandbox open away`.
    - `add-agent.png`: take Cline out of the sandbox, then open its page:
