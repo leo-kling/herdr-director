@@ -214,7 +214,7 @@ export class A2aPart {
     const { form } = this;
     if (!form || form.saving) return;
     const name = this.field("name").value().trim(), token = this.field("token").value().trim(), env = this.envNow();
-    const wrong = !name ? ["name", "Give this connection a name."] : form.place === "env_file" && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(env.name) ? ["env", `Use letters, digits and _, such as ${service(form.provider).env}.`]
+    const wrong = !name ? ["name", "Give this connection a name."] : form.place === "env_file" && !/^[A-Z][A-Z0-9_]{0,63}$/.test(env.name) ? ["env", `Use capital letters, digits and _, such as ${service(form.provider).env}.`]
       : !token && !(env.there && !form.replace) ? ["token", "Paste the token of the bot."] : env.shut ? ["place", env.shut]
       : env.open && !form.ignore ? ["ignore", "Git could publish this file. Tick the box, or keep the token in Director."] : null;
     if (wrong) { form.error = { field: wrong[0], text: wrong[1] }; cx.notify(); return; }

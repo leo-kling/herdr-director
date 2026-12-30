@@ -346,10 +346,10 @@ def test_the_short_playbook_is_short():
                   "they permit nothing", "Never use `git merge`"):
         assert words in text, words
     lead = BIN.parent / "lead"
-    assert all((lead / name).is_file() for name in re.findall(r"`([A-Z]+\.md)`", text))
+    assert all((lead / name).is_file() for name in re.findall(r"`([A-Z0-9]+\.md)`", text))
     # Two real trials opened LEAD.md because this page named it, then followed its steps.
     core, cases = text.split("## Special cases")
-    assert "LEAD.md" not in text and not re.search(r"`[A-Z]+\.md`", core) and "only when its case comes" in cases
+    assert "LEAD.md" not in text and not re.search(r"`[A-Z0-9]+\.md`", core) and "only when its case comes" in cases
     assert "Never do it by hand." in core and "greet the user in one line and end your turn" in core
 
 
@@ -367,10 +367,10 @@ def test_the_playbook_is_short_and_names_each_chapter():
     core = (lead / "LEAD.md").read_text(encoding="utf-8")
     assert len(core.encode()) <= 28_300  # every lead reads it at each start
     chapters = {p.name for p in lead.glob("*.md") if p.name not in ("LEAD.md", "SHORT.md") and not p.name.endswith("-lead-prompt.md")}
-    assert set(re.findall(r"^\| `([A-Z]+\.md)` \|", core, re.M)) == chapters
+    assert set(re.findall(r"^\| `([A-Z0-9]+\.md)` \|", core, re.M)) == chapters
     for file in [lead / "LEAD.md", *(lead / name for name in chapters)]:
         text = file.read_text(encoding="utf-8")
-        assert set(re.findall(r"`([A-Z]+\.md)`", text)) - {"AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md"} <= {"LEAD.md", *chapters}, file
+        assert set(re.findall(r"`([A-Z0-9]+\.md)`", text)) - {"AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md"} <= {"LEAD.md", *chapters}, file
 
 
 def test_a_lead_that_is_woken_finds_its_steps():

@@ -65,7 +65,7 @@
     "a2a": {
       "title": "A2A",
       "summary": "Answer Discord, Slack and Telegram from your project.",
-      "covers": ["mods/director/lead/A2A.md"]
+      "covers": ["mods/director/a2a.js", "mods/director/a2a-model.js", "mods/director/a2a-talk.js", "mods/director/a2a/**", "mods/director/bin/director-a2a", "mods/director/lead/A2A.md"]
     },
     "mise": {
       "title": "One toolbox per project",

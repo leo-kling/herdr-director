@@ -114,7 +114,7 @@ export function ticketTalk(t, view, id, a2a, item, act, { read, main }) {
   const el = v_flex().id("ticket-a2a").w_full().flex_none().gap(8).pt(16).border_t_1().border_color(t.divider)
     .child(line(8).w_full().child(uiIcon(t, a2a.provider, 16, t.text)).child(text(t, "Conversation", "control", t.text).font_medium().role("heading"))
       .child(data(t, a2a.channel, 12).text_color(t.muted).min_w(0).truncate().flex_1()).when(open, el => el.child(open)))
-    .child(text(t, a2a.work ? `${a2a.author} may ask for changes to the project. You chose it on the A2A page.` : `From outside. Your lead may only answer ${a2a.author}, not change the project.`, "small", t.muted).whitespace_normal());
+    .child(text(t, a2a.work ? "Somebody here may ask for changes to the project. You chose who on the A2A page." : `From outside. Your lead may only answer ${a2a.author}, not change the project.`, "small", t.muted).whitespace_normal());
   if (!item) return el.child(text(t, read ? "The messages stay on the computer that received them." : "Loading the messages…", "control", t.muted).whitespace_normal());
   const talk = talkOf(item), hidden = view.current?.wholeTalk ? 0 : Math.max(0, talk.length - AT_FIRST);
   return el.when(hidden, el => el.child(line(0).child(smallButton(t, view, "ticket-a2a-earlier", `Show ${hidden} earlier`, (_, cx) => { view.current.wholeTalk = true; cx.notify(); }, "ghost").text_color(t.secondary))))

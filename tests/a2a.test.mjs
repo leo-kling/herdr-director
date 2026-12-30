@@ -406,7 +406,7 @@ test("the conversation of a ticket: both sides in order, the last ones first, an
   const words = texts(draw(item));
   assert.ok(words.includes("Show 3 earlier"));
   assert.ok(words.indexOf("Question 5") < words.indexOf("The answer") && words.indexOf("The answer") < words.indexOf("Question 6"));
-  assert.ok(words.includes("Sam may ask for changes to the project. You chose it on the A2A page."));
+  assert.ok(words.includes("Somebody here may ask for changes to the project. You chose who on the A2A page."));
   assert.match(said(draw(null)), /The messages stay on the computer that received them/);
   assert.match(said(draw(null, false)), /Loading the messages/);
 });
