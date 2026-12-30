@@ -154,9 +154,12 @@ class Service:
             raise LookupError("the receipt of another channel")
         return str(row["ts"])
 
-    def own(self, channel: str, thread: str, after: str, bot: str) -> tuple[list[dict], str]:
-        """What this bot wrote in this thread since then, oldest first, and from where to go on: "" when all was read. A row can name the bot by its app only."""
-        rows, ours = [], {bot, self.bot.get("app") if self.bot.get("id") == bot else ""} - {"", None}
+    def own(self, channel: str, thread: str, after: str, bot: str) -> tuple[list[dict], str] | None:
+        """What this bot wrote in this thread since then, oldest first, and from where to go on: "" when all was read. A row can name the bot by its app only,
+        so None for another bot than the one of this token."""
+        if self.bot.get("id") != bot:
+            return None
+        rows, ours = [], {bot, self.bot.get("app")} - {"", None}
         for _ in range(5):
             page = self.ask("conversations.replies", channel=channel, ts=thread, limit=200, oldest=after)
             new = sorted((r for r in page["messages"] if order(r["ts"]) > order(after)), key=lambda r: order(r["ts"]))

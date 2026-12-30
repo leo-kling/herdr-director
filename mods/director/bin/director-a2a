@@ -436,13 +436,17 @@ class Store:
     def where(self, conn: dict) -> str:
         return f"in {self.env.path}" if conn["token_in"] == "env_file" else "in Director"
 
+    def needed(self, conn: dict) -> str:
+        if token := self.token(conn):
+            return token
+        raise Unreachable(f"{conn['name']}: {conn['token_env']} is missing {self.where(conn)}. Enter the token again on the A2A page.")
+
     def service(self, conn: dict, wait: float):
-        """The service, ready to be asked. A connection that never answered says who it is first."""
-        token = self.token(conn)
-        if not token:
-            raise Unreachable(f"{conn['name']}: {conn['token_env']} is missing {self.where(conn)}. Enter the token again on the A2A page.")
-        call = Call(conn["provider"], token, time.monotonic() + wait)
-        return service(conn["provider"]).Service(call, conn.get("bot"))
+        """The service, ready to be asked. It knows its bot only if this very token was checked: anybody can change a line of .env."""
+        token = self.needed(conn)
+        asked = service(conn["provider"]).Service(Call(conn["provider"], token, time.monotonic() + wait), conn.get("bot") if conn.get("proved") == mark_of(conn, token) else None)
+        asked.proof = mark_of(conn, token)
+        return asked
 
 
 def find(saved: dict, ident: str) -> dict:
@@ -553,6 +557,14 @@ def token_from(given: object, provider: str) -> str:
 def unchecked(conn: dict) -> None:
     """Another token can be another bot."""
     conn.update(state="unchecked", checked_at=None, detail=None, error=None, bot=None, stopped=None, setup=None, edit=secrets.token_hex(6))
+
+
+def identified(box: SimpleNamespace, conn: dict, bot: dict, mark: str) -> None:
+    """Whose token this is, kept with the mark of that token."""
+    if conn.get("bot") and conn["bot"]["id"] != bot["id"]:
+        box.data["cursors"].pop(conn["id"], None)  # another bot, another list of messages
+        forget_requests(box, conn, {c["id"] for c in conn["channels"]})
+    conn.update(bot=bot, proved=mark)
 
 
 def one_reader(saved: dict, conn: dict) -> None:
@@ -930,10 +942,11 @@ def token_copies(store: Store, conn: dict) -> list[str]:
 
 def inspect(store: Store, conn: dict) -> dict:
     """{bot, problems, stopped, error}: use it once without writing anything there."""
-    out = {"bot": None, "problems": [], "error": None, "stopped": None, "names": {}, "bots": {}, "readable": 0, "setup": None}
+    out = {"bot": None, "problems": [], "error": None, "stopped": None, "names": {}, "bots": {}, "readable": 0, "setup": None, "mark": ""}
     api = service(conn["provider"])
     try:
-        asked = store.service({**conn, "bot": None}, CHECK_S)
+        asked = store.service(conn, CHECK_S)
+        out["mark"] = asked.proof
         with readable(api.LABEL):
             out["bot"] = asked.bot = bot_of(asked)
             same_reader(store.read(), conn, asked.bot)
@@ -1035,9 +1048,10 @@ def verify(store: Store, args: argparse.Namespace) -> dict:
         if now["edit"] == conn["edit"]:
             api, bot = service(now["provider"]), found["bot"]
             count = len(now["channels"])
-            now.update(state="failed" if found["error"] else "ok", checked_at=ticket.now(), error=found["error"], bot=bot or now.get("bot"), setup=found["setup"],
-                       stopped=mark_of(now, store.token(now)) if found["stopped"] else None,
+            now.update(state="failed" if found["error"] else "ok", checked_at=ticket.now(), error=found["error"], setup=found["setup"], stopped=found["mark"] if found["stopped"] else None,
                        detail=clean(f"{bot['name']} on {api.LABEL} · {count or 'no'} channel{'' if count == 1 else 's'}") if bot and not found["error"] else None)
+            if bot:
+                identified(box, now, bot, found["mark"])
             now["claims_at"] = {}  # the right to open a thread can be there now
             for channel in now["channels"]:
                 channel["name"] = found["names"].get(channel["id"]) or channel["name"]
@@ -1375,16 +1389,16 @@ class Requests:
     def guild(self, saved: dict, channel: str) -> str:
         return saved["cursors"].get(self.ident, {}).get(channel, {}).get("guild", "")
 
-    def put(self, ident: str, change: dict | None, *, leaves: bool = False) -> bool:
-        """Change or forget one of them. leaves: the claim goes out next, unless the user took that right away meanwhile."""
+    def put(self, ident: str, change: dict | None, *, leaves: dict | None = None) -> bool:
+        """Change or forget one of them. leaves: the claim of these messages goes out next, unless the user took that right away meanwhile."""
         with self.store.edit(quiet=True) as box:
             wait = box.data["open"].get(self.ident, {})
             if ident not in wait:
                 return False
             if leaves:
                 try:
-                    conn = may_leave(self.store, box.data, "claim", {"connection": self.ident, "channel": wait[ident]["channel"]}, bot=self.asked.bot["id"])
-                except Refused:
+                    conn = may_leave(self.store, box.data, "claim", {"connection": self.ident, "channel": wait[ident]["channel"], **leaves}, bot=self.asked.bot["id"])
+                except (Refused, Unreachable):
                     return False
                 change = {**change, "counted": stamp()}  # its ticket has its place in the hour from now on
                 spent(box, conn, "tickets").append(change["counted"])
@@ -1498,11 +1512,13 @@ class Requests:
     def claim(self, ident: str, row: dict, message: dict, conn: dict, guild: str) -> bool:
         if not row["origin"] and message["reply_to"] and (message["follows"] or self.ask("owner", message["reply_to"])):
             return self.goes_on(ident, message)
+        said = {"messages": [message], "mine": not row["origin"] and message["ping"]}
         if row["origin"]:
             message = given_back(conn, message) == row["origin"] and self.ask("one", row["channel"], row["origin"], guild)
             if not message or not message["threaded"] or message["author"]["bot"] or refusal(conn, message["author"]):
                 return self.put(ident, None)  # only a request that a team had can come back, and never a message of a bot
-        if not self.put(ident, {"tried": True}, leaves=True):
+            said["messages"].append(message)
+        if not self.put(ident, {"tried": True}, leaves=said):
             return True
         try:
             self.ask("claim", row["channel"], ident, plain(message["text"], "Request", 60))
@@ -1897,6 +1913,8 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
         with readable(api.LABEL):
             asked.bot = asked.bot or bot_of(asked)
             same_reader(saved, conn, asked.bot)
+            if conn.get("bot") and conn["bot"]["id"] != asked.bot["id"]:
+                return another_bot(store, conn, asked)
             if any(row["tried"] for row in saved["open"].get(conn["id"], {}).values()) or any(i.get("giving") and i["connection"] == conn["id"] for i in saved["items"].values()):
                 Requests(store, conn["id"], asked, until, out).recover()
                 saved = store.read()
@@ -1951,11 +1969,12 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
             out["failed"] += 1
             said = f"{trouble}."
             if trouble.kind in ("auth", "token"):
-                now.update(state="failed", stopped=mark_of(now, store.token(now)) if trouble.kind == "auth" else None)
+                now.update(state="failed", stopped=asked.proof if trouble.kind == "auth" else None)
             else:
                 said = said[:1].upper() + said[1:] + " Director tries again."
         else:
-            now.update(state="ok", stopped=None, bot=asked.bot)
+            now.update(state="ok", stopped=None)
+            identified(box, now, asked.bot, asked.proof)
             if (now.get("setup") or {}).get("places") == 0:
                 now["setup"]["places"] = None  # it reads a channel, so it was invited since the last check
             said = " ".join(f"#{room_of(now, channel)}: {why}." for channel, why in dict(problems).items())
@@ -1977,6 +1996,16 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
         if conn["shared"]:
             take_requests(store, conn, asked, until, out)
         mark_all(store, conn, asked)
+
+
+def another_bot(store: Store, conn: dict, asked) -> None:
+    """Its line in .env holds the token of another bot. The drafts of the first one cannot leave, and the next look starts from now."""
+    with store.edit(quiet=True) as box:
+        now = next((c for c in box.data["connections"] if c["id"] == conn["id"] and c["edit"] == conn["edit"]), None)
+        if now:
+            identified(box, now, asked.bot, asked.proof)
+            reflect(store, box)
+            schedule(store, box, {conn["id"]: {"at": 0, "delay": 0}})
 
 
 def next_look(conn: dict, look: dict, trouble: Trouble | None, asked, looked: list[str], more: bool) -> dict:
@@ -2026,6 +2055,8 @@ def mark_all(store: Store, conn: dict, asked) -> None:
             done[ident, mark["id"], mark["mark"]] = True
         except Refused:
             done[ident, mark["id"], mark["mark"]] = True  # a mark that is no longer wanted there
+        except Unreachable:
+            break  # its token just left
         except Trouble as exc:
             if exc.kind == "rate":  # not a try: the service says when
                 wait = min(SLOWEST, -int(-exc.wait // 1))
@@ -2050,7 +2081,8 @@ def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "",
     """The connection, if this may leave now. The one place that says so: every write asks here just before it leaves, also each part, each mark, a retry,
     and what is finished after a cut.
 
-    what: draft, reply (the lead, without the user), send (the user pressed it), give-back, post, mark or claim. item: at least where it goes.
+    what: draft, reply (the lead, without the user), send (the user pressed it), give-back, post, mark or claim. item: at least where it goes, and
+    for a claim the messages that ask for it, with mine as in busy().
     bot: the one that must write it. paid: when it was counted in the limit of its hour. ask: the bot that it mentions."""
     conn = next((c for c in saved["connections"] if c["id"] == item["connection"]), None)
     if not conn:
@@ -2058,7 +2090,7 @@ def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "",
     name, room, now = conn["name"], item.get("channel_name") or item["channel"], (conn.get("bot") or {}).get("id")
     if not conn["enabled"]:
         raise Refused(f"{name} is off.")
-    if not now:
+    if not now or conn.get("proved") != mark_of(conn, store.needed(conn)):
         raise Refused(f"The token of {name} was not checked yet. Try again in a minute, or press Check on the A2A page.")
     if bot and bot != now:
         raise Refused(f"{name} has another bot now.")
@@ -2070,6 +2102,8 @@ def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "",
         helper(conn, ask["id"])
     if what == "mark" and not conn["rights"]["react"]:
         raise Refused(f"{name} marks no message.")
+    if what == "claim" and (why := next(filter(None, (refusal(conn, m["author"]) for m in item["messages"])), "") or busy(store, saved, conn, item["channel"], item["mine"])):
+        raise Refused(f"{name} does not take this request: {why}.")
     if what in ("mark", "claim"):
         return conn
     if what == "post":
@@ -2377,6 +2411,8 @@ def transmit(store: Store, conn: dict, item: dict, op: dict, asked=None) -> None
     """Send the parts that are not there yet, and note each one at once. What stops it is kept with the operation, then raised."""
     def check():
         may_leave(store, store.read(), op["what"], item, op["ticket"], op["bot"], op["paid"], None if op["there"] else op["ask"])
+        if asked.bot.get("id") != op["bot"]:
+            raise Refused(f"The token of {conn['name']} changed. Try again in a minute.")
     try:
         asked = asked or store.service(conn, SENDING_S - 15)
         if op["what"] != "give-back":

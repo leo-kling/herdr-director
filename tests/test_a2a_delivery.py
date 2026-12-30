@@ -382,6 +382,80 @@ def test_a_clock_set_back_does_not_block_for_longer_than_an_hour(a2a, monkeypatc
     a2a("lead", "reply", "T-1", "--text", "Again")
 
 
+# ---------------------------------------------------------------- whose token this is
+
+
+@pytest.mark.parametrize("looked", [False, True])
+@pytest.mark.parametrize("how", ["line", "connection"])
+def test_a_draft_does_not_leave_through_a_token_that_changed_in_env(a2a, how, looked):
+    pinged(a2a)
+    a2a("lead", "reply", "T-1", "--text", "From Red")
+    if how == "line":
+        env = a2a.root / ".env"
+        env.write_text(env.read_text().replace(TOKEN["red"], TOKEN["blue"]))
+    else:
+        a2a.token["discord"] = TOKEN["blue"]
+        a2a.add("discord", "--replace", name="Other", channels=[{"id": OTHER["discord"]}])
+    if looked:
+        look(a2a)
+        assert a2a.saved()["connections"][0]["bot"]["id"] == BOT["blue"] and "another bot" in a2a.saved()["items"]["T-1"]["draft"]["stale"]
+    said = a2a("user", "send", "T-1", "--if-revision", a2a.saved()["items"]["T-1"]["revision"], code=4)
+    assert ("another bot" if looked else "was not checked") in said and a2a.world.sent == []
+    if looked:
+        a2a("lead", "reply", "T-1", "--text", "From Blue")
+        a2a("user", "send", "T-1")
+        assert [(s["text"], s["by"]) for s in a2a.world.sent] == [("From Blue", BOT["blue"])]
+
+
+def test_check_takes_the_new_bot_of_a_token(a2a):
+    pinged(a2a)
+    a2a("lead", "reply", "T-1", "--text", "From Red")
+    env = a2a.root / ".env"
+    env.write_text(env.read_text().replace(TOKEN["red"], TOKEN["blue"]))
+    assert a2a("user", "check", "team")["bot"]["id"] == BOT["blue"]
+    assert "another bot" in a2a("user", "send", "T-1", code=4) and a2a.world.sent == []
+
+
+def test_a_token_that_changes_between_two_parts_stops_the_rest(a2a, monkeypatch):
+    pinged(a2a, rights={"reply": "on"})
+    env = a2a.root / ".env"
+    with monkeypatch.context() as patch:
+        after_first(patch, a2a, lambda: env.write_text(env.read_text().replace(TOKEN["red"], TOKEN["blue"])))
+        assert "was not checked" in a2a("lead", "reply", "T-1", "--text", "x" * 1990 + "\n\nthe end of it", code=4)
+    assert len(a2a.world.sent) == 1
+
+
+def test_a_second_try_of_a_post_asks_again_about_the_bot_it_mentions(a2a, monkeypatch):
+    allowed = [person("discord"), {"id": BOT["blue"], "bot": True, "name": "Shop agent"}]
+    ready(a2a, rights={"post": True}, allowed=allowed)
+    a2a.world.fail(r"/messages$", 429, {"Retry-After": "1"}, {"retry_after": 1})
+    monkeypatch.setattr(a2a.api.time, "sleep", lambda _: by_user(a2a, "set", "team", "--config", json.dumps({"allowed": allowed[:1]})))
+    assert "not a bot of the list" in a2a("lead", "post", "team", "--channel", "general", "--ask", "Shop agent", "--file", "-", text="News", code=4)
+    assert a2a.world.sent == []
+
+
+@pytest.mark.parametrize("ping", [False, True])
+@pytest.mark.parametrize("change", [{"allowed": []}, {"rights": {"reply": "off"}}])
+def test_a_claim_asks_again_about_its_author_and_the_rights(teams, monkeypatch, change, ping):
+    red, root = teams["red"], teams.say(ping=ping)
+    put = red.api.Requests.put
+
+    def meanwhile(self, ident, now, **more):
+        if more.get("leaves"):
+            by_user(red, "set", "team", "--config", json.dumps(change))
+        return put(self, ident, now, **more)
+    with monkeypatch.context() as patch:
+        patch.setattr(red.api.Requests, "put", meanwhile)
+        look(red)
+    if ping and "rights" in change:  # the person asked this team by its name
+        assert teams.took() == {"red": ["T-1"]}
+        return
+    assert teams.world.opened == {} and not red.saved()["counts"].get("team", {}).get("tickets")
+    if not ping:
+        teams.look("green", "blue")
+        assert teams.took() == {"green": ["T-1"]} and teams.world.opened[root]["owner"] == BOT["green"]
+
+
 # ---------------------------------------------------------------- give back
 
 
