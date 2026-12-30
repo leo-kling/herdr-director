@@ -11,7 +11,7 @@ TOKEN = r"\d{3,20}:[\w-]{4,100}"
 SHAPE = r"\d{6,12}:[\w-]{30,}"  # what a real one looks like, to find it among the names of .env
 CREATE = MANAGE = "https://t.me/botfather"
 PAGE = "Open BotFather"
-CHANNEL = PERSON = r"-?\d{1,20}"
+CHANNEL, PERSON, MESSAGE = r"-?\d{1,20}", r"-?\d{1,20}", r"\d{1,20}"
 HERE = "group"  # what a bot is added to
 HINT = "People and agents ping your bot in a group or write to it."
 RIGHTS = [("Group Privacy off", "See a mention in a group. Or make the bot an administrator."), ("Member of the group", "Read and answer there.")]
@@ -33,6 +33,8 @@ def judge(status: int, answer: object, headers) -> tuple | None:
         return "auth", "Telegram refused the token", 0
     if status == 409:
         return "down", "another program reads the messages of this bot", 0
+    if status < 400 and said.get("ok") is None:
+        return "down", "Telegram: the answer cannot be read", 0
     if status >= 400 or said.get("ok") is not True:
         words = {"chat not found": "the bot is not in this group, or nobody wrote to it yet", "message to be replied not found": "this message was deleted",
                  "message to react not found": "this message was deleted"}
@@ -126,6 +128,9 @@ class Service:
         if reply_to:
             body["reply_parameters"] = {"message_id": int(reply_to), "allow_sending_without_reply": True}
         return str(self.ask("sendMessage", **body)["message_id"])
+
+    def own(self, *_) -> None:
+        """Telegram does not give back what a bot wrote."""
 
     @staticmethod
     def quiet(text: str) -> str:

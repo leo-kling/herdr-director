@@ -213,6 +213,7 @@ To take a request gives no right: **Can ask for changes** stays a choice of its 
 - **To bring in another team,** mention its bot in the thread. A lead can do it too: only that bot is mentioned, never `@everyone`, a role or somebody else.
 - **After 6 replies in a row without a person,** all bots together, Director stops there. Write in the thread to let them continue.
 - **Your lead can give a request back.** The bot then writes "Free again. Another team can take this request." under it, and another team can take it. Yours does not take it again.
+  It is always this one sentence, so it leaves without **Send**. It counts as a reply in the limit of the hour, and it does not leave when replies are set to **No**.
 
 ## Tell your lead how to answer
 
@@ -318,7 +319,9 @@ Press **Check** first. Then find the words you see:
   If the page says that the bot connected too many times today, Director waits until Discord allows it again.
 - **Two teams share a channel and nobody takes a request.** Is its author in the list of each team? Is **Shared by teams** chosen in each Director? What was written before that is not read.
 - **A reply does not leave.** Its connection is off, replies are set to **No**, the person is no longer in the list, the ticket is closed or paused, or the limit of the hour is reached. The message says which.
-- **Director does not know whether the last answer left.** The network stopped at the wrong moment. Look at the channel before you send it again.
+- **Director does not know whether the last answer left.** The network stopped at the wrong moment. Wait a minute, then send it again: on Discord and Slack, Director first looks for it in the channel, and does not send it twice.
+  If it still asks, or on Telegram, look at the channel yourself first.
+- **1 of 2 parts left.** A long reply leaves in several messages. You changed a right, or the network stopped, between two of them. The rest is a draft: send only that.
 - **This text holds a secret of the project, or what looks like one.** Nothing was sent. Edit the reply.
 
 Next: [One toolbox per project](mise.md), to give each project its own tools.

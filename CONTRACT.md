@@ -966,18 +966,21 @@ The page, the guide and the lead that helps the user all use it. No model runs f
 | `reply T-n --file F [--done] [--again] [--ask BOT]` | the lead | With `ask` a draft, with `on` an answer. `--ask` mentions one bot of `allowed`, by its id or name, on Discord and without `--done`. `--done` closes the ticket once the answer has left, also after Send |
 | `send T-n [--file F] [--if-revision N] [--again]` | the user | Sends the draft, or another text |
 | `discard T-n` | the user | Drops the draft: the lead is told again that the message waits |
-| `give-back T-n` | the lead | Lets another team take a request of a shared channel, and cancels the ticket: `{ticket, result: "given_back"\|"deleted"}` |
-| `post ID --channel C --file F [--ask BOT]` | the lead | Starts a message, only with `rights.post`. `--ask` is refused in a shared channel |
+| `give-back T-n` | the lead | Lets another team take a request of a shared channel, and cancels the ticket: `{ticket, result: "given_back"\|"deleted"}`. One fixed sentence: it needs no Send, counts in `replies_hour`, and is refused with `rights.reply: off` |
+| `post ID --channel C --file F [--ask BOT] [--again]` | the lead | Starts a message, only with `rights.post`. `--ask` is refused in a shared channel. `--again`: the same text when Director does not know whether it left |
 | `log [--limit N]` | anyone | `{entries: [{at, connection, what, who, id, channel, ticket, why}]}`, newest first. `what` is `received`, `refused`, `held`, `skipped`, `draft`, `sent`, `post`, `returned` or `failed`. Never the text. The last 300 lines are kept |
 
 - A new message that passes the filters becomes one ticket for the lead: `Answer Ada in #support`. Its text is not on the ticket. Later messages of that thread, or an answer to it, go on the same ticket until it is closed.
 - I is `{"connection", "provider", "channel", "channel_name", "thread", "may", "messages": [{"id", "author": {"id", "name", "bot"}, "text", "at", "url", "files"}], "draft": {"text", "at"} or null, "sent": [{"id", "text", "at"}], "state": "new|draft|sent|closed", "revision"}`,
   with private fields beside them. `read --json` gives the same with `ticket`, `connection_name`, `reply`, `unread` and `unknown`. `send --if-revision` takes this `revision`.
 - Files are named, never fetched. A text is cut at 8,000 characters. A ticket holds 50 messages, and the 500 last closed conversations are kept.
-- Every right is read again when it is used: the connection, the channel, the last author, the rights, the ticket. A draft made before a right was removed does not leave.
+- Every right is read again just before something leaves: each message, each part of a long one, each mark, a second try, and what is finished after a cut. One function, `may_leave`, asks for the connection and its bot,
+  the channel (for a thread, only while its channel is shared), the last author, the rights, the ticket and the limit. What was refused halfway stays as a draft. What left cannot be called back.
 - Over `tickets_hour`, up to 100 messages wait for the next hour. Follow-ups on open tickets have a limit of the same size. Over `replies_hour`, `reply` exits 75. After 6 answers in a row to bots without a person, Director stops there.
 - An answer that holds a secret of `.env` or the shape of one is refused. It mentions nobody but the bot of `--ask`. It is split at the limit of the service, in 4 messages at most.
-- If the connection is cut while an answer leaves, Director does not send it again by itself: it exits 5, and `--again` is needed after a look at the conversation.
+- `Nothing was sent` is said only when the service refused the message, or was never reached: it then leaves the limit of the hour. Any other end is not known: a cut, an answer without the id of the message, a local file that cannot be written.
+  Director then says so (exit 5, or 1 for the file) and sends nothing again by itself. After 75 seconds, the same command first looks for the message, on Discord and Slack: there, it is noted as sent; not there, it leaves.
+  On Telegram, or when a message of the bot there looks different, `--again` is needed after a look at the conversation.
 - The first look only notes the newest message. A service that asks to wait is obeyed. When it does not answer, the wait doubles up to 15 minutes. A refused token is not used again until it changes or `check` accepts it.
 - Discord makes a role with the name of the bot in each server. A mention of that role (`tags.bot_id` is the bot) counts as a mention of the bot. Any other role and `@everyone` do not.
 - Slack: a thread is followed once its first message mentions the bot. Discord: a thread is a channel of its own, to be listed, except those of a shared channel. Telegram: one connection per bot, and messages older than a day are lost.
@@ -996,6 +999,7 @@ Each team has its own bot, Director and data. Nothing passes between them but Di
 - **The stop:** a reply is refused with 75 after 6 in a row without a person, all bots together. Several messages of one bot in a row count as one.
 - **Give back:** a thread cannot be undone. The bot answers the request with a fixed text, `FREE_AGAIN` of `director-a2a`, and the thread of that message is the next claim. Only a bot of `allowed` can say it, about a request of a person that a team had. The text and the rights are read again on the request itself.
   A team that had a request never takes it again. Who it was that had the request is not checked: a listed bot that says these words wrongly can make two teams answer one person, with the rights of that person and no more.
+  While its end is not known, this team cannot reply. The next look after 75 seconds reads the channel: there, the ticket is canceled; not there, it leaves if it still may, or the request stays with this team.
 
 `pins` is `[{channel, name, state, text, accepted, accepted_at, changes, author, url, mark}]`, one for each shared channel. The pin that counts is the newest one of a person of `allowed`. `state` is `none`, `new`, `accepted`, `changed` or `gone`. `changes` is `[[" "|"-"|"+", line]]`.
 `last_pin_timestamp` is read every minute and the pins when it moved, or every 10 minutes, because an edit does not move it. The lead gets `accepted` only, and nothing when its author left `allowed`.

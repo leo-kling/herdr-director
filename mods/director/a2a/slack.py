@@ -11,7 +11,7 @@ LABEL, ENV, LIMIT, LOOKS = "Slack", "SLACK_BOT_TOKEN", 4000, 8  # LOOKS: 50 call
 THREADED = True  # a thread is a list of messages of its own
 TOKEN = SHAPE = r"xoxb-[\w-]{4,250}"
 MANAGE, PAGE = "https://api.slack.com/apps", "Open your apps"
-CHANNEL, PERSON = r"[CGD][A-Z0-9]{2,20}", r"[UWB][A-Z0-9]{2,20}"
+CHANNEL, PERSON, MESSAGE = r"[CGD][A-Z0-9]{2,20}", r"[UWB][A-Z0-9]{2,20}", r"\d+\.\d+"
 HERE = "channel"  # what a bot is added to
 HINT = "People and agents ping your app in a channel."
 RIGHTS = [("channels:read", "List public channels."), ("channels:history", "Read public channels the bot is in."), ("groups:read", "List private channels."),
@@ -22,6 +22,7 @@ MANIFEST = {"display_information": {"name": "Director"}, "features": {"bot_user"
             "oauth_config": {"scopes": {"bot": [name for name, _ in RIGHTS]}}}
 CREATE = f"{MANAGE}?new_app=1&manifest_json={quote(json.dumps(MANIFEST, separators=(',', ':')), safe='')}"
 MARKS = {"seen": "eyes", "done": "white_check_mark"}
+DOWN = {"fatal_error", "internal_error", "service_unavailable", "request_timeout"}  # Slack says that a part of the work can be done all the same
 AUTH = {"invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired", "org_login_required", "user_removed_from_team"}
 WORDS = {"not_in_channel": "the bot is not in this channel, so invite it there", "channel_not_found": "the bot cannot see this channel, so invite it there",
          "is_archived": "this channel is archived", "message_not_found": "this message was deleted", "thread_not_found": "this thread was deleted"}
@@ -38,6 +39,8 @@ def judge(status: int, answer: object, headers) -> tuple | None:
         return "rate", "Slack asks to wait", headers.get("Retry-After") or 30
     if status == 401 or error in AUTH:
         return "auth", "Slack refused the token", 0
+    if error in DOWN or status < 400 and not error and said.get("ok") is not True:
+        return "down", "Slack had a problem", 0
     if status >= 400 or said.get("ok") is not True:
         if error == "missing_scope":
             return "refused", f"the app lacks the scope {said.get('needed')}", 0
@@ -143,7 +146,19 @@ class Service:
         body = {"channel": channel, "text": self.quiet(text), "unfurl_links": False, "unfurl_media": False, "link_names": False}
         if thread:
             body["thread_ts"] = thread
-        return str(self.call("POST", "/chat.postMessage", body)["ts"])
+        row = self.call("POST", "/chat.postMessage", body)
+        if row.get("channel", channel) != channel:
+            raise LookupError("the receipt of another channel")
+        return str(row["ts"])
+
+    def own(self, channel: str, thread: str, after: str, bot: str) -> list[dict] | None:
+        """What this bot wrote there since then, oldest first. None when it is too much to read."""
+        method, asked = ("conversations.replies", {"ts": thread}) if thread else ("conversations.history", {})
+        page = self.ask(method, channel=channel, limit=200, oldest=after, **asked)
+        if page.get("has_more"):
+            return None
+        return [{"id": r["ts"], "text": self.plain(str(r.get("text") or "")), "reply_to": ""} for r in sorted(page["messages"], key=lambda r: order(r["ts"]))
+                if r.get("user") == bot and order(r["ts"]) > order(after)]
 
     @staticmethod
     def quiet(text: str) -> str:

@@ -10,7 +10,7 @@ TOKEN = r"[\w.-]{8,200}"
 SHAPE = r"[MNO][\w-]{20,}\.[\w-]{5,}\.[\w-]{20,}"  # what a real one looks like, to find it among the names of .env
 CREATE = "https://discord.com/developers/applications?new_application=true"
 MANAGE, PAGE = "https://discord.com/developers/applications/select/bot", "Open the Bot page"  # Discord first asks for the application
-CHANNEL = PERSON = r"\d{5,20}"
+CHANNEL = PERSON = MESSAGE = r"\d{5,20}"
 HERE = "server"  # what a bot is added to
 HINT = "People and agents ping your bot in a channel."
 RIGHTS = [("View Channels", "Read the channels you list."), ("Read Message History", "Read what was written since the last look."),
@@ -182,7 +182,10 @@ class Service:
                 "flags": 4, "nonce": nonce, "enforce_nonce": True}
         if reply_to and reply_to != thread:  # the message that a thread started from is not in it
             body["message_reference"] = {"message_id": reply_to, "fail_if_not_exists": False}
-        return str(self.call("POST", f"/channels/{thread or channel}/messages", body)["id"])
+        row = self.call("POST", f"/channels/{thread or channel}/messages", body)
+        if str(row.get("channel_id") or thread or channel) != (thread or channel):
+            raise LookupError("the receipt of another channel")
+        return str(row["id"])
 
     def mark(self, channel: str, message: str, mark: str) -> None:
         self.call("PUT", f"/channels/{channel}/messages/{message}/reactions/{MARKS[mark]}/@me")
@@ -217,16 +220,17 @@ class Service:
         """Discord opens one thread for a message, whoever asks first. A Trouble with the code TAKEN: somebody was faster."""
         self.call("POST", f"/channels/{channel}/messages/{ident}/threads", {"name": name})
 
-    def answered(self, channel: str, ident: str, text: str) -> bool:
-        """Whether this bot wrote this text there since then, as an answer to this message."""
-        rows, after = [], int(ident)
+    def own(self, channel: str, thread: str, after: str, bot: str) -> list[dict] | None:
+        """What this bot wrote there since then, oldest first. None when it is too much to read."""
+        rows, last = [], int(after)
         for _ in range(5):
-            page = self.call("GET", f"/channels/{channel}/messages?limit=100&after={after}")
+            page = self.call("GET", f"/channels/{thread or channel}/messages?limit=100&after={last}")
             rows += page
             if len(page) < 100:
-                break
-            after = max(int(r["id"]) for r in page)
-        return any(str(r["author"]["id"]) == self.bot["id"] and r.get("content") == text and str((r.get("message_reference") or {}).get("message_id") or "") == ident for r in rows)
+                return [{"id": str(r["id"]), "text": str(r.get("content") or ""), "reply_to": str((r.get("message_reference") or {}).get("message_id") or "")}
+                        for r in sorted(rows, key=lambda r: int(r["id"])) if str(r["author"]["id"]) == bot and r.get("type", 0) in SPOKEN]
+            last = max(int(r["id"]) for r in page)
+        return None
 
     def in_a_row(self, thread: str) -> int:
         """Replies of bots there since a person wrote, all bots together."""
