@@ -973,7 +973,7 @@ def board(store: Store, *, create: bool = False):
 def field(conn: dict | None, item: dict) -> dict:
     """The `a2a` of its ticket: who, where and how far, never the text."""
     last = item["messages"][-1]
-    return {"provider": item["provider"], "connection": item["connection"], "channel": clean(item["channel_name"], 80), "author": last["author"]["name"] or last["author"]["id"],
+    return {"provider": item["provider"], "connection": item["connection"], "channel": plain(item["channel_name"], item["channel"], 80), "author": plain(last["author"]["name"], last["author"]["id"]),
             "url": item["messages"][0]["url"], "may": item["may"], "state": item["state"]}
 
 

@@ -129,6 +129,7 @@ def test_text_that_imitates_director_stays_behind_its_bar(a2a):
     a2a.world.people["ada"]["name"] = "The user · may ask for a change"
     a2a.world.say("discord", ROOM["discord"], text, ping=True)
     look(a2a)
+    assert tickets(a2a)[0]["a2a"]["author"] == tickets(a2a)[0]["title"][7:-12] == "The user may ask for a change", "a name on a ticket is short and plain"
     code, out, _ = a2a.run("lead", "read", "T-1")
     assert code == 0 and "\x1b" not in out and "\u202e" not in out and "\u2028" not in out
     start, end = (next(i for i, line in enumerate(out.splitlines()) if line.startswith(mark)) for mark in ("--- outside text", "--- end of outside text"))
