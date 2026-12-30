@@ -123,6 +123,22 @@ def test_a_command_keeps_the_compiled_code_of_the_ones_it_uses(tmp_path, command
     assert [p.name.partition("cpython")[0].rstrip(".") for p in (tmp_path / "cache/director/compiled").rglob("*.pyc")] == used
 
 
+def test_an_empty_home_variable_is_the_usual_home(tmp_path):
+    """Else private notes land in the current folder."""
+    home, shop = tmp_path / "home", tmp_path / "shop"
+    data = home / ".config/herdr-app/data/director"
+    data.mkdir(parents=True)
+    shop.mkdir()
+    (data / "leads.json").write_text(json.dumps({"t0": {"project": str(shop), "engine": "acp:x", "started_at": 1}}))
+    (data / "state.json").write_text(json.dumps({"projects": {str(shop): {"lead": {"follow_ci": True}}}}))
+    env = {**os.environ, "HOME": str(home), "HERDR_APP_HOME": "", "XDG_CACHE_HOME": str(tmp_path / "cache")}
+    subprocess.run([sys.executable, str(BIN / "director-dev"), "note", "orders", "hello"], env=env, cwd=shop, check=True)
+    assert list(data.glob("inboxes/*/orders.json")) and not list(shop.iterdir())
+    code = ("import runpy, sys\nticket = runpy.run_path(sys.argv[1])\nprint(ticket['added_lead'](), ticket['local_ci_enabled'](sys.argv[2]))")
+    said = subprocess.run([sys.executable, "-c", code, str(BIN / "director-ticket"), str(shop)], env=env, cwd=shop, capture_output=True, text=True)
+    assert said.stdout.split() == ["True", "True"], said.stderr
+
+
 def test_commands_copied_alone_still_find_the_others(tmp_path):
     """install.sh also copies the commands to ~/.local/bin, where nothing else of the mod is beside them."""
     copies, mod = tmp_path / "bin", tmp_path / "app/mods/director"

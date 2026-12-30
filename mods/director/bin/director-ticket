@@ -2041,7 +2041,7 @@ CI_SHA = re.compile(r"[0-9a-f]{40}")
 
 
 def local_ci_enabled(root: str, queue: Path | None = None) -> bool:
-    home = Path(os.environ.get("HERDR_APP_HOME", Path.home() / ".config" / "herdr-app"))
+    home = Path(os.environ.get("HERDR_APP_HOME") or Path.home() / ".config" / "herdr-app")
     try:
         return ci_enabled(queue.parent if queue else home / "data/director", root)
     except (OSError, ValueError, TypeError, AttributeError):
@@ -2773,7 +2773,7 @@ def parser() -> argparse.ArgumentParser:
 
 def added_lead() -> bool:
     """Is an added agent a lead now? Then director-dev must say whose command this is: HC_TERMINAL_ID can be the terminal of its gateway."""
-    home = Path(os.environ.get("HERDR_APP_HOME", Path.home() / ".config" / "herdr-app"))
+    home = Path(os.environ.get("HERDR_APP_HOME") or Path.home() / ".config" / "herdr-app")
     try:
         leads = json.loads((home / "data/director/leads.json").read_text(encoding="utf-8"))
         return any(str(lead.get("engine")).startswith("acp:") for lead in leads.values() if not lead.get("ended_at"))
@@ -2820,7 +2820,7 @@ def main(argv: list[str]) -> int:
     next_steps = None
     if terminal or added:
         try:
-            home = Path(os.environ.get("HERDR_APP_HOME", Path.home() / ".config" / "herdr-app"))
+            home = Path(os.environ.get("HERDR_APP_HOME") or Path.home() / ".config" / "herdr-app")
             if added:
                 tool = dev_tool()
                 if tool["short_lead"](tool["warn_this_lead"]()):
