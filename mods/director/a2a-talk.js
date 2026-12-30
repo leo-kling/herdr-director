@@ -74,7 +74,7 @@ const byline = (t, icon, name, tag, at) => line(8).w_full().child(line(0).flex_n
   .child(text(t, ago(at) || "", "small", t.muted).flex_none().tooltip(dateTime(at)));
 function bubble(t, provider, message) {
   return v_flex().w_full().flex_none().gap(6).p(12).rounded(radius.card).border_1().border_color(t.divider).when(message.own, el => el.bg(t.tile).border_color(t.tile))
-    .child(byline(t, uiIcon(t, message.own ? "lead" : provider ?? "a2a", 16, t.secondary), message.own ? "Your lead" : message.name, message.own ? "Sent" : message.bot && "Bot", message.at))
+    .child(byline(t, uiIcon(t, message.own ? "lead" : provider ?? "a2a", 16, t.secondary), message.own ? "Your lead" : message.name, message.own ? message.ask ? `Sent, asks ${message.ask}` : "Sent" : message.bot && "Bot", message.at))
     .child(message.text ? words(t, message.text) : text(t, "This message has no text.", "control", t.muted))
     .children((message.files ?? []).map(name => line(4).child(uiIcon(t, "file", 14, t.muted)).child(text(t, `${name} · not downloaded`, "small", t.muted).min_w(0).truncate())));
 }
@@ -86,7 +86,7 @@ export function replyBox(t, view, id, item, act, { main = true } = {}) {
   const moved = edit.editing && edit.draft.revision !== draft.revision, on = click => busy ? null : (_, cx) => click(cx);
   const long = parts > PARTS ? `Too long for ${service(item.provider)?.label ?? "this service"}: ${PARTS} messages at most.` : parts > 1 ? `Goes out as ${parts} messages.` : "";
   const box = v_flex().id(name + "-draft").w_full().flex_none().gap(8).p(12).rounded(radius.card).border_1().border_color(t.divider)
-    .child(line(8).child(uiIcon(t, "note", 16, t.action)).child(text(t, "Your lead's reply", "control", t.text).font_medium()).child(text(t, "Not sent yet", "small", t.secondary)))
+    .child(line(8).child(uiIcon(t, "note", 16, t.action)).child(text(t, "Your lead's reply", "control", t.text).font_medium()).child(text(t, draft.ask ? `Not sent yet. It mentions ${draft.ask}, the bot of another team` : "Not sent yet", "small", t.secondary).min_w(0).truncate()))
     .child(edit.editing ? textarea(t, view, REPLY + id, { label: "The reply", error: parts > PARTS }) : words(t, draft.text))
     .when(long, el => el.child(text(t, long, "small", parts > PARTS ? t.danger : t.muted).whitespace_normal()))
     .when(item.unsure, el => el.child(text(t, "The connection was cut while this left. Look at the conversation first: send it again only if it is not there.", "small", t.attention).whitespace_normal()))

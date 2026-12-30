@@ -8,27 +8,29 @@ import { div } from "gpui-kit";
 import { v_flex, ScrollHandle } from "gpui-base";
 import { settings } from "herdr";
 import { buttonSize, radius, size } from "./director.js";
-import { button, checkbox, createInput, crumbs, emptyState, iconButton, initControls, input, line, pressable, releaseControls, removeInput, segmented, select, settingGroup, settingRow, smallButton, statusIcon, syncControls, text, toggle, uiIcon } from "./components.js";
+import { button, checkbox, createInput, crumbs, emptyState, iconButton, initControls, input, line, pressable, releaseControls, removeInput, segmented, select, settingGroup, settingRow, smallButton, statusIcon, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
 import { pageFrame, viewHeader } from "./shell.js";
-import { CHANGED, GUIDE, SERVICES, a2aCommand, a2aMessage, channelName, lastMessage, named, nextOf, readA2a, rightsLine, rightsOf, safeUrl, service, setupTicket, waitingItems, whole } from "./a2a-model.js";
+import { CHANGED, GUIDE, PIN_TEXT, SERVICES, a2aCommand, a2aMessage, channelName, lastMessage, liveOf, named, nextOf, readA2a, readLive, requestsOf, rightsLine, rightsOf, safeUrl, service, setupTicket, waitingItems, whole } from "./a2a-model.js";
 import { leaveReply, messageExcerpt, replyBox, replyBusy, replyTexts } from "./a2a-talk.js";
 import { saveArgs, ticketCommand, ticketQueue } from "./ticket-model.js";
 import { ago, dateTime } from "./terms.js";
 
 const POLL_MS = 2000, CHECK_MS = 60000, NARROW = 600, FOUND = 8, LOG = 30, LOG_FIRST = 8, CONTROL = 280;
 const FIELDS = ["name", "token", "env"]; // of the form
-const NUMBERS = { tickets_hour: [1, 200], replies_hour: [1, 200], every: [5, 300] };
+const NUMBERS = { tickets_hour: [1, 100], replies_hour: [1, 200], every: [5, 300], requests_open: [1, 20] };
+const WORDS = 4000; // the longest instructions
 const rows = list => (Array.isArray(list) ? list : []).filter(item => item && typeof item === "object");
 const LISTEN = [{ value: "mentions", label: "Mentions of the bot" }, { value: "all", label: "Every message" }];
+const TEAMS = [{ id: "own", label: "For your team" }, { id: "shared", label: "Shared by teams" }];
 const PEOPLE = [{ value: "listed", label: "People I choose" }, { value: "anyone", label: "Anyone there" }];
 const PLACES = [{ value: "env_file", label: "In .env" }, { value: "private", label: "In Director" }];
 const REPLIES = [{ value: "off", label: "No" }, { value: "ask", label: "I send each one" }, { value: "on", label: "On its own" }];
 const REPLY_HINT = { off: "Messages become tickets, and nothing goes back.", ask: "The reply is a draft here and on its ticket until you press Send.", on: "Replies go out at once, under the name of the bot." };
 // What the user does at the service, or with the token: a connection shows it apart, with its buttons. The other steps are on its page already.
-const HELPED = ["no_token", "token_refused", "not_invited", "intent_off", "scopes_missing", "privacy_on", "webhook_set", "channel_closed"], BROKEN = ["no_token", "token_refused", "unreachable", "channel_closed"];
+const HELPED = ["no_token", "token_refused", "not_invited", "intent_off", "scopes_missing", "privacy_on", "webhook_set", "channel_closed", "threads_off"], BROKEN = ["no_token", "token_refused", "unreachable", "channel_closed"];
 const DID = {
   received: ["reply", "secondary", "Received"], refused: ["shield", "muted", "Not taken"], skipped: ["minus", "muted", "Left alone"], held: ["clock", "secondary", "Waits for the next hour"],
-  draft: ["note", "secondary", "Draft written"], sent: ["check", "working", "Sent"], post: ["check", "working", "Started a message"], failed: ["error", "danger", "Failed"],
+  returned: ["reply", "secondary", "Given back"], draft: ["note", "secondary", "Draft written"], sent: ["check", "working", "Sent"], post: ["check", "working", "Started a message"], failed: ["error", "danger", "Failed"],
 };
 
 export class A2aPart {
@@ -75,7 +77,7 @@ export class A2aPart {
     for (const save of this.savers ?? []) save(null, cx); // a field left without Enter
     this.savers = null;
     this.clearToken();
-    for (const key of [...FIELDS, "pick", ...Object.keys(NUMBERS)]) removeInput(this, "a2a-" + key);
+    for (const key of [...FIELDS, "pick", "instructions", ...Object.keys(NUMBERS)]) removeInput(this, "a2a-" + key);
     Object.assign(this, { view, openId: id, form: null, pick: null, removing: false, adding: false, wrong: null, asked: this.asked?.sending ? this.asked : null });
     this.scroll?.scroll_to_item(0);
     this.owner.keys?.focus();
@@ -97,8 +99,8 @@ export class A2aPart {
   }
   // Nothing was ever connected: there is no file, and no command to run.
   async read(cx, again = false) {
-    const { writes } = this, found = await readA2a(this.root);
-    if (!again && this.list && found === this.data) return;
+    const { writes } = this, found = await readA2a(this.root), live = await readLive(found);
+    if (!again && this.list && found === this.data && live === this.live) return;
     try {
       const some = found?.connections.length > 0;
       const [out, log] = some ? await Promise.all([a2aCommand(this.root, ["list"]), a2aCommand(this.root, ["log", "--limit", String(LOG)]).catch(() => null)]) : [];
@@ -107,6 +109,7 @@ export class A2aPart {
       this.log = rows(log?.entries);
       this.error = null;
     } catch (e) { this.error = a2aMessage(e); this.list ??= found ? null : []; }
+    this.live = live;
     this.data = found; // the same file gives the same answer: wait for a change or Try again
     if (this.view === "one" && this.list && !this.entry()) this.show("list", cx);
     cx.notify();
@@ -336,15 +339,24 @@ export class A2aPart {
     const query = this.field("pick").value().trim().replace(/^[#@]/, "").toLowerCase();
     return (pick.rows ?? []).filter(row => !chosen.has(row.id) && (!query || `${row.name ?? ""} ${row.id}`.toLowerCase().includes(query) || row.asked === query)); // a service also finds by a name it does not give
   }
-  add(cx, { id, name }) {
-    const { kind } = this.pick, key = kind === "channels" ? "channels" : "allowed", item = { id: String(id), name: String(name ?? id) };
+  add(cx, { id, name, bot }) {
+    const { kind } = this.pick, key = kind === "channels" ? "channels" : "allowed", item = { id: String(id), name: String(name ?? id), ...(bot === true && kind === "people" && { bot }) };
     this.field("pick").set_value("");
     this.pick.added = kind === "channels";
     this.change(cx, this.openId, entry => ({ [key]: [...entry[key].filter(row => String(row.id) !== item.id), item] }));
   }
+  share(cx, id, on) {
+    this.change(cx, this.openId, entry => ({ shared: [...entry.shared.filter(other => other !== id), ...(on ? [id] : [])] }));
+    this.check(cx, this.openId); // a shared channel needs one more permission
+  }
+  // mark: the text that the page showed. Null: follow no pinned text there.
+  followPin(cx, channel, mark) {
+    const id = this.openId;
+    this.write(cx, id, () => a2aCommand(this.root, ["pin", id, `--channel=${channel}`, mark ? `--accept=${mark}` : "--drop"]));
+  }
   drop(cx, key, id) {
     const without = rights => ({ ...rights, work: rights.work.filter(other => other !== id) }); // who leaves the list keeps no right
-    this.change(cx, this.openId, entry => ({ [key]: entry[key].filter(row => row.id !== id), ...(key === "allowed" && entry.rights.work.includes(id) && { rights: without(entry.rights) }) }));
+    this.change(cx, this.openId, entry => ({ [key]: entry[key].filter(row => row.id !== id), ...(key === "channels" && entry.shared.includes(id) && { shared: entry.shared.filter(other => other !== id) }), ...(key === "allowed" && entry.rights.work.includes(id) && { rights: without(entry.rights) }) }));
   }
   right(cx, key, value) { this.change(cx, this.openId, entry => ({ rights: { ...entry.rights, [key]: value } })); }
   mayWork(cx, id, on) { this.change(cx, this.openId, entry => ({ rights: { ...entry.rights, work: [...entry.rights.work.filter(other => other !== id), ...(on ? [id] : [])] } })); }
@@ -367,6 +379,15 @@ export class A2aPart {
     const save = (_, cx) => { const name = this.field("name")?.value().trim(), now = this.entry(entry.id); if (name && now && name !== now.name) this.change(cx, entry.id, () => ({ name })); };
     createInput(this, "a2a-name", { value: entry.name, onBlur: save, onSubmit: save });
     this.savers.push(save);
+    const words = () => this.field("instructions")?.value().trim(), told = (_, cx) => {
+      const now = words(), saved = this.entry(entry.id);
+      if (now == null || !saved || now === saved.instructions.trim()) return;
+      this.wrong = [...now].length > WORDS ? { key: "instructions", text: `Use ${WORDS} characters at most.` } : null;
+      if (!this.wrong) this.change(cx, entry.id, () => ({ instructions: now }));
+      cx.notify();
+    };
+    createInput(this, "a2a-instructions", { value: entry.instructions, placeholder: "Answer in English, in a few sentences. Ask for the order number when it is missing.", rows: [3, 12], onBlur: told });
+    this.savers.push(told);
   }
   openOne(id, cx) {
     this.show("one", cx, id);
@@ -456,7 +477,7 @@ export class A2aPart {
     const looked = ago(entry.looked_at ?? entry.checked_at);
     if (entry.state !== "ok") return { tone: "muted", text: "Not checked yet" };
     // One channel of several cannot be read: the rest works.
-    return entry.error ? { tone: "attention", text: named(entry.error, 200) } : { tone: "working", text: ["Works", looked && `looked ${looked}`].filter(Boolean).join(" · ") };
+    return entry.error ? { tone: "attention", text: named(entry.error, 200) } : { tone: "working", text: ["Works", requestsOf(entry), liveOf(entry), looked && `looked ${looked}`].filter(Boolean).join(" · ") };
   }
   status(t, entry) {
     const state = this.stateOf(entry);
@@ -579,10 +600,11 @@ export class A2aPart {
       v_flex().w_full().gap(8).child(line(8).child(uiIcon(t, at?.id ?? "a2a", 20, t.text)).child(text(t, name, "title", t.text).font_semibold().min_w(0).truncate())).when(!card || checking || this.problems.has(id) || !entry.enabled, el => el.child(this.status(t, entry)))
         .children(problems.map(said => line(6).items_start().child(line(0).h(16).flex_none().child(statusIcon(t, "warning"))).child(this.note(t, named(said, 300), t.text).flex_1()))),
       card,
-      this.chosen(t, entry, "channels", "Channels", "Other channels are never handled."),
+      this.chosen(t, entry, "channels", "Channels", entry.provider === "discord" ? "Other channels are never handled. In a channel shared by teams, the first free team takes each request." : "Other channels are never handled."),
+      ...entry.pins.map(pin => this.pinned(t, pin)),
       settingGroup(t, null, [
         this.choice(t, narrow, "a2a-listen", { label: "It reads", value: entry.listen, options: LISTEN,
-          hint: entry.listen === "all" ? "Each message of these channels can become a ticket." : "The other messages are left alone." }, (listen, cx) => this.change(cx, id, () => ({ listen }))),
+          hint: entry.shared.length ? "In a shared channel, a request needs no mention." : entry.listen === "all" ? "Each message of these channels can become a ticket." : "The other messages are left alone." }, (listen, cx) => this.change(cx, id, () => ({ listen }))),
         this.choice(t, narrow, "a2a-people", { label: "Who may write", value: entry.people, options: PEOPLE,
           hint: entry.people === "anyone" ? "Everyone who can write in these channels reaches your lead." : "A message from someone else is left alone." }, (people, cx) => this.change(cx, id, () => ({ people })))]),
       this.chosen(t, entry, "allowed", "People", "Asking for changes means that your lead can have code written for them, within your Autonomy settings."),
@@ -591,13 +613,37 @@ export class A2aPart {
         this.flag(t, narrow, "a2a-post", { label: "May start a message", hint: "In these channels, without being asked there.", on: entry.rights.post }, (on, cx) => this.right(cx, "post", on)),
         this.flag(t, narrow, "a2a-react", { label: "Marks the messages it took", hint: "With a reaction, and another one when the ticket is done.", on: entry.rights.react },
           (on, cx) => this.right(cx, "react", on))]),
-      this.summary(t, entry), this.limits(t, narrow), this.rest(t, entry, narrow)]) };
+      this.told(t), this.summary(t, entry), this.limits(t, narrow, entry), this.rest(t, entry, narrow)]) };
   }
   // The same rights, as sentences: what this connection may do now.
   summary(t, entry) {
     return v_flex().id("a2a-summary").w_full().flex_none().gap(8).p(12).rounded(radius.card).bg(t.tile).child(text(t, "What it may do now", "control", t.text).font_medium())
       .children(rightsOf(entry).map(([on, words]) => line(8).items_start()
         .child(line(0).h(18).flex_none().child(uiIcon(t, on ? "check" : "minus", 14, on ? t.text : t.muted))).child(this.note(t, words, on ? t.text : t.secondary, "control").flex_1())));
+  }
+  // Private words for the lead. The command refuses a secret in them.
+  told(t) {
+    const wrong = this.wrong?.key === "instructions" && this.wrong.text;
+    return this.section(t, "Instructions", "For your lead only: the tone, the subjects, what to ask for. They give no right, and win over a pinned message.", [
+      v_flex().w_full().gap(6).pt(12).child(textarea(t, this, "a2a-instructions", { label: "Instructions", error: Boolean(wrong) })).when(wrong, el => el.child(this.note(t, wrong, t.danger).role("alert")))]);
+  }
+  // The pinned message of a shared channel. The lead follows a text only once the user accepted it.
+  pinned(t, pin) {
+    const { state, channel } = pin, room = channelName("discord", pin.name), id = "a2a-pin-" + channel, url = safeUrl(pin.url), waits = ["new", "changed"].includes(state), who = named(pin.author) || "somebody";
+    const lines = (words, color) => String(words ?? "").split("\n").map(part => part.trim() ? this.note(t, part, color, "control") : div().flex_none().h(6));
+    const said = { none: `No pinned message in ${room} from somebody of your list. One can say how the channel works, to people and to agents.`, new: `Pinned by ${who}. Your lead follows it only if you accept it.`,
+      changed: `${who} changed it. Until you accept the new text, your lead follows the one from before.`, accepted: `Your lead follows this text, pinned by ${who}.`, gone: "It is no longer pinned. Your lead still follows the text that you accepted." }[state] ?? "";
+    const act = (key, label, run, variant = "secondary") => smallButton(t, this, `${id}-${key}`, label, (_, cx) => run(cx), variant);
+    return v_flex().id(id).w_full().flex_none().gap(8).p(12).rounded(radius.card).border_1().border_color(t.divider)
+      .child(line(8).w_full().child(uiIcon(t, "pin", 16, waits ? t.action : t.secondary)).child(text(t, `Pinned message of ${room}`, "control", t.text).font_medium().flex_1().min_w(0).truncate())
+        .when(url, el => el.child(smallButton(t, this, id + "-open", "Open in Discord", (_, cx) => cx.open_url(url), "ghost", uiIcon(t, "external", 12, t.muted), { tip: url }))))
+      .child(this.note(t, said, waits ? t.text : t.muted))
+      .children(state === "changed" ? rows((pin.changes ?? []).map(([sign, words]) => ({ sign, words }))).map(({ sign, words }) => line(8).w_full().items_start()
+        .child(text(t, { "+": "New", "-": "Before" }[sign] ?? "", "small", t.muted).flex_none().w(44)).child(this.note(t, words || " ", sign === " " ? t.muted : t.text, "control").flex_1().when(sign === "-", el => el.line_through())))
+        : lines(state === "gone" ? pin.accepted : pin.text, t.secondary))
+      .child(line(8).flex_wrap().when(waits, el => el.child(act("use", state === "changed" ? "Use the new text" : "Use this text", cx => this.followPin(cx, channel, pin.mark))))
+        .when(pin.accepted, el => el.child(act("stop", "Stop following it", cx => this.followPin(cx, channel, null), "ghost")))
+        .when(state === "none", el => el.child(act("copy", this.copied === channel ? "Copied" : "Copy a text to pin", cx => { cx.write_to_clipboard(PIN_TEXT); this.copied = channel; cx.notify(); }))));
   }
   chosen(t, entry, key, title, hint) {
     const channels = key === "channels", kind = channels ? "channels" : "people", picking = this.pick?.kind === kind, list = entry[key];
@@ -606,6 +652,8 @@ export class A2aPart {
     return this.section(t, title, list.length || channels ? hint : "", [picking && this.picker(t, entry), ...list.map(row => {
       const name = channels ? channelName(entry.provider, row.name ?? row.id) : named(row.name) || String(row.id);
       return line(8).id(`a2a-${key}-${row.id}`).w_full().min_h(40).border_b_1().border_color(t.divider).child(text(t, name, "control", t.text).flex_1().min_w(0).truncate().tooltip(`${name}\n${row.id}`))
+        .when(channels && entry.provider === "discord", el => el.child(select(t, this, `a2a-team-${row.id}`, { label: `Who takes the requests of ${name}`, value: entry.shared.includes(row.id) ? "shared" : "own", width: 160,
+          items: TEAMS, onPick: (item, cx) => this.share(cx, row.id, item.id === "shared") })))
         .when(!channels, el => el.child(select(t, this, `a2a-may-${row.id}`, { label: `What ${name} may ask`, value: entry.rights.work.includes(row.id) ? "work" : "answer", width: 184,
           items: [{ id: "answer", label: "Gets answers" }, { id: "work", label: "Can ask for changes" }], onPick: (item, cx) => this.mayWork(cx, row.id, item.id === "work") }))).child(drop(row, name));
     }), !list.length && !picking && this.note(t, channels ? "None yet. The bot reads nothing." : entry.people === "anyone" ? "Nobody has more rights than the others." : "Nobody yet. Every message is left alone.").py(12)], action);
@@ -629,10 +677,11 @@ export class A2aPart {
         pick.loading && line(8).px(8).h(size.compactRow).child(statusIcon(t, "working", { label: "Working" })).child(this.note(t, channels ? "Looking for its channels…" : "Looking for people…")),
         !found.length && !id && !pick.loading && !pick.error && (alone || !unseen) && this.note(t, empty).px(8).py(4), !pick.loading && unseen && this.note(t, unseen).px(8).py(4), found.length > FOUND && this.note(t, `${found.length - FOUND} more. Type to narrow the list.`).px(8).py(4)].filter(Boolean));
   }
-  limits(t, narrow) {
+  limits(t, narrow, entry) {
     const number = (key, label, hint, unit) => settingRow(t, { label, hint, narrow, error: this.wrong?.key === key && this.wrong.text,
       control: line(8).child(line(0).w(64).child(input(t, this, "a2a-" + key, { label, error: this.wrong?.key === key }))).child(text(t, unit, "small", t.muted).flex_none()) });
     return settingGroup(t, "Limits", [number("tickets_hour", "New tickets", "More messages wait for the next hour.", "an hour"), number("replies_hour", "Replies", "Your lead waits after that.", "an hour"),
+      entry.shared.length > 0 && number("requests_open", "Open requests", "In each shared channel. Your team takes no other one until it closes a ticket.", "at once"),
       number("every", "Looks for messages every", "Only while Director is open on this project.", "seconds")]);
   }
   rest(t, entry, narrow) {

@@ -48,6 +48,9 @@ The token stays in the chat with BotFather, so **never open Telegram in the brow
 2. `privacy_on`: they send `/setprivacy`, choose the bot, then **Disable**. This comes before the group: a bot that is already there must be taken out and added again.
 3. `not_invited`: they open the link, choose the group, then write a message there.
 
+**Several teams in one channel:** each needs its own bot. The user chooses **Shared by teams** beside the channel, and adds the bots of the others to **People**. `threads_off` says that the bot lacks
+**Create Public Threads**: the user gives it to the role of the bot, in the settings of the server or of the channel.
+
 ## Channels, people and rights
 
 `no_channel` and `nobody` are choices of the user on the A2A page. The commands refuse you. Ask who should be able to write, then suggest the choices of the start: one

@@ -14,11 +14,15 @@ CHANNEL = PERSON = r"\d{5,20}"
 HERE = "server"  # what a bot is added to
 HINT = "People and agents ping your bot in a channel."
 RIGHTS = [("View Channels", "Read the channels you list."), ("Read Message History", "Read what was written since the last look."),
-          ("Send Messages", "Answer."), ("Send Messages in Threads", "Answer in a thread."), ("Add Reactions", "Mark a message it took."),
+          ("Send Messages", "Answer."), ("Send Messages in Threads", "Answer in a thread."),
+          ("Create Public Threads", "Take a request in a channel that several teams share."), ("Add Reactions", "Mark a message it took."),
           ("Message Content Intent", "Read messages that do not mention the bot.")]
 MARKS = {"seen": "%F0%9F%91%80", "done": "%E2%9C%85"}
-VIEW, SEND, HISTORY, REACT, IN_THREADS, ADMIN, MANAGE_THREADS = 1 << 10, 1 << 11, 1 << 16, 1 << 6, 1 << 38, 1 << 3, 1 << 34
+VIEW, SEND, HISTORY, REACT, IN_THREADS, ADMIN, MANAGE_THREADS, OPEN = 1 << 10, 1 << 11, 1 << 16, 1 << 6, 1 << 38, 1 << 3, 1 << 34, 1 << 35
 THREADS, PRIVATE = (10, 11, 12), 12
+SPOKEN = (0, 19, 20, 23)  # what somebody wrote. The other types say that somebody joined, pinned a message or opened a thread
+HAS_THREAD = 1 << 5
+TAKEN, NO_MESSAGE, NO_CHANNEL, NO_RIGHT = 160004, 10008, 10003, (50001, 50013)  # codes of Discord
 CONTENT = 1 << 18 | 1 << 19
 
 
@@ -35,7 +39,8 @@ def judge(status: int, answer: object, headers) -> tuple | None:
         return "rate", "Discord asks to wait", said.get("retry_after") or headers.get("Retry-After")
     if status >= 400:
         words = {10003: "this channel does not exist", 10008: "this message was deleted", 50001: "the bot cannot see this channel",
-                 50013: "the bot lacks a permission there", 50083: "this thread is archived"}
+                 50013: "the bot lacks a permission there", 50083: "this thread is archived", 160005: "this thread is locked",
+                 160006: "this server has too many open threads"}
         return "refused", words.get(said.get("code")) or said.get("message") or f"HTTP {status}", 0
     return None
 
@@ -47,7 +52,7 @@ def pause(headers) -> object:
 
 def invite(_bot: dict, app: str) -> str:
     """The link that adds the bot to a server with the permissions above and no other. It needs no setting of the Installation page."""
-    return f"https://discord.com/oauth2/authorize?client_id={app}&scope=bot&permissions={VIEW | SEND | HISTORY | REACT | IN_THREADS}" if re.fullmatch(CHANNEL, app) else ""
+    return f"https://discord.com/oauth2/authorize?client_id={app}&scope=bot&permissions={VIEW | SEND | HISTORY | REACT | IN_THREADS | OPEN}" if re.fullmatch(CHANNEL, app) else ""
 
 
 def person(user: dict) -> dict:
@@ -56,7 +61,7 @@ def person(user: dict) -> dict:
 
 class Service:
     def __init__(self, call, bot: dict | None = None):
-        self.call, self.bot, self.app, self.roles = call, bot or {}, "", {}
+        self.call, self.bot, self.app, self.roles, self.bot_roles, self.guilds = call, bot or {}, "", {}, {}, {}
 
     def me(self) -> dict:
         user = self.call("GET", "/users/@me")
@@ -64,19 +69,34 @@ class Service:
 
     # -------- a look
 
-    def scopes(self, conn: dict, _follow: list) -> list[dict]:
-        return [{"key": c["id"], "channel": c["id"]} for c in conn["channels"]]
+    def scopes(self, conn: dict, _follow: list, cursors: dict) -> list[dict]:
+        """The channels, and the threads of the shared ones where somebody wrote: one more call for a server."""
+        listed = [c["id"] for c in conn["channels"]]
+        known = {c: cursors[c] for c in conn["shared"] if c in listed and cursors.get(c)}
+        out = [{"key": c, "channel": c} for c in listed]
+        for guild in sorted({at["guild"] for at in known.values() if at.get("guild")}):
+            for room in self.active(guild):
+                home, ident = str(room.get("parent_id")), str(room["id"])
+                if home not in known or room.get("type") == PRIVATE or ident in listed:
+                    continue
+                at = cursors.get(f"{home}:{ident}") or {"after": known[home].get("since") or known[home]["after"]}
+                if int(room.get("last_message_id") or 0) > int(at["after"]):
+                    out.append({"key": f"{home}:{ident}", "channel": home, "thread": ident, "after": at["after"], "guild": guild})
+        return out
 
-    def look(self, scope: dict, cursor: dict | None) -> dict:
-        channel = scope["channel"]
-        base = f"/channels/{channel}/messages?limit="
-        if not cursor:
-            guild = str(self.call("GET", f"/channels/{channel}").get("guild_id") or "")
-            rows = self.call("GET", f"{base}1")
-            return {"messages": [], "cursor": {"after": str(rows[0]["id"]) if rows else "0", "guild": guild}, "skipped": 0}
-        after, guild, skipped = int(cursor["after"]), cursor.get("guild", ""), 0
+    def active(self, guild: str) -> list[dict]:
+        try:
+            return self.call("GET", f"/guilds/{guild}/threads/active").get("threads") or []
+        except Exception as exc:
+            if getattr(exc, "kind", "") != "refused":
+                raise
+            return []
+
+    def newer(self, room: str, after: int) -> tuple[list[dict], int]:
+        """The rows since then, oldest first. After a pause: the newest 100, and how many were left out."""
+        base, skipped = f"/channels/{room}/messages?limit=", 0
         rows = self.call("GET", f"{base}100&after={after}")
-        if len(rows) >= 100:  # after a pause: the newest 100, and how many were left out
+        if len(rows) >= 100:
             newest = [r for r in self.call("GET", f"{base}100") if int(r["id"]) > after]
             found, first = {r["id"]: r for r in rows}, min(int(r["id"]) for r in newest)
             for _ in range(8):
@@ -86,9 +106,32 @@ class Service:
                 found.update({r["id"]: r for r in self.call("GET", f"{base}100&after={last}")})
             skipped = len({**found, **{r["id"]: r for r in newest}}) - len(newest)
             rows = newest
-        rows.sort(key=lambda r: int(r["id"]))
-        return {"messages": [self.message(r, channel, guild) for r in rows], "skipped": skipped,
-                "cursor": {"after": str(rows[-1]["id"]) if rows else str(after), "guild": guild}}
+        return sorted(rows, key=lambda r: int(r["id"])), skipped
+
+    def look(self, scope: dict, cursor: dict | None) -> dict:
+        """since, in a cursor: when this channel was first read. A thread with nothing read yet starts there."""
+        channel, thread = scope["channel"], scope.get("thread", "")
+        if thread:
+            cursor = cursor or {"after": scope["after"], "guild": scope["guild"], "runs": 0, "last": ""}
+        elif not cursor:
+            guild = str(self.call("GET", f"/channels/{channel}").get("guild_id") or "")
+            rows = self.call("GET", f"/channels/{channel}/messages?limit=1")
+            after = str(rows[0]["id"]) if rows else "0"
+            return {"messages": [], "cursor": {"after": after, "guild": guild, "since": after}, "skipped": 0}
+        after, guild = int(cursor["after"]), cursor.get("guild", "")
+        rows, skipped = self.newer(thread or channel, after)
+        now, messages = {**cursor, "after": str(rows[-1]["id"]) if rows else str(after)}, []
+        if not thread:
+            now.setdefault("since", str(after))
+        for row in rows:
+            if row.get("type", 0) not in SPOKEN:
+                continue
+            message = self.message(row, channel, guild, thread)
+            if thread:
+                now["runs"], now["last"] = in_a_row(message["author"], now["runs"], now["last"])
+                message["runs"] = now["runs"]
+            messages.append(message)
+        return {"messages": messages, "skipped": skipped, "cursor": now}
 
     def role(self, guild: str) -> str:
         """The role that Discord made for this bot, "" without one. It has the bot's name, so people pick it for the bot after an @."""
@@ -99,10 +142,11 @@ class Service:
                 if getattr(exc, "kind", "") != "refused":
                     raise
                 found = []
+            self.bot_roles[guild] = {str(r["id"]) for r in found if (r.get("tags") or {}).get("bot_id")}
             self.roles[guild] = next((str(r["id"]) for r in found if str((r.get("tags") or {}).get("bot_id") or "") == self.bot["id"]), "")
         return self.roles.get(guild, "")
 
-    def message(self, row: dict, channel: str, guild: str) -> dict:
+    def message(self, row: dict, channel: str, guild: str, thread: str = "") -> dict:
         author = person(row["author"])
         author["bot"] = author["bot"] or bool(row.get("webhook_id"))
         named = {str(u["id"]): person(u)["name"] for u in row.get("mentions") or []}
@@ -111,13 +155,20 @@ class Service:
         called = bool(row.get("mention_roles")) and self.role(guild) in map(str, row["mention_roles"])
         if called:
             text = text.replace(f"<@&{self.role(guild)}>", "@" + self.bot["name"])
+        others = {str(u["id"]) for u in row.get("mentions") or [] if u.get("bot") is True} - {self.bot["id"]}
         # Only the bot itself, or its own role: @everyone and the other roles call somebody else.
-        return {"id": str(row["id"]), "author": author, "text": text, "at": row["timestamp"],
-                "url": f"https://discord.com/channels/{guild or '@me'}/{channel}/{row['id']}",
-                "files": [str(f.get("filename")) for f in row.get("attachments") or []], "thread": "",
+        return {"id": str(row["id"]), "channel": channel, "author": author, "text": text, "at": row["timestamp"],
+                "url": f"https://discord.com/channels/{guild or '@me'}/{thread or channel}/{row['id']}",
+                "files": [str(f.get("filename")) for f in row.get("attachments") or []], "thread": thread,
                 "reply_to": str((row.get("message_reference") or {}).get("message_id") or ""), "ping": self.bot["id"] in named or called,
-                "mine": author["id"] == self.bot["id"],
+                "mine": author["id"] == self.bot["id"], "others": bool(others or not called and self.bots_called(row, guild)),
+                "threaded": threaded(row), "follows": threaded(about), "pinned": row.get("pinned") is True,
                 "quote": {"name": person(about["author"])["name"], "text": self.plain(about.get("content"), {})} if about.get("author") else None}
+
+    def bots_called(self, row: dict, guild: str) -> bool:
+        """Whether a role that it mentions is the one of a bot."""
+        self.role(guild) if row.get("mention_roles") else None
+        return bool(self.bot_roles.get(guild, set()) & set(map(str, row.get("mention_roles") or [])))
 
     @staticmethod
     def plain(text: object, named: dict) -> str:
@@ -125,14 +176,83 @@ class Service:
 
     # -------- what goes out
 
-    def send(self, channel: str, _thread: str, reply_to: str, text: str, nonce: str) -> str:
-        body = {"content": text, "allowed_mentions": {"parse": [], "replied_user": False}, "flags": 4, "nonce": nonce, "enforce_nonce": True}
-        if reply_to:
+    def send(self, channel: str, thread: str, reply_to: str, text: str, nonce: str, ask: str = "") -> str:
+        """ask: the one bot that this message mentions. Nobody else is ever pinged, whatever the text says."""
+        body = {"content": f"<@{ask}> {text}" if ask else text, "allowed_mentions": {"parse": [], "replied_user": False, **({"users": [ask]} if ask else {})},
+                "flags": 4, "nonce": nonce, "enforce_nonce": True}
+        if reply_to and reply_to != thread:  # the message that a thread started from is not in it
             body["message_reference"] = {"message_id": reply_to, "fail_if_not_exists": False}
-        return str(self.call("POST", f"/channels/{channel}/messages", body)["id"])
+        return str(self.call("POST", f"/channels/{thread or channel}/messages", body)["id"])
 
     def mark(self, channel: str, message: str, mark: str) -> None:
         self.call("PUT", f"/channels/{channel}/messages/{message}/reactions/{MARKS[mark]}/@me")
+
+    # -------- a shared channel: a request belongs to the team whose bot opened its thread
+
+    def one(self, channel: str, ident: str, guild: str) -> dict | None:
+        """A message as it is now, None once it was deleted."""
+        try:
+            return self.message(self.call("GET", f"/channels/{channel}/messages/{ident}"), channel, guild)
+        except Exception as exc:
+            if getattr(exc, "code", 0) != NO_MESSAGE:
+                raise
+            return None
+
+    def still(self, channel: str, oldest: str, guild: str) -> tuple[dict, int]:
+        """{id: message} of the 100 from this one on, and the last id that this answer covers."""
+        rows = self.call("GET", f"/channels/{channel}/messages?limit=100&after={int(oldest) - 1}")
+        return ({str(r["id"]): self.message(r, channel, guild) for r in rows if r.get("type", 0) in SPOKEN},
+                max((int(r["id"]) for r in rows), default=0) if len(rows) >= 100 else 1 << 64)
+
+    def owner(self, thread: str) -> str:
+        """Whose thread this is, "" when there is none. A thread has the id of its message."""
+        try:
+            return str(self.call("GET", f"/channels/{thread}").get("owner_id") or "")
+        except Exception as exc:
+            if getattr(exc, "code", 0) != NO_CHANNEL:
+                raise
+            return ""
+
+    def claim(self, channel: str, ident: str, name: str) -> None:
+        """Discord opens one thread for a message, whoever asks first. A Trouble with the code TAKEN: somebody was faster."""
+        self.call("POST", f"/channels/{channel}/messages/{ident}/threads", {"name": name})
+
+    def answered(self, channel: str, ident: str, text: str) -> bool:
+        """Whether this bot wrote this text there since then, as an answer to this message."""
+        rows, after = [], int(ident)
+        for _ in range(5):
+            page = self.call("GET", f"/channels/{channel}/messages?limit=100&after={after}")
+            rows += page
+            if len(page) < 100:
+                break
+            after = max(int(r["id"]) for r in page)
+        return any(str(r["author"]["id"]) == self.bot["id"] and r.get("content") == text and str((r.get("message_reference") or {}).get("message_id") or "") == ident for r in rows)
+
+    def in_a_row(self, thread: str) -> int:
+        """Replies of bots there since a person wrote, all bots together."""
+        runs, last = 0, ""
+        for row in sorted(self.call("GET", f"/channels/{thread}/messages?limit=100"), key=lambda r: int(r["id"])):
+            if row.get("type", 0) in SPOKEN:
+                author = person(row["author"])
+                runs, last = in_a_row({**author, "bot": author["bot"] or bool(row.get("webhook_id"))}, runs, last)
+        return runs
+
+    def user(self, ident: str) -> dict:
+        return person(self.call("GET", f"/users/{ident}"))
+
+    def pinned_at(self, channel: str) -> str:
+        """When a message was last pinned. An edit or an unpin does not move it."""
+        return str(self.call("GET", f"/channels/{channel}").get("last_pin_timestamp") or "")
+
+    def pins(self, channel: str) -> list[dict]:
+        """The pinned messages, the last pinned first."""
+        rows = self.call("GET", f"/channels/{channel}/messages/pins?limit=50")["items"]
+        return [self.message(r["message"], channel, self.guild_of(channel)) for r in sorted(rows, key=lambda r: str(r["pinned_at"]), reverse=True)]
+
+    def guild_of(self, channel: str) -> str:
+        if channel not in self.guilds:
+            self.guilds[channel] = str(self.call("GET", f"/channels/{channel}").get("guild_id") or "")
+        return self.guilds[channel]
 
     @staticmethod
     def quiet(text: str) -> str:
@@ -167,7 +287,7 @@ class Service:
             can = can & ~deny | allow
         return can
 
-    def probe(self, channel: str) -> dict:
+    def probe(self, channel: str, shared: bool = False) -> dict:
         room = self.call("GET", f"/channels/{channel}")
         guild = str(room.get("guild_id") or "")
         if not guild:
@@ -178,8 +298,15 @@ class Service:
         write = IN_THREADS if room.get("type") in THREADS else SEND
         lacks = [name for bit, name in ((VIEW, "View Channels"), (HISTORY, "Read Message History"), (write, RIGHTS[3 if write == IN_THREADS else 2][0]),
                                         (REACT, "Add Reactions")) if not can & bit]
+        name, more = str(room.get("name") or ""), {}
+        if shared and room.get("type") not in (0, 5):
+            return {"name": name, "read": True, "write": True, "problem": "only a text channel can be shared: choose For your team"}
+        if shared and (threads := [name_ for bit, name_ in ((OPEN, "Create Public Threads"), (IN_THREADS, "Send Messages in Threads")) if not can & bit]):
+            more = {"lacks": "threads_off", "say": f"The bot lacks {' and '.join(threads)} in #{name}, so it takes no request there. "
+                                                   "Give this to its role in the settings of the server, or of the channel."}
+            lacks += threads
         return {"name": str(room.get("name") or ""), "place": str(server.get("name") or ""), "read": bool(can & VIEW and can & HISTORY),
-                "write": bool(can & VIEW and can & write), "problem": f"the bot lacks {', '.join(lacks)}" if lacks else None}
+                "write": bool(can & VIEW and can & write), "problem": f"the bot lacks {', '.join(lacks)}" if lacks else None, **more}
 
     def channels(self) -> tuple[list[dict], int]:
         """What it can read, and how many it cannot: Discord also names those."""
@@ -194,7 +321,7 @@ class Service:
                 home = by_id.get(str(room.get("parent_id"))) if room.get("type") in THREADS else room
                 can = self.may(server, mine, home) if home else 0
                 if can & VIEW and can & HISTORY and (room.get("type") != PRIVATE or str(room["id"]) in joined or can & MANAGE_THREADS):
-                    found.append({"id": str(room["id"]), "name": str(room["name"]), "place": str(row["name"])})
+                    found.append({"id": str(room["id"]), "name": str(room["name"]), "place": str(row["name"]), "home": str(room["parent_id"]) if room.get("type") in THREADS else ""})
                 else:
                     hidden += 1
         return found, hidden
@@ -216,3 +343,12 @@ def either(bits) -> int:
     for b in bits:
         out |= b
     return out
+
+
+def threaded(row: dict) -> bool:
+    return bool(row.get("thread") or (row.get("flags") or 0) & HAS_THREAD)
+
+
+def in_a_row(author: dict, runs: int, last: str) -> tuple[int, str]:
+    """Count one more message. A person starts again from 0, and several messages of one bot are one reply."""
+    return (0, "") if not author["bot"] else (runs, last) if author["id"] == last else (runs + 1, author["id"])
