@@ -339,6 +339,26 @@ test("the dialog makes a group, refuses a name taken, and keeps a change made me
   assert.deepEqual(JSON.parse(h.files[FILE]).groups.map(({ name }) => name), ["Lab"]);
 });
 
+test("Escape in the dialog goes back to the list, and never drops what was typed", async () => {
+  const h = await sidebar({ groups: [WORK] }).start({ part: "side-groups", overlay: "o" });
+  const escape = async () => { const act = byId(h.draw(), "side-groups").calls.on_action; act?.[1]({}, h.cx); await h.settle(); return act?.[0] ?? "closes"; };
+  assert.equal(await escape(), "closes", "the list is the first page");
+  await h.press("side-group-w");
+  assert.equal(await escape(), "overlay.close");
+  assert.ok(byId(h.draw(), "side-make"), "the list again");
+  await h.press("side-group-w");
+  h.view.sideName.set_value("Office");
+  await escape();
+  assert.ok(texts(h.draw()).includes("Save or cancel your changes first.") && byId(h.page, "side-save"));
+  await h.press("side-back");
+  assert.ok(byId(h.draw(), "side-make") && !texts(h.page).includes("Save or cancel your changes first."));
+  const one = await sidebar({ groups: [WORK] }).start({ part: "side-groups", overlay: "o", group: "w" });
+  one.draw();
+  assert.equal(byId(one.page, "side-groups").calls.on_action, undefined, "opened on one group, it closes");
+  await one.press("side-back");
+  assert.ok(one.closed);
+});
+
 test("both appearances and 40 projects draw", async () => {
   const many = Array.from({ length: 40 }, (_, i) => `/code/p${i}/`);
   for (const mode of ["dark", "light"]) {

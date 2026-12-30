@@ -3,7 +3,7 @@
 import { closeOverlay, exec, pickFolder, props } from "herdr";
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { avatarColors, button, createInput, iconButton, input, keyRouter, labelDot, line, pressable, row, rowText, rowTitle, smallButton, statusIcon, text, uiIcon, viewport } from "./components.js";
+import { avatarColors, button, createInput, escapeMenus, iconButton, input, keyRouter, labelDot, line, pressable, row, rowText, rowTitle, smallButton, statusIcon, text, uiIcon, viewport } from "./components.js";
 import { base } from "./common.js";
 import { dialogBox } from "./dialogs.js";
 import { radius } from "./director.js";
@@ -14,17 +14,28 @@ const freshId = () => "g" + Date.now().toString(36) + Math.floor(Math.random() *
 const close = () => closeOverlay(props().overlay);
 
 // One group in the form. Without a group, the next color that no other one has.
-function edit(view, cx, group, folder) {
+// first: this form is the first page of the dialog, so Escape and Cancel close it.
+function edit(view, cx, group, { folder, first = false } = {}) {
   const used = new Set(sideGroups().map(({ color }) => color.toUpperCase()));
   view.sideForm = { id: group?.id ?? null, color: group?.color ?? (avatarColors.find(([, color]) => !used.has(color.toUpperCase())) ?? avatarColors[0])[1],
-    folders: [...group?.folders ?? [], ...folder && !group?.folders.includes(folder) ? [folder] : []], gone: new Set(), error: "", sure: false };
-  view.sideName = createInput(view, "side-name", { value: group?.name ?? "", placeholder: "Work", onChange: () => { view.sideForm.error = ""; }, onSubmit: (_, cx) => save(view, cx) });
+    folders: [...group?.folders ?? [], ...folder && !group?.folders.includes(folder) ? [folder] : []], gone: new Set(), error: "", sure: false, first };
+  view.sideName = createInput(view, "side-name", { value: group?.name ?? "", placeholder: "Work", onChange: () => { if (view.sideForm) view.sideForm.error = view.sideError = ""; }, onSubmit: (_, cx) => save(view, cx) });
+  view.sideForm.start = typed(view);
   check(view, cx);
   cx.timer.after(0, () => { if (!view.closed) view.sideName?.focus(); });
   cx.notify();
 }
+const typed = view => JSON.stringify([view.sideName.value(), view.sideForm.color, view.sideForm.folders]);
+// Escape never drops what was typed. Null: it closes the dialog.
+function backOf(view) {
+  const form = view.sideForm;
+  if (view.sideBusy) return () => {}; // the end of what it saves is near
+  if (form && typed(view) !== form.start) return cx => { view.sideError = "Save or cancel your changes first."; cx.notify(); };
+  return form && !form.first ? cx => list(view, cx) : null;
+}
 function list(view, cx) {
   view.sideForm = null;
+  view.sideError = "";
   view.keys.focus();
   cx.notify();
 }
@@ -84,7 +95,7 @@ export function initSideGroups(view, cx) {
     try { await readSide(); } catch (error) { view.sideError = error.message; view.sideBroken = true; }
     view.sideReady = true;
     const found = sideGroups().find(({ id }) => id === group);
-    if (!view.sideBroken && (found || folder || !sideGroups().length)) return edit(view, cx, found, clean(folder));
+    if (!view.sideBroken && (found || folder || !sideGroups().length)) return edit(view, cx, found, { folder: clean(folder), first: true });
     view.keys.focus();
     cx.notify();
   });
@@ -130,14 +141,14 @@ export function renderSideGroups(view, t) {
   const now = view.sideForm, busy = view.sideBusy, title = !now ? "Groups of the sidebar" : now.id ? "Change the group" : "New group";
   const actions = !view.sideReady ? [] : now ? [
     now.id && button(t, view, "side-delete", now.sure ? "Delete the group?" : "Delete", busy ? null : (_, cx) => remove(view, cx), now.sure ? "danger-solid" : "danger", null, { tip: "Its folders and projects stay on your disk." }), div().flex_1(),
-    button(t, view, "side-back", "Cancel", (_, cx) => sideGroups().length ? list(view, cx) : close()),
+    button(t, view, "side-back", "Cancel", (_, cx) => now.first ? close() : list(view, cx)),
     button(t, view, "side-save", now.id ? "Save" : "Make the group", (_, cx) => save(view, cx), "primary", null, { loading: busy })]
     : [div().flex_1(), button(t, view, "side-done", "Done", close), !view.sideBroken && button(t, view, "side-make", "New group", (_, cx) => edit(view, cx), "primary", uiIcon(t, "plus", 16, t.ink))];
-  return view.keys.root(dialogBox(t, v_flex().id("side-groups")).w_full().overflow_hidden().bg(t.raised).text_color(t.text).text_size(t.type.control)
+  return escapeMenus(view.keys.root(dialogBox(t, v_flex().id("side-groups")).w_full().overflow_hidden().bg(t.raised).text_color(t.text).text_size(t.type.control)
     .child(line(8).flex_none().h(44).pl(16).pr(8).border_b_1().border_color(t.divider).child(uiIcon(t, "layers")).child(text(t, title, "control", t.text).font_medium().flex_1().role("heading"))
       .child(iconButton(t, view, "side-groups-close", uiIcon(t, "close"), "Close (Esc)", close, { small: true })))
     .child(v_flex().id("side-groups-scroll").w_full().max_h(Math.max(120, viewport().height * 0.88 - 96)).overflow_y_scrollbar()
       .child(v_flex().w_full().flex_none().py(8).children(!view.sideReady || view.sideBroken ? [] : now ? form(view, t) : groups(view, t))))
     .when(view.sideError, el => el.child(text(t, view.sideError, "control", t.danger).px(16).pb(12).whitespace_normal().role("alert")))
-    .child(line(8).flex_none().h(52).px(16).border_t_1().border_color(t.divider).children(actions.filter(Boolean))));
+    .child(line(8).flex_none().h(52).px(16).border_t_1().border_color(t.divider).children(actions.filter(Boolean)))), [view], backOf(view));
 }

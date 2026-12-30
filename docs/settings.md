@@ -163,7 +163,7 @@ the sidebar is hidden, or folded on macOS, where the button has no room.
 **Groups in the sidebar** replaces the two lists of Herdr's left sidebar, spaces and agents. The search at its top and the foot stay. Without a group, you see plain lists.
 
 To make a group, click the layers icon beside **Spaces**. Give it a name, a color and one folder or more. Every project in these folders is then in this group. When two groups hold a folder,
-the longest path wins. **Other** takes the rest.
+the longest path wins. **Other** takes the rest. Esc goes back to the list of groups, and keeps the form open while it has changes that are not saved.
 
 - **The tabs** show one group at a time, with its number of open spaces. A mark says that an agent of a group you do not see waits for you, or has finished.
 - **Spaces** lists the open spaces of the group, then **Closed**: the projects in its folders that are not open. Click one to open it. **Folder gone** means that the folder was moved or deleted.
