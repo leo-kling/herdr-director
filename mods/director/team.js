@@ -549,8 +549,8 @@ export class TeamPart {
     this.write(cx, async cx => {
       const out = JSON.parse(await teamCommand(this.root, ["import", "--from", source.root, "--json", ...picked]) || "{}");
       this.importing = null;
-      const skipped = Array.isArray(out?.skipped) ? out.skipped.map(m => m?.name ?? m) : [];
-      if (skipped.length) showToast(this, cx, { text: `Not imported, the name is already used: ${skipped.join(", ")}.` });
+      const skipped = Array.isArray(out?.skipped) ? out.skipped.map(m => m?.reason ? `${m.name} (${m.reason.replace(/\.$/, "")})` : m?.name ?? m) : [];
+      if (skipped.length) showToast(this, cx, { text: `Not imported: ${skipped.join(", ")}.` });
     });
   }
 

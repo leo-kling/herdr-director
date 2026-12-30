@@ -480,10 +480,10 @@ test("import offers other projects, skips names already used and says so", async
   await other.open();
   const root = await other.click("team-import");
   assert.ok(texts(root).includes("Already here"));
-  other.skipped = [{ id: "kit", name: "Kit", reason: "taken" }];
+  other.skipped = [{ id: "kit", name: "Kit", reason: "A team holds at most 24 teammates." }];
   await other.click("team-import-go");
   assert.deepEqual(other.writes(), [["import", "--from", "/work/acme-docs", "--json", "kit"]]);
-  assert.ok(texts(other.draw()).includes("Not imported, the name is already used: Kit."));
+  assert.ok(texts(other.draw()).includes("Not imported: Kit (A team holds at most 24 teammates)."));
 });
 
 test("Back waits for an import on its way, like Esc", async () => {
