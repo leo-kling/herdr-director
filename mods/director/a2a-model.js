@@ -112,9 +112,10 @@ export function whole(entry) {
     limits: { tickets_hour: 10, replies_hour: 20, ...limits }, every: entry.every ?? 10 };
 }
 // The first thing that is missing, in the words of director-a2a: { step, text, link: { label, url } or null }. It alone works that out.
+// Its words are also for the lead and the terminal: a screen leaves out where the button is.
 export function nextOf(entry) {
   const { step, text, link } = entry.next ?? {}, url = safeUrl(link?.url);
-  return typeof step === "string" && typeof text === "string" ? { step, text: named(text, 400), link: url && { label: named(link.label), url } } : null;
+  return typeof step === "string" && typeof text === "string" ? { step, text: named(text, 400).replace(/,? on the A2A page(?=\.|,)/g, ""), link: url && { label: named(link.label), url } } : null;
 }
 // What the lead is asked when the user wants help. Nothing from outside goes in it: a service, and the id of a connection.
 export function setupTicket(provider, id) {

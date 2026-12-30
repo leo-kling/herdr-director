@@ -121,7 +121,7 @@ Use one bot for each project. Telegram gives each message once, so two programs 
 2. Paste the token in **Token of the bot**, never in the chat with the lead. **Keep the token** says [where it goes](#where-the-token-is).
    A token that is already in `.env` under another name, such as `DISCORD_TOKEN`, is offered: Director shows its name, and you paste nothing.
 3. Press **Save and check**. **Next step** says what is missing, and has a button for the page to open. **Check** looks again later.
-4. Under **Channels**, press **Add a channel**. Under **People**, press **Add someone**. Then [choose the rights](#choose-the-rights). Each choice applies at once.
+4. Under **Channels**, choose from the list, or press **Add a channel** to open it. Under **People**, press **Add someone**. Then [choose the rights](#choose-the-rights). Each choice applies at once.
 5. **Test it.** From a listed account, mention the bot in the channel: "What does this project do?". Within a minute, a ticket with an **A2A** badge appears. The lead writes a reply: read it, then press **Send**.
 
 **What happened**, on the same page, lists what was received, not taken and sent. A connection belongs to one project. Its switch turns it off.

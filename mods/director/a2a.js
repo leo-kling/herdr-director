@@ -214,9 +214,13 @@ export class A2aPart {
       cx.notify();
     });
   }
+  // A check, then the channels once there is a choice to make.
+  goOn(cx, id) {
+    this.check(cx, id, (step, cx) => { if (step === "no_channel" && !this.pick && !this.form) this.startPick("channels", cx); });
+  }
   // A ticket like any other for the lead, which then helps the user as its playbook says. Nothing else starts from here.
   askLead(cx, provider, id = null) {
-    if (this.asked?.sending) return;
+    if (this.asked?.sending || this.asked?.ticket) return;
     const asked = this.asked = { sending: true };
     cx.notify();
     cx.spawn(async cx => {
@@ -282,7 +286,7 @@ export class A2aPart {
       const entry = this.entry(id);
       if (!entry) return this.show("list", cx);
       this.openOne(id, cx);
-      this.check(cx, id, (step, cx) => { if (step === "no_channel" && !this.pick && !this.form) this.startPick("channels", cx); });
+      this.goOn(cx, id);
     });
   }
 
@@ -510,17 +514,17 @@ export class A2aPart {
         control: line(8).child(this.guideButton(t, at.id, "Open the guide")).when(url, el => el.child(smallButton(t, this, "a2a-create", named(create?.label) || "Create the bot", (_, cx) => cx.open_url(url), "secondary",
           uiIcon(t, "external", 12, t.muted), { tip: `Opens ${(url ?? GUIDE).split("/")[2]}` }))) })])]);
   }
+  // It then opens the ticket. A button that waits or is off loses the keyboard, so this one never is.
   askButton(t, provider, id) {
-    const { asked } = this;
-    return smallButton(t, this, "a2a-ask", "Ask the lead", asked?.ticket || asked?.sending ? null : (_, cx) => this.askLead(cx, provider, id), "secondary", null,
-      { loading: Boolean(asked?.sending), tip: "Makes a ticket for your lead. It asks you before it changes anything" });
+    const ticket = this.openTicket && this.asked?.ticket;
+    return smallButton(t, this, "a2a-ask", ticket ? `Open ${ticket}` : "Ask the lead", (_, cx) => ticket ? this.openTicket(ticket, cx) : this.askLead(cx, provider, id), "secondary", null,
+      { tip: ticket ? "" : "Makes a ticket for your lead. It asks you before it changes anything" });
   }
   // Under the button that asked, until the page changes.
   askedLine(t) {
     const { asked } = this;
     if (!asked || asked.sending) return null;
-    return asked.error ? asked.error : line(8).role("status").child(this.note(t, `${asked.ticket ?? "Your request"} is with your lead. Go on in its terminal, on Overview.`, t.working))
-      .when(asked.ticket && this.openTicket, el => el.child(smallButton(t, this, "a2a-asked", `Open ${asked.ticket}`, (_, cx) => this.openTicket(asked.ticket, cx), "ghost")));
+    return asked.error ? asked.error : line(0).role("status").child(this.note(t, `${asked.ticket ?? "Your request"} is with your lead. Go on in its terminal, on Overview.`, t.working));
   }
   // What to do now for a bot that is not ready, with the page to open and the two ways again.
   nextCard(t, entry) {
@@ -531,8 +535,8 @@ export class A2aPart {
       .child(this.note(t, next.text, t.text, "control"))
       .child(line(8).flex_wrap()
         .when(next.link, el => el.child(smallButton(t, this, "a2a-next-link", next.link.label, (_, cx) => cx.open_url(next.link.url), "secondary", uiIcon(t, "external", 12, t.muted), { tip: next.link.url })))
-        .child(token ? smallButton(t, this, "a2a-next-token", "Enter the token", (_, cx) => this.startForm(entry.provider, cx, entry), "secondary")
-          : smallButton(t, this, "a2a-next-check", "Check again", checking ? null : (_, cx) => this.check(cx, entry.id), "secondary", null, { loading: checking }))
+        .child(token ? smallButton(t, this, "a2a-next-token", next.step === "no_token" ? "Enter the token" : "Replace the token", (_, cx) => this.startForm(entry.provider, cx, entry), "secondary")
+          : smallButton(t, this, "a2a-next-check", checking ? "Checking…" : "Check again", (_, cx) => this.goOn(cx, entry.id), "secondary"))
         .child(this.askButton(t, entry.provider, entry.id)))
       .when(asked, el => el.child(typeof asked === "string" ? this.note(t, asked, t.danger).role("alert") : asked));
   }

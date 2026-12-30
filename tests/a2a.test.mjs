@@ -179,9 +179,10 @@ test("two ways to make a bot: each says what happens, and the lead gets a ticket
   assert.deepEqual([root, id, ticket, queue], [ROOT, null, { title: "Set up a Discord bot with the user", assignee: "lead", status: "todo" }, "/queue.json"]);
   assert.match(detail, /`BOTS\.md`[\s\S]*director-a2a next discord`/);
   assert.match(said(screen), /T-31 is with your lead/);
-  assert.equal(byId(screen, "a2a-ask").calls.on_click, undefined, "asked once");
-  await h.press("a2a-asked");
+  assert.match(said(byId(screen, "a2a-ask")), /Open T-31/);
+  await h.press("a2a-ask");
   assert.equal(h.opened, "T-31");
+  assert.equal(h.tickets.length, 1, "asked once");
   assert.deepEqual(h.verbs(), ["providers", "env"], "asking for help connects nothing");
   h.part.show("list", cx);
   await h.press("a2a-add-discord");
@@ -229,8 +230,21 @@ test("a bot in no server: the page says so and gives the link, then goes on with
   assert.ok(h.verbs().includes("check"));
 });
 
+test("a bot that was invited since: Check again opens the list of its channels", async () => {
+  const h = host({ connections: [bot("team", { channels: [], ...next("not_invited", "The bot is in no server yet.") })] });
+  await h.poll();
+  await h.press("a2a-connection-team");
+  await h.press("a2a-next-check");
+  assert.equal(h.part.pick, null, "still in no server");
+  h.file = structuredClone(h.file);
+  h.file.connections[0].next = next("no_channel", "").next;
+  await h.press("a2a-next-check");
+  assert.equal(h.part.pick?.kind, "channels");
+});
+
 test("a step that the user does at the service has its page, and help from the lead for this connection", async () => {
   const link = { label: "Open the Bot page", url: "https://discord.com/developers/applications/select/bot" }, words = "Message Content Intent is off.";
+  assert.match(said(await host({ connections: [bot("new", { channels: [], ...next("no_channel", "") })] }).poll()), /Choose the channels that the bot reads\./, "without the name of the page");
   const h = host({ connections: [bot("team", next("intent_off", words, link)), bot("old", { token: "missing", ...next("no_token", "DISCORD_BOT_TOKEN is missing.", { label: "x", url: "javascript:alert(1)" }) }), bot("before", { next: undefined })] });
   h.problems = [words, "#general: the bot lacks Add Reactions."];
   assert.match(said(await h.poll()), /Message Content Intent is off/);
