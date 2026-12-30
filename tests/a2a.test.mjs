@@ -86,9 +86,18 @@ function host({ connections = [], items = {}, env = { path: ROOT + "/.env", stat
     if (verb === "add") { const made = bot("new", { provider: id, name: value("name"), channels: [], allowed: [], state: "unchecked", ...JSON.parse(value("config")) }); h.file.connections.push(made); return out(made); }
     if (verb === "rm") h.file.connections = h.file.connections.filter(entry => entry.id !== id);
     if (verb === "on" || verb === "off") find(id).enabled = verb === "on";
-    if (verb === "set") Object.assign(find(id), JSON.parse(value("config") ?? "{}"), value("name") && { name: value("name") });
+    if (verb === "set") {
+      const { limits, ...changes } = JSON.parse(value("config") ?? "{}");
+      Object.assign(find(id).limits, limits);
+      Object.assign(find(id), changes, value("name") && { name: value("name") });
+      if (args.includes("--secrets-file")) {
+        const { instructions } = JSON.parse(h.given.at(-1));
+        if (instructions != null) find(id).instructions = instructions;
+      }
+    }
     if (verb === "pin") Object.assign(find(id).pins[0], args.includes("--drop") ? { accepted: "", state: "new" } : { accepted: find(id).pins[0].text, state: "accepted", changes: [] });
     if (verb === "send") Object.assign(h.file.items[id], { state: "sent", draft: null, sent: [{ id: "s1", text: h.given.at(-1) ?? h.file.items[id].draft.text, at: "2026-01-05T10:06:00Z" }] });
+    if (verb === "discard" && value("if-revision") && Number(value("if-revision")) !== h.file.items[id].revision) return { code: 4, stderr: "It changed since." };
     if (verb === "discard") Object.assign(h.file.items[id], { state: "new", draft: null });
     return out({});
   };
@@ -453,7 +462,7 @@ test("a draft: Send sends what is on screen, Edit sends the words of the user, D
   await h.press("a2a-T-6-discard");
   assert.ok(!h.verbs().includes("discard"));
   await h.press("a2a-T-6-drop");
-  assert.deepEqual(h.calls.find(([verb]) => verb === "discard"), ["discard", "T-6"]);
+  assert.deepEqual(h.calls.find(([verb]) => verb === "discard"), ["discard", "T-6", "--if-revision=2"]);
 });
 
 test("a draft that the lead changed meanwhile is never sent unread", async () => {
@@ -593,7 +602,7 @@ test("a shared channel: its own sentence, the bots are not people, and what wait
   assert.match(words, /if no other team was faster, from Sam\./);
   assert.match(words, /Reads #support\. Only a message that mentions the bot becomes a ticket for your lead, from Sam and Ada's agent/);
   h.field("requests_open").type("21");
-  for (const save of h.part.savers) save(null, cx);
+  h.field("requests_open").on_.blur(null, cx);
   assert.match(said(h.draw()), /Use a number from 1 to 20/);
   const slack = h.whole(bot("s", { provider: "slack" }));
   assert.ok(!byId(h.part.chosen(h.t, slack, "channels", "Channels", ""), "a2a-team-100001"), "only Discord has it");
@@ -644,6 +653,9 @@ test("the instructions are saved when the field is left, and what the command re
   h.field("instructions").on_.blur(null, cx);
   await settle();
   assert.match(said(h.draw()), /hold a secret of the project/);
+  assert.deepEqual(h.given.map(value => JSON.parse(value).instructions), ["Be short.\nAsk for the order number.", "a secret"]);
+  assert.doesNotMatch(JSON.stringify(h.calls), /order number|a secret/);
+  assert.deepEqual(h.files, {});
 });
 
 test("the green dot: what the page says, and its own file brings a new look", async () => {
@@ -758,4 +770,81 @@ test("Tab brings each control of the page into view: its row is a direct child o
   assert.ok(found.every((row, i) => row > (found[i - 1] ?? 0)), `one row each: ${found}`);
   for (const id of ids) area.kids[at(id)].calls.on_key_up[0]({ key: "tab" }, cx);
   assert.deepEqual(went, found);
+});
+
+test("untouched fields follow another window, including on Back", async () => {
+  const h = host({ connections: [bot("team", { instructions: "Original" })] });
+  await h.poll();
+  h.part.openOne("team", cx);
+  const c = h.file.connections[0];
+  Object.assign(c, { name: "Shop", instructions: "Revised", every: 20 });
+  c.limits.tickets_hour = 1;
+  h.file.revision++;
+  await h.poll();
+  assert.deepEqual(["name", "instructions", "every", "tickets_hour"].map(key => h.field(key).value()), ["Shop", "Revised", "20", "1"]);
+  h.part.back(cx);
+  await settle();
+  assert.ok(!h.verbs().includes("set"));
+});
+
+test("Back keeps both versions of instructions and saves only an unrelated edit", async () => {
+  const h = host({ connections: [bot("team", { instructions: "Original" })] });
+  await h.poll();
+  h.part.openOne("team", cx);
+  h.field("instructions").type("Here");
+  h.field("every").type("15");
+  h.file.connections[0].instructions = "Elsewhere";
+  h.file.revision++;
+  h.part.back(cx); // no poll yet
+  await settle();
+  assert.equal(h.file.connections[0].instructions, "Elsewhere");
+  assert.equal(h.file.connections[0].every, 15);
+  assert.equal(h.field("instructions").value(), "Here");
+  assert.match(said(h.draw()), /another window[\s\S]*Elsewhere/);
+  await h.press("a2a-instructions-mine");
+  assert.equal(h.file.connections[0].instructions, "Here");
+  assert.doesNotMatch(said(h.draw()), /another window/);
+});
+
+test("a limit edited in two windows stays in conflict through a retry", async () => {
+  const h = host({ connections: [bot("team")] });
+  await h.poll();
+  h.part.openOne("team", cx);
+  let first = true;
+  h.fail = verb => {
+    if (verb !== "set" || !first) return null;
+    first = false;
+    h.file.connections[0].limits.tickets_hour = 1;
+    h.file.revision++;
+    return ["It changed since.", 4];
+  };
+  h.field("tickets_hour").type("25");
+  h.field("tickets_hour").on_.blur(null, cx);
+  await settle();
+  assert.equal(h.file.connections[0].limits.tickets_hour, 1);
+  assert.equal(h.field("tickets_hour").value(), "25");
+  assert.match(said(h.draw()), /another window/);
+  await h.press("a2a-tickets_hour-saved");
+  assert.equal(h.field("tickets_hour").value(), "1");
+  assert.equal(h.calls.filter(([verb]) => verb === "set").length, 1);
+});
+
+test("Discard keeps the revision from before confirmation, even through a refresh", async () => {
+  const h = host({ connections: [bot("team")], items: { "T-1": drafted("First") } });
+  await h.poll();
+  await h.press("a2a-T-1-discard");
+  h.file.items["T-1"] = drafted("Second", { revision: 3 });
+  await h.poll();
+  await h.press("a2a-T-1-drop");
+  assert.deepEqual(h.calls.find(([verb]) => verb === "discard"), ["discard", "T-1", "--if-revision=2"]);
+  assert.match(said(h.draw()), /Second[\s\S]*changed since/);
+});
+
+test("the old draft stays readable without Send when a new message arrives", async () => {
+  const item = drafted("Previous answer", { state: "new" });
+  item.draft.stale = "A new message came after this reply.";
+  const h = host({ connections: [bot("team")], items: { "T-1": item } });
+  const screen = await h.poll();
+  assert.match(said(screen), /Waiting for your lead[\s\S]*A new message came after this reply[\s\S]*Previous answer/);
+  assert.ok(!byId(screen, "a2a-T-1-send"));
 });

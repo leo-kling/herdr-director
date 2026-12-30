@@ -80,7 +80,7 @@ export async function readLive(data) {
   }))).join("\n");
 }
 function itemOf(item) {
-  const provider = service(item.provider)?.id ?? null, draft = item.draft && typeof item.draft.text === "string" ? { text: plain(item.draft.text), at: item.draft.at, revision: item.revision, ask: askOf(item.draft.ask?.name || item.draft.ask?.id) } : null;
+  const provider = service(item.provider)?.id ?? null, draft = item.draft && typeof item.draft.text === "string" ? { text: plain(item.draft.text), stale: named(item.draft.stale, 200), at: item.draft.at, revision: item.revision, ask: askOf(item.draft.ask?.name || item.draft.ask?.id) } : null;
   return { provider, connection: item.connection, channel: channelName(provider, item.channel_name ?? item.channel), work: item.may === "work", state: item.state, draft, unsure: item.sending?.unknown === true, // the connection was cut while a reply left
     messages: list(item.messages).map(m => ({ id: m.id, name: named(m.author?.name) || "Someone", bot: m.author?.bot === true, text: plain(m.text), at: m.at, url: safeUrl(m.url),
       files: (Array.isArray(m.files) ? m.files : []).map(file => named(file?.name ?? file, 80)).filter(Boolean) })),

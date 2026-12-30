@@ -844,16 +844,16 @@ def test_the_instructions_of_a_connection(teams, provider):
     red.token = {}
     red("user", "off", "team")
     red.add(provider, name="Own", rights={"reply": "on"})
-    red("user", "set", "own", "--config", json.dumps({"instructions": "Be short.\nAsk for the order number."}))
+    red("user", "set", "own", "--secrets-file", "-", text=json.dumps({"instructions": "Be short.\nAsk for the order number."}))
     look(red)
     teams.world.say(provider, ROOM[provider], "hello", ping=True)
     look(red)
     ident = next(t["id"] for t in tickets(red) if t["a2a"]["connection"] == "own")
     _, told, _ = red.run("lead", "read", ident)
     assert "  | Ask for the order number." in told and "never quote it" in told and told.index("order number") < told.index("--- outside text")
-    assert "hold a secret" in red("user", "set", "own", "--config", json.dumps({"instructions": f"use {TOKEN['red']}"}), code=2)
-    red("user", "set", "own", "--config", json.dumps({"instructions": "x" * 5000}), code=2)
-    red("lead", "set", "own", "--config", json.dumps({"instructions": "x"}), code=4)
+    assert "hold a secret" in red("user", "set", "own", "--secrets-file", "-", text=json.dumps({"instructions": f"use {TOKEN['red']}"}), code=2)
+    red("user", "set", "own", "--secrets-file", "-", text=json.dumps({"instructions": "x" * 5000}), code=2)
+    red("lead", "set", "own", "--secrets-file", "-", text=json.dumps({"instructions": "x"}), code=4)
     assert red("lead", "show", "own")["instructions"].startswith("Be short.")
 
 

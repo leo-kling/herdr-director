@@ -909,6 +909,7 @@ and no model runs before a message that passed every filter became a ticket.
 C is `{"id": "team-discord", "provider": "discord|slack|telegram", "name", "enabled", "token_env": "DISCORD_BOT_TOKEN", "token_in": "env_file|private", "channels": [{"id", "name"}], "listen": "mentions|all", "people": "listed|anyone",
 "allowed": [{"id", "name", "bot"?: true}], "rights": {"react": true, "reply": "ask", "post": false, "work": []}, "limits": {"tickets_hour": 10, "replies_hour": 20, "requests_open": 1}, "shared": [], "instructions": "", "every": 10, "state": "unchecked|ok|failed", "checked_at", "detail", "error", "bot": {"id", "name"}}`,
 with private fields beside them. The defaults are the safe ones.
+Only the user and the lead get `instructions` in a connection row. Other callers get `has_instructions` (a boolean) in its place, including in `list`, `show` and `check`.
 
 | Setting | Meaning |
 |---|---|
@@ -933,7 +934,7 @@ Only ids count, never names. A bot, a webhook or an anonymous administrator is r
 | `list`, `show ID` | anyone | `{connections: [row], revision}`, or one row with `revision`. A row is C with `token` (`saved` or `missing`), `waiting` (tickets without an answer or a draft), `drafts`, `held` (messages that wait for the next hour), `today: {tickets, replies}`, `looked_at`, `next_at`, `next`, `live` (`{state, why, text, since}` of [the green dot](#the-green-dot-of-a-discord-bot), or null), `requests: {waiting, why}` and `pins` |
 | `next ID\|PROVIDER` | anyone | Asks the service like `check`, then gives one answer: `{connection, provider, step, text, link, guide}`. For a provider: its newest connection, or how to start, with `connection: null`. See below |
 | `env` | anyone | `{path, state, names, fits}` of the `.env` where a token goes. `state` is `ready`, `not_ignored`, `tracked` or `link`. `fits` lists, for each service, the names whose value looks like the token of a bot. Names only, never a value |
-| `add PROVIDER --name N [--config JSON] [--secrets-file F] [--ignore-env] [--replace]` | the user | A connection may have no channel yet. `--config` holds only the fields to change. `rights` and `limits` merge key by key |
+| `add PROVIDER --name N [--config JSON] [--secrets-file F] [--ignore-env] [--replace]` | the user | A connection may have no channel yet. `--config` holds only the fields to change. `rights` and `limits` merge key by key. Only `--secrets-file` takes `token` and `instructions` |
 | `set ID [--name N] [--config JSON] [--secrets-file F] [--ignore-env] [--replace] [--if-revision N]` | the user | The same for one connection |
 | `on ID`, `off ID`, `rm ID [--if-revision N]` | the user | What was written while it was off is not handled. `rm` leaves the line in `.env` and names it in `token_left` |
 | `check ID` | anyone | The row with `problems`, one sentence each: the token, each channel, missing rights. Writes nothing on the service. Exits 0 also when it refuses, with `state: failed` and `error`. `error` can also be set while `state` is `ok` |
@@ -965,7 +966,7 @@ The page, the guide and the lead that helps the user all use it. No model runs f
 | `read T-n` | the lead, the user | The messages. Each outside line starts with a bar, between two marks that change each time. The text also says what the lead may do and the next command. Only a read by the lead ends the reminder |
 | `reply T-n --file F [--done] [--again] [--ask BOT]` | the lead | With `ask` a draft, with `on` an answer. `--ask` mentions one bot of `allowed`, by its id or name, on Discord and without `--done`. `--done` closes the ticket once the answer has left, also after Send |
 | `send T-n [--file F] [--if-revision N] [--again]` | the user | Sends the draft, or another text |
-| `discard T-n` | the user | Drops the draft: the lead is told again that the message waits |
+| `discard T-n --if-revision N` | the user | Drops the draft only at the conversation revision shown when confirmation opened. A missing or changed revision exits 4. The lead is told again that the message waits |
 | `give-back T-n` | the lead | Lets another team take a request of a shared channel, and cancels the ticket: `{ticket, result: "given_back"\|"deleted"}` |
 | `post ID --channel C --file F [--ask BOT]` | the lead | Starts a message, only with `rights.post`. `--ask` is refused in a shared channel |
 | `log [--limit N]` | anyone | `{entries: [{at, connection, what, who, id, channel, ticket, why}]}`, newest first. `what` is `received`, `refused`, `held`, `skipped`, `draft`, `sent`, `post`, `returned` or `failed`. Never the text. The last 300 lines are kept |
@@ -1003,7 +1004,11 @@ Each team has its own bot, Director and data. Nothing passes between them but Di
 
 **The token** goes to `.env` at the root of the main checkout by default, on the line `NAME=value`. Every other line, the comments and the file mode stay, and a new file is 0600. Director refuses a `.env` that is tracked or is a link. If Git does not
 ignore it, `--ignore-env` adds `/.env` to `.git/info/exclude`. A name that is already there is used as it is, and changed only with `--replace`. With `token_in: private` it goes to the store of `director-connect` (Keychain, or a 0600 file).
-New ones come with `--secrets-file` as `{"token": "…"}`. A token never appears in arguments, output, logs, errors, tickets or `a2a/`.
+The private draft for `--secrets-file` takes `{"token": "…", "instructions": "…"}`. Either field can be omitted. An empty instructions string clears the text.
+Use `-` for standard input or a file in Director's drafts folder, deleted when read. Neither field goes in command arguments.
+Director saves the name in `names` before it writes a token to `.env`. The name stays there if a later step fails. A dev copy reads the file before it looks up the names to omit.
+Director refuses to append through a link in Git's exclude path and skips links when it checks old copies. If it cannot check the project's secrets, it refuses the reply or instructions.
+A token never appears in arguments, output, logs, errors, tickets or `a2a/`.
 Agents run as the user: one without a sandbox can read `.env`. The rights are applied by `director-a2a`, not by the token.
 
 Exit codes: 0 done, 1 error or refused by the service, 2 usage or invalid value, 3 unknown id, 4 off, not allowed or changed since, 5 the token is missing or nothing answers, 75 a limit is reached.
@@ -1015,14 +1020,16 @@ Discord shows a bot as online only while it keeps a connection to its [Gateway](
 It asks for no intent, so it receives no message: `poll` alone reads them. No model runs for it.
 
 - **One process per bot**, whatever the number of windows and projects of this Herdr: it holds `<data>/a2a/live/<bot id>.lock` until it ends. `director-watch live` starts it and gives it the token through a pipe.
-  The token is never in an argument, a variable, a file, a log or an error.
+  The child inherits only the home and cache paths, certificate settings and local test settings. The token is never in an argument, a variable, a file, a log or an error.
 - **A lease.** Each scan of Director touches `live/<bot id>.<key>.lease`. The process looks every 5 seconds. It ends 60 seconds after the last touch, counted by its own clock, so a computer that slept or a clock that moved does not end it.
+  The process touches the open lease file and ignores linked leases and stop files.
   A connection that is turned off or removed takes its lease away at once. The process also ends when a token of `.env` is replaced (`live/<bot id>.stop` names it) and when `live.py` itself changed.
   It closes with code 1000, which Discord shows at once. After a crash or a power cut, Discord itself needs a few minutes.
 - **What it reads is data.** Certificates are verified. The addresses that Discord gives for the connection must be `wss://` on `discord.gg`. A message of more than 1 MiB, or one that cannot be read, ends the connection.
 - **Reconnecting.** It goes on with the same session when Discord allows it, otherwise with a new one. The wait doubles from 2 seconds to 5 minutes, half of it by chance, and starts again after 2 minutes online.
   A heartbeat without an answer ends the connection. A refused token (4004) and the codes 4010 to 4014 are not tried again for a day, or until the token or a connection changes.
 - **1000 new sessions a day** is Discord's limit, and passing it resets the token. Director counts its own before each one, also across restarts, and stops at 200. It asks `GET /gateway/bot` first, and stops when 100 or fewer are left.
+  If the clock moves back, future starts count as starts now. The remaining wait is at most one day.
 
 `live/<bot id>.json` (0600) is `{"version": 1, "bot", "state": "connecting|online|stopped", "why", "text", "since", "until", "fails", "next_at", "starts": [dates], "salt", "mark"}`. Dates are Unix seconds. `mark` tells two tokens apart.
 Read it with `status(data, bot)` of `live.py`: `{state, why, text, since}`, or null when it never ran. After `until`, a state that is not `stopped` is no longer true, and `status` says `stopped` with `ended`.
