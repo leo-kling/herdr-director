@@ -4,23 +4,27 @@
 import { agents, checking, exec, hc, nextCommand, openOverlay, props, readTextFile, run, setAgentOrder, setShared, settings, shared, spaces, terminals, theme, window, writeTextFile } from "herdr";
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { cell, createList, iconButton, keyRouter, labelDot, line, menu, openMenu, pressable, rowList, rowText, rowTitle, showToast, statusIcon, text, toastLayer, uiIcon } from "./components.js";
+import { cell, createList, iconButton, keyRouter, labelDot, line, menu, menuOpen, openMenu, pressable, rowList, rowText, rowTitle, showToast, statusIcon, terminalBack, text, toastLayer, uiIcon } from "./components.js";
 import { HEAD, MOD, PROJECT, ROLE, devLabel, devSlug, localTerminal, once, redraw, settingsDir, stateOf, toolPath } from "./common.js";
 import { radius, size } from "./director.js";
 import { OTHER, SCAN, agentName, arrange, clean, parseSide, readScan, urgency, waits, withGroup } from "./side-model.js";
 
 const LOOK_MS = 2000, SCAN_MS = 60000, SURE_MS = 4000, STOP_MS = 8000, RAIL = 160;
 const STOP_ZONE = 44, SURE_ZONE = 84; // from the right edge of a row
-const PICKED = "director.side"; // shared by the two lists, and kept: { group, space, closed, folded }
+const PICKED = "director.side"; // shared by the two lists, and kept: { group, space, closed, folded, ended }. ended: the agents stopped from here
 const sidePath = () => `${settingsDir()}/side.json`;
 
 // One for the window: the spaces list reads the disk, both draw it. It outlives a reload of the mod, so an update can find one with fewer keys.
-// ended: the agents stopped from here.
 const kept = globalThis[Symbol.for("director.side")] ??= {};
-for (const [key, first] of Object.entries({ groups: [], problem: "", scan: null, ended: new Set() })) kept[key] ??= first;
+for (const [key, first] of Object.entries({ groups: [], problem: "", scan: null })) kept[key] ??= first;
 export const sideGroups = () => kept.groups;
 const clicks = () => shared(PICKED) ?? {};
 const click = change => setShared(PICKED, { ...clicks(), ...change });
+const setEnded = (list, ended) => { // without those whose terminal is gone
+  const live = new Set(terminals().map(term => term.address)), next = new Set((clicks().ended ?? []).filter(address => live.has(address)));
+  for (const address of list) if (ended) next.add(address); else next.delete(address);
+  click({ ended: [...next] });
+};
 
 export async function readSide() {
   const words = await readTextFile(sidePath());
@@ -62,7 +66,7 @@ export const openGroups = (more = {}) => openOverlay({ mod: MOD, kind: "dialog",
 const isShell = name => /^-?(?:ba|z|fi|da|k|tc|c|nu)?sh$|^nu$|^pwsh$/.test((name ?? "").split("/").pop());
 const atPrompt = front => isShell(front?.name) && (front.argv ?? []).slice(1).every((arg, i, args) => arg.startsWith("-") ? !/^-[a-z]*c/.test(arg) : /^--(?:rcfile|init-file)$/.test(args[i - 1]));
 function sideNow() {
-  const all = once(terminals), fronts = new Map(all.map(term => [term.address, term.foreground])), listed = once(agents), live = listed.filter(({ address }) => !kept.ended.has(address) || !atPrompt(fronts.get(address)));
+  const ended = new Set(clicks().ended ?? []), all = once(terminals), fronts = new Map(all.map(term => [term.address, term.foreground])), listed = once(agents), live = listed.filter(({ address }) => !ended.has(address) || !atPrompt(fronts.get(address)));
   const left = new Set(listed.filter(agent => !live.includes(agent)).map(agent => agent.space));
   const open = once(spaces).map(space => left.has(space.id) ? { ...space, status: live.filter(agent => agent.space === space.id).sort((a, b) => urgency(b.status) - urgency(a.status))[0]?.status ?? null } : space);
   const seen = new Set(listed.map(agent => agent.address)), tabs = new Map(once(spaces).flatMap(space => space.tabs ?? []).map(tab => [tab.id, tab]));
@@ -107,14 +111,15 @@ async function stopOne({ address, pane }) {
 function stopAgents(view, cx, list) {
   view.sideSure = null;
   const wanted = new Set(list.map(({ address }) => address)), left = () => sideNow().agents.filter(({ address }) => wanted.has(address));
-  for (const address of wanted) { view.sideEnding.add(address); kept.ended.add(address); }
+  for (const address of wanted) view.sideEnding.add(address);
+  setEnded(wanted, true);
   cx.notify();
   cx.spawn(async cx => {
     await Promise.all(list.map(agent => stopOne(agent).catch(() => {}))); // what is still there below says that it was refused
     for (const end = Date.now() + STOP_MS; left().length && Date.now() < end;) await cx.sleep(200);
     const still = left();
     for (const address of wanted) view.sideEnding.delete(address);
-    for (const { address } of still) kept.ended.delete(address);
+    setEnded(still.map(({ address }) => address), false);
     if (still.length) showToast(view, cx, { failed: true, text: `${still.length === 1 ? still[0].name : `${still.length} agents`} did not stop.` });
     redraw(); // the other list counts them too
   });
@@ -149,6 +154,7 @@ function newSpace() {
   run("space.new", folder ? { folder } : {}); // in its group, so that it does not open in another tab
 }
 function openRow(id, view, cx) {
+  view.sideList.ring = false; // what it opens takes the keyboard
   const [kind, at] = [id[0], id.slice(2)];
   if (kind === "s") run("space.select", { id: at });
   if (kind === "c") run("space.new", { folder: at });
@@ -187,14 +193,22 @@ export function initSide(view, cx) {
   view.keys = keyRouter(view, cx, { quiet: true, list: () => view.sideList, page: {
     r: cx => refresh(view, cx, true), "[": () => step(-1), "]": () => step(1),
     ...mine ? { n: () => newSpace(), m: cx => view.sideList.cursor?.[0] === "s" ? openMenu(view, "side-space", cx, { back: view.keys.handle }) : false } : { x: stopHere },
-    escape: cx => { if (!view.sideSure) return false; view.sideSure = null; cx.notify(); },
+    escape: cx => {
+      if (view.sideSure) { view.sideSure = null; return cx.notify(); }
+      view.sideList.ring = false;
+      view.sideBack?.focus(); // the terminal that had the keyboard before
+      cx.notify();
+    },
   } });
   if (checking()) return;
   cx.spawn(async () => { // director.side-spaces, side-agents, side-next and side-previous, for the keys of the person (keys.json)
     for (;;) {
       const command = await nextCommand();
       if (view.closed) return;
-      if (command === (mine ? "side-spaces" : "side-agents")) view.keys.focus();
+      if (command === (mine ? "side-spaces" : "side-agents") && !menuOpen(view)) {
+        view.sideBack = terminalBack(view) ?? view.sideBack;
+        view.keys.focus();
+      }
       if (mine && command === "side-next") step(1);
       if (mine && command === "side-previous") step(-1);
     }
@@ -249,7 +263,12 @@ function spacesList(view, t, now, rail, cx) {
   };
   const list = rowList(t, view, "side", { items, height: size.compactRow, label: shown ? `Spaces of ${shown.name}` : "Spaces", surface: theme().chrome ?? t.panel, selected: "s:" + open.find(space => space.active)?.id,
     row: cells, onOpen: (id, cx) => openRow(id, view, cx), onToggle: () => click({ closed: clicks().closed === false }),
-    onMenu: (id, cx) => { if (id[0] === "s") openMenu(view, "side-space", cx); }, menus: [menu(t, view, "side-space", { label: "Space", items: () => spaceMenu(view), search: false })] });
+    onMenu: (id, cx) => {
+      if (id[0] !== "s") return;
+      openMenu(view, "side-space", cx, { back: terminalBack(view) });
+      // Herdr gives the keyboard back to the terminal at the end of any click here. A menu needs it: else its keys go to an agent.
+      cx.timer.after(0, () => { if (menuOpen(view)) view.directorMenu.list.focus(); });
+    }, menus: [menu(t, view, "side-space", { label: "Space", items: () => spaceMenu(view), search: false, quiet: true })] });
   const empty = !items.length && text(t, shown ? `Nothing is open in ${shown.name}.` : "No space is open.", "small", t.muted).px(16).py(8).whitespace_normal();
   return [head(view, t, ["Spaces"], rail ? [tool(view, t, "side-new", "plus", "New space", newSpace)] : [
     tool(view, t, "side-refresh", "retry", view.sideLooking ? "Reading the folders…" : "Refresh (R)", view.sideLooking ? null : (_, cx) => refresh(view, cx, true)),

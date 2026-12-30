@@ -2508,14 +2508,14 @@ The part `groups` copies no renderer. In the copied layout, the blocks `spaces` 
 ```
 
 The order is the order of the tabs. A folder is in one group only, and a project goes to the group with the longest path that holds it. Keys that Director does not know are kept. A file it cannot read
-is said in the sidebar and never written over. The tab and what is folded are in Herdr's shared state, under `director.side`.
+is said in the sidebar and never written over. The tab, what is folded and the agents stopped from here are in Herdr's shared state, under `director.side`.
 
 The list of spaces reads this file and the folders when it opens, on Refresh, when a space opens in another folder, and once a minute while the window is visible. It is one `sh` for all of them.
 
 **Stop** ends an agent, not its terminal, when a shell or a script runs under it: `TERM` to its processes only. A dev goes through `director-dev stop`. Otherwise it is `terminal.kill`. An agent that
 still runs after 8 seconds is named. Herdr keeps the last state of an agent that was ended this way: Director leaves it out while its terminal shows a shell that waits.
 
-Commands for `keys.json`: `director:side-spaces` and `director:side-agents` give the keyboard to a list. `director:side-next` and `director:side-previous` change the group.
+Commands for `keys.json`: `director.side-spaces` and `director.side-agents` give the keyboard to a list. `director.side-next` and `director.side-previous` change the group.
 
 ### Director with each project (a window that Herdr keeps)
 

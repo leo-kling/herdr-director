@@ -39,7 +39,7 @@ function sidebar({ groups, file = groups && JSON.stringify({ version: 1, groups 
   const cx = h.cx = { notify() {}, stop_propagation() {}, sleep: async ms => { h.now = (h.now ?? 0) + ms; await new Promise(setImmediate); }, spawn: fn => { h.tasks.push(fn(cx)); },
     focus_handle: () => ({ focus() { h.focused = true; }, release() {}, is_focused: () => false }), timer: { every: (ms, fn) => h.timers.push({ ms, fn }), after: (ms, fn) => h.timers.push({ ms, fn, once: true }) } };
   const Field = { new: ({ value = "" }) => ({ value: () => value, set_value(next) { value = next; this.change?.({}, cx); }, on(event, fn) { this[event] = fn; }, focus() {}, blur() {}, release() {} }) };
-  const host = directorHost(element, key => h.shared[key], undefined, { ui: { InputState: Field, TextareaState: Field, Popup: { new: (id, trigger) => { const el = element(trigger); return el; } } } });
+  const host = directorHost(element, key => h.shared[key], undefined, { focused: () => h.pane && { pane: h.pane }, panes: () => [{ pane: "p-t1" }], run: (name, args) => h.ran.push([name, plain(args)]), ui: { InputState: Field, TextareaState: Field, Popup: { new: (id, trigger) => { const el = element(trigger); return el; } } } });
   const context = { ...host, ...model, Date: class extends Date { static now() { return h.now ?? 0; } }, div: element, v_flex: element, MOD: "director", HEAD: { lead: "Tech lead" }, ROLE: "director.role", PROJECT: "director.project", console,
     base: path => path.split("/").pop(), dialogBox: (t, el) => el, devLabel: term => "Dev #1 · " + term.labels["director.task"], devSlug: term => term.labels?.["director.slug"], localTerminal: term => !term.address.includes("/"), stateOf: term => term.status ?? null,
     once: read => read(), redraw: () => { h.redraws = (h.redraws ?? 0) + 1; }, settingsDir: () => "/app/data/director", toolPath: name => "/bin/" + name, appHome: () => "/app",
@@ -222,6 +222,9 @@ test("Herdr keeps the state of an agent that was stopped: it leaves both lists o
   assert.ok(!h.rows().some(id => id.includes("t1")));
   await h.start({ part: "side", list: "spaces" });
   assert.ok(!labels(h.draw()).includes("Waits for you"), "nor in the space");
+  delete globalThis[Symbol.for("director.side")]; // Herdr is closed and opened again: only the shared state is kept
+  await h.start({ part: "side", list: "spaces" });
+  assert.ok(!labels(h.draw()).includes("Waits for you"), "nor after a restart");
   front("claude", "claude");
   assert.ok(labels(h.draw()).includes("Waits for you"));
 });
@@ -310,12 +313,33 @@ test("with the keyboard alone: move, open, change group, stop", async () => {
   await h.key("[");
   await h.key("[");
   assert.equal(h.shared["director.side"].group, "other", "it goes round");
+  h.pane = "p-t1";
+  h.ran.length = 0;
+  h.command("side-spaces");
+  await h.settle();
+  h.pane = null;
+  await h.key("escape");
+  assert.deepEqual(h.ran, [["pane.focus", { pane: "p-t1" }]], "back to the terminal");
   const agents = await sidebar(one()).start();
   await agents.key("down");
   await agents.key("x");
   assert.ok(texts(agents.draw()).includes("Stop it?"));
   await agents.key("escape");
   assert.ok(!agents.view.sideSure && !agents.ran.length);
+});
+
+test("the menu of a space keeps the keyboard, which Herdr gives back to the terminal at the end of a click", async () => {
+  const h = await sidebar({ ...both(), pane: "p-t1" }).start();
+  h.draw();
+  byId(h.page, "side").calls.on_item_secondary_click[0]("rs:shop", {}, h.cx);
+  h.focused = false; // what Herdr does then
+  await h.later(0);
+  assert.ok(h.focused);
+  await h.later(0);
+  const menu = h.view.directorMenu;
+  assert.equal(menu.open, "side-space");
+  menu.back.focus();
+  assert.deepEqual(h.ran, [["pane.focus", { pane: "p-t1" }]]);
 });
 
 test("the dialog makes a group, refuses a name taken, and keeps a change made meanwhile", async () => {
