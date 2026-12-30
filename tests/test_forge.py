@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from helpers.cli import run_cli
+
 BIN = Path(__file__).resolve().parents[1] / "mods/director/bin"
 SHA, NEXT, MERGE = "a" * 40, "b" * 40, "c" * 40
 MARK = "<sub>🤖 Automated with [Director](https://github.com/leo-kling/herdr-director), an AI dev team.</sub>"
@@ -273,7 +275,7 @@ class Site:
                          updated=at(0), talk=[]), **fields)
 
     def run(self, *args, code=0, tool="forge", cwd=None):
-        done = subprocess.run([sys.executable, BIN / f"director-{tool}", *map(str, args)], cwd=cwd or self.root, env=self.env, text=True, capture_output=True, timeout=60)
+        done = run_cli([BIN.parent / "cached.py", BIN / f"director-{tool}", *args], cwd=cwd or self.root, env=self.env, timeout=60)
         assert done.returncode == code, (args, done.stdout, done.stderr)
         assert "Traceback" not in done.stderr
         return done
