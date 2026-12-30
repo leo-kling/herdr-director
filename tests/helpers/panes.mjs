@@ -214,7 +214,7 @@ export function host({ startup } = {}) {
   Object.assign(imports, load("a2a-model", "{ a2aOf, a2aPath, readA2a, waitsOf, sendDraft, a2aCommand }"));
   Object.assign(imports, load("a2a-talk", "{ leaveReply, messageExcerpt, replyBox, replyBusy, replyTexts, talkRows }"));
   Object.assign(imports, load("a2a", "{ A2aPart }", { viewHeader: (...args) => h.page.viewHeader(...args), pageFrame: (...args) => h.page.pageFrame(...args) }));
-  const tickets = load("tickets", "{ TicketsPart, leftTicketTexts, listTickets, message, readBoard, saveArgs, ticketCommand, ticketQueue }", { TextareaState: imports.InputState, viewHeader: (...args) => h.page.viewHeader(...args) });
+  const tickets = load("tickets", "{ TicketsPart, leftTicketTexts, listTickets, message, readBoard, saveArgs, ticketCommand, ticketQueue, writtenSince }", { TextareaState: imports.InputState, viewHeader: (...args) => h.page.viewHeader(...args) });
   Object.assign(imports, load("layout", "{ layoutAction, registerBar }"));
   const { leadEngine, ...notes } = load("notes", "{ NotesPart, leadEngine, leftNotes, notesDialog }", { ...tickets, ...git });
   const renderBrief = load("brief", "renderBrief", { ...tickets, leadEngine });

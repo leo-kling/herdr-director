@@ -24,6 +24,8 @@ Only **Needs you** counts in the orange number of the bar.
 
 *One question, from its options to the answer. [Watch the video](https://leok.dev/director/media/decisions.mp4), 9 seconds, no sound.*
 
+If you close the tab while sending, Director checks the saved answer or comment when it next reads the tickets. A message already sent leaves no draft.
+
 The lead gets your answer and the work goes on. The page reminds you of the limit: "Answers this question only. Nothing is merged or pushed." Only a question that asks for a merge says something else: your yes merges that version, and pushes nothing.
 
 **A question about somebody else's pull request** also shows its state, its author, its size and its checks, with a button to read it on GitHub or GitLab. The line beside

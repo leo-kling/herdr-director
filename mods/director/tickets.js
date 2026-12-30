@@ -284,6 +284,7 @@ export class TicketsPart {
           }
           this.byId = new Map(Object.entries(board.omitted_dependencies ?? {}));
           for (const ticket of items) this.byId.set(ticket.id, ticket);
+          this.onDecisions?.();
           if (this.layout === "board") for (const ticket of items) placeOf(this, ticket); // before the draw that needs it
           for (const [id, reason] of this.reasons) {
             const ticket = this.byId.get(id);
