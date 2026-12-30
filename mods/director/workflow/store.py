@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType
 
 from .n8n import BIN
 
@@ -24,8 +24,8 @@ CANCELED = "The workflow run was canceled."
 
 
 @lru_cache(maxsize=1)
-def ticket_api() -> SimpleNamespace:
-    return SimpleNamespace(**runpy.run_path(str(BIN / "director-ticket")))
+def ticket_api() -> ModuleType:
+    return runpy.run_path(str(BIN.parent / "cached.py"))["load"](str(BIN / "director-ticket"))
 
 
 def project_key(root: str) -> str:

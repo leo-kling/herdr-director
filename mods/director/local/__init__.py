@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType
 
 HERE = Path(__file__).resolve().parent
 PROC = Path("/proc")
@@ -65,8 +65,8 @@ class Stopped(ValueError):
 
 
 @lru_cache(maxsize=1)
-def ticket_api() -> SimpleNamespace:
-    return SimpleNamespace(**runpy.run_path(str(HERE.parent / "bin/director-ticket")))
+def ticket_api() -> ModuleType:
+    return runpy.run_path(str(HERE.parent / "cached.py"))["load"](str(HERE.parent / "bin/director-ticket"))
 
 
 def home(data: Path) -> Path:

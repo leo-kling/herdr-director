@@ -1112,6 +1112,11 @@ def test_statusline_user_command_fails_or_prints_nothing(tmp_path):
     assert res.stdout.decode().strip() == "Opus 5.5 · ctx 9% · $1.60"
 
 
+def test_statusline_does_not_wait_for_what_the_command_leaves_in_the_background(tmp_path):
+    res, elapsed, _ = _statusline(tmp_path, json.dumps(STATUS_JSON).encode(), DIRECTOR_USER_STATUSLINE="(sleep 6 &); echo mine")
+    assert res.stdout.decode().strip() == "mine" and elapsed < 5
+
+
 @pytest.mark.parametrize("stdin", [b"", b"not json", b"[1,2]", b"\xff\xfe", b'{"model": 5, "cost": "x"}'])
 def test_statusline_never_fails_on_garbage(tmp_path, stdin):
     """Garbage on stdin still prints a line and exits 0 (and saves nothing unless it is a JSON object)."""

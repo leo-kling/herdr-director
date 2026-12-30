@@ -236,11 +236,11 @@ def test_every_command_can_be_reported():
     assert set(known) == {p.name.removeprefix("director-") for p in BIN.glob("director-*")} - {"issue"}
 
 
-@pytest.mark.parametrize("name", ["chat", "ticket", "agents", "workflow", "acp", "dev"])
+@pytest.mark.parametrize("name", ["chat", "ticket", "agents", "workflow", "acp", "dev", "watch"])
 def test_public_subcommands_are_reported_by_name_only(name, monkeypatch):
     known = runpy.run_path(str(BIN / "director-issue"))["COMMANDS"][name].split()
     tool = runpy.run_path(str(BIN / f"director-{name}"))
-    if name == "acp":  # builds its parser inside main
+    if name in ("acp", "watch"):  # their main builds the parser
         parsers = []
 
         def capture(parser):
@@ -253,7 +253,7 @@ def test_public_subcommands_are_reported_by_name_only(name, monkeypatch):
         parser = parsers[0]
     else:
         parser = tool["parser"]()
-    commands = next(action.choices for action in parser._actions if isinstance(action, argparse._SubParsersAction))
+    commands = next(action.choices for action in parser._actions if isinstance(action, argparse._SubParsersAction) or action.dest == "cmd")
     assert {cmd for cmd in commands if not cmd.startswith("_")} <= set(known)
 
 

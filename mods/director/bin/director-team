@@ -29,7 +29,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from functools import lru_cache
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 log = logging.getLogger("director-team")
 
@@ -58,15 +58,22 @@ class Refused(ValueError):
     """The team changed, or a live dev still uses the teammate (exit 4)."""
 
 
-@lru_cache(maxsize=1)
-def ticket_api() -> SimpleNamespace:
-    return SimpleNamespace(**runpy.run_path(str(Path(__file__).resolve().with_name("director-ticket"))))
+def sibling(name: str) -> ModuleType | SimpleNamespace:
+    """The functions of another command of bin/, from its kept compiled code. A copy in ~/.local/bin has no launcher beside it."""
+    path = Path(__file__).resolve().with_name(name)
+    launcher = path.parents[1] / "cached.py"
+    return runpy.run_path(str(launcher))["load"](str(path)) if launcher.is_file() else SimpleNamespace(**runpy.run_path(str(path)))
 
 
 @lru_cache(maxsize=1)
-def dev_api(data: Path) -> SimpleNamespace:
+def ticket_api() -> ModuleType | SimpleNamespace:
+    return sibling("director-ticket")
+
+
+@lru_cache(maxsize=1)
+def dev_api(data: Path) -> ModuleType | SimpleNamespace:
     """director-dev reading its settings from the same private folder as the team."""
-    api = SimpleNamespace(**runpy.run_path(str(Path(__file__).resolve().with_name("director-dev"))))
+    api = sibling("director-dev")
     api.list_devs.__globals__.update(CONFIG=data / "config.json", STATE=data / "state.json", AGENTS=data / "agents.json")
     return api
 

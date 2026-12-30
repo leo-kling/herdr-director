@@ -4,6 +4,7 @@
  */
 import { createHash } from "crypto";
 import { appHome, exec, readTextFile } from "herdr";
+import { cachedPython, toolError } from "./director.js";
 import { oneLine, plain } from "./chat-model.js";
 import { passPrivately } from "./connections.js";
 
@@ -81,12 +82,9 @@ export const partsOf = (provider, text) => Math.ceil([...text].length / (service
 export const a2aMessage = e => String(e?.message ?? e).slice(0, 300);
 export async function a2aCommand(root, args, { timeout = 30000, secrets, text, gone } = {}) {
   const run = async args => {
-    const r = await exec("env", [`HERDR_APP_HOME=${appHome()}`, "python3", `${appHome()}/mods/director/bin/director-a2a`, "--root", root, ...args, "--json"], { timeout });
+    const r = await cachedPython(exec, appHome(), "director-a2a", ["--root", root, ...args, "--json"], { timeout }, [`HERDR_APP_HOME=${appHome()}`]);
     if (r?.code === 0) return JSON.parse(r.stdout || "{}");
-    // argparse prints its usage first and Python its traceback: the last line says what went wrong.
-    const error = new Error((r?.stderr || "").trim().split("\n").at(-1).replace(/^director-a2a(?: \w+)?: (?:error: )?/, "") || `director-a2a stopped with code ${r?.code}.`);
-    error.code = r?.code;
-    throw error;
+    throw toolError("director-a2a", r);
   };
   // A token or a message never shows in the list of processes.
   if (secrets) return passPrivately(JSON.stringify(secrets), file => run([...args, "--secrets-file", file]), gone);

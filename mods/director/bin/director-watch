@@ -414,7 +414,7 @@ def observe_a2a(data, now, wakes, tickets):
 
 def poll_a2a(args, root):
     """director-a2a does all of it: the look, the rights and the tickets."""
-    a2a = runpy.run_path(str(Path(__file__).resolve().with_name("director-a2a")))
+    a2a = ticket.sibling("director-a2a")
     return a2a["poll"](a2a["Store"](args.data.absolute(), root))
 
 

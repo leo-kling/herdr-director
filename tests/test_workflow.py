@@ -578,6 +578,9 @@ def test_the_examples_are_made_of_the_pieces(name):
     ("scheduleTrigger", {"rule": {"interval": [{"field": "minutes", "minutesInterval": 5}]}}, "Every 5 minutes"),
     ("webhook", {"httpMethod": "POST", "path": "orders"}, "When POST /orders is called"),
     ("manualTrigger", {}, "By hand"),
+    ("scheduleTrigger", {"rule": {"interval": 5}}, "Unknown trigger"),
+    ("scheduleTrigger", {"rule": {"interval": [{"field": ["days"]}]}}, "Unknown trigger"),
+    ("githubTrigger", {"events": 5}, "Unknown trigger"),
 ])
 def test_trigger_sentence(kind, parameters, sentence):
     assert graph.trigger_sentence(flow(node("Start", kind, parameters=parameters))) == sentence
@@ -609,6 +612,17 @@ def test_edits_apply_together_or_not_at_all():
     assert SHOP == before
     gone = graph.apply(SHOP, [{"op": "delete", "node": "read"}])
     assert [n["name"] for n in gone["nodes"]] == ["Start", "Tell"] and graph.graph(gone)["edges"] == []
+
+
+def test_a_step_renamed_twice_keeps_what_names_it():
+    """Also when its first new name has a quote, which the expression then writes with a backslash."""
+    uses = {"single": "={{ $('Old').item.json.x }}", "double": '={{ $("Old").item.json.x }}', "node": '={{ $node["Old"].json.x }}',
+            "code": "return $items(`Old`).concat($( 'Old' ).all())", "text": "Old and 'Old'"}
+    body = flow(node("Old", "manualTrigger"), node("Use", "set", 200, parameters=uses), links=[("Old", "Use")])
+    for name in ("Bob's step", 'The "new" one', "A `b` \\ c", "Fetch"):
+        body = graph.apply(body, [{"op": "rename", "node": "old", "name": name}])
+    assert body["nodes"][1]["parameters"] == {k: v if k == "text" else v.replace("Old", "Fetch") for k, v in uses.items()}
+    assert list(body["connections"]) == ["Fetch"]
 
 
 @pytest.mark.parametrize("op", [
@@ -686,6 +700,14 @@ def test_save_show_edit_and_archive(world):
     assert [w["id"] for w in world.run("list")] == [other["id"]]
     for cmd in ("show", "on", "rm", "copy", "run", "export"):
         assert "Unknown workflow" in world.run(cmd, "nope", code=3)
+
+
+@pytest.mark.parametrize("interval", [5, [{"field": ["days"]}]])
+def test_an_odd_trigger_does_not_hide_the_other_workflows(world, interval):
+    odd = world.save(flow(node("Start", "scheduleTrigger", parameters={"rule": {"interval": interval}}), name="Odd"))
+    world.save(flow(node("Start", "manualTrigger"), name="Shop"))
+    assert {w["name"]: w["trigger"] for w in world.run("list")} == {"Odd": "Unknown trigger", "Shop": "By hand"}
+    assert world.run("show", odd["id"])["trigger"] == "Unknown trigger"
 
 
 def test_a_credential_of_this_n8n_is_found_by_name(world):

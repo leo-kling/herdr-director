@@ -46,7 +46,7 @@ class Runtimes:
         self.tmp, self.data, self.web, self.monkeypatch = tmp, tmp / "data", Web(), monkeypatch
         self.mod = tmp / "mod"
         (self.mod / "bin").mkdir(parents=True)
-        for name in ("runtimes.py", "net.py", "bin/director-agents", "bin/director-ticket"):
+        for name in ("runtimes.py", "net.py", "cached.py", "bin/director-agents", "bin/director-ticket"):
             shutil.copy(MOD / name, self.mod / name)
         (tmp / "path").mkdir()
         monkeypatch.setenv("PATH", f"{tmp / 'path'}:/usr/bin:/bin")

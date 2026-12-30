@@ -139,6 +139,25 @@ def test_an_empty_home_variable_is_the_usual_home(tmp_path):
     assert said.stdout.split() == ["True", "True"], said.stderr
 
 
+def private(tmp_path):
+    return {**os.environ, "HOME": str(tmp_path), "HERDR_APP_HOME": str(tmp_path / "app"), "XDG_CACHE_HOME": str(tmp_path / "cache"),
+            "PYTHONDONTWRITEBYTECODE": ""}
+
+
+@pytest.mark.parametrize("words, used", [
+    (["director-team", "list"], {"director-ticket"}), (["director-agents", "list"], {"director-ticket"}), (["director-connect", "list"], {"director-ticket"}),
+    (["director-github", "--help"], {"director-issue", "director-ticket"}),
+    (["director-forge", "--help"], {"director-github", "director-issue", "director-sign", "director-ticket", "director-watch"}),
+    # Without n8n or a model, these two answer before they need another command.
+    (["-c", "from workflow import n8n, store; store.ticket_api(); n8n.tool('director-connect', 'list')"], {"director-connect", "director-ticket"}),
+    (["-c", "import local; local.ticket_api()"], {"director-ticket"}), (["-c", "import runtimes; runtimes.agents()"], {"director-agents"})])
+def test_the_commands_of_the_pages_keep_the_compiled_code_of_the_ones_they_use(tmp_path, words, used):
+    """They start again and again while their page is open."""
+    words = words if words[0] == "-c" else [str(BIN / words[0]), *words[1:]]
+    subprocess.run([sys.executable, *words], env={**private(tmp_path), "PYTHONPATH": str(BIN.parent)}, cwd=tmp_path, capture_output=True, check=True)
+    assert {p.name.partition("cpython")[0].rstrip(".") for p in (tmp_path / "cache/director/compiled").rglob("*.pyc")} == used
+
+
 def test_commands_copied_alone_still_find_the_others(tmp_path):
     """install.sh also copies the commands to ~/.local/bin, where nothing else of the mod is beside them."""
     copies, mod = tmp_path / "bin", tmp_path / "app/mods/director"
@@ -153,7 +172,8 @@ def test_commands_copied_alone_still_find_the_others(tmp_path):
                               cwd=tmp_path, check=False)
     ran = run("director-dev", "note", "orders", "hello")
     assert (ran.returncode, ran.stderr) == (0, "")
-    for command in (["director-ticket", "list"], ["director-watch", "scan", "--root", tmp_path, "--data", data, "--devs", "[]"]):
+    for command in (["director-ticket", "list"], ["director-watch", "scan", "--root", tmp_path, "--data", data, "--devs", "[]"],
+                    ["director-team", "list"], ["director-connect", "list"], ["director-github", "--help"]):
         ran = run(*command)
         assert (ran.returncode, ran.stderr) == (0, "")
     assert not (tmp_path / "cache/director/compiled").exists()

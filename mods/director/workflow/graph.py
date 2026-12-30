@@ -303,6 +303,14 @@ def interval_words(rule: dict) -> str:
 
 
 def trigger_words(node: dict) -> str:
+    """n8n keeps what an agent wrote: a value that cannot be read must not hide the other workflows."""
+    try:
+        return read_trigger(node)
+    except (TypeError, ValueError, LookupError, AttributeError):
+        return "Unknown trigger"
+
+
+def read_trigger(node: dict) -> str:
     kind, p = str(node.get("type", "")).replace(BASE, ""), params(node)
     if kind in ("manualTrigger", "start"):
         return "By hand"
@@ -391,10 +399,10 @@ def fields_of(node: dict, call: str | None = None) -> list[dict]:
     p, out = params(node), []
     if node.get("type") == BASE + "scheduleTrigger":
         rows = (p.get("rule") or {}).get("interval") if isinstance(p.get("rule"), dict) else None
-        for i, rule in enumerate(rows or [{}]):
-            if not isinstance(rule, dict):
+        for i, rule in enumerate((rows or [{}]) if isinstance(rows or [], list) else []):
+            kind, base = rule.get("field", "days") if isinstance(rule, dict) else None, f"rule.interval[{i}]"
+            if not isinstance(kind, str):
                 continue
-            kind, base = rule.get("field", "days"), f"rule.interval[{i}]"
             out.append(field(f"{base}.field", "Repeat", kind, choices=list(SCHEDULE)))
             out += [field(f"{base}.{k}", FIELD_LABELS.get(k) or words(k), rule.get(k, default)) for k, default in SCHEDULE.get(kind, [])]
         return [f for f in out if f]
@@ -690,15 +698,18 @@ def renamed(value: object, old: str, new: str) -> object:
         return {k: renamed(v, old, new) for k, v in value.items()}
     if isinstance(value, list):
         return [renamed(v, old, new) for v in value]
-    if not isinstance(value, str) or old not in value:
+    if not isinstance(value, str) or "$" not in value:
         return value
 
     def swap(match: re.Match) -> str:
         quote = match[2]
         return match[1] + quote + new.replace("\\", "\\\\").replace(quote, "\\" + quote) + quote
 
-    pattern = r"(\$\(\s*|\$node\[\s*|\$items\(\s*)(['\"`])" + re.escape(old) + r"\2"
-    return re.sub(pattern, swap, value)
+    for quote in "'\"`":
+        written = old.replace("\\", "\\\\").replace(quote, "\\" + quote)  # as swap writes it
+        names = "|".join(re.escape(name) for name in dict.fromkeys((written, old)))
+        value = re.sub(r"(\$\(\s*|\$node\[\s*|\$items\(\s*)(" + quote + ")(?:" + names + ")" + quote, swap, value)
+    return value
 
 
 def apply(workflow: dict, ops: object, bridge: str | None = None) -> dict:

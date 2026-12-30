@@ -9,7 +9,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { appHome, exec, pickFiles, readTextFile, settings } from "herdr";
-import { buttonSize, lineHeight, radius, size, toolError, type } from "./director.js";
+import { buttonSize, cachedPython, lineHeight, radius, size, toolError, type } from "./director.js";
 import { button, card, cell, createInput, crumbs, createList, emptyState, iconButton, initControls, input, keyRouter, keyText, line, menu, openMenu, popover, propertyRow, releaseControls, removeInput, row, rowList, rowText, rowTitle, settingGroup, settingRow, smallButton, statusIcon, switchMark, syncControls, text, textarea, toggle, uiIcon, typedSince } from "./components.js";
 import { ago } from "./terms.js";
 import { saveArgs, ticketCommand, ticketQueue } from "./ticket-model.js";
@@ -66,8 +66,9 @@ function askTicket(sentence) {
 // The sandbox puts its stand-in here.
 export const cli = { path: null };
 export async function workflowCommand(root, args, { run = exec, timeout = 30000 } = {}) {
-  const r = await run("env", [`HERDR_APP_HOME=${appHome()}`, "python3", cli.path || `${appHome()}/mods/director/bin/director-workflow`,
-    "--root", root, ...args, "--json"], { timeout });
+  const env = [`HERDR_APP_HOME=${appHome()}`], words = ["--root", root, ...args, "--json"];
+  const r = await (cli.path ? run("env", [...env, "python3", cli.path, ...words], { timeout })
+    : cachedPython(run, appHome(), "director-workflow", words, { timeout }, env));
   if (r?.code === 0) return r.stdout?.trim() ? JSON.parse(r.stdout) : null;
   throw toolError("director-workflow", r);
 }

@@ -680,7 +680,7 @@ one they already have. Say it in one line on the setup screen, with a link to th
 | `status` | `{state, connection, url, version, local, bridge, docker, progress, problem}`. `state` is `none` (nothing set up), `stopped`, `starting`, `ready` or `failed` |
 | `setup --local` · `start` · `stop` · `remove` | the local copy: container `director-n8n` from the official image at a pinned version, on 127.0.0.1 only, data in the Docker volume `director-n8n`. Fetch a new image before removing the old container. `setup` creates the owner, the API key and the connection by itself, and keeps the password as a secret (`open --password` copies it). It takes a minute or more the first time: `--background` returns at once with `status`, to follow with `progress`. `start` makes the container again when it is gone, and moves it to a free port when another program took its own. `remove` keeps the volume unless `--data-too` |
 | `use CONNECTION [--bridge-host HOST]` | an n8n the user already has. With a published port on Docker Engine for Linux, `bridge.problem` explains how to let workflows call Director. An explicit host takes precedence. Failure to identify the Docker engine does not block the connection |
-| `list` | `[{id, name, active, mine, project, trigger, updated_at, last_run, live}]`. `trigger` is a sentence ("Every day at 02:00"). Workflows of this project carry one n8n tag (below). `--all` lists the others too |
+| `list` | `[{id, name, active, mine, project, trigger, updated_at, last_run, live}]`. `trigger` is a sentence ("Every day at 02:00"), or "Unknown trigger" for a value that cannot be read. Workflows of this project carry one n8n tag (below). `--all` lists the others too |
 | `show ID` | the normalized graph below |
 | `save --file F [--id ID] [--if-revision R]` | uploads an n8n workflow (its own JSON format, as exported by n8n or found online), new or in place. Always inactive when new. Prints `{id, name, revision, missing: [{node, type, name}], unknown: [{node, type}], dropped}` |
 | `edit ID (--file OPS.json \| --ops JSON) --if-revision R` | small changes from the page: `[{op: "move", node, x, y}, {op: "set", node, path, value}, {op: "rename", node, name}, {op: "disable", node, value}, {op: "delete", node}, {op: "connect"\|"disconnect", from, out, to, in}]`, all or nothing. Prints the new graph |
@@ -2068,6 +2068,8 @@ programs in `<data>/sign/` at each start: `bin/gh`, `bin/glab`, `bin/git`, `hook
   rebase. With an older Git, `bin/git` sets `core.hooksPath` to `<data>/sign/hooks` for that one command. Each file there runs the hook of the project, wherever its `core.hooksPath` says.
 - **One trailer,** last, in the same block as the others. It is written again, never twice, on an amend and a squash.
 - **A commit of somebody else** that is cherry-picked or rebased keeps its message. If the agent gives it another message, or puts its own work in it with a fixup or an amend, it is signed.
+- **An editor closed without a word** makes no commit, as without Director: lines that start with `core.commentChar` or `core.commentString` are not a message. With `-m` or `-F` Git keeps such lines, and `#123 Correct
+  the discount` is a message.
 - **Annotated tags** have no hook: `bin/git` adds the trailer to `-m`, `-F` or what the editor saved.
 - `director-dev land` signs its merge commit, wherever it runs.
 
@@ -3127,6 +3129,11 @@ through `load` of the same file, and as plain scripts when they are copies in `~
 `director-dev` starts the others by the same rule.
 In the tests, `moduleSource` of `tests/director-host.js` drops the launcher before a fake `exec` sees it.
 
+The Workflows, Team, Agents and Local model pages start their commands in the same way, through `director.js:cachedPython`.
+`director-team`, `director-agents`, `director-connect`, `director-github`, `director-forge` and the modules `workflow/`, `local/`, `runtimes.py`
+and `forge.py` read the other commands through `load`, and `director-workflow` starts `director-connect` through the launcher for each
+request to n8n. A command alone in `~/.local/bin` reads the others as plain scripts.
+
 ### Private project events and `director-watch`
 
 `state.json` → `projects[<root>].lead.watch` is a boolean, on when absent. **Settings → Automation →
@@ -3545,3 +3552,4 @@ statusline command with the same stdin and prints its output. Use `DIRECTOR_USER
 (empty disables delegation), otherwise `statusLine.command` in the account's absolute
 `$CLAUDE_CONFIG_DIR/settings.json` (default `~/.claude/settings.json`). Ignore project and project-local
 settings, relative config directories and self-references. With no delegated output, print a compact line.
+The command has 10 seconds. What it leaves in the background is not waited for.

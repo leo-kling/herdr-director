@@ -43,7 +43,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from urllib.parse import unquote, urlsplit, urlunsplit
 
 try:
@@ -128,12 +128,13 @@ class Unreachable(ValueError):
 
 
 @lru_cache(maxsize=None)
-def load(path: str) -> SimpleNamespace:
-    """Another part of Director, by its path from this folder."""
+def load(path: str) -> ModuleType | SimpleNamespace:
+    """Another part of Director, by its path from this folder and from its kept compiled code. A copy in ~/.local/bin has no launcher beside it."""
     file = Path(__file__).resolve().parent / path
     if path.startswith("../") and not file.is_file():  # this is the copy in ~/.local/bin
         file = load("director-ticket").data_dir().parents[1] / "mods/director/bin" / path
-    return SimpleNamespace(**runpy.run_path(str(file)))
+    launcher = Path(__file__).resolve().parents[1] / "cached.py"
+    return runpy.run_path(str(launcher))["load"](str(file)) if launcher.is_file() else SimpleNamespace(**runpy.run_path(str(file)))
 
 
 def clean(value: object, limit: int = 300) -> str:

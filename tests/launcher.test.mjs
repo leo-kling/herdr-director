@@ -54,3 +54,23 @@ test("the shared test host drops the launcher and nothing else", async () => {
   for (const name of ["director-status", "director-ticket"]) await tool(name, ["a"], 9);
   assert.deepEqual(calls, ["director-status", "director-ticket"].map(name => ["python3", [`/app/mods/director/bin/${name}`, "a"], { timeout: 9 }]));
 });
+
+// Each page as it is in the window, with the parts of the others that it needs here.
+const pages = {
+  "director-team": ["team", "teamCommand", (run, root) => run(root, ["list"]), ["--root", "/acme-shop", "list"]],
+  "director-workflow": ["workflows", "workflowCommand", (run, root, exec) => run(root, ["list"], { run: exec }), ["--root", "/acme-shop", "list", "--json"]],
+  "director-local": ["local", "toolCommand", run => run("director-local", null, ["add", "--", "a"]), ["add", "--json", "--", "a"]],
+};
+for (const [name, [part, command, start, words]] of Object.entries(pages))
+  test(`the page of ${name} starts it through the launcher, and without it while an update has not brought it`, async t => {
+    const { home, mod, exec, calls } = installed(t), path = join(mod, "bin", name);
+    writeFileSync(path, "import json, os, sys\nprint(json.dumps([os.environ['HERDR_APP_HOME'], *sys.argv]))\n");
+    const source = moduleSource(part, true).match(new RegExp(`^async function ${command}\\(.*?^}`, "ms"))[0];
+    const run = Function("exec", "appHome", "cachedPython", "cli", `${source}\nreturn ${command};`)(exec, () => home, cachedPython, { path: null });
+    const answer = async () => { const out = await start(run, "/acme-shop", exec); return typeof out === "string" ? JSON.parse(out) : out; };
+    assert.deepEqual(await answer(), [home, path, ...words]);
+    assert.deepEqual(calls.splice(0), [["HERDR_APP_HOME=" + home, "python3", join(mod, "cached.py"), path, ...words]]);
+    rmSync(join(mod, "cached.py"));
+    assert.deepEqual(await answer(), [home, path, ...words]);
+    assert.equal(calls.length, 2);
+  });

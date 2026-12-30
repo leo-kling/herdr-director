@@ -13,12 +13,20 @@ import re
 import runpy
 import subprocess
 import sys
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 import unicodedata
 
 BIN = Path(__file__).resolve().parent
-ticket = SimpleNamespace(**runpy.run_path(str(BIN / "director-ticket")))
-DIRECTOR = "https://github.com/" + runpy.run_path(str(BIN / "director-issue"))["REPO"]
+
+
+def sibling(name):
+    """The functions of another command of bin/, from its kept compiled code. A copy in ~/.local/bin has no launcher beside it."""
+    launcher = BIN.parent / "cached.py"
+    return runpy.run_path(str(launcher))["load"](str(BIN / name)) if launcher.is_file() else SimpleNamespace(**runpy.run_path(str(BIN / name)))
+
+
+ticket = sibling("director-ticket")
+DIRECTOR = "https://github.com/" + sibling("director-issue").REPO
 REPO = r"[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9_.-]+"
 LABEL = "🤖 Director (AI)"
 STAGES = {"ack": 0, "question": 0, "answer": 1, "fixed": 2}

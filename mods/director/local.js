@@ -5,6 +5,7 @@
  */
 import { v_flex } from "gpui-base";
 import { appHome, exec, pickFiles } from "herdr";
+import { cachedPython } from "./director.js";
 import { shortDate } from "./terms.js";
 import { button, groupHeader, line, progressBar, settingGroup, settingRow, smallButton } from "./components.js";
 
@@ -18,7 +19,8 @@ const message = e => String(e?.message ?? e).slice(0, 300);
 // A command of Director that answers in JSON. What follows -- belongs to a custom command.
 export async function toolCommand(name, path, args, timeout = 20000, run = exec) {
   const at = args.indexOf("--"), end = at < 0 ? args.length : at;
-  const r = await run("env", [`HERDR_APP_HOME=${appHome()}`, "python3", path || `${appHome()}/mods/director/bin/${name}`, ...args.slice(0, end), "--json", ...args.slice(end)], { timeout });
+  const env = [`HERDR_APP_HOME=${appHome()}`], words = [...args.slice(0, end), "--json", ...args.slice(end)];
+  const r = await (path ? run("env", [...env, "python3", path, ...words], { timeout }) : cachedPython(run, appHome(), name, words, { timeout }, env));
   if (r?.code === 0) return r.stdout;
   const said = (r?.stderr || "").trim();
   throw Object.assign(new Error(said.split("\n").at(-1).replace(new RegExp(`^${name}(?: \\w+)?: (?:error: )?`), "") || `${name} stopped with code ${r?.code}.`), { code: r?.code, silent: !said });
