@@ -29,6 +29,7 @@ its subject, not at the start of a session, and again only when Director says it
 
 | Read | Before you |
 |---|---|
+| `A2A.md` | answer an A2A ticket or event: a message from Discord, Slack or Telegram |
 | `AWAY.md` | do anything while `away show` gives an active mandate, or one that ended without a summary |
 | `BRANCHES.md` | commit, merge or push when `director-dev integration` prints `+branches` |
 | `CI.md` | follow GitHub CI after a push, or answer a `ci-failed` event |

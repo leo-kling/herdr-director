@@ -19,6 +19,8 @@ MCP is a common way for agents to use an outside tool. Each form except HTTP API
 These connections are for your agents. A step of a workflow that reads Linear or Postgres itself uses a credential you add in n8n: the
 [ready-made examples](workflows.md#the-ready-made-examples) say which one.
 
+To let people or other agents write to your project from Discord, Slack or Telegram, see [A2A](a2a.md).
+
 ## Your first connection, from start to end
 
 You want your agents to read the database of `acme-shop`.
