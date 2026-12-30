@@ -13,7 +13,6 @@ Exit codes: 0 done, 1 error or refused by the service, 2 usage or invalid value,
 from __future__ import annotations
 
 import argparse
-import difflib
 import hashlib
 import http.client
 import json
@@ -67,7 +66,6 @@ LIMITS = {"messages_hour": 30, "replies_hour": 20, "requests_open": 1}
 OLDEST = 24 * 3600  # seconds after which nobody takes a request of a shared channel any more
 CLAIMS, GIVEN, THREADS_KEPT = 5, 300, 200  # requests taken in one look, those given back that are remembered, threads followed
 AGAIN = 600  # seconds before the next try when Discord refused to open a thread
-PINS_EVERY, PINS_FULL = 60, 600  # seconds between two looks at the date of the last pin, and at the pins themselves: an edit does not move that date
 WORDS = 4000  # characters of the instructions
 FREE_AGAIN = "Free again. Another team can take this request."  # how a bot gives one back. Another Director looks for these exact words
 PINNED_FIRST = "How this channel works"  # the first line of the text that the page offers: that message is never a request
@@ -105,6 +103,9 @@ def service(provider: str) -> SimpleNamespace:
     return connect.load(f"../a2a/{provider}.py")
 
 
+pins = service("pins")
+
+
 def address(provider: str) -> str:
     """Tests answer for a service on this machine. Any other address is an error, so that no test reaches the real one."""
     name = f"DIRECTOR_A2A_{provider.upper()}_URL"
@@ -117,6 +118,7 @@ def address(provider: str) -> str:
 class Call:
     """One request to a service with its token. Every failure is a Trouble in plain words, without the token."""
 
+    Trouble = Trouble
     quote = staticmethod(lambda text: quote(text, safe=""))
 
     def __init__(self, provider: str, token: str, until: float):
@@ -221,6 +223,12 @@ class Env:
             yield folder
         finally:
             folder.close()
+
+    def shared(self) -> bool:
+        with suppress(OSError):
+            info = os.lstat(self.path)
+            return stat.S_ISREG(info.st_mode) and bool(info.st_mode & 0o044)
+        return False
 
     def read(self) -> str:
         with self.folder() as folder:
@@ -382,6 +390,8 @@ class Store:
                                   log=(self.load(".log") or {}).get("entries", []), logged=False)
 
             def save() -> None:
+                for conn in saved["connections"]:
+                    conn["rules_wait"] = pins.waiting(conn)
                 text = json.dumps(saved, ensure_ascii=False)
                 if text != box.text:
                     if not box.moved:
@@ -663,7 +673,7 @@ def add(store: Store, args: argparse.Namespace) -> dict:
         box.data["connections"].append(conn)
         box.save()
         schedule(store, box)
-    return shown(store, box.data, conn)
+    return refreshed(store, box.data, conn)
 
 
 def change(store: Store, args: argparse.Namespace) -> dict:
@@ -690,11 +700,11 @@ def change(store: Store, args: argparse.Namespace) -> dict:
         if conn.get("setup") and (kept, conn["shared"]) != ({c["id"] for c in before["channels"]}, before["shared"]):  # what was said of the bot without them
             conn["setup"].update(places=None, lacks=[row for row in conn["setup"]["lacks"] if row[0] not in ("privacy_on", "threads_off")])
         start_over(box, conn, kept.symmetric_difference(c["id"] for c in before["channels"]) | set(conn["shared"]).symmetric_difference(before["shared"]), "written before the channel was added or its sharing changed")
-        conn["pins"] = {c: pin for c, pin in conn.get("pins", {}).items() if c in conn["shared"]}
-        conn["accepted"] = {c: pin for c in conn["shared"] if (pin := accepted(conn, c))}  # whoever leaves the list takes the yes of the user along, for good
+        conn["pins"] = {c: pin for c, pin in conn.get("pins", {}).items() if c in kept}
+        conn["accepted"] = {c: pin for c in kept if (pin := pins.accepted(conn, c))}  # whoever leaves the list takes the yes of the user along, for good
         reflect(store, box)
         schedule(store, box)
-    return shown(store, box.data, conn)
+    return refreshed(store, box.data, conn)
 
 
 def switch(store: Store, args: argparse.Namespace) -> dict:
@@ -705,7 +715,7 @@ def switch(store: Store, args: argparse.Namespace) -> dict:
         conn["enabled"] = args.cmd == "on"
         box.save()
         schedule(store, box)
-    return shown(store, box.data, conn)
+    return refreshed(store, box.data, conn)
 
 
 def forget_requests(box: SimpleNamespace, conn: dict, channels: set[str]) -> None:
@@ -822,28 +832,9 @@ def shown(store: Store, saved: dict, conn: dict, private: bool | None = None) ->
             "held": len(saved["held"].get(conn["id"], [])),
             "today": {k: sum(at >= midnight for at in counts.get(k, [])) for k in ("messages", "replies")},
             "looked_at": look.get("looked_at"), "next_at": iso(max(look["at"], now)) if following(conn) and "at" in look else None,
-            "requests": {"waiting": len(saved["open"].get(conn["id"], {})), "why": conn.get("busy") or None}, "pins": pins_of(conn),
+            "requests": {"waiting": len(saved["open"].get(conn["id"], {})), "why": conn.get("busy") or None}, "pins": pins.rows(conn, private),
             "live": service("live").status(store.data, bot["id"]) if conn["provider"] == "discord" and conn["enabled"] and bot else None,
             "revision": saved["revision"]}
-
-
-def pins_of(conn: dict) -> list[dict]:
-    """For each shared channel: the pinned text that was seen last, the one that the user accepted, and what differs."""
-    out = []
-    for channel in conn["shared"]:
-        now, held = conn.get("pins", {}).get(channel), accepted(conn, channel)
-        old, new = (held or {}).get("text", ""), (now or {}).get("text", "")
-        state = "none" if not now and not held else "gone" if not now else "accepted" if old == new else "changed" if held else "new"
-        changes = [[row[0], row[2:]] for row in difflib.ndiff(old.split("\n"), new.split("\n")) if row[0] in " -+"] if state == "changed" else []
-        out.append({"channel": channel, "name": room_of(conn, channel), "state": state, "text": new, "accepted": old, "accepted_at": (held or {}).get("accepted_at"), "changes": changes,
-                    **{k: (now or {}).get(k) for k in ("author", "url", "mark")}})
-    return out
-
-
-def accepted(conn: dict, channel: str) -> dict | None:
-    """The pinned text that the lead follows: accepted by the user, in a channel still shared, from somebody still in the list."""
-    held = conn.get("accepted", {}).get(channel)
-    return held if held and channel in conn["shared"] and held["by"] in {p["id"] for p in conn["allowed"]} else None
 
 
 def link(label: str, url: str) -> dict | None:
@@ -883,6 +874,8 @@ def missing_step(store: Store, conn: dict, held: str, token: str) -> dict:
         return here("channel_closed", f"{error}. Add the bot to one of them, or give it the right to read there.", link("Invite the bot", api.invite(bot, setup.get("app", ""))))
     if conn["people"] == "listed" and not conn["allowed"]:
         return here("nobody", "Choose who may write to your lead, on the A2A page.")
+    if pins.waiting(conn):
+        return here("rules_wait", "Read the pinned rules on the A2A page.")
     room = plain(conn["channels"][0]["name"], conn["channels"][0]["id"], 80)
     if conn["channels"][0]["id"] in conn["shared"]:
         return here("ready", f"Ready. To test it, write a request in #{room}{'' if conn['people'] == 'anyone' else ' from an account of the list'}. The first free team takes it.")
@@ -936,7 +929,7 @@ def env_report(store: Store) -> dict:
         api = service(provider)
         fits[provider] = [n for n in names if re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", n) and (value := env_value(text, n)) and re.fullmatch(api.TOKEN, value)
                           and (re.fullmatch(api.SHAPE, value) or provider.upper() in n and "TOKEN" in n)]
-    return {"path": store.env.path, "state": state, "names": names, "fits": fits}
+    return {"path": store.env.path, "state": state, "names": names, "fits": fits, "shared": store.env.shared()}
 
 
 # ---------------------------------------------------------------- check, and what to pick from
@@ -983,7 +976,7 @@ def inspect(store: Store, conn: dict) -> dict:
             out["problems"] += [text for _, text in lacks]
             for channel in conn["channels"]:
                 try:
-                    seen = asked.probe(channel["id"], channel["id"] in conn["shared"])
+                    seen = asked.probe(channel["id"], channel["id"] in conn["shared"], rights=conn["rights"]) if conn["provider"] == "discord" else asked.probe(channel["id"])
                 except Trouble as exc:
                     if exc.kind != "refused":
                         raise
@@ -994,6 +987,10 @@ def inspect(store: Store, conn: dict) -> dict:
                     lacks.append((seen["lacks"], seen.get("say") or f"{seen['problem'][:1].upper()}{seen['problem'][1:]}."))
                 if seen["problem"]:
                     out["problems"].append(f"#{channel['name'] or seen['name'] or channel['id']}: {seen['problem']}.")
+            if conn["provider"] == "discord":
+                if asked.public:
+                    out["problems"].append("Anyone can add this bot. To limit it to its owner, turn off Public Bot under Bot in the Discord developer portal.")
+                out["pins"] = pins.look(asked, conn, {}, stamp())
             if conn["shared"]:  # the bots of the list are those that the lead may ask for help
                 for person in [p for p in conn["allowed"] if "bot" not in p][:25]:
                     try:
@@ -1012,6 +1009,8 @@ def inspect(store: Store, conn: dict) -> dict:
         out["stopped"] = exc.kind == "auth"
     except (Unreachable, OSError, ValueError) as exc:
         out["error"] = clean(exc).removeprefix(f"{conn['name']}: ")
+    if conn["token_in"] == "env_file" and store.env.shared():
+        out["problems"].append("Other accounts on this computer can read .env. Run chmod 600 .env to make it private.")
     if copies := token_copies(store, conn):
         out["problems"].append(f"{conn['token_env']} is also in the .env of {', '.join(copies)}, copied before. Remove that line there.")
     out["problems"] = [clean(p[:1].upper() + p[1:], 400) for p in out["problems"]]
@@ -1072,7 +1071,7 @@ def verify(store: Store, args: argparse.Namespace) -> dict:
     found = inspect(store, conn)
     with store.edit(quiet=True) as box:
         now = find(box.data, args.id)
-        if now["edit"] == conn["edit"]:
+        if now["edit"] == conn["edit"] and now["allowed"] == conn["allowed"] and now["people"] == conn["people"] and now["enabled"]:
             api, bot = service(now["provider"]), found["bot"]
             count = len(now["channels"])
             now.update(state="failed" if found["error"] else "ok", checked_at=ticket.now(), error=found["error"], setup=found["setup"], stopped=found["mark"] if found["stopped"] else None,
@@ -1084,13 +1083,15 @@ def verify(store: Store, args: argparse.Namespace) -> dict:
                 if now.get("dropped"):
                     found["problems"].append(now["dropped"])
                 reflect(store, box)
+            if "pins" in found:
+                pins.keep(now, found["pins"][1], tidy, ticket.A2A_URL)
             now["claims_at"] = {}  # the right to open a thread can be there now
             for channel in now["channels"]:
                 channel["name"] = found["names"].get(channel["id"]) or channel["name"]
             for person in now["allowed"]:
                 person.update(found["bots"].get(person["id"], {}))
         box.save()
-        schedule(store, box, {} if found["error"] else {now["id"]: {"at": 0, "delay": 0}})
+        schedule(store, box, {} if found["error"] else {now["id"]: {"at": 0, "delay": 0, "pins": found.get("pins", ({},))[0]}})
     return {**shown(store, box.data, now), "problems": found["problems"]}
 
 
@@ -1790,56 +1791,44 @@ def hand_over(store: Store, conn: dict, ident: str, asked=None) -> dict:
     return {"id": ident, "result": "given_back" if there else "deleted"}
 
 
-# ---------------------------------------------------------------- the pinned message of a shared channel
+# ---------------------------------------------------------------- pinned rules
 
 
-def look_pins(asked, conn: dict, look: dict) -> tuple[dict, dict]:
-    """({channel: when it is read next}, {channel: the pinned message that counts, or None})."""
-    now, plan, found = stamp(), {}, {}
-    people = {p["id"] for p in conn["allowed"]}
-    for channel in conn["shared"]:
-        was = (look.get("pins") or {}).get(channel) or {"at": None, "next": 0, "full": 0}
-        if now < was["next"] <= now + PINS_EVERY:
-            plan[channel] = was
-            continue
+def refreshed(store, saved, conn):
+    """Refresh after saving the connection. Network I/O is outside the writer lock."""
+    if following(conn) and conn["provider"] == "discord":
         try:
-            at, full = asked.pinned_at(channel), was["full"]
-            if at != was["at"] or not now < full <= now + PINS_FULL:
-                found[channel] = next((m for m in asked.pins(channel) if not m["author"]["bot"] and m["author"]["id"] in people and m["text"].strip()), None)
-                full = now + PINS_FULL
-            plan[channel] = {"at": at, "next": now + PINS_EVERY, "full": full}
-        except Trouble as exc:
-            if exc.kind != "refused":
-                raise
-            plan[channel] = {**was, "next": now + PINS_EVERY}
-    return plan, found
-
-
-def keep_pins(conn: dict, found: dict) -> None:
-    for channel, message in found.items():
-        if channel not in conn["shared"]:
-            continue
-        text = tidy(message["text"], WORDS) if message else ""
-        conn.setdefault("pins", {}).pop(channel, None)
-        if text:
-            conn["pins"][channel] = {"id": message["id"], "by": message["author"]["id"], "author": clean(message["author"]["name"], 60), "text": text,
-                                     "url": message["url"] if ticket.A2A_URL.fullmatch(message["url"]) else "", "mark": hashlib.sha256(text.encode()).hexdigest()[:12]}
+            asked = store.service(conn, CHECK_S)
+            if conn.get("stopped") != asked.proof:
+                with readable("Discord"):
+                    asked.bot = asked.bot or bot_of(asked)
+                    plan, found = pins.look(asked, conn, {}, stamp())
+                with store.edit(quiet=True) as box:
+                    now = find(box.data, conn["id"])
+                    if saved["revision"] == box.data["revision"] and mark_of(now, store.needed(now)) == asked.proof:
+                        pins.keep(now, found, tidy, ticket.A2A_URL)
+                        box.save()
+                        schedule(store, box, {now["id"]: {"pins": plan}})
+                    saved, conn = box.data, now
+        except (OSError, ValueError):
+            pass  # the connection is saved. Check and the next look can retry
+    return shown(store, saved, conn)
 
 
 def pin(store: Store, args: argparse.Namespace) -> dict:
     """Follow one exact text, the one that the user read, or none."""
     with store.edit() as box:
         conn = find(box.data, args.id)
-        if args.channel not in conn["shared"]:
-            raise Refused(f"{clean(args.channel, 40)} is not a shared channel of {conn['name']}.")
+        if args.channel not in pins.channels(conn):
+            raise Refused(f"{clean(args.channel, 40)} is not a Discord channel of {conn['name']}.")
         held = conn.setdefault("accepted", {})
         if args.drop:
             held.pop(args.channel, None)
         else:
             now = conn.get("pins", {}).get(args.channel)
-            if not now or now["mark"] != args.accept:
+            if not now or not now.get("mark") or now["mark"] != args.accept:
                 raise Refused("The pinned message changed since. Read it again.")
-            if now["by"] not in {p["id"] for p in conn["allowed"]}:
+            if not pins.allowed(conn, now["by"]):
                 raise Refused("Who wrote it is no longer in the list.")
             held[args.channel] = {"id": now["id"], "by": now["by"], "text": now["text"], "accepted_at": ticket.now()}
         box.save()
@@ -2015,8 +2004,8 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
                     problems.append((scope["channel"], str(exc)))
             if api.THREADED:
                 name_people(asked, conn, saved, [m for _, seen in found for m in seen["messages"]])
-            if conn["shared"]:
-                pinned = look_pins(asked, conn, look)
+            if conn["provider"] == "discord":
+                pinned = pins.look(asked, conn, look, stamp())
     except Trouble as exc:
         trouble = exc
     except (Unreachable, OSError, ValueError) as exc:
@@ -2029,11 +2018,12 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
         if not now or not now["enabled"] or now["edit"] != conn["edit"] or found and now.get("proved") != asked.proof:
             return  # turned off, removed or given another token meanwhile: nothing of this look counts
         places = receive(store, box, now, cursors, found, out)
-        keep_pins(now, pinned[1])
-        pins = pinned[0] or look.get("pins", {})
+        if now["people"] == conn["people"] and now["allowed"] == conn["allowed"]:
+            pins.keep(now, pinned[1], tidy, ticket.A2A_URL)
+        pin_plan = pinned[0] or look.get("pins", {})
         look, said = next_look(now, look, trouble, asked, [s["key"] for s, _ in found], any(seen.get("more") for _, seen in found)), ""
-        if now["shared"]:
-            look["pins"] = pins
+        if now["provider"] == "discord":
+            look["pins"] = pin_plan
         if trouble:
             out["failed"] += 1
             said = f"{trouble}."
@@ -2767,7 +2757,7 @@ def conversation(saved: dict, ident: str) -> dict:
 def around(saved: dict, conn: dict | None, item: dict) -> dict:
     """What the lead must know of the place: its thread, whom it may ask, and the instructions."""
     runs = saved["cursors"].get(item["connection"], {}).get(f"{item['channel']}:{item['thread']}", {}).get("runs", 0)
-    held = accepted(conn, item["channel"]) if conn else None
+    held = pins.accepted(conn, item["channel"]) if conn else None
     return {"taken": bool(item.get("claim")), "in_thread": in_thread(item), "left": max(0, most_of(saved, item) - runs) if in_thread(item) else None,
             "bots": [{"id": p["id"], "name": p["name"]} for p in conn["allowed"] if p.get("bot")] if conn and conn["provider"] == "discord" else [],
             "instructions": {"own": conn["instructions"] if conn else "", "pinned": {k: held[k] for k in ("text", "accepted_at")} if held else None}}
@@ -2925,7 +2915,7 @@ def parser() -> argparse.ArgumentParser:
                        ("read", "read a conversation"), ("reply", "answer them, as a draft or at once (the lead)"),
                        ("post", "start a message in a channel, if the user allowed it (the lead)"), ("send", "send a draft, or another text (the user)"),
                        ("discard", "drop a draft (the user)"), ("give-back", "let another team take a request of a shared channel (the lead)"),
-                       ("pin", "follow the pinned text of a shared channel, or stop (the user)"), ("log", "what was received, refused and sent")):
+                       ("pin", "follow the pinned text of a Discord channel, or stop (the user)"), ("log", "what was received, refused and sent")):
         p = sub.add_parser(cmd, help=about, description=about[0].upper() + about[1:] + ".")
         common(p, default=argparse.SUPPRESS)
         if cmd in ("show", "set", "rm", "on", "off", "check", "channels", "people"):

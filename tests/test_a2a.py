@@ -123,7 +123,8 @@ def test_a_connection_lives_through_every_command(a2a, provider):
     assert row == {"id": "team", "provider": provider, "name": "Team", "enabled": True, "mode": "check", "token_env": A2A.service(provider).ENV, "token_in": "env_file",
                    "channels": [{"id": ROOM[provider], "name": "general"}], "listen": "mentions", "people": "listed", "allowed": [person(provider)],
                    "rights": {"react": True, "reply": "ask", "post": False, "work": []}, "limits": {"messages_hour": 30, "replies_hour": 20, "requests_open": 1}, "every": 10,
-                   "shared": [], "instructions": "", "requests": {"waiting": 0, "why": None}, "pins": [], "live": None, "state": "unchecked", "checked_at": None, "detail": None, "error": None, "bot": None, "token": "saved", "waiting": 0, "drafts": 0, "held": 0,
+                   "shared": [], "instructions": "", "requests": {"waiting": 0, "why": None}, "pins": ([{"channel": ROOM[provider], "name": "general", "state": "none", "text": "", "accepted": "", "accepted_at": None,
+                   "changes": [], "author": None, "url": None, "mark": None}] if provider == "discord" else []), "live": None, "state": "unchecked", "checked_at": None, "detail": None, "error": None, "bot": None, "token": "saved", "waiting": 0, "drafts": 0, "held": 0,
                    "today": {"messages": 0, "replies": 0}, "looked_at": None, "next_at": row["next_at"], "revision": 1,
                    "next": {"step": "unchecked", "text": row["next"]["text"], "link": None, "guide": f"{A2A.GUIDE}#{provider}"}}
     checked = a2a("dev:orders", "check", "team")
@@ -192,7 +193,7 @@ def test_the_token_goes_into_env_and_nothing_else_changes(a2a):
     path = a2a.root / ".env"
     path.write_bytes(b"# shop\r\nexport API=1 # one\r\n\r\nDISCORD_BOT_TOKEN_OLD=x\r\nLAST='a b'")
     path.chmod(0o640)
-    assert a2a("lead", "env") == {"path": str(path), "state": "ready", "names": ["API", "DISCORD_BOT_TOKEN_OLD", "LAST"],
+    assert a2a("lead", "env") == {"path": str(path), "state": "ready", "shared": True, "names": ["API", "DISCORD_BOT_TOKEN_OLD", "LAST"],
                                   "fits": {"discord": [], "slack": [], "telegram": []}}
     a2a.add()
     assert path.read_bytes() == b"# shop\r\nexport API=1 # one\r\n\r\nDISCORD_BOT_TOKEN_OLD=x\r\nLAST='a b'\r\nDISCORD_BOT_TOKEN=fake-discord-token\r\n"
@@ -547,3 +548,61 @@ def test_a_token_echo_is_never_saved(a2a, endpoint, field):
     a2a.world.fail(f"/{endpoint}/@me$", 200, body={"id": FAKE.BOTS["discord"], field: marker})
     a2a("lead", "check", "team")
     assert marker not in json.dumps(a2a.saved())
+
+
+def test_pins_are_read_immediately_in_ordinary_channels_and_stay_private(a2a):
+    channel = ROOM["discord"]
+    world = a2a.world
+    pinned = world.say("discord", channel, "Keep replies short", who="lin")
+    world.pin(channel, pinned)
+    row = a2a.add()
+    assert row["pins"][0]["state"] == "other" and row["pins"][0]["author"] == "Lin"
+    assert not row["pins"][0]["mark"]
+    row = a2a("user", "set", "team", "--config", '{"people":"anyone"}')
+    assert row["pins"][0]["text"] == "Keep replies short"
+    assert a2a.saved()["connections"][0]["rules_wait"] == 1
+    assert a2a("lead", "check", "team")["next"]["step"] == "rules_wait"
+    a2a("user", "pin", "team", "--channel", channel, "--accept", row["pins"][0]["mark"])
+    assert a2a.saved()["connections"][0]["rules_wait"] == 0
+    world.edit(channel, pinned, "Use short words")
+    changed = a2a("user", "check", "team")
+    assert changed["pins"][0]["state"] == "changed" and changed["pins"][0]["accepted"] == "Keep replies short"
+    for public in (a2a("dev:orders", "list")["connections"][0], a2a("dev:orders", "show", "team"), a2a("dev:orders", "check", "team")):
+        assert public["pins"] == [{"state": "changed"}]
+    a2a("user", "off", "team")
+    assert a2a.saved()["connections"][0]["rules_wait"] == 0
+    world.pins.clear()
+    world.pin(channel, world.say("discord", channel, "Bot rules", who="otherbot"))
+    assert a2a("user", "on", "team")["pins"][0]["state"] == "other"
+
+
+@pytest.mark.parametrize("kind", [1, 3])
+def test_direct_messages_are_never_read(a2a, kind):
+    channel = ROOM["discord"]
+    a2a.add()
+    a2a("lead", "poll")
+    a2a.world.rooms["discord"][channel]["type"] = kind
+    a2a.world.seen.clear()
+    assert a2a("user", "check", "team")["state"] == "failed"
+    a2a("user", "people", "team", code=1)
+    store = a2a.api.Store(a2a.data, str(a2a.root))
+    with store.edit(quiet=True) as box:
+        a2a.api.schedule(store, box, {"team": {"at": 0}})
+    assert a2a("lead", "poll")["received"] == 0
+    assert not any("/messages" in path for _, path, *_ in a2a.world.seen)
+
+
+def test_discord_check_reports_only_needed_rights_and_non_blocking_notices(a2a):
+    world = a2a.world
+    world.permissions, world.public = 1 << 10 | 1 << 16, True
+    a2a.add(mode="read")
+    (a2a.root / ".env").chmod(0o644)
+    assert a2a("user", "env")["shared"]
+    row = a2a("user", "check", "team")
+    assert row["state"] == "ok" and row["next"]["step"] == "ready"
+    assert len(row["problems"]) == 2 and "Public Bot" in row["problems"][0] and "chmod 600 .env" in row["problems"][1]
+    world.permissions = 1 << 10
+    assert a2a("user", "check", "team")["pins"][0]["state"] == "unreadable"
+    world.invited["discord"], world.public = False, False
+    invite = a2a("user", "next", "team")
+    assert invite["step"] == "not_invited" and "scope=bot" in invite["link"]["url"]

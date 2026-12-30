@@ -762,7 +762,7 @@ def test_a_quiet_channel_costs_no_look_at_its_threads(teams):
     teams.look("red")
     teams.world.seen.clear()
     teams.look("red")
-    assert [path.rpartition("/discord")[2] for _, path, *_ in teams.world.seen] == [f"/guilds/{FAKE.GUILD}/threads/active", f"/channels/{CHANNEL}/messages"]
+    assert [path.rpartition("/discord")[2] for _, path, *_ in teams.world.seen] == [f"/guilds/{FAKE.GUILD}/threads/active", f"/channels/{CHANNEL}", f"/channels/{CHANNEL}/messages"]
 
 
 # ---------------------------------------------------------------- instructions
@@ -832,7 +832,7 @@ def test_the_pins_are_read_only_when_they_changed(teams):
         look_again(red, full=False)
     assert not any(path.endswith("/pins") for _, path, *_ in teams.world.seen)
     look(red)
-    assert sum(path == f"/discord/channels/{CHANNEL}" for _, path, *_ in teams.world.seen) == 3, "the date is asked once a minute"
+    assert sum(path == f"/discord/channels/{CHANNEL}" for _, path, *_ in teams.world.seen) == 4, "one channel check per look also gives the pin date"
 
 
 @pytest.mark.parametrize("provider", ["discord", "slack", "telegram"])

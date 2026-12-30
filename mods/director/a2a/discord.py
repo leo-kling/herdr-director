@@ -62,7 +62,18 @@ def person(user: dict) -> dict:
 
 class Service:
     def __init__(self, call, bot: dict | None = None):
-        self.call, self.bot, self.app, self.roles, self.bot_roles, self.guilds = call, bot or {}, "", {}, {}, {}
+        self.call, self.bot, self.app, self.roles, self.bot_roles, self.rooms = call, bot or {}, "", {}, {}, {}
+
+        self.unreadable = set()
+
+    def room(self, channel):
+        """Check the channel before accessing messages, even with an existing cursor."""
+        if channel not in self.rooms:
+            room = self.call("GET", f"/channels/{channel}")
+            if room.get("type") in (1, 3) or not room.get("guild_id"):
+                raise self.call.Trouble("refused", "Private messages to the bot are not read")
+            self.rooms[channel] = room
+        return self.rooms[channel]
 
     def me(self) -> dict:
         user = self.call("GET", "/users/@me")
@@ -112,10 +123,11 @@ class Service:
     def look(self, scope: dict, cursor: dict | None) -> dict:
         """since, in a cursor: the moment of the first look at this channel. A thread with nothing read yet starts there."""
         channel, thread = scope["channel"], scope.get("thread", "")
+        self.room(channel)
         if thread:
             cursor = cursor or {"after": scope["after"], "guild": scope["guild"], "runs": 0, "last": ""}
         elif not cursor:
-            guild = str(self.call("GET", f"/channels/{channel}").get("guild_id") or "")
+            guild = str(self.room(channel)["guild_id"])
             rows = self.call("GET", f"/channels/{channel}/messages?limit=1")
             after = str(rows[0]["id"]) if rows else "0"
             # Threads can have newer messages than the channel, also those that Discord put away: its own clock counts for them.
@@ -192,6 +204,7 @@ class Service:
 
     def send(self, channel: str, thread: str, reply_to: str, text: str, nonce: str, ask: str = "") -> str:
         """ask: the one bot that this message mentions. Nobody else is ever pinged, whatever the text says."""
+        self.room(channel)
         body = {"content": f"<@{ask}> {text}" if ask else text, "allowed_mentions": {"parse": [], "replied_user": False, **({"users": [ask]} if ask else {})},
                 "flags": 4, "nonce": nonce, "enforce_nonce": True}
         if reply_to and reply_to != thread:  # the message that a thread started from is not in it
@@ -202,12 +215,14 @@ class Service:
         return str(row["id"])
 
     def mark(self, channel: str, message: str, mark: str) -> None:
+        self.room(channel)
         self.call("PUT", f"/channels/{channel}/messages/{message}/reactions/{MARKS[mark]}/@me")
 
     # -------- a shared channel: a request belongs to the team whose bot opened its thread
 
     def one(self, channel: str, ident: str, guild: str) -> dict | None:
         """A message as it is now, None once it was deleted."""
+        self.room(channel)
         try:
             return self.message(self.call("GET", f"/channels/{channel}/messages/{ident}"), channel, guild)
         except Exception as exc:
@@ -217,6 +232,7 @@ class Service:
 
     def still(self, channel: str, oldest: str, guild: str) -> tuple[dict, int]:
         """{id: message} of the 100 from this one on, and the last id that this answer covers."""
+        self.room(channel)
         rows = self.call("GET", f"/channels/{channel}/messages?limit=100&after={int(oldest) - 1}")
         return ({str(r["id"]): self.message(r, channel, guild) for r in rows if r.get("type", 0) in SPOKEN},
                 max((int(r["id"]) for r in rows), default=0) if len(rows) >= 100 else 1 << 64)
@@ -232,10 +248,12 @@ class Service:
 
     def claim(self, channel: str, ident: str, name: str) -> None:
         """Discord opens one thread for a message, whoever asks first. A Trouble with the code TAKEN: somebody was faster."""
+        self.room(channel)
         self.call("POST", f"/channels/{channel}/messages/{ident}/threads", {"name": name})
 
     def own(self, channel: str, thread: str, after: str, bot: str) -> tuple[list[dict], str]:
         """What this bot wrote there since then, oldest first, and from where to go on: "" when all was read."""
+        self.room(channel)
         rows, last = [], int(after)
         for _ in range(5):
             page = self.call("GET", f"/channels/{thread or channel}/messages?limit=100&after={last}")
@@ -262,17 +280,15 @@ class Service:
 
     def pinned_at(self, channel: str) -> str:
         """When a message was last pinned. An edit or an unpin does not move it."""
-        return str(self.call("GET", f"/channels/{channel}").get("last_pin_timestamp") or "")
+        if channel in self.unreadable:
+            raise self.call.Trouble("refused", "The bot cannot read message history")
+        return str(self.room(channel).get("last_pin_timestamp") or "")
 
     def pins(self, channel: str) -> list[dict]:
         """The pinned messages, the last pinned first."""
+        guild = str(self.room(channel)["guild_id"])
         rows = self.call("GET", f"/channels/{channel}/messages/pins?limit=50")["items"]
-        return [self.message(r["message"], channel, self.guild_of(channel)) for r in sorted(rows, key=lambda r: str(r["pinned_at"]), reverse=True)]
-
-    def guild_of(self, channel: str) -> str:
-        if channel not in self.guilds:
-            self.guilds[channel] = str(self.call("GET", f"/channels/{channel}").get("guild_id") or "")
-        return self.guilds[channel]
+        return [self.message(r["message"], channel, guild) for r in sorted(rows, key=lambda r: str(r["pinned_at"]), reverse=True)]
 
     @staticmethod
     def quiet(text: str) -> str:
@@ -283,6 +299,7 @@ class Service:
     def problems(self, _alone: bool) -> list[tuple[str, str]]:
         about = self.call("GET", "/applications/@me")
         self.app = str(about["id"])
+        self.public = about.get("bot_public") is True
         return [] if (about.get("flags") or 0) & CONTENT else [("intent_off", "Message Content Intent is off, so a message that does not mention the bot has no text. "
                                                                 "Turn it on in the Discord developer portal, under Bot.")]
 
@@ -307,21 +324,26 @@ class Service:
             can = can & ~deny | allow
         return can
 
-    def probe(self, channel: str, shared: bool = False) -> dict:
-        room = self.call("GET", f"/channels/{channel}")
+    def probe(self, channel: str, shared: bool = False, *, rights: dict) -> dict:
+        room = self.room(channel)
         guild = str(room.get("guild_id") or "")
-        if not guild:
-            return {"name": "", "read": True, "write": True, "problem": None}
         server = self.call("GET", f"/guilds/{guild}")
         parent = self.call("GET", f"/channels/{room['parent_id']}") if room.get("type") in THREADS and room.get("parent_id") else room
         can = self.may(server, self.mine(guild), parent)
         write = IN_THREADS if room.get("type") in THREADS else SEND
-        lacks = [name for bit, name in ((VIEW, "View Channels"), (HISTORY, "Read Message History"), (write, RIGHTS[3 if write == IN_THREADS else 2][0]),
-                                        (REACT, "Add Reactions")) if not can & bit]
+        needed = [(VIEW, "View Channels"), (HISTORY, "Read Message History")]
+        writing = rights["reply"] != "off"
+        if writing:
+            needed.append((write, RIGHTS[3 if write == IN_THREADS else 2][0]))
+            if rights["react"]:
+                needed.append((REACT, "Add Reactions"))
+        lacks = [name for bit, name in needed if not can & bit]
+        if not can & VIEW or not can & HISTORY:
+            self.unreadable.add(channel)
         name, more = str(room.get("name") or ""), {}
         if shared and room.get("type") not in (0, 5):
             return {"name": name, "read": True, "write": True, "problem": "only a text channel can be shared: choose For your team"}
-        if shared and (threads := [name_ for bit, name_ in ((OPEN, "Create Public Threads"), (IN_THREADS, "Send Messages in Threads")) if not can & bit]):
+        if shared and writing and (threads := [name_ for bit, name_ in ((OPEN, "Create Public Threads"), (IN_THREADS, "Send Messages in Threads")) if not can & bit]):
             more = {"lacks": "threads_off", "say": f"The bot lacks {' and '.join(threads)} in #{name}, so it takes no request there. "
                                                    "Give this to its role in the settings of the server, or of the channel."}
             lacks += threads
@@ -349,8 +371,8 @@ class Service:
     def people(self, conn: dict, query: str) -> list[dict]:
         found = {}
         for channel in conn["channels"][:10]:
+            guild = self.room(channel["id"])["guild_id"]
             if query:
-                guild = self.call("GET", f"/channels/{channel['id']}").get("guild_id")
                 rows = [m["user"] for m in self.call("GET", f"/guilds/{guild}/members/search?limit=50&query={self.call.quote(query)}")] if guild else []
             else:
                 rows = [m["author"] for m in self.call("GET", f"/channels/{channel['id']}/messages?limit=100") if not m.get("webhook_id")]
