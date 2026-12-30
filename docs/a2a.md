@@ -33,7 +33,7 @@ If you press **Discard**, the question goes back to the lead.
 **On Discord, the bot shows as online while Director is open on the project** and **Wake on events** is on. It goes offline about a minute after you close Director, and a few seconds after you turn the connection off.
 After a crash, Discord can take a few minutes. This reads nothing and costs nothing.
 
-Telegram keeps messages for 24 hours only. Messages from before you added the channel or changed its sharing, or from while the connection was off, are never read, in threads too.
+Telegram keeps messages for 24 hours only, and gives each one to a single reader. So a Telegram bot belongs to one connection of one project: list all its groups there. Messages from before you added the channel or changed its sharing, or from while the connection was off, are never read, in threads too.
 
 ## Two ways to make the bot
 

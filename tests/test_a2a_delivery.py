@@ -628,3 +628,81 @@ def test_the_thread_of_a_ticket_starts_from_the_change_too(teams, steps):
     teams.world.say("discord", root, "after")
     teams.look("red")
     assert [m["text"].split()[-1] for m in red("lead", "read", "T-1")["messages"]] == ["broken", "after"] and len(tickets(red)) == 1
+
+
+# ---------------------------------------------------------------- the rest
+
+
+def test_the_rights_of_a_ticket_are_those_of_now(a2a):
+    pinged(a2a, rights={"work": [person("discord")["id"]]})
+    assert a2a("lead", "read", "T-1")["may"] == "work"
+    setting(a2a, rights={"work": []})
+    now = a2a("lead", "read", "T-1")
+    assert (now["may"], now["messages"][0]["may"], tickets(a2a)[0]["a2a"]["may"]) == ("answer",) * 3
+    assert "make tickets" not in a2a.run("lead", "read", "T-1")[1]
+
+
+@pytest.mark.parametrize("wrong", [{"timestamp": None}, {"id": None}, {"author": None}, {"id": "x"}])
+def test_an_answer_that_cannot_be_read_stops_one_channel_only(a2a, wrong):
+    ready(a2a, channels=[{"id": CHANNEL}, {"id": OTHER["discord"]}])
+    a2a.world.say("discord", CHANNEL, "Question", ping=True)
+    a2a.world.fail(f"{CHANNEL}/messages$", 200, body=[{**a2a.world.rooms["discord"][CHANNEL]["messages"][-1], **wrong}])
+    a2a.world.say("discord", OTHER["discord"], "Hello", ping=True)
+    was = a2a.saved()["cursors"]["team"][CHANNEL]
+    look(a2a)
+    assert "cannot be read" in a2a("lead", "show", "team")["error"] and len(tickets(a2a)) == 1
+    assert a2a.saved()["cursors"]["team"][CHANNEL] == was, "nothing is lost"
+    look(a2a)
+    assert a2a("lead", "show", "team")["error"] is None and len(tickets(a2a)) == 2
+
+
+def test_a_place_that_cannot_be_one_is_never_kept(a2a):
+    a2a.add()
+    a2a.world.fail("/messages$", 200, body=[{"id": None}])
+    assert look(a2a)["failed"] == 1 and CHANNEL not in a2a.saved()["cursors"].get("team", {})
+    look(a2a)
+    path = a2a.data / "a2a" / f"{a2a.api.key_of(str(a2a.root))}.json"
+    saved = a2a.saved()
+    saved["cursors"]["team"][CHANNEL]["after"] = "None"  # an earlier version did
+    path.write_text(json.dumps(saved))
+    assert look(a2a)["failed"] == 0
+    a2a.world.say("discord", CHANNEL, "Question", ping=True)
+    assert look(a2a)["received"] == 1
+
+
+def test_a_mark_waits_as_long_as_the_service_says(a2a, monkeypatch):
+    ready(a2a)
+    a2a.world.say("discord", CHANNEL, "hello", ping=True)
+    a2a.world.fail("/reactions/", 429, {"Retry-After": "120"}, {"retry_after": 120})
+    look(a2a)
+    asked = len(a2a.world.marks)
+    look(a2a)
+    assert a2a.saved()["items"]["T-1"]["marks"][0]["tries"] == 0 and len(a2a.world.marks) == asked == 0
+    later(monkeypatch, 130)
+    look(a2a)
+    assert len(a2a.world.marks) == 1 and a2a.saved()["items"]["T-1"]["marks"] == []
+
+
+def test_two_channels_of_one_name_are_told_apart(a2a):
+    ready(a2a, channels=[{"id": c, "name": "general"} for c in (CHANNEL, OTHER["discord"])], rights={"post": True})
+    args = ("lead", "post", "team", "--file", "-", "--channel")
+    said = a2a(*args, "general", text="News", code=4)
+    assert CHANNEL in said and OTHER["discord"] in said and a2a.world.sent == []
+    a2a(*args, OTHER["discord"], text="News")
+    assert [s["channel"] for s in a2a.world.sent] == [OTHER["discord"]]
+
+
+def test_a_telegram_bot_has_one_reader(a2a, tmp_path, monkeypatch, capsys, caplog):
+    ready(a2a, "telegram")
+    a2a.add("telegram", name="Second", token_in="private")
+    assert a2a("user", "check", "team")["state"] == "ok"
+    again = a2a("user", "check", "second")
+    assert again["state"] == "failed" and "already uses this bot" in again["error"]
+    a2a.world.say("telegram", ROOM["telegram"], "Hello", ping=True)
+    assert look(a2a)["received"] == 1 and a2a.saved()["cursors"].get("second", {}) == {}
+    folder = tmp_path / "beside"
+    folder.mkdir()
+    beside = Setup(folder, monkeypatch, capsys, caplog, a2a)
+    beside.data = a2a.data
+    beside.add("telegram")
+    assert any("Another project" in p for p in beside("user", "check", "team")["problems"])

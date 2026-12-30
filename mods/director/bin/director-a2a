@@ -366,6 +366,9 @@ class Store:
         for conn in saved["connections"]:
             conn["shared"], conn["instructions"] = conn.get("shared", []), conn.get("instructions", "")
             conn["limits"] = {**LIMITS, **conn["limits"]}
+        for places in saved["cursors"].values():  # an earlier version could keep one that cannot be used: that place starts again
+            for key in [k for k, at in places.items() if not re.fullmatch(r"[0-9]+(\.[0-9]+)?", str(at.get("after")))]:
+                del places[key]
         return saved
 
     @contextmanager
@@ -561,6 +564,36 @@ def one_reader(saved: dict, conn: dict) -> None:
         if (conn["provider"] == other["provider"] == "telegram" and other["id"] != conn["id"]
                 and (conn["token_in"], conn["token_env"]) == (other["token_in"], other["token_env"]) == ("env_file", conn["token_env"])):
             raise Invalid(f"{other['name']} already uses {conn['token_env']}. Telegram gives each message to one reader: list both groups there.")
+
+
+def same_reader(saved: dict, conn: dict, bot: dict) -> None:
+    """The same, once the service said whose token it is. The first of the list goes on."""
+    for other in saved["connections"]:
+        if other["id"] == conn["id"]:
+            return
+        if conn["provider"] == other["provider"] == "telegram" and other["enabled"] and (other.get("bot") or {}).get("id") == bot["id"]:
+            raise Trouble("token", f"{other['name']} already uses this bot. Telegram gives each message to one reader: list both groups there")
+
+
+def other_readers(store: Store, conn: dict, bot: dict) -> bool:
+    """Whether another project of this computer reads with this Telegram bot."""
+    folder = store.folder() if conn["provider"] == "telegram" else None
+    if not folder:
+        return False
+    try:
+        for name in os.listdir(folder.fd):
+            if not re.fullmatch(r"[0-9a-f]{64}\.json", name) or name == f"{store.name}.json":
+                continue
+            try:
+                saved = json.loads(folder.read(name) or "{}")
+            except (OSError, ValueError):
+                continue  # that project says so itself
+            if (usable(saved, saved.get("root")) and os.path.isdir(saved["root"])
+                    and any(c["provider"] == "telegram" and c.get("enabled") and (c.get("bot") or {}).get("id") == bot["id"] for c in saved["connections"])):
+                return True
+    finally:
+        folder.close()
+    return False
 
 
 def put_token(store: Store, box, conn: dict, value: str, args: argparse.Namespace) -> None:
@@ -906,6 +939,9 @@ def inspect(store: Store, conn: dict) -> dict:
         asked = store.service({**conn, "bot": None}, CHECK_S)
         with readable(api.LABEL):
             out["bot"] = asked.bot = bot_of(asked)
+            same_reader(store.read(), conn, asked.bot)
+            if other_readers(store, conn, asked.bot):
+                out["problems"].append("Another project on this computer uses this bot. Telegram gives each message to one of them only: make a bot for each project.")
             lacks = asked.problems(not conn["channels"])
             out["problems"] += [text for _, text in lacks]
             for channel in conn["channels"]:
@@ -943,6 +979,29 @@ def inspect(store: Store, conn: dict) -> dict:
         out["problems"].append(f"{conn['token_env']} is also in the .env of {', '.join(copies)}, copied before. Remove that line there.")
     out["problems"] = [clean(p[:1].upper() + p[1:], 400) for p in out["problems"]]
     return out
+
+
+def sound(asked, message: dict | None) -> dict | None:
+    """A message of a service, with the id and the date that everything else counts on."""
+    if message and not (re.fullmatch(asked.call.api.MESSAGE, str(message["id"])) and isinstance(message["at"], str)):
+        raise LookupError("not a message")
+    return message
+
+
+def look_in(asked, scope: dict, cursor: dict | None) -> dict:
+    """What is new in one place. Its cursor moves only when all of it could be read."""
+    try:
+        seen = asked.look(scope, cursor)
+        if not re.fullmatch(r"[0-9]+(\.[0-9]+)?", seen["cursor"]["after"]):
+            raise LookupError("not a cursor")
+        for message in seen["messages"]:
+            message.setdefault("channel", scope["channel"])
+            sound(asked, message)
+        return seen
+    except (LookupError, TypeError, AttributeError, ValueError) as exc:
+        if isinstance(exc, ValueError) and type(exc) is not ValueError:
+            raise  # one of ours: Trouble says what the service answered
+        raise Trouble("unreadable", "an answer cannot be read") from exc
 
 
 def bot_of(asked) -> dict:
@@ -1308,7 +1367,8 @@ class Requests:
 
     def ask(self, what: str, *args):
         with readable(self.asked.call.api.LABEL):
-            return getattr(self.asked, what)(*args)
+            found = getattr(self.asked, what)(*args)
+            return sound(self.asked, found) if what == "one" else found
 
     def now(self) -> tuple[dict, dict | None, dict]:
         saved = self.store.read()
@@ -1828,6 +1888,7 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
         asked = store.service(conn, until - time.monotonic())
         with readable(api.LABEL):
             asked.bot = asked.bot or bot_of(asked)
+            same_reader(saved, conn, asked.bot)
             if any(row["tried"] for row in saved["open"].get(conn["id"], {}).values()) or any(i.get("giving") and i["connection"] == conn["id"] for i in saved["items"].values()):
                 Requests(store, conn["id"], asked, until, out).recover()
                 saved = store.read()
@@ -1839,12 +1900,9 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
             scopes.sort(key=lambda s: turn.index(s["key"]) if s["key"] in turn else -1)
             for scope in scopes[:api.LOOKS]:
                 try:
-                    seen = asked.look(scope, cursors.get(scope["key"]))
-                    for message in seen["messages"]:
-                        message.setdefault("channel", scope["channel"])
-                    found.append((scope, seen))
+                    found.append((scope, look_in(asked, scope, cursors.get(scope["key"]))))
                 except Trouble as exc:
-                    if exc.kind != "refused":
+                    if exc.kind not in ("refused", "unreadable"):
                         raise
                     problems.append((scope["channel"], str(exc)))
             if api.THREADED:
@@ -1857,7 +1915,7 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
         trouble = Trouble("token", clean(exc).removeprefix(f"{conn['name']}: ").rstrip("."))
     out["looked"] += 1
     if scopes and len(problems) == len(scopes):
-        trouble = trouble or Trouble("down", f"#{room_of(conn, problems[0][0])}: {problems[0][1]}")
+        trouble = trouble or Trouble("down", f"#{room_of(conn, problems[0][0])}: {problems[0][1]}" if problems[0][0] else f"{api.LABEL}: {problems[0][1]}")
     with store.edit(quiet=True) as box:
         now = next((c for c in box.data["connections"] if c["id"] == conn["id"]), None)
         if not now or not now["enabled"] or now["edit"] != conn["edit"]:
@@ -1948,9 +2006,9 @@ def mark_all(store: Store, conn: dict, asked) -> None:
     conn = next((c for c in saved["connections"] if c["id"] == conn["id"] and c["enabled"]), None)
     waiting = [(ident, next((place_of(item, said) for said in item["messages"] if said["id"] == m["id"]), item["channel"]), m)
                for ident, item in saved["items"].items() for m in item["marks"] if conn and item["connection"] == conn["id"]]
-    if not waiting:
+    if not waiting or 0 < conn.get("marks_at", 0) - stamp() <= SLOWEST:
         return
-    done = {}
+    done, wait = {}, 0
     for ident, channel, mark in waiting[:MARKS]:
         item = saved["items"][ident]
         try:
@@ -1961,10 +2019,15 @@ def mark_all(store: Store, conn: dict, asked) -> None:
         except Refused:
             done[ident, mark["id"], mark["mark"]] = True  # a mark that is no longer wanted there
         except Trouble as exc:
+            if exc.kind == "rate":  # not a try: the service says when
+                wait = min(SLOWEST, -int(-exc.wait // 1))
+                break
             done[ident, mark["id"], mark["mark"]] = exc.kind == "refused" or mark["tries"] >= 4  # deleted meanwhile, or no permission: check says so
             if exc.kind != "refused":
                 break
     with store.edit(quiet=True) as box:
+        for now in [c for c in box.data["connections"] if c["id"] == conn["id"]]:
+            now["marks_at"] = stamp() + wait if wait else 0
         for ident, item in box.data["items"].items():
             for mark in [m for m in item["marks"] if (ident, m["id"], m["mark"]) in done]:
                 mark["tries"] += 1
@@ -2342,9 +2405,13 @@ def send_part(asked, check, item: dict, reply_to: str, part: str, nonce: str, as
 def post(store: Store, args: argparse.Namespace) -> dict:
     with store.edit(quiet=True) as box:
         conn = find(box.data, args.id)
-        room = next((c for c in conn["channels"] if args.channel.lstrip("#") in (c["id"], c["name"])), None)
-        if not room:
+        wanted = args.channel.lstrip("#")
+        rooms = [c for c in conn["channels"] if c["id"] == wanted] or [c for c in conn["channels"] if c["name"] == wanted]
+        if not rooms:
             raise Refused(f"{clean(args.channel, 40)} is not a channel of {conn['name']}.")
+        if len(rooms) > 1:
+            raise Refused(f"{len(rooms)} channels have this name. Give the ID of one: {', '.join(c['id'] for c in rooms)}. Nothing was sent.")
+        room = rooms[0]
         ask = helper(conn, args.ask)
         if ask and room["id"] in conn["shared"]:
             raise Refused("In a shared channel, ask another team in the thread of a request: director-a2a reply T-n --ask NAME. Nothing was sent.")
@@ -2404,9 +2471,10 @@ def discard(store: Store, args: argparse.Namespace) -> dict:
 def conversation(saved: dict, ident: str) -> dict:
     item = item_of(saved, ident)
     conn = next((c for c in saved["connections"] if c["id"] == item["connection"]), None)
-    return {"ticket": ident, **{k: item[k] for k in ("connection", "provider", "channel", "channel_name", "thread", "may", "draft", "sent", "state", "revision")},
-            "messages": [{**{k: m[k] for k in ("id", "author", "text", "at", "url", "files")}, "cut": m.get("cut", False), "quote": m.get("quote"),
-                          "may": may_of(conn, m["author"]) if conn else "answer"} for m in item["messages"]],
+    messages = [{**{k: m[k] for k in ("id", "author", "text", "at", "url", "files")}, "cut": m.get("cut", False), "quote": m.get("quote"),
+                 "may": may_of(conn, m["author"]) if conn else "answer"} for m in item["messages"]]
+    return {"ticket": ident, **{k: item[k] for k in ("connection", "provider", "channel", "channel_name", "thread", "draft", "sent", "state", "revision")},
+            "may": "work" if any(m["may"] == "work" for m in messages) else "answer", "messages": messages,
             "connection_name": conn["name"] if conn else item["connection"], "reply": conn["rights"]["reply"] if conn and conn["enabled"] else "off",
             "unread": max(0, len(item["messages"]) - item["read"]), "unknown": bool((item.get("sending") or {}).get("unknown")), **around(saved, conn, item)}
 

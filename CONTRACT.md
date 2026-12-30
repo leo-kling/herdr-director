@@ -968,12 +968,12 @@ The page, the guide and the lead that helps the user all use it. No model runs f
 | `send T-n [--file F] [--if-revision N] [--again]` | the user | Sends the draft, or another text |
 | `discard T-n --if-revision N` | the user | Drops the draft only at the conversation revision shown when confirmation opened. A missing or changed revision exits 4. The message is unread again, and the lead is told once more. When Director did not know whether it left and finds it there, it stays as sent: `result: "sent"` |
 | `give-back T-n` | the lead | Lets another team take a request of a shared channel, and cancels the ticket: `{ticket, result: "given_back"\|"deleted"}`. One fixed sentence: it needs no Send, counts in `replies_hour`, and is refused with `rights.reply: off` |
-| `post ID --channel C --file F [--ask BOT] [--again]` | the lead | Starts a message, only with `rights.post`. `--ask` is refused in a shared channel. `--again`: the same text when Director does not know whether it left |
+| `post ID --channel C --file F [--ask BOT] [--again]` | the lead | Starts a message, only with `rights.post`. `C` is the ID of a listed channel, or its name when no other has it. `--ask` is refused in a shared channel. `--again`: the same text when Director does not know whether it left |
 | `log [--limit N]` | anyone | `{entries: [{at, connection, what, who, id, channel, ticket, why}]}`, newest first. `what` is `received`, `refused`, `held`, `skipped`, `draft`, `sent`, `post`, `returned` or `failed`. Never the text. The last 300 lines are kept |
 
 - A new message that passes the filters becomes one ticket for the lead: `Answer Ada in #support`. Its text is not on the ticket. Later messages of that thread, or an answer to it, go on the same ticket until it is closed.
 - I is `{"connection", "provider", "channel", "channel_name", "thread", "may", "messages": [{"id", "author": {"id", "name", "bot"}, "text", "at", "url", "files"}], "draft": {"text", "at"} or null, "sent": [{"id", "text", "at"}], "state": "new|draft|sent|closed", "revision"}`,
-  with private fields beside them. `read --json` gives the same with `ticket`, `connection_name`, `reply`, `unread` and `unknown`. `send --if-revision` takes this `revision`.
+  with private fields beside them. `may` of the ticket and of each message are the rights of now. `read --json` gives the same with `ticket`, `connection_name`, `reply`, `unread` and `unknown`. `send --if-revision` takes this `revision`.
 - An answer is for what the lead has read. `reply` is refused (exit 4) while a message is unread. It closes the ticket only when nothing came after what it answers.
 - A draft belongs to the messages that were there and to one bot. A new message, or a token of another bot, writes the reason in `draft.stale`: `send` refuses it with that sentence, the state is `new` again, and the lead is told. A new token of the same bot changes nothing.
 - Files are named, never fetched. A text is cut at 8,000 characters. A ticket holds 50 messages, and the 500 last closed conversations are kept.
@@ -985,9 +985,10 @@ The page, the guide and the lead that helps the user all use it. No model runs f
   Director then says so (exit 5, or 1 for the file) and sends nothing again by itself. After 75 seconds, the same command first looks for the message, on Discord and Slack: there, it is noted as sent; not there, it leaves.
   On Telegram, or when a message of the bot there looks different, `--again` is needed after a look at the conversation.
 - The first look only notes the newest message. After `off` then `on`, a channel that is added, or a change of `shared`, the channel starts again like this, with its threads and the messages that waited for the next hour.
-  A service that asks to wait is obeyed. When it does not answer, the wait doubles up to 15 minutes. A refused token is not used again until it changes or `check` accepts it.
+  A service that asks to wait is obeyed. When it does not answer, the wait doubles up to 15 minutes. A wait asked for a mark holds the marks only.
+  A message without a valid id or date, or an answer that cannot be read, is a problem of that channel: its place does not move, and the other channels are read. A refused token is not used again until it changes or `check` accepts it.
 - Discord makes a role with the name of the bot in each server. A mention of that role (`tags.bot_id` is the bot) counts as a mention of the bot. Any other role and `@everyone` do not.
-- Slack: a thread is followed once its first message mentions the bot. Discord: a thread is a channel of its own, to be listed, except those of a shared channel. Telegram: one connection per bot, and messages older than a day are lost.
+- Slack: a thread is followed once its first message mentions the bot. Discord: a thread is a channel of its own, to be listed, except those of a shared channel. Telegram: one connection per bot, and messages older than a day are lost. A second connection with the same bot fails, and `check` says when another project of this computer reads with it.
 
 ##### A shared channel
 
