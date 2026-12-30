@@ -7,6 +7,8 @@ import { draftsOf } from "./a2a-model.js";
 import { ticketProgress } from "./ticket-model.js";
 import { awayDialog, newTicketDialog } from "./dialogs.js";
 import { pinCopied } from "./pins.js";
+import { addonOn } from "./addons.js";
+import { openPower } from "./power-button.js";
 import { leadGaps, leadNeeds, sections } from "./settings.js";
 import { awayActive, base, decisionCount, decisionLevel, integrationOf, leadEngine, openCount, projectTag, projectTags, tilde, updates } from "./common.js";
 
@@ -138,6 +140,7 @@ function appCommands(view) {
       run: cx => cx.write_to_clipboard(folder) },
     { id: "tag", label: "Project tag", icon: "label", section: "App", hint: label || "None", run: () => view.openSettings("general") },
     { id: "exit", label: "Exit Director", icon: "close", section: "App", danger: true, run: () => view.exitDirector() },
+    ...(addonOn("power") ? [{ id: "power", label: "Quit Herdr", icon: "power", section: "App", danger: true, keywords: "power off close shut down stop", run: () => { openPower(); } }] : []),
   ];
 }
 

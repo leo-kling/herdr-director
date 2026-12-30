@@ -14,7 +14,7 @@ const answer = value => ({ code: 0, stdout: JSON.stringify(value) });
 // ── Sections ──
 test("Settings opens on the section and the agent it is asked for, and on General otherwise", async () => {
   for (const [section, title] of [[undefined, "General"], ["nothing", "General"], ["lead", "Tech lead"], ["autonomy", "Autonomy"], ["requests", "Pull requests and issues"], ["automation", "Automation"],
-    ["dev", "Dev team"], ["agents", "Agents"], ["disk", "Disk"], ["a2a", "A2A"], ["appearance", "Appearance"], ["connections", "Connections"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]) {
+    ["dev", "Dev team"], ["agents", "Agents"], ["disk", "Disk"], ["a2a", "A2A"], ["appearance", "Appearance"], ["addons", "Add-ons"], ["connections", "Connections"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]) {
     const s = await settingsHost({ section }), labels = s.render();
     assert.equal(labels.filter(label => label === title).length, 2, `${section}: in the list and as the title`);
     assert.equal(Object.keys(s.h.controls).filter(id => id.startsWith("s-section-") && s.h.controls[id].aria_selected === true).length, 1);
@@ -49,10 +49,10 @@ test("the section list is one tab stop with arrows, and a menu in the header und
 // ── The categories ──
 const EVERYWHERE = "Every project", HERE = "This project · project";
 const CATEGORIES = [["Projects", ["General", "Startup"]], ["Lead", ["Tech lead", "Autonomy", "Automation"]], ["Devs", ["Dev team", "Agents", "Disk"]],
-  ["Remote & A2A", ["A2A", "Connections", "Pull requests and issues"]], ["Director", ["Appearance", "Keyboard", "Changelog"]]];
+  ["Remote & A2A", ["A2A", "Connections", "Pull requests and issues"]], ["Director", ["Appearance", "Add-ons", "Keyboard", "Changelog"]]];
 test("each page with something to change says once, at its top, what it applies to", async () => {
   const s = await settingsHost({ h: host({ startup: standIn().tools }) });
-  const pages = { [HERE]: ["general", "lead", "autonomy", "automation", "dev", "agents", "a2a", "requests"], [EVERYWHERE]: ["startup", "disk", "connections", "appearance"], none: ["keyboard", "changelog"] };
+  const pages = { [HERE]: ["general", "lead", "autonomy", "automation", "dev", "agents", "a2a", "requests"], [EVERYWHERE]: ["startup", "disk", "connections", "appearance", "addons"], none: ["keyboard", "changelog"] };
   s.render();
   assert.deepEqual(Object.keys(s.h.controls).filter(id => id.startsWith("s-section-") && id !== "s-section-key").map(id => id.slice(10)).sort(), Object.values(pages).flat().sort());
   for (const [line, sections] of Object.entries(pages)) for (const section of sections) {

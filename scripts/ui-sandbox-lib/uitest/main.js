@@ -15,6 +15,9 @@ import { appKeys } from "./commands.js";
 import { DECISION_PRESETS, INTEGRATIONS, decisionLevel } from "./common.js";
 import { iconNotice, projectsNotice, startupNotice } from "./offer.js";
 import { changeLayout } from "./settings.js";
+import { addonState, changeAddon } from "./addons.js";
+import { endThenQuit, quitHerdr } from "./power.js";
+import { openPower } from "./power-button.js";
 import Director from "./director-main.js";
 import { WorkflowsPart, cli, workflowCommand } from "./workflows.js";
 import { agentsCli } from "./agents.js";
@@ -87,6 +90,9 @@ export default class UiTest extends Director {
             props: { ...base, part: "files" } });
         } else if (next.view === "away" || next.view === "exit") {
           openOverlay({ mod: "director-uitest", kind: "dialog", frame: "none", width: next.width || (next.view === "away" ? 480 : 440), props: { ...base, part: next.view } });
+        } else if (next.view === "power" && !next.press) openPower(); // what a click on the button does
+        else if (next.view === "power") {
+          openOverlay({ mod: "director-uitest", kind: "dialog", frame: "none", width: 480, props: { ...base, part: "power" } });
         } else {
           const section = next.section || (next.agent || next.agents || next.local ? "agents" : next.connections ? "connections" : next.changelog ? "changelog" : next.models === "lead" ? "lead" : undefined);
           openOverlay({ mod: "director-uitest", kind: "dialog", frame: "none", width: next.width || 960, height: next.height || (window.viewport_size().height / (settings().zoom || 1) * 0.86 > 680 ? 680 : 0.86), props: { ...base, part: "settings", section, target: next.agent } });
@@ -258,6 +264,12 @@ export default class UiTest extends Director {
 
   drive(cx) {
     const u = this.uitest;
+    // The real buttons: this quits the sandbox window, and "all" ends what runs in the sandbox's own core.
+    if (this.part === "power" && u.press?.length && !this.closed) {
+      const press = u.press.shift();
+      if (press === "cancel") closeOverlay(props().overlay);
+      else (press === "all" ? endThenQuit : quitHerdr)(this, cx);
+    }
     if (this.part === "away" && this.awayFields && !this.awaySet) this.showAway(u, cx);
     if (this.part === "settings") {
       if (u.accent != null && this.accentInput && !this.accentSet) {
@@ -268,6 +280,10 @@ export default class UiTest extends Director {
       if (u.icon && this.ready && this.chrome && !this.chrome.busy && !this.iconSet) {
         this.iconSet = true;
         changeLayout(this, cx, u.icon);
+      }
+      if (u.addon && this.ready && !this.addonSet && !addonState("power").busy) {
+        this.addonSet = true;
+        changeAddon(this, cx, "power", u.addon);
       }
       if (u.models && this.ready && this.engines && !this.modelSet) {
         this.modelSet = true;

@@ -11,6 +11,7 @@ import { accentHex, accentHSV, accentKey, defaultAccent, parseAccent, presets } 
 import { accentPicker } from "./picker.js";
 import { layoutAction } from "./layout.js";
 import { answerOffer } from "./offer.js";
+import { ADDONS, addonState, changeAddon, refreshAddons } from "./addons.js";
 import { A2aPart } from "./a2a.js";
 import { named, rightsLine, service } from "./a2a-model.js";
 import { acpCatalog, asksModel, hostedModel } from "./agents.js";
@@ -30,9 +31,9 @@ export const SECTIONS = [
   ["Lead", [["lead", "Tech lead"], ["autonomy", "Autonomy"], ["automation", "Automation"]]],
   ["Devs", [["dev", "Dev team"], ["agents", "Agents"], ["disk", "Disk"]]],
   ["Remote & A2A", [["a2a", "A2A"], ["connections", "Connections"], ["requests", "Pull requests and issues"]]],
-  ["Director", [["appearance", "Appearance"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]],
+  ["Director", [["appearance", "Appearance"], ["addons", "Add-ons"], ["keyboard", "Keyboard"], ["changelog", "Changelog"]]],
 ];
-const EVERY_PROJECT = ["startup", "disk", "appearance", "connections"], TO_READ = ["keyboard", "changelog"];
+const EVERY_PROJECT = ["startup", "disk", "appearance", "addons", "connections"], TO_READ = ["keyboard", "changelog"];
 // What the search finds beside the names of the pages: the words on their rows. A test compares it with what they draw.
 const findable = () => ({ // a function: common.js may load after this file
   general: ["Project tag", "Auto issue", "Open Director with this project"],
@@ -46,6 +47,7 @@ const findable = () => ({ // a function: common.js may load after this file
   a2a: ["Discord", "Slack", "Telegram"],
   requests: ["When to open a PR/MR", "Answer and correct on its own PR/MR", "Handle PR/MR from others", "Handle new issues", ...LEAD_DECISIONS.filter(d => ["pull_requests", "issues"].includes(d.key)).map(d => d.label)],
   appearance: ["Accent color", "Director icon in tabs"],
+  addons: ADDONS.map(({ label }) => label),
   changelog: ["Check for updates", "Report a problem"],
 });
 const sectionName = Object.fromEntries(SECTIONS.flatMap(([, items]) => items));
@@ -338,6 +340,7 @@ function openSection(view, cx, section, target) {
   if (key === "startup") refreshStartup(view, cx);
   if (key === "disk") refreshKeepFree(view, cx);
   if (key === "a2a") pollA2a(view, cx);
+  if (key === "addons") refreshAddons(view, cx);
   view.pageScroll?.scroll_to_item(0);
   cx.notify();
 }
@@ -832,7 +835,7 @@ function agentPage(view, t, cx, about) {
   return { back: ["Agents", cx => leaveAgent(view, cx)], icon: agentIcon(view, t, about, 24), title: name, mixed: acp, about: `${kind}${acp ? "" : installed ? " · installed" : " · not installed"}`, tip,
     parts: [acp ? view.agentsPart.status(t, key, name, about.acp) : !fullEngine(key) && view.agentsPart?.basic(t, key, name), group(t, acp ? "In this project" : null, rows), ...acp ? [view.agentsPart.about(t, key, name, about.acp, view.pageNarrow, isDefault)] : []].filter(Boolean) };
 }
-function agents(view, t, cx) {
+function agentsPage(view, t, cx) {
   const about = view.agentPage && view.engines.find(row => row.key === view.agentPage);
   return about ? agentPage(view, t, cx, about) : agentsList(view, t);
 }
@@ -894,6 +897,17 @@ function layoutRow(view, t) {
   return settingRow(t, { label: "Director icon in tabs", hint: words, control: actions, narrow: view.pageNarrow, error: layout.tabsOnly && note(t, "Tabs only: your pane header is customised.") });
 }
 
+// ── Add-ons ──
+function addonRow(view, t, { id, label }) {
+  const { on, busy, hint, caution: words, problem, again } = addonState(id, view.chrome?.enabled), act = action => (_, cx) => changeAddon(view, cx, id, action);
+  return settingRow(t, { label, hint, narrow: view.pageNarrow,
+    error: (words || problem) && v_flex().gap(4).children([words && caution(t, words), problem && note(t, problem, t.danger).role("alert")].filter(Boolean)),
+    control: line(12).when(again && !busy, el => el.child(button(t, view, `s-addon-${id}-again`, again[0], act(again[1]))))
+      .when(busy, el => el.child(note(t, "Working…"))).child(toggle(t, "s-addon-" + id, label, on, (value, cx) => act(value ? "enable" : "disable")(null, cx), busy, true)) });
+}
+const addonsPage = (view, t) => ({ about: "Extra parts of Director. Each one is off until you turn it on.",
+  parts: [view.addonsProblem ? note(t, view.addonsProblem, t.danger) : group(t, null, ADDONS.map(about => addonRow(view, t, about)))] });
+
 // ── Keyboard. The keys themselves live in each page (keyRouter) ──
 // A test compares it with the keys the pages listen to.
 const SHORTCUTS = [
@@ -939,7 +953,7 @@ function changelog(view, t) {
 }
 
 // ── The dialog ──
-const PAGES = { general, lead: techLead, autonomy, a2a: a2aPage, requests, automation, dev: devTeam, agents, startup, disk: diskPage, keyboard, changelog,
+const PAGES = { general, lead: techLead, autonomy, a2a: a2aPage, requests, automation, dev: devTeam, agents: agentsPage, startup, disk: diskPage, addons: addonsPage, keyboard, changelog,
   appearance: (view, t) => ({ parts: [group(t, null, [accentRow(view, t), layoutRow(view, t)])] }) };
 const NEEDS_FILE = ["general", "lead", "autonomy", "a2a", "requests", "automation", "dev", "agents", "startup", "disk"], NEEDS_AGENTS = ["dev", "agents"];
 

@@ -75,7 +75,7 @@
     "settings": {
       "title": "Settings",
       "summary": "Every setting and its default.",
-      "covers": ["mods/director/settings.js", "mods/director/commands.js", "mods/director/accent.js", "mods/director/layout.*", "mods/director/offer.js", "mods/director/disk.py", "mods/director/bin/director-dev", "mods/director/bin/director-issue", "mods/director/bin/director-watch"]
+      "covers": ["mods/director/settings.js", "mods/director/commands.js", "mods/director/accent.js", "mods/director/layout.*", "mods/director/addons.js", "mods/director/power.js", "mods/director/power-button.js", "mods/director/offer.js", "mods/director/disk.py", "mods/director/bin/director-dev", "mods/director/bin/director-issue", "mods/director/bin/director-watch"]
     },
     "integration": {
       "title": "Integration",
@@ -124,6 +124,7 @@
     "docs/screenshots/add-agent.png": ["mods/director/agents.js"],
     "docs/screenshots/local-model.png": ["mods/director/local.js", "mods/director/local-models.json"],
     "docs/screenshots/autonomy.png": ["mods/director/settings.js"],
+    "docs/screenshots/power.png": ["mods/director/power.js"],
     "docs/screenshots/clip-how-it-works.png": ["mods/director/overview.js", "mods/director/shell.js"],
     "docs/screenshots/clip-tickets.png": ["mods/director/ticket-board.js", "mods/director/ticket-actions.js"],
     "docs/screenshots/clip-away.png": ["mods/director/dialogs.js"]

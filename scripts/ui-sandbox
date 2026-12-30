@@ -23,6 +23,8 @@ Usage: scripts/ui-sandbox start [--no-devs] [--empty] [--wide|--demo] [--up-to-d
        scripts/ui-sandbox open a2a [--connection ID|SERVICE|new:SERVICE] [--mode add|channels|people|token|remove] [--bottom]
        scripts/ui-sandbox open chat [--chat C-n] [--mode new|invite|close|question|poll|why|keys] [--type TEXT [--send]] [--on N [--details]]
        scripts/ui-sandbox open away [--state new|active|back|empty|none|no-lead] [--custom "YYYY-MM-DD HH:MM"] [--history]
+       scripts/ui-sandbox open settings --addon on|off   Add-ons, then what a click on Power button does
+       scripts/ui-sandbox open power [--press quit|all|cancel]   the dialog that quits Herdr. --press quits the sandbox window for real
        scripts/ui-sandbox open exit [--devs N] [--clean] [--details]
        scripts/ui-sandbox open workflows [--n8n none|no-docker|starting|stopped|failed|ready] [--examples]
                               [--flow ID [--step ID] [--runs] [--run] [--edit JSON [--clash]] [--leave] [--drag]] [--real]
@@ -565,9 +567,9 @@ open_harness() { # settings [--agent KEY] [--changelog] | form T-n|new | tickets
   python3 - "$home/data/director-uitest/next.json" "$(cat "$sb/space.id")" "$project" "$lib/fake-workflow" "$lib/fake-agents" "$@" <<'PY'
 import json, sys
 path, space, folder, cli, agents, what, *rest = sys.argv[1:]
-if what not in ("settings", "form", "tickets", "board", "decisions", "team", "chat", "a2a", "workflows", "gallery", "away", "exit"):
-    sys.exit("open: settings, form, tickets, board, decisions, team, chat, a2a, workflows, away, exit or gallery")
-spec = {"space": space, "folder": folder, "view": what if what in ("settings", "board", "decisions", "team", "chat", "a2a", "workflows", "gallery", "away", "exit") else "files"}
+if what not in ("settings", "form", "tickets", "board", "decisions", "team", "chat", "a2a", "workflows", "gallery", "away", "exit", "power"):
+    sys.exit("open: settings, form, tickets, board, decisions, team, chat, a2a, workflows, away, exit, power or gallery")
+spec = {"space": space, "folder": folder, "view": what if what in ("settings", "board", "decisions", "team", "chat", "a2a", "workflows", "gallery", "away", "exit", "power") else "files"}
 if what == "workflows":
     spec["cli"] = cli
 if what == "settings":
@@ -593,6 +595,8 @@ while rest:
     elif flag == "--changelog": spec["changelog"] = True
     elif flag == "--section": spec["section"] = rest.pop(0)
     elif flag == "--icon": spec.update(section="appearance", icon={"on": "enable", "off": "disable"}[rest.pop(0)])
+    elif flag == "--addon": spec.update(section="addons", addon={"on": "enable", "off": "disable"}[rest.pop(0)])
+    elif flag == "--press": spec["press"] = rest.pop(0).split(",")
     elif flag == "--width": spec["width"] = int(rest.pop(0))
     elif flag == "--height": spec["height"] = float(rest.pop(0))
     elif flag == "--board": spec["board"] = True

@@ -22,7 +22,7 @@ const fitWidth = (view, most) => {
   view.measureWindow();
   return view.viewport?.width / view.viewport?.zoom * 0.92 < most ? 0.92 : most;
 };
-function dialogFrame(view, t, id, { title, icon, about, close, body, note, error, actions }) {
+export function dialogFrame(view, t, id, { title, icon, about, close, body, note, error, actions }) {
   const root = dialogBox(t, v_flex().id(id)).w_full().overflow_hidden().bg(t.raised).text_color(t.text).text_size(t.type.control)
     .child(line(8).flex_none().h(44).pl(16).pr(8).border_b_1().border_color(t.divider)
       .when(icon, el => el.child(icon)).child(text(t, title, "control", t.text).font_medium().flex_none().role("heading"))
@@ -35,7 +35,7 @@ function dialogFrame(view, t, id, { title, icon, about, close, body, note, error
       .child(text(t, note || "", "small", t.muted).flex_1().min_w(0).truncate().when(note, el => el.tooltip(note))).children(actions.filter(Boolean)));
   return view.keys ? view.keys.root(root) : root;
 }
-const block = (...children) => v_flex().w_full().px(16).py(8).gap(8).children(children.filter(Boolean));
+export const dialogBlock = (...children) => v_flex().w_full().px(16).py(8).gap(8).children(children.filter(Boolean));
 
 function awayDeadline(preset, custom) {
   const now = Date.now();
@@ -203,7 +203,7 @@ const PRESETS = [["1h", "1 hour"], ["4h", "4 hours"], ["tomorrow", "Tomorrow 09:
 function ticketRows(view, t) {
   const all = view.awayReady, chosen = view.selectedTickets, full = chosen.size === all.length;
   const change = (cx, act) => { act(); syncAwayLimit(view); view.awayError = null; cx.notify(); };
-  if (!all.length) return block(text(t, "Tickets", "control", t.text).font_medium(),
+  if (!all.length) return dialogBlock(text(t, "Tickets", "control", t.text).font_medium(),
     text(t, "No ticket is ready for the lead or a dev. Check the Board for waits and pauses.", "control", t.secondary).whitespace_normal());
   return v_flex().w_full().py(8)
     .child(line(8).h(buttonSize.height).pl(16).pr(8).child(text(t, "Tickets", "control", t.text).font_medium())
@@ -233,14 +233,14 @@ export function renderAway(view, t) {
       cx.notify();
       cx.spawn(async cx => { await loadAway(view); cx.notify(); });
     });
-    return frame({ body: [!view.awayError && block(text(t, "Loading tickets…", "control", t.muted))], actions: [again] });
+    return frame({ body: [!view.awayError && dialogBlock(text(t, "Loading tickets…", "control", t.muted))], actions: [again] });
   }
   view.awayLead = leadRunning(view); // the timer draws again when it changes
   const blocked = awayBlock(view);
   const act = (key, label, variant, tip) => button(t, view, "away-" + key, label, key === "start" && blocked ? null
     : (_, cx) => changeAway(view, key, m, cx), variant, null, { loading: Boolean(view.awaySaving), tip });
   const { lead, dev } = view.roles(), integration = integrationOf(lead);
-  const policy = block(settingRow(t, { icon: modeIcon(t, integration), label: `Integration · ${integrationName(integration, lead)}`,
+  const policy = dialogBlock(settingRow(t, { icon: modeIcon(t, integration), label: `Integration · ${integrationName(integration, lead)}`,
     hint: integrationTip(integration, lead),
     control: smallButton(t, view, "away-autonomy", "Autonomy", () => view.openSettings("autonomy"), "secondary", null, { tip: "Change what the lead pushes and decides alone, in Settings" }) }),
   lead.watch === false && line(8).items_start().child(line(0).h(18).flex_none().child(statusIcon(t, "warning")))
@@ -255,7 +255,7 @@ export function renderAway(view, t) {
             .child(text(t, id, "small", t.muted).flex_none()).child(text(t, title || "", "control", t.text).flex_1().min_w(0).truncate().when(title, el => el.tooltip(title)))
             .when(held, el => el.child(text(t, "On hold: it changed", "small", t.attention).flex_none()));
         }))),
-      block(settingRow(t, { label: "Devs at once", control: text(t, awayLimit(dev.max_concurrent, m), "control", t.secondary) }),
+      dialogBlock(settingRow(t, { label: "Devs at once", control: text(t, awayLimit(dev.max_concurrent, m), "control", t.secondary) }),
         m.note && v_flex().gap(2).child(text(t, "Your note", "control", t.text).font_medium()).child(text(t, m.note, "control", t.secondary).whitespace_normal())),
       policy,
     ],
@@ -263,11 +263,11 @@ export function renderAway(view, t) {
   });
   const records = [...view.mandates].reverse(), older = back ? records.slice(1) : records, open = view.awayHistory;
   const history = older.length && [
-    block(line(0).child(smallButton(t, view, "away-history", older.length > 1 ? `${older.length} ${back ? "earlier" : "return"} summaries` : back ? "Earlier summary" : "Last return summary",
+    dialogBlock(line(0).child(smallButton(t, view, "away-history", older.length > 1 ? `${older.length} ${back ? "earlier" : "return"} summaries` : back ? "Earlier summary" : "Last return summary",
       (_, cx) => { view.awayHistory = !open; cx.notify(); }, "ghost", uiIcon(t, open ? "chevron-down" : "chevron-right", 12, t.muted)).ml(-8))),
-    ...(open ? older.map(record => block(returnSummary(view, t, record))) : [])];
+    ...(open ? older.map(record => dialogBlock(returnSummary(view, t, record))) : [])];
   if (back) return frame({
-    body: [block(returnSummary(view, t, m)), ...(history || [])],
+    body: [dialogBlock(returnSummary(view, t, m)), ...(history || [])],
     note: "No new dev starts until you resume.",
     actions: [button(t, view, "away-new", "New mandate", (_, cx) => { view.newAway = true; view.awayError = null; cx.notify(); }, "secondary", null, { tip: "Choose another set of tickets" }),
       act("resume", "Resume", "primary", "Allow new devs again. No ticket is authorized by itself.")],
@@ -276,12 +276,12 @@ export function renderAway(view, t) {
   const when = end ? `Until ${dateTime(end * 1000)}, local time` : "A future local time, such as 2030-01-31 18:00";
   return frame({
     body: [
-      block(text(t, "End time", "control", t.text).font_medium(),
+      dialogBlock(text(t, "End time", "control", t.text).font_medium(),
         line(0).child(segmented(t, view, "away-end", { label: "End time", value: view.preset, options: PRESETS, onChange: value => { view.preset = value; view.awayError = null; } })),
         view.preset === "custom" && input(t, view, "away-custom", { label: "End time, as YYYY-MM-DD HH:MM", mono: true }),
         text(t, when, "small", t.muted)),
       ticketRows(view, t),
-      block(settingRow(t, { label: "Devs at once", hint: dev.max_concurrent ? `Up to ${dev.max_concurrent}, the project limit` : "Across the project",
+      dialogBlock(settingRow(t, { label: "Devs at once", hint: dev.max_concurrent ? `Up to ${dev.max_concurrent}, the project limit` : "Across the project",
         control: line(0).w(56).child(input(t, view, "away-limit", { label: "Devs at once" })) }),
       v_flex().gap(8).child(text(t, "Note", "control", t.text).font_medium()).child(input(t, view, "away-note", { label: "Note for the lead" }))),
       policy, ...(history || []),
@@ -351,7 +351,7 @@ const names = list => list.length < 3 ? list.join(" and ") : `${list[0]}, ${list
 export function renderExit(view, t) {
   const req = view.exitRequest, main = req?.main, current = main?.exitCurrent(req), overlay = props().overlay;
   const busy = () => !main.ready || main.launching || main.restarting || main.recovering || main.building;
-  const body = [], say = (words, color = t.text) => body.push(block(text(t, words, "control", color).whitespace_normal()));
+  const body = [], say = (words, color = t.text) => body.push(dialogBlock(text(t, words, "control", color).whitespace_normal()));
   if (!current) say("Project or panes changed. Cancel and open Exit again.");
   else {
     const term = once(terminals).find(item => item.address === req.target?.terminal), devs = main.exitDevs(req.root), trees = view.exitTrees;
@@ -361,14 +361,14 @@ export function renderExit(view, t) {
     const kept = change => (trees || []).filter(tree => tree.changes.includes(change)).map(tree => tree.name);
     const dirty = kept(UNCOMMITTED), unknown = kept(UNCHECKED);
     const warning = [dirty.length && `Uncommitted work in ${names(dirty)}. It stays on disk.`, unknown.length && `Could not check ${names(unknown)}.`].filter(Boolean).join(" ");
-    if (warning) body.push(block(line(8).items_start().child(line(0).h(20).flex_none().child(statusIcon(t, "warning")))
+    if (warning) body.push(dialogBlock(line(8).items_start().child(line(0).h(20).flex_none().child(statusIcon(t, "warning")))
       .child(text(t, warning, "control", t.attention).min_w(0).whitespace_normal())));
     if (!trees) say("Checking worktrees…", t.muted);
     if (busy()) say("Waiting for the lead or layout to finish starting…", t.muted);
     if (who || trees?.length) {
       const open = view.exitDetails, detail = (name, state) => line(8).w_full().h(24).child(text(t, name, "control", t.secondary).flex_1().min_w(0).truncate().tooltip(name))
         .child(text(t, state, "small", t.muted).flex_none());
-      body.push(block(line(0).child(smallButton(t, view, "exit-details", "Details", (_, cx) => { view.exitDetails = !open; cx.notify(); }, "ghost",
+      body.push(dialogBlock(line(0).child(smallButton(t, view, "exit-details", "Details", (_, cx) => { view.exitDetails = !open; cx.notify(); }, "ghost",
         uiIcon(t, open ? "chevron-down" : "chevron-right", 12, t.muted)).ml(-8).accessibility_label(`Details, ${open ? "open" : "closed"}`)),
       open && v_flex().w_full()
         .when(who, el => el.child(text(t, "Will stop", "small", t.muted).pb(4))).when(lead, el => el.child(detail("Lead", stateOf(term) || "unknown")))
