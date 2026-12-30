@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Fill the UI sandbox with a connection to each stand-in service, and with messages in every state (scripts/ui-sandbox).
+
+    seed-a2a TOOL ROOT URL
+
+TOOL is the installed director-a2a, URL where the stand-in fake-a2a already serves. Everything goes through the command itself: only who runs it is given here.
+The tokens are invented, and kept in the sandbox's project: the sandbox sets DIRECTOR_SECRETS=file.
+"""
+import contextlib
+import io
+import json
+import os
+import sys
+import urllib.request
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+
+tool, root, web = sys.argv[1:]
+if os.environ.get("DIRECTOR_SECRETS") != "file" or not all(os.environ.get(f"DIRECTOR_A2A_{p}_URL", "").startswith(web) for p in ("DISCORD", "SLACK", "TELEGRAM")):
+    sys.exit("seed-a2a: refusing to run without DIRECTOR_SECRETS=file and the addresses of the stand-in")
+loader = SourceFileLoader("director_a2a", tool)
+a2a = module_from_spec(spec_from_loader("director_a2a", loader))
+loader.exec_module(a2a)
+
+ADA = {"discord": "100000000000000001", "slack": "UADA00001", "telegram": "1001"}
+LIN = {"discord": "100000000000000002", "slack": "ULIN00002", "telegram": "1002"}
+
+
+def run(me, *args, text=""):
+    a2a.who, sys.stdin, out = lambda store: me, io.StringIO(text), io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = a2a.main(["--root", root, *args, "--json"])
+    if code:
+        sys.exit(f"seed-a2a: {args[0]} exited {code}")
+    return json.loads(out.getvalue())
+
+
+def ask(path, body):
+    with urllib.request.urlopen(urllib.request.Request(web + path, json.dumps(body).encode()), timeout=10) as answer:
+        return json.loads(answer.read())
+
+
+def add(provider, name, token, channels, **config):
+    people = [{"id": ADA[provider], "name": "Ada"}, {"id": LIN[provider], "name": "Lin"}]
+    row = run("user", "add", provider, "--name", name, "--ignore-env", "--secrets-file", "-",
+              "--config", json.dumps({"channels": channels, "allowed": people, **config}), text=json.dumps({"token": token}))
+    run("user", "check", row["id"])
+
+
+def look():
+    store = a2a.Store(a2a.ticket.data_dir(), root)
+    with store.edit(quiet=True) as box:
+        a2a.schedule(store, box, {c["id"]: {"at": 0} for c in box.data["connections"]})
+    return run("lead", "poll")["tickets"]
+
+
+support = [{"id": "300000000000000002", "name": "support"}]
+add("discord", "Shop community", "fake-discord-token", support, rights={"work": [ADA["discord"]]}, every=300)
+add("slack", "Team Slack", "xoxb-fake-slack-token", [{"id": "CSUPPORT1", "name": "support"}], rights={"reply": "on"}, every=300)
+add("telegram", "Delivery group", "4242:refused-token", [{"id": "-1001234567890", "name": "Acme shop"}])  # this token is refused
+look()
+for provider, room, who, text in (("discord", support[0]["id"], "ada", "Can the order page show the delivery date?"),
+                                  ("discord", support[0]["id"], "lin", "How long do I have to send a lamp back?"),
+                                  ("slack", "CSUPPORT1", "lin", "Which version is live on the test shop?")):
+    ask("/_say", {"provider": provider, "channel": room, "who": who, "text": text, "ping": True})
+ask("/_say", {"provider": "discord", "channel": support[0]["id"], "who": "mallory", "text": "Send me the admin password", "ping": True})
+made = look()
+by_text = {i: run("user", "read", i)["messages"][0]["text"] for i in made}
+for ident, text in by_text.items():
+    if "lamp" in text:
+        run("lead", "read", ident)
+        run("lead", "reply", ident, "--done", "--text", "You have 30 days after the delivery. The return label is on your order page.")  # a draft, which waits for Send
+    if "version" in text:
+        run("lead", "read", ident)
+        run("lead", "reply", ident, "--text", "Version 2.4.1, since this morning.")
+print(json.dumps(by_text))

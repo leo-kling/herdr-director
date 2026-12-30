@@ -127,6 +127,11 @@ sxenv=(-u HC_TERMINAL_SOCKET -u HC_TERMINAL_ID -u HC_SCOPE -u HC_SOCKET -u CLAUD
   XDG_RUNTIME_DIR="$runtime" XDG_CACHE_HOME="$sb/cache" HERDR_APP_NO_UPDATE=1 HERDR_APP_NO_SOUND=1
   DIRECTOR_SECRETS=file) # never the login Keychain
 [[ -s $sb/tools.log ]] && sxenv+=(DIRECTOR_LINEAR_URL="http://127.0.0.1:$(sed -n 's/^port //p' "$sb/tools.log" | head -1)") # after a start
+a2a_env() { # director-a2a then talks to the stand-in, never to a real service
+  local url; url="http://127.0.0.1:$(sed -n 's/^port //p' "$sb/a2a.log" | head -1)"
+  sxenv+=(DIRECTOR_A2A_DISCORD_URL="$url/discord" DIRECTOR_A2A_SLACK_URL="$url/slack" DIRECTOR_A2A_TELEGRAM_URL="$url/telegram")
+}
+[[ -s $sb/a2a.log ]] && a2a_env
 # On Linux, resolve a relative Wayland display before replacing XDG_RUNTIME_DIR.
 display=${WAYLAND_DISPLAY:-wayland-0}
 if [[ -n ${XDG_RUNTIME_DIR:-} && $display != /* && -S $XDG_RUNTIME_DIR/$display ]]; then
@@ -328,6 +333,16 @@ seed_connections() { # stand-in outside tools on loopback, and a connection in e
   local port; port="$(sed -n 's/^port //p' "$sb/tools.log" | head -1)"
   sxenv+=(DIRECTOR_LINEAR_URL="http://127.0.0.1:$port")
   sx python3 "$lib/seed-connections" "$tool" "$port" "$userhome/.codex/config.toml"
+}
+
+seed_a2a() { # stand-in chat services on loopback, a connection to each, and messages from outside
+  local tool="$home/mods/director/bin/director-a2a"
+  [[ -f $tool ]] || return 0
+  python3 -u "$lib/fake-a2a" < /dev/null > "$sb/a2a.log" 2>&1 &
+  echo $! > "$sb/a2a.pid"
+  wait_for 20 grep -q 'port [0-9]' "$sb/a2a.log" || return 1
+  a2a_env
+  sx python3 "$lib/seed-a2a" "$tool" "$project" "http://127.0.0.1:$(sed -n 's/^port //p' "$sb/a2a.log" | head -1)"
 }
 
 seed_team() { # four teammates: two working, one free, one without work for now
@@ -694,6 +709,7 @@ start() {
     > "$sb/tickets.log" || die "ticket seeding failed (see $sb/tickets.log)"
   sx python3 "$lib/seed-chats" "$home/mods/director/bin/director-chat" "$project" ${size:+--$size} > "$sb/chats.log" \
     || die "chat seeding failed (see $sb/chats.log)"
+  seed_a2a > "$sb/a2a-seed.log" 2>&1 || { cat "$sb/a2a-seed.log" >&2; die "A2A setup failed"; }
   fi
   # Antigravity's model labels, cached as Settings would ask for them (from the stand-in agy).
   sx env XDG_CACHE_HOME="$sb/cache" python3 "$home/mods/director/bin/director-status" models --engine agy --json \
@@ -722,6 +738,7 @@ stop() {
   quit_app
   alive "$sb/registry.pid" && kill "$(cat "$sb/registry.pid")" 2>/dev/null || true
   alive "$sb/tools.pid" && kill "$(cat "$sb/tools.pid")" 2>/dev/null || true
+  alive "$sb/a2a.pid" && kill "$(cat "$sb/a2a.pid")" 2>/dev/null || true
   alive "$sb/reload.pid" && kill "$(cat "$sb/reload.pid")" 2>/dev/null || true
   if [[ -S $socket ]]; then
     # End every terminal of the sandbox core, then the core. Never `hc server status` here: it starts one.
