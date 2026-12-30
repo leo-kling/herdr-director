@@ -1260,7 +1260,11 @@ class Requests:
                     keep_it(self.store, ident)
         for ident, row in wait.items():
             if conn and row["tried"]:
-                self.find_again(ident, row)
+                try:
+                    self.find_again(ident, row)
+                except Trouble as exc:
+                    if exc.kind != "refused":
+                        raise  # one channel that is closed to the bot does not stop the others
         fresh = self.refresh()
         for _ in range(CLAIMS):
             if self.until - time.monotonic() < 8 or not self.take_one(fresh):
@@ -1284,7 +1288,12 @@ class Requests:
             ours = sorted((i for i, row in wait.items() if row["channel"] == channel and not row["tried"]), key=int)
             if not ours:
                 continue
-            found, last = self.ask("still", channel, ours[0], self.guild(saved, channel))
+            try:
+                found, last = self.ask("still", channel, ours[0], self.guild(saved, channel))
+            except Trouble as exc:
+                if exc.kind != "refused":
+                    raise
+                continue
             for ident in ours:
                 message = found.get(ident)
                 if int(ident) > last:

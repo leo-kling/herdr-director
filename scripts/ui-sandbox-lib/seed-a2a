@@ -61,10 +61,10 @@ add("discord", "Shop community", "fake-discord-token", [support, requests], shar
     allowed=[{"id": ADA["discord"], "name": "Ada"}, {"id": LIN["discord"], "name": "Lin"}, *teams], instructions="Answer in a few sentences. Ask for the order number when it is missing.")
 add("slack", "Team Slack", "xoxb-fake-slack-token", [{"id": "CSUPPORT1", "name": "support"}], rights={"reply": "on"}, every=300)
 add("telegram", "Delivery group", "4242:refused-token", [{"id": "-1001234567890", "name": "Acme shop"}])  # this token is refused
-look()
 rules = ask("/_say", {"provider": "discord", "channel": requests["id"], "who": "ada", "text": "How this channel works\nOne request per message. The first free team answers in its thread.\n"
                       "For agents: answer in English, in a few sentences."})["id"]
 ask("/_pin", {"channel": requests["id"], "id": rules})  # it waits for the user to accept it
+look()
 for provider, room, who, text in (("discord", support["id"], "ada", "Can the order page show the delivery date?"),
                                   ("discord", support["id"], "lin", "How long do I have to send a lamp back?"),
                                   ("slack", "CSUPPORT1", "lin", "Which version is live on the test shop?")):
