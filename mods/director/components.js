@@ -13,6 +13,18 @@ export { closeMenu, closePopover, commandMenu, menu, menuKey, menuOpen, openComm
 export { card, cell, createList, groupHeader, row, rowList, rowText, rowTitle };
 export { chords, keyRouter };
 
+/* Draw the root of a dialog in it: escapeMenus(root, view, part). Herdr hears Escape before the page and closes the dialog with its action
+ * overlay.close. While one of these views has a menu or a popover open, Escape closes that one only, the menu first. */
+export function escapeMenus(el, ...views) {
+  const open = views.filter(view => view && (menuOpen(view) || popoverOpen(view)));
+  return el.when(open.length > 0, el => el.on_action("overlay.close", (_, cx) => {
+    cx.stop_propagation();
+    const view = open.find(menuOpen);
+    if (view) closeMenu(view, cx);
+    else closePopover(open[0], cx);
+  }));
+}
+
 // For a notice alone: Herdr draws it with image() at 18 px, which is the width the file says.
 export const directorMarkPath = "mods/director/brand/Director.svg";
 // Always svg(): image() makes one large picture from the file and shrinks it without smoothing, so a small D has steps at scale 1.

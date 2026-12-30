@@ -137,6 +137,22 @@ test("/ opens the search, but not from a field of Connections or of Add agent", 
   }
 });
 
+test("Escape closes an open menu of any page of Settings, and Settings itself only when nothing is open", async () => {
+  const s = await settingsHost(), { popup, h } = s, { connections, agentsPart } = popup;
+  // Herdr hears Escape before the page and closes the dialog, unless the page takes that action.
+  const taken = () => { s.render(); const take = h.controls["director-settings"].on_action; take?.({ action: "overlay.close" }, h.cx); return Boolean(take); };
+  assert.equal(taken(), false);
+  agentsPart.view = "list";
+  for (const [section, part, name, id] of [["general", popup, "directorMenu", "s-find"], ["appearance", popup, "directorPopover", "s-accent-picker"], ["connections", connections, "directorMenu", "x"], ["agents", agentsPart, "directorMenu", "x"]]) {
+    popup.section = section;
+    let back = 0;
+    Object.assign(part[name], { open: id, back: { focus() { back++; } } });
+    assert.equal(taken(), true, section);
+    assert.deepEqual([part[name].open, back], [null, 1], section);
+    assert.equal(taken(), false, `${section}: the next one closes Settings`);
+  }
+});
+
 test("the search knows the rows that the pages draw", async () => {
   const s = await settingsHost({ h: host({ startup: standIn().tools }), project: { lead: { branches: true, merge_requests: true } }, engines: [CODEX, CLAUDE] }), found = new Map();
   s.popup.sw = 960;

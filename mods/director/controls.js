@@ -143,7 +143,11 @@ function control(t, view, id, click, variant, { small = false, square = false, l
   if (primary) el.bg(t.primary);
   if (solid) el.bg(t.danger);
   if (variant === "secondary") el.bg(t.raised);
-  if (!click) return loading ? el : el.opacity(0.6);
+  if (!click) {
+    if (!loading) el.opacity(0.6);
+    // Off while it has the keyboard: it keeps it, with the ring, and does nothing. Without this, no key would reach the page any more.
+    return view?.directorFocus?.get(id)?.is_focused?.() ? el.relative().child(focusKey(t, view, id, () => {}, name || "")) : el;
+  }
   if (!solid) hover(t, el, view, id, primary ? t.primaryHover : t.hover);
   if (quiet) return pressable(t, view, el, id, click, name);
   // The ring is 1 px thicker than the border: take it off the padding, so nothing moves.

@@ -106,6 +106,7 @@ export function host({ startup } = {}) {
       if (["role", "accessibility_label", "checked", "disabled", "on_change", "on_confirm", "on_key_down", "max_h", "max_w", "border_color", "bg",
         "aria_selected", "text_color", "on_open_change", "on_size_change", "on_item_click", "h", "min_w", "hover", "track_focus", "opacity", "w", "rounded_tl", "rounded_br", "tab_index", "tab_stop"].includes(method)) (controls[id] ??= {})[method] = args[0];
       if (["border_1", "flex_none", "flex_wrap", "truncate", "h_auto", "whitespace_normal"].includes(method)) (controls[id] ??= {})[method] = true;
+      if (method === "on_action" && args[0] === "overlay.close") (controls[id] ??= {}).on_action = args[1];
       if (method === "id") {
         id = args[0];
         ids.set(el, id);

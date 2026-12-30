@@ -169,7 +169,7 @@ The list of shortcuts, also [at the end of this page](#every-shortcut). These fi
 | ⌘Enter | Send, create or save |
 | Esc | Close or go back |
 
-Outside macOS, use Ctrl in place of ⌘. While you type in a terminal, such as the lead's, every key goes to that terminal. Click outside it first. The shortcuts cannot be changed.
+In Settings, Esc first closes an open menu. Press it again to close Settings. Outside macOS, use Ctrl in place of ⌘. While you type in a terminal, such as the lead's, every key goes to that terminal. Click outside it first. The shortcuts cannot be changed.
 
 ### Changelog
 

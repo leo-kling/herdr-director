@@ -4,7 +4,7 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
 import { engineReview, modelPicker, dateTime } from "./terms.js";
 import { closeOverlay, exec, props, readTextFile, setShared, settings, shared, writeTextFile } from "herdr";
-import { acpAgents, button, createInput, data, engineIcon, focusKey, groupHeader, iconButton, input, keycap, keyRouter, line, menu, modeInk, openMenu, popover, row, rowText, rowTitle, segmented, select, settingGroup, settingRow, smallButton, text, toggle, typing, uiIcon, viewport } from "./components.js";
+import { acpAgents, button, createInput, data, engineIcon, escapeMenus, focusKey, groupHeader, iconButton, input, keycap, keyRouter, line, menu, modeInk, openMenu, popover, row, rowText, rowTitle, segmented, select, settingGroup, settingRow, smallButton, text, toggle, typing, uiIcon, viewport } from "./components.js";
 import { buttonSize, radius } from "./director.js";
 import { dialogBox } from "./dialogs.js";
 import { accentHex, accentHSV, accentKey, defaultAccent, parseAccent, presets } from "./accent.js";
@@ -307,13 +307,15 @@ export async function finishSettings(view, cx) {
 }
 
 // ── Going from section to section ──
+// The page that holds its own fields and menus, while it is on screen.
+const partOf = view => view.section === "connections" ? view.connections : view.section === "agents" && view.agentsPart?.view ? view.agentsPart : null;
 export function initSettings(view, cx) {
   const P = props() || {};
-  // part: Connections and Add agent hold their own fields and menus. A letter typed there is not a shortcut.
+  // part: a letter typed in a field of Connections or Add agent is not a shortcut.
   // Before anything has the keyboard, an arrow goes to the list of pages.
   const enter = () => view.keys.handle.is_focused() && view.directorFocus?.has("s-section") ? view.directorFocus.get("s-section").focus() : false;
   view.keys = keyRouter(view, cx, { page: { escape: cx => leaveAgent(view, cx), "/": cx => openMenu(view, "s-find", cx, { back: view.keys.handle }), up: enter, down: enter },
-    part: () => view.section === "connections" ? view.connections : view.section === "agents" && view.agentsPart?.view ? view.agentsPart : null });
+    part: () => partOf(view) });
   createInput(view, "s-dev-max", { placeholder: "No limit", onSubmit: (_, cx) => saveLimit(view, cx), onBlur: (_, cx) => { if (!view.closed) saveLimit(view, cx); } });
   createInput(view, "s-dev-caches", { placeholder: "build, web/.next", onSubmit: (_, cx) => saveCaches(view, cx), onBlur: (_, cx) => { if (!view.closed) saveCaches(view, cx); } });
   createInput(view, "s-disk-free", { onSubmit: (_, cx) => saveKeepFree(view, cx), onBlur: (_, cx) => { if (!view.closed) saveKeepFree(view, cx); } });
@@ -1025,5 +1027,5 @@ export function renderSettings(view, t, cx) {
       if (Math.abs((view.sw || 0) - s.width) > 4 || Math.abs((view.sh || 0) - s.height) > 4) { view.sw = s.width; view.sh = s.height; cx.notify(); }
     }).child(head).child(h_flex().flex_1().min_h(0).items_stretch().when(!narrow, el => el.child(sectionList(view, t))).child(content));
   // No stop itself, but with a place in the order: the first Tab goes to the first button here, not to the window behind.
-  return view.keys.root(root).tab_index(0).tab_stop(false);
+  return escapeMenus(view.keys.root(root), view, partOf(view)).tab_index(0).tab_stop(false);
 }
