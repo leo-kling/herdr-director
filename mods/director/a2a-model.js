@@ -144,7 +144,8 @@ export const FILTERS = [{ value: "all", label: "All" }, { value: "talks", label:
 const haystacks = new WeakMap(); // an item stays the same object until the file changes
 const lookIn = (row, make) => { if (!haystacks.has(row)) haystacks.set(row, make().join("\n").toLowerCase()); return haystacks.get(row); };
 const REASONS = [[/^not in the list$/, who => `${who} is not in your list of people.`], [/^a bot that is not in the list$/, who => `${who} is a bot, and it is not in your list.`],
-  [/^(\d+) an hour$/, (_, most) => `Your limit is ${most} messages an hour.`], [/^(\d+) messages wait already$/, (_, most) => `${most} messages wait already, the most Director keeps.`],
+  [/^(\d+) messages? this hour, your limit$/, (_, most) => `Your limit is ${most} an hour.`],
+  [/^(\d+) messages this hour from someone outside the list$/, (who, most) => `${who} is not in your list, and has ${most} messages an hour at most.`],
   [/^no text: see check$/, () => "It came without its text. Check the connection."]];
 // The reason of a line of the log, as a sentence. One that is not known keeps the words of director-a2a.
 export function reasonOf(entry) {
