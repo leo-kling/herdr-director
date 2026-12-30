@@ -1916,6 +1916,21 @@ test("playbook badge, one reminder per hash, manual retry, restart and acknowled
   assert.equal(view.outdated, null);
 });
 
+test("a lead that Director does not know is asked about once, until its registration changes", async () => {
+  const { h, tick, stamp, sync } = await playbookHost();
+  h.files["/app/data/director/leads.json"] = "ended";
+  h.files[stamp.path] = "book";
+  stamp.known = false;
+  await tick(4);
+  sync.length = 0;
+  await tick(40);
+  assert.equal(sync.length, 0);
+  h.files["/app/data/director/leads.json"] = "started again";
+  stamp.known = true;
+  await tick(12);
+  assert.ok(sync.length >= 1);
+});
+
 test("the bar and idle reminder explain a changed playbook with the same version", async () => {
   const { h, term, tick, stamp, render, why } = await playbookHost();
   stamp.version = stamp.current_version = "0.1.28";

@@ -2553,8 +2553,9 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
             && last.book === book && !this.remindLead
             && (!this.outdated || !idle || this.outdated.notified === this.outdated.current_playbook)) return;
         let state = await call("observe");
-        if (target !== this.owned.lead || this.project !== root || !state.known
-            || engineIn(this.leadOf(this.inTab())) !== engine) return;
+        if (target !== this.owned.lead || this.project !== root || engineIn(this.leadOf(this.inTab())) !== engine) return;
+        // An agent started by hand where a lead ended: nothing to follow until one of these files changes.
+        if (!state.known) { this.syncedLead = { target, root, engine, registry, manifest, installedVersion, book, chapters: last?.chapters || [], due }; return; }
         const hash = state.current_playbook;
         const manual = this.remindLead?.target === target && this.remindLead.started_at === state.started_at;
         // A previous reminder keeps the badge visible across a window reload, even while idle.
