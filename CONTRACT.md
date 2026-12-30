@@ -1627,9 +1627,9 @@ An engine without a row cannot lead. `acp:*` stands for every added ACP agent, a
 
 ## Lead playbook and `director-dev lead-sync [--ack] [--json]`
 
-`mods/director/lead/LEAD.md` is what a lead reads at the start of each session, at most 28,000 bytes. The other `.md` files beside
-it, except `*-lead-prompt.md` and `SHORT.md`, are its chapters: `AWAY`, `BRANCHES`, `CI`, `DEVS`, `INVESTIGATIONS`, `ISSUES`, `TEAM` and
-`WORKFLOWS`. `LEAD.md` names each one and says when to read it. They are installed with the mod and in `data/director/lead`.
+`mods/director/lead/LEAD.md` is what a lead reads at the start of each session, at most 28,300 bytes. The other `.md` files beside
+it, except `*-lead-prompt.md` and `SHORT.md`, are its chapters. The table at the start of `LEAD.md` names each one and says when to read it. They are installed
+with the mod and in `data/director/lead`.
 The `director` skill holds only `LEAD.md`, and `director-issues` also has `ISSUES.md`: a lead finds the chapters in the folder
 that `lead-sync` prints.
 
