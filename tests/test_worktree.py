@@ -209,7 +209,7 @@ def test_a_dev_never_gets_the_token_of_a_chat_bot(lab):
     data = lab.base / "herdr/data/director"
     data.mkdir(parents=True)
     store = a2a.Store(data, str(lab.root))
-    conn = {"id": "team", "provider": "discord", "token_env": "DISCORD_BOT_TOKEN", "token_in": "env_file", "channels": [], "allowed": [], "rights": {}, "limits": {}, "key": "k"}
+    conn = {"id": "team", "provider": "discord", "token_env": "DISCORD_BOT_TOKEN", "token_in": "env_file", "enabled": False, "channels": [], "allowed": [], "rights": {}, "limits": {}, "key": "k"}
     with store.edit() as box:
         box.data["connections"].append(conn)
         a2a.left_behind(box.data, {**conn, "token_env": "OLD_BOT"})  # its name before, still in .env
