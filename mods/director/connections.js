@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { v_flex, ScrollHandle } from "gpui-base";
 import { appHome, exec, writeTextFile } from "herdr";
 import { ago } from "./terms.js";
-import { buttonSize, radius } from "./director.js";
+import { buttonSize, radius, toolError } from "./director.js";
 import { splitCommand } from "./agents.js";
 import { button, createInput, data, emptyState, focusKey, iconButton, initControls, input, line, releaseControls, removeInput, segmented, select, settingGroup, settingRow, smallButton, syncControls, text, toggle, uiIcon, statusIcon } from "./components.js";
 
@@ -28,10 +28,7 @@ async function connectCommand(args, timeout = 20000, run = exec) {
   const r = await run("env", [`HERDR_APP_HOME=${appHome()}`, "python3", `${appHome()}/mods/director/bin/director-connect`,
     ...args, "--json"], { timeout });
   if (r?.code === 0) return r.stdout;
-  const error = new Error((r?.stderr || "").trim().split("\n").at(-1).replace(/^director-connect(?: \w+)?: (?:error: )?/, "")
-    || `director-connect stopped with code ${r?.code}.`);
-  error.code = r?.code;
-  throw error;
+  throw toolError("director-connect", r);
 }
 
 // An empty private file, and no other one left behind by a window that closed at the wrong moment.

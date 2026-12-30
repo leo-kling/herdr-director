@@ -9,7 +9,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { appHome, exec, pickFiles, readTextFile, settings } from "herdr";
-import { buttonSize, lineHeight, radius, size, type } from "./director.js";
+import { buttonSize, lineHeight, radius, size, toolError, type } from "./director.js";
 import { button, card, cell, createInput, crumbs, createList, emptyState, iconButton, initControls, input, keyRouter, keyText, line, menu, openMenu, popover, propertyRow, releaseControls, removeInput, row, rowList, rowText, rowTitle, settingGroup, settingRow, smallButton, statusIcon, switchMark, syncControls, text, textarea, toggle, uiIcon, typedSince } from "./components.js";
 import { ago } from "./terms.js";
 import { saveArgs, ticketCommand, ticketQueue } from "./ticket-model.js";
@@ -69,10 +69,7 @@ export async function workflowCommand(root, args, { run = exec, timeout = 30000 
   const r = await run("env", [`HERDR_APP_HOME=${appHome()}`, "python3", cli.path || `${appHome()}/mods/director/bin/director-workflow`,
     "--root", root, ...args, "--json"], { timeout });
   if (r?.code === 0) return r.stdout?.trim() ? JSON.parse(r.stdout) : null;
-  const error = new Error((r?.stderr || "").trim().split("\n").at(-1).replace(/^director-workflow(?: [\w-]+)?: (?:error: )?/, "")
-    || `director-workflow stopped with code ${r?.code}.`);
-  error.code = r?.code;
-  throw error;
+  throw toolError("director-workflow", r);
 }
 // Scheduled workflows reach the team through the bridge, which a reboot stops. Nothing runs until n8n is set up, and
 // nothing is said here: the Workflows page shows what is wrong.

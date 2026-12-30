@@ -8,7 +8,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { appHome, exec, readTextFile, settings } from "herdr";
-import { cachedPython, lineHeight, radius, size, type } from "./director.js";
+import { cachedPython, lineHeight, radius, size, toolError, type } from "./director.js";
 import { avatar, button, checkMark, closeMenu, createInput, createList, emptyState, focusKey, iconButton, initControls, input, keycap, keyRouter, keyText, line, menu, menuKey, menuOpen, openMenu, own, releaseControls, row, rowList, rowText, rowTitle, segmented, smallButton, statusName, syncControls, text, textarea, typedSince, uiIcon } from "./components.js";
 import { readTeam, teamOf, teammate, teamPath } from "./team.js";
 import { viewHeader } from "./shell.js";
@@ -35,9 +35,7 @@ export const chatPath = root => teamPath(root).replace("/director/team/", "/dire
 async function chatCommand(root, args, run = exec) {
   const r = await cachedPython(run, appHome(), "director-chat", ["--root", root, "--json", ...args], { timeout: 20000 }, [`HERDR_APP_HOME=${appHome()}`]);
   if (r?.code === 0) return JSON.parse(r.stdout);
-  // argparse prints its usage first and Python its traceback: the last line says what went wrong.
-  throw new Error((r?.stderr || "").trim().split("\n").at(-1).replace(/^director-chat(?: \w+)?: (?:error: )?/, "")
-    || `director-chat stopped with code ${r?.code}.`);
+  throw toolError("director-chat", r);
 }
 
 export class ChatPart {

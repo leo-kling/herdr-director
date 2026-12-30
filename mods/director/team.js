@@ -9,7 +9,7 @@ import { div } from "gpui-kit";
 import { v_flex, ScrollHandle } from "gpui-base";
 import { createHash } from "crypto";
 import { appHome, exec, pickFiles, readTextFile, settings } from "herdr";
-import { buttonSize, radius, size } from "./director.js";
+import { buttonSize, radius, size, toolError } from "./director.js";
 import { avatar, avatarColor, avatarColors, avatarFile, avatarIds, button, cell, checkMark, createInput, crumbs, createList, emptyState, engineIcon, iconButton, initControls, input, keyText, line, menu, openMenu, popover, pressable, releaseControls, removeInput, row, rowText, rowTitle, showToast, statusIcon, statusName, smallButton, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
 import { untouched } from "./controls.js";
 import { pageFrame, viewHeader } from "./shell.js";
@@ -111,11 +111,7 @@ async function teamCommand(root, args, run = exec) {
   const r = await run("env", [`HERDR_APP_HOME=${appHome()}`, "python3", `${appHome()}/mods/director/bin/director-team`,
     "--root", root, ...args], { timeout: 15000 });
   if (r?.code === 0) return r.stdout;
-  // argparse prints its usage first and Python its traceback: the last line says what went wrong.
-  const error = new Error((r?.stderr || "").trim().split("\n").at(-1).replace(/^director-team(?: \w+)?: (?:error: )?/, "")
-    || `director-team stopped with code ${r?.code}.`);
-  error.code = r?.code;
-  throw error;
+  throw toolError("director-team", r);
 }
 
 // ── A teammate as the form edits it: every field is a string or a boolean ──
