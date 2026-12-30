@@ -24,6 +24,17 @@ def shown(w, *args, slug="cart"):
     return re.search(r"--reviewed ([0-9a-f]{10})", text)[1]
 
 
+def during_the_last_tests(w, monkeypatch, act):
+    """act() runs once, while the tests run in the main folder."""
+    real, done = dd.failed_check, []
+
+    def tests(folder, checks):
+        if folder == w.root and not done:
+            done.append(act())
+        return real(folder, checks)
+    monkeypatch.setattr(dd, "failed_check", tests)
+
+
 def refused(w, said, *args, slug="cart"):
     """land says this, and main, the ticket and the copy are as before."""
     before = w.git("rev-parse", "main")
@@ -611,6 +622,59 @@ def test_a_copy_stays_when_herdr_cannot_say_who_works_there(w, monkeypatch):
     monkeypatch.setattr(dd, "hc_call", hc)
     code, said = w.land("cart", "--reviewed", seen)
     assert code == 0 and "Its copy stays" in said and "Cannot check whether a dev runs there" in said and w.copy().exists(), said
+
+
+# ---- the tests count only on the branch that has the merge
+
+
+def stopped_after_the_merge(w, monkeypatch):
+    """A rule on main refuses the work, and land is stopped before it knows."""
+    w.give()
+    w.write("test_rules.py", "import os\nimport unittest\n\n\nclass T(unittest.TestCase):\n    def test_it(self):\n        self.assertFalse(os.path.exists('shop.py'))\n")
+    w.git("add", "-A")
+    w.git("commit", "-qm", "A rule on main")
+    seen = shown(w)
+
+    def dies(*_):
+        raise SystemExit(143)
+    with monkeypatch.context() as patch:
+        patch.setattr(dd, "failed_check", dies)
+        assert w.land("cart", "--reviewed", seen)[0] == 143
+
+
+def test_a_merge_is_not_tested_on_another_branch(w, monkeypatch):
+    stopped_after_the_merge(w, monkeypatch)
+    w.git("switch", "-qc", "other", "director/cart")  # it has the work, and not the rule
+    text = refused(w, "cart is merged into main, and the main folder is on other now. Nothing was closed. Ask the user to go back to main")
+    assert "director-dev land cart again" in text and w.copy().exists() and w.terminal() and w.git("branch", "--show-current") == "other"
+    w.git("switch", "-q", "main")
+    code, text = w.land()
+    assert code == 2 and "This fails once cart is merged. The merge was undone." in text and w.copy().exists()
+
+
+@pytest.mark.parametrize("passes", [True, False])
+def test_a_branch_changed_during_the_last_tests_proves_nothing(w, monkeypatch, passes):
+    w.give()
+    seen = shown(w)
+
+    def tests(folder, checks):  # pylint: disable=unused-argument
+        w.git("switch", "-qc", "other")
+        return "" if passes else "`tests` failed"
+    with monkeypatch.context() as patch:
+        patch.setattr(dd, "failed_check", tests)
+        code, text = w.land("cart", "--reviewed", seen)
+    assert code == 2 and "the main folder is on other now" in text and w.tickets()["T-1"]["status"] == "review" and w.copy().exists(), text
+    w.git("switch", "-q", "main")
+    assert w.land()[0] == 0 and w.tickets()["T-1"]["status"] == "done"
+
+
+def test_a_commit_made_on_main_during_the_last_tests_is_tested_too(w, monkeypatch):
+    w.give()
+    seen = shown(w)
+    during_the_last_tests(w, monkeypatch, lambda: w.git("commit", "-q", "--allow-empty", "-m", "By the user"))
+    code, text = w.land("cart", "--reviewed", seen)
+    assert code == 2 and "main changed while the tests of cart ran there" in text and w.tickets()["T-1"]["status"] == "review" and w.copy().exists(), text
+    assert w.land()[0] == 0 and w.tickets()["T-1"]["status"] == "done"
 
 
 def test_branches_turned_on_during_the_tests_stop_the_merge(w, monkeypatch):

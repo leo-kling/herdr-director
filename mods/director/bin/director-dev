@@ -5713,7 +5713,11 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
             merge = record["merge"] = {"before": commit_of(root, "HEAD"), "tip": found.tip, "into": full_ref(root, "HEAD")}
             save()
             merge_task(root, name, record, save, found.ref)
-        if failure := failed_check(root, checks):
+        refuse_elsewhere(root, name, merge["into"])
+        head = commit_of(root, "HEAD")
+        failure = failed_check(root, checks)
+        refuse_elsewhere(root, name, merge["into"])
+        if failure:
             stays = undo_merge(root, merge)
             if not stays:
                 for old in ("merge", "tested"):
@@ -5727,9 +5731,20 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
                                 f"git merge {into}. Then correct the code, run the checks and commit.")
             raise NotReady(f"{failure}\nThis fails once {name} is merged. The merge stays, because {stays}. Merge nothing else, "
                            f"and tell the user. Once it is corrected, run director-dev land {name} again.")
+        if commit_of(root, "HEAD") != head:
+            raise NotReady(f"{short_ref(merge['into'])} changed while the tests of {name} ran there, so they say nothing of the code it has now. The merge stays, "
+                           f"and nothing was closed. Run director-dev land {name} again.")
         record["landed"] = True
         save()
         return close_task(root, name, record, save, short)
+
+
+def refuse_elsewhere(root: Path, name: str, into: str) -> None:
+    """What passes on another branch, or fails there, says nothing of the one that has the merge."""
+    here = full_ref(root, "HEAD")
+    if here != into:
+        raise NotReady(f"{name} is merged into {short_ref(into)}, and the main folder is on {short_ref(here) or 'no branch'} now. Nothing was closed. "
+                       f"Ask the user to go back to {short_ref(into)}, then run director-dev land {name} again.")
 
 
 def merge_task(root: Path, name: str, record: dict, save: Callable[[], None], ref: str) -> None:

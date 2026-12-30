@@ -2097,7 +2097,9 @@ engine options of `start`. Repeat `--check` for each command.
 4. With it, it merges the commit that was shown into the current branch, without a merge commit when it can, and runs the checks there. If they fail, the merge is undone
    (`git reset --keep`), but only when it is still the last thing on the branch and brings back no file where one outside Git is now. Otherwise it stays, and the lead is told
    why and to tell the user. A conflict
-   undoes the merge and follows **Merge conflicts** in Decisions.
+   undoes the merge and follows **Merge conflicts** in Decisions. These checks count only on the branch that has the merge, and for the commit they started on. When the main folder is on another
+   branch before or after them, also in a call that goes on after an interruption, or when the branch has a new commit after them, it refuses: the merge, the dev, the copy and the ticket stay as
+   they are, the other branch is not touched, and the same command goes on once the user is back.
 5. It closes the dev, the copy and the ticket. Called again after an interruption, it goes on from the last step done. A ticket that the user opened
    again after that is refused, and stays open: `give` with the same slug makes a new copy for it. A copy that changed after the merge stays, as with a new stash in a
    submodule, and the lead is told where it is and to tell the user. This is read last, once Herdr has said that no dev runs there. When Herdr cannot say it, the copy stays too. A commit
