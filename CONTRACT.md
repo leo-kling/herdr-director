@@ -897,6 +897,52 @@ Postgres runs in a read-only transaction unless `writes` is on. That does not li
 
 Exit codes: 0 done, 1 error or `ok: false`, 2 usage or invalid value, 3 unknown id, 4 off, or changed since `--if-revision`, 5 a secret is missing or nothing answers. `call` prints its JSON with 1 and 5 too, once the request was tried.
 
+### A2A
+
+People and agents outside reach the lead of a project from Discord, Slack or Telegram. `director-a2a` alone reads and writes there, over the REST API of each service. Nothing runs when Director is not open on the project,
+and no model runs before a message that passed every filter became a ticket.
+
+`<data>/a2a/<key>.json` (0600, folder 0700, `<key>` as for the events of the project) is `{"version": 1, "root", "revision", "connections": [C], "items": {"T-12": I}, "cursors": {}, "counts": {}}`. Only a change by the user moves `revision`.
+`<key>.wake.json` holds the next look of each connection and what the lead has not read. `<key>.lock` is the lock of both. The first file makes the second one again when it is missing.
+
+C is `{"id": "team-discord", "provider": "discord|slack|telegram", "name", "enabled", "token_env": "DISCORD_BOT_TOKEN", "token_in": "env_file|private", "channels": [{"id", "name"}], "listen": "mentions|all", "people": "listed|anyone",
+"allowed": [{"id", "name"}], "rights": {"react": true, "reply": "ask", "post": false, "work": []}, "limits": {"tickets_hour": 10, "replies_hour": 20}, "every": 10, "state": "unchecked|ok|failed", "checked_at", "detail", "error", "bot": {"id", "name"}}`,
+with private fields beside them. The defaults are the safe ones.
+
+| Setting | Meaning |
+|---|---|
+| `listen` | `mentions`: only a message that mentions the bot or answers it. `all`: every message of the channels |
+| `people` | `listed`: only the ids of `allowed`. `anyone`: everybody except bots |
+| `rights.react` | Mark a message it took with eyes, and with a check mark when its ticket is done (a thumb up on Telegram) |
+| `rights.reply` | `off`, `ask` (an answer is a draft until the user presses Send) or `on` |
+| `rights.post` | The lead may start a message in a listed channel |
+| `rights.work` | Ids of `allowed` whose message may ask for a change to the project. For everyone else the lead may only answer. Whoever leaves `allowed` leaves this list |
+| `every` | Seconds between two looks, 5 to 300 |
+
+Only ids count, never names. A bot, a webhook or an anonymous administrator is refused unless its own id is in `allowed`.
+
+`director-a2a [--root DIR] [--data DIR] COMMAND` (`--json` everywhere). "The user" and "the lead" are found as in `director-chat`: by the terminal the command runs in, or Director's page.
+
+| Command | Who | Effect |
+|---|---|---|
+| `providers` | anyone | The form of each service, as `director-connect providers`, with `rights: [{name, why}]` that the bot needs. `url` is the part of the guide |
+| `list`, `show ID` | anyone | `{connections: [row], revision}`, or one row with `revision`. A row is C with `token` (`saved` or `missing`), `waiting` (tickets without an answer or a draft), `drafts`, `held` (messages that wait for the next hour), `today: {tickets, replies}`, `looked_at` and `next_at` |
+| `env` | anyone | `{path, state, names}` of the `.env` where a token goes. `state` is `ready`, `not_ignored`, `tracked` or `link`. Names only, never a value |
+| `add PROVIDER --name N [--config JSON] [--secrets-file F] [--ignore-env] [--replace]` | the user | A connection may have no channel yet. `--config` holds only the fields to change. `rights` and `limits` merge key by key |
+| `set ID [--name N] [--config JSON] [--secrets-file F] [--ignore-env] [--replace] [--if-revision N]` | the user | The same for one connection |
+| `on ID`, `off ID`, `rm ID [--if-revision N]` | the user | What was written while it was off is not handled. `rm` leaves the line in `.env` and names it in `token_left` |
+| `check ID` | anyone | The row with `problems`, one sentence each: the token, each channel, missing rights. Writes nothing on the service. Exits 0 also when it refuses, with `state: failed` and `error`. `error` can also be set while `state` is `ok` |
+| `channels ID`, `people ID [--query Q]` | the user | `{channels: [{id, name, place}]}` and `{people: [{id, name, bot}]}`, to pick from. Telegram only knows who wrote in the last 24 hours |
+
+**The token** goes to `.env` at the root of the main checkout by default, on the line `NAME=value`. Every other line, the comments and the file mode stay, and a new file is 0600. Director refuses a `.env` that is tracked or is a link. If Git does not
+ignore it, `--ignore-env` adds `/.env` to `.git/info/exclude`. A name that is already there is used as it is, and changed only with `--replace`. With `token_in: private` it goes to the store of `director-connect` (Keychain, or a 0600 file).
+New ones come with `--secrets-file` as `{"token": "…"}`. A token never appears in arguments, output, logs, errors, tickets or `a2a/`.
+Agents run as the user: one without a sandbox can read `.env`. The rights are applied by `director-a2a`, not by the token.
+
+Exit codes: 0 done, 1 error or refused by the service, 2 usage or invalid value, 3 unknown id, 4 off, not allowed or changed since, 5 the token is missing or nothing answers, 75 a limit is reached.
+
+`DIRECTOR_A2A_DISCORD_URL`, `DIRECTOR_A2A_SLACK_URL` and `DIRECTOR_A2A_TELEGRAM_URL` replace the addresses for tests, on this machine only: any other value is an error. `scripts/ui-sandbox-lib/fake-a2a` answers for the three.
+
 ### Local models
 
 A model that runs on the user's computer, for devs on small tasks, without a plan or a key. **Experimental**: it is tested on one computer, a Mac with an M2 and 16 GB.

@@ -22,7 +22,7 @@ def main():
     previous = next(label.split("/")[1] for label in baseline["labels"] if label.startswith("mods/"))
     commands = {"mods/director/bin/director-" + name for name in baseline["commands"]}
     # Commands added after the migration baseline.
-    commands.update("mods/director/bin/director-" + name for name in ("issue", "github", "forge", "team", "agents", "acp", "chat", "connect", "workflow", "local", "sign"))
+    commands.update("mods/director/bin/director-" + name for name in ("issue", "github", "forge", "team", "agents", "acp", "chat", "connect", "workflow", "local", "sign", "a2a"))
     commands.add("mods/director/bin/herdr-director")
     require({p for p in index if p.startswith("mods/director/bin/")} == commands, "unexpected tool inventory")
     for path in commands | {"install.sh", "get.sh", "scripts/ui-sandbox", "scripts/release", "scripts/check-release", "scripts/check-docs", "scripts/check-push",
@@ -34,7 +34,7 @@ def main():
                                                                  "REQUESTS", "TEAM", "WORKFLOWS")), "mods/director/net.py",
                  "packaging/deb/control", "packaging/rpm/herdr-director.spec", "packaging/homebrew/README.md", "packaging/homebrew/Formula/herdr-director.rb",
                  "packaging/homebrew/.github/workflows/update.yml",
-                 "mods/director/connect/postgres.py", "mods/director/connect/mcp.py", "migration/guide.py", "docs/docs.json",
+                 "mods/director/connect/postgres.py", "mods/director/connect/mcp.py", *(f"mods/director/a2a/{name}.py" for name in ("discord", "slack", "telegram")), "migration/guide.py", "docs/docs.json",
                  *(f"mods/director/workflow/{name}.py" for name in ("graph", "n8n", "store", "bridge", "project", "ready")),
                  *(f"mods/director/local/{name}.py" for name in ("__init__", "catalog", "download", "server", "trial")), "mods/director/local-models.json",
                  "migration/upgrade.py", "migration/runtime.py", "migration/switch.py",
