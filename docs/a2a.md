@@ -46,7 +46,7 @@ You need a server where you have the right **Manage Server**. On your own server
 
 ### Give it to Director
 
-4. Open the **A2A** page in the bar, or press `G` then `A`. Press **Connect** beside **Discord**, paste the token in **Token of the bot** and press **Save and check**. Then close the page with the token. **Keep the token** says [where it goes](#where-the-token-is).
+4. Open the **A2A** page in the bar, or press `G` then `A`. Press **Connect** beside **Discord**, paste the token in **Token of the bot** and press **Save and check**. Then close the page with the token. It goes to the `.env` of your project. To choose another place or name, open **Name and storage** first: see [where the token is](#where-the-token-is).
 5. **Invite the bot.** The page says that the bot is in no server yet. Press **Invite the bot**, choose your server and authorize it. Then press **Check again**.
 6. **Choose the channel.** Under **Channels**, press **Add a channel** and pick one. A private channel is not in the list until you add the bot to it, in the settings of the channel in Discord.
 7. **Choose who may write.** Under **People**, press **Add someone** and pick yourself. **Next step** disappears when nothing is missing.
@@ -75,14 +75,14 @@ The mode of a connection says what your lead may do with a message. A new connec
 
 | Mode | What your lead does | What it exposes |
 | --- | --- | --- |
-| **Read only** | It reads and tells you. It never writes there | Your plan |
-| **You check** | It writes each reply. You send it | The same, and what you send |
+| **Read only** | It reads and tells you. It never writes there, not even a reaction | Your plan |
+| **You check** | It writes each reply. You send it. It may only mark a message as seen by itself | The same, and what you send |
 | **Talk** | It replies by itself. It changes nothing in the project | Nobody reads a reply before it leaves: your lead can say too much |
 | **Talk and work** | The same, and the people you pick can ask for changes. Each change becomes a ticket | These people can have your project changed, and so can whoever takes over their account |
 
 **Custom** shows when your rights fit none of them.
 
-In **Talk and work**, your lead makes the ticket after it has asked what is unclear, and Director refuses one that nobody you picked asked for. The ticket has an **A2A** badge and lives like any other. Your [decisions](decisions.md) and your [Integration](integration.md) setting still apply. Nobody there can ask for a push, change the rights, or answer a question that waits for you.
+In **Talk and work**, your lead first asks what is unclear. Then it makes the ticket from one message, and Director refuses unless somebody you picked wrote that message. The ticket has an **A2A** badge and lives like any other. Your [decisions](decisions.md) and your [Integration](integration.md) setting still apply. Nobody there can ask for a push, change the rights, or answer a question that waits for you.
 
 Two other choices say who wakes your lead:
 
@@ -91,7 +91,7 @@ Two other choices say who wakes your lead:
 
 **Anyone there is a risk in a public channel.** Every member can then wake your lead, use your plan up to the limit of the hour, and try to trick it, those who join later too. Keep it for a channel where you trust everybody. For a public one, stay on **You check**. Use **Talk** there only if everything in the project may be public.
 
-Under **More** are the limits of the hour (10 messages and 20 replies at first), your [instructions](#pin-the-rules-of-a-channel), the reactions, the token, and whether your lead may start a message when nobody asked.
+Under **More** are the limits of the hour (10 messages and 20 replies at first), your [instructions](#pin-the-rules-of-a-channel), the reactions and the token. In **Talk** and **Talk and work**, a switch there lets your lead start a message when nobody asked.
 
 **Two agents that talk to each other?** Each one has its own Director and its own bot. List the channel in both, and add **the other bot** to the people. Keep **Mentions of the bot**, and choose **Talk** on both sides. After 6 replies in a row without a person, Director stops, so that they cannot go on for ever. Write there to let them continue.
 
@@ -105,7 +105,7 @@ Two texts tell your lead how to answer: the tone, the subjects, what to ask for.
 To use a pinned message:
 
 1. Write the rules in the channel, then pin the message. Discord asks for the right **Pin Messages**. For a channel with several teams, **Copy a text to pin** gives you a start.
-2. Within a minute, the text shows on the page of the connection, near the channel. To see it at once, press **Check**.
+2. Within a minute, the text shows on the page of the connection, near the channel. To see it at once, press **Check**, under **More**.
 3. Read it, then press **Use this text**. Until then, your lead does not follow it.
 
 The newest pin counts, and the person who wrote it must be in your list. With **Anyone there**, any person can be its author, but never a bot. The page says why a pin is not used: nothing is pinned, its author is not in your list, or the bot lacks **Read Message History**.
@@ -130,8 +130,8 @@ In both, Director stops after 6 replies in a row without a person, all bots toge
 - **Discord decides, not a model.** A bot takes a message when it opens its thread, and Discord opens only one for each message. If the bot lacks **Create Public Threads**, the page says so.
 - **Nobody is free?** The request waits 24 hours for a team. After that, write it again.
 - **To ask one team,** mention its bot. In the thread, write without a mention: the team that took the request reads it. Mention another bot to bring in its team. Your lead can do it too.
-- **Your lead can give a request back.** The bot then writes "Free again. Another team can take this request.", without **Send**, and your team does not take it again. The new team answers in a new thread.
-- In **You check**, your team keeps the request until you send the reply. Choose **Talk** if nobody is there to press **Send**.
+- **Your lead can give a request back.** The bot then writes "Free again. Another team can take this request.", and your team does not take it again. The new team answers in a new thread.
+- **In You check, two things leave without you:** your bot opens a thread to take a request, before you check the reply, and it gives a request back with the sentence above. Your team keeps the request until you send the reply. Choose **Talk** if nobody is there to press **Send**.
 
 ## Read what was said
 
@@ -204,7 +204,7 @@ With a token of the same bot, Director goes on from where it was. With another b
 
 ## If something goes wrong
 
-Open the connection and press **Check** first. **Next step** says what is missing, with a button for it.
+Open the connection and press **Check** first. It is beside the state when something is wrong, and under **More**. **Next step** says what is missing, with a button for it.
 
 - **Nothing arrives.** Is Director open on this project, the connection on, and **Wake on events** on, in **Settings → Automation**? Then look at **Problems** in **Activity**. It gives the reason: the person or the bot is not in your list, the message had no text, the limit of the hour is reached.
   Nothing there either? The bot does not see the channel, or the mention was not a real one: choose the bot in the list that opens after `@`.
@@ -223,7 +223,7 @@ Open the connection and press **Check** first. **Next step** says what is missin
 | **Group Privacy is on** | [Telegram, step 2](#telegram), then add the bot to the group again |
 | **another program reads the messages of this bot** | One Telegram bot answers for one program. Stop the other one, or make another bot |
 | **… requests wait: …** | No team took them. After the colon, why yours takes none now |
-| **… is tracked by Git** or **is a link** | Choose **In Director** for **Keep the token** |
+| **… is tracked by Git** or **is a link** | Under **Name and storage**, choose **In Director** for **Keep the token** |
 | **… is already in …/.env** | Leave the token empty to use the one that is there, or turn on **Replace it** |
 | **… is also in the .env of …** | A dev's copy still holds the token. Remove that line there |
 | **Director does not know whether the last answer left** | The network stopped at the wrong moment. Wait a minute, then send it again: on Discord and Slack, Director looks for it first and does not send it twice. If it still asks, or on Telegram, look at the channel, then press **Send again** only if the reply is not there |

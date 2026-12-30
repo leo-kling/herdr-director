@@ -75,7 +75,7 @@ The list on the left has five categories:
 
 People outside can write to your lead through a bot on Discord, Slack or Telegram. The page lists the bots of this project. Each one says if it works, or what is wrong, such as a token that was refused. The switch turns it on or off at once: when it is off, nothing is read or sent.
 
-**Open A2A** goes to the **A2A** tab for the rest: connect a bot, choose its channels, its people and its rights, and send the replies that wait. [A2A](a2a.md) explains it.
+**Open A2A** goes to the **A2A** tab for the rest: connect a bot, choose its channels, its people and its mode, send the replies that wait, and read what was said. [A2A](a2a.md) explains it.
 
 ### Pull requests and issues
 
