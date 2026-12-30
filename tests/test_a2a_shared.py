@@ -877,3 +877,15 @@ def test_a_file_of_an_earlier_version(teams):
     teams.say("hello", ping=True)
     teams.look("red")
     assert teams.world.opened == {} and len(tickets(red)) == 1
+
+
+def test_a_helpers_reply_does_not_prevent_a_handoff(teams):
+    ask_blue(teams)
+    teams.look("blue")
+    teams["blue"]("lead", "reply", "T-1", "--text", "Try Green", "--done")
+    teams.look()
+    assert teams["red"].unread("T-1")
+    teams["red"]("lead", "give-back", "T-1")
+    teams.look("green")
+    assert tickets(teams["red"])[0]["status"] == "canceled"
+    assert teams["green"]("lead", "read", "T-1")["taken"]

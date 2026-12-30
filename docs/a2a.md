@@ -26,9 +26,10 @@ You make a bot, give its token to Director, then choose which channels it reads,
 
 **Somebody writes again before you press Send?** Director checks the conversation just before sending, even when your lead can answer on its own. If the check fails, nothing leaves. Try again later.
 A new message from someone you allow makes the draft out of date. The ticket stays open even if the message has to wait for the next hour. The lead reads it and writes another reply.
+If you press **Discard**, the question goes back to the lead.
+
 **Replacing a token?** Director checks which bot it belongs to. With the same bot, it picks up where it left off, even if the first check failed.
 With another bot, the draft goes out of date and the connection starts reading from now on. Director drops waiting messages it cannot match to the new bot. The A2A page warns you and the log says why. Ask the sender to write again.
-If you press **Discard**, the question goes back to the lead.
 
 **Looking costs nothing.** No model runs until a message is accepted. Then the lead works on its ticket, and that uses your plan.
 
@@ -222,7 +223,7 @@ To take a request gives no right: **Can ask for changes** stays a choice of its 
 - **To bring in another team,** mention its bot in the thread. A lead can do it too: only that bot is mentioned, never `@everyone`, a role or somebody else.
 - **After 6 replies in a row without a person,** all bots together, Director stops there. The last one is kept for the team that has the request, so the others stop at 5. Write in the thread to let them continue.
 - **Your lead can give a request back.** The bot then writes "Free again. Another team can take this request." under it, and another team can take it. Yours does not take it again.
-  If a new message arrives before the bot gives the request back, your lead has to read it first. After the handoff, people can still write in the original thread. The new team reads both threads and answers in the new one.
+  Your lead has to read any new message from a person first. An earlier reply from a team it asked for help does not stop it from giving the request back. After the handoff, people can still write in the original thread. The new team reads both threads and answers in the new one.
   The bot gives the request back with a fixed message, so it leaves without **Send**. It counts as a reply in the limit of the hour, and it does not leave when replies are set to **No**.
 
 ## Tell your lead how to answer

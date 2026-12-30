@@ -2156,10 +2156,9 @@ def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "",
             raise Refused(f"{ident} was given back to the other teams.")
         if waiting(saved, conn, here):
             raise Refused(f"A new message came for {ident} and waits for the next hour. Read it then.")
-        known = len(item["messages"])
-        if what == "give-back":
-            known = (here.get("giving") or {}).get("count") or max(1, here["read"])
-        if len(here["messages"]) > known:
+        known = (here.get("giving") or {}).get("count") or len(item["messages"])
+        unread = here["messages"][max(1, here["read"]):] if what == "give-back" else []
+        if len(here["messages"]) > known or any(not m["author"]["bot"] for m in unread):
             raise Refused(f"A new message came for {ident}. Read it again first.")
         if conn["rights"]["reply"] == "off":
             raise Refused(f"Answers are off for {name}. The user can turn them on, on the A2A page.")
