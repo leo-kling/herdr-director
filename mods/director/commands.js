@@ -3,7 +3,6 @@
 import { v_flex } from "gpui-base";
 import { button, closePopover, keyRouter, line, modeIcon, openCommands, openPopover, popover, statusIcon, terminalBack, text } from "./components.js";
 import { boardPages, buttonSize } from "./director.js";
-import { draftsOf } from "./a2a-model.js";
 import { ticketProgress } from "./ticket-model.js";
 import { awayDialog, newTicketDialog } from "./dialogs.js";
 import { pinCopied } from "./pins.js";
@@ -33,8 +32,9 @@ export function pageState(view, { id, tip }) {
     return waits ? { waiting: true, tip: waits === 1 ? "A conversation waits for you" : `${waits} conversations wait for you` } : { tip };
   }
   if (id === "a2a") {
-    const drafts = draftsOf(tickets?.items);
-    return drafts ? { waiting: true, tip: drafts === 1 ? "A reply waits for you to send it" : `${drafts} replies wait for you to send them` } : { tip };
+    const { drafts = 0, rules = 0 } = view.live?.a2aWaits ?? {};
+    const said = [drafts && (drafts === 1 ? "A reply waits for you to send it" : `${drafts} replies wait for you to send them`), rules && "Pinned rules wait for your yes"].filter(Boolean);
+    return said.length ? { waiting: true, tip: said.join("\n") } : { tip };
   }
   if (id !== "board" && id !== "decisions") return { tip };
   const found = id === "board" ? (tickets ? openCount(tickets) : known?.count) : tickets ? decisionCount(tickets) : known?.decisions;

@@ -22,7 +22,7 @@ import { readView, viewOf } from "./ticket-filters.js";
 import { askingNow, confirmChange } from "./ticket-actions.js";
 import { boardCommands, boardDialog, boardKeys, presets, setupSearch } from "./ticket-toolbar.js";
 import { boardPage, boardShows, cancelDrag, followDrag, placeOf, readyColumns } from "./ticket-board.js";
-import { closePage, commitEdit, currentTicket, editTicket, followTalk, leaveTexts, openPage, pageDirty, pageKeys, pageTexts, readCurrent, ticketSheet } from "./ticket-page.js";
+import { closePage, commitEdit, currentTicket, editTicket, leaveTexts, openPage, pageDirty, pageKeys, pageTexts, readCurrent, ticketSheet } from "./ticket-page.js";
 import { checkOffer, closeDraft, draftDirty, draftForm, draftKeys, draftText, keepDraft, openDraft } from "./new-ticket.js";
 import { dateTime } from "./terms.js";
 const POLL_MS = 2000;
@@ -179,6 +179,8 @@ export class TicketsPart {
   startForm(ticket, cx) { ticket ? this.openTicket(ticket.id, cx) : this.newTicket(cx); }
   // The panel shows its files instead: what is typed in the title or the description is saved, the rest stays.
   blurForm(cx) { if (this.current?.editing) commitEdit(this, cx); }
+  // The conversation outside that a ticket comes from, on the A2A page.
+  openTalk(id, cx) { this.owner?.openItem?.({ id, folder: this.owner.folder() }, cx); }
   showDecision(decision, cx) {
     if (this.owner?.showDecision) return this.owner.showDecision(decision.id, cx);
     this.owner?.openItem?.({ id: decision.id, folder: this.owner.folder() }); // from the side panel
@@ -303,7 +305,6 @@ export class TicketsPart {
         // Names and pictures on cards. One small file, no process.
         const team = await readTeam(this.teamRoot);
         if (team !== this.team) { this.team = team; this.readyColumns(); cx.notify(); }
-        if (this.current && this.byId?.get(this.current.id)?.a2a && await followTalk(this)) cx.notify(); // the same: one file, no process
         const at = new Date(Date.now());
         this.synced = dateTime(at);
       } catch (e) {

@@ -8,9 +8,7 @@ import { teammate } from "./team.js";
 import { viewHeader } from "./shell.js";
 import { OWNERS, PRIORITY_LABEL, STATUS_LABEL, blockedReason, changeTickets, ciBadge, ciLink, closed, commentError, estimateWords, fieldLabel, investigationReview, isLate, leftWords, message, reasonText, reportActions, savingKeys, shownTicket, stepWords, ticketCommand, ticketDev, ticketProgress, ticketQueue, writtenSince } from "./ticket-model.js";
 import { PROPERTY_KEY, PROPERTY_LABEL, SET, MORE, countWords, keysOf, ownerIcon, propertyMenu, reasonPopover, requestChange, ticketActions } from "./ticket-actions.js";
-import { a2aOf, readA2a } from "./a2a-model.js";
-import { leaveReply, replyBusy, replyTexts, ticketTalk } from "./a2a-talk.js";
-import { openOutside, outsideIcon, outsideOf, outsideTip, requestFacts } from "./ticket-request.js";
+import { openOutside, opens, outsideIcon, outsideOf, outsideTip, requestFacts } from "./ticket-request.js";
 import { ownerKey } from "./ticket-filters.js";
 import { boardOrder, boardStrips, ticketNotes } from "./ticket-board.js";
 import { ago, dateTime, duration } from "./terms.js";
@@ -84,7 +82,7 @@ export const leftTicketTexts = () => [...leftTexts].map(([key, kept]) => [key, k
 export function pageTexts(view) {
   const { current } = view, key = current?.editing, typed = key ? view.directorInputs.get(FIELD[key]).value() : "";
   return [...[...view.kept ?? []].map(([id, kept]) => [leftKey(view, id), keptText(kept)]),
-    ...(key && typed !== (current.seen[key] ?? "") ? [[leftKey(view, current.id), typed]] : []), ...replyTexts(view, view.root)];
+    ...(key && typed !== (current.seen[key] ?? "") ? [[leftKey(view, current.id), typed]] : [])];
 }
 function stepPage(view, by, cx) {
   const { order, id } = view.current, next = order[order.indexOf(id) + by];
@@ -101,7 +99,6 @@ export function readCurrent(view, cx) {
       const full = await view.readTicket(current.id);
       Object.assign(current, { full, error: null });
       if (!view.byId?.get(full.id)?.created_at) view.byId?.set(full.id, full);
-      if (full.a2a) await followTalk(view);
       const { unsaved, sent } = keptOf(view, current.id);
       // Sent as its page closed: the answer never came.
       if (sent && !view.posting?.has(current.id) && full.comments?.some(({ by, at, text }) => by === "user" && text === sent.typed.trim() && writtenSince(at, sent.at))) dropSent(view, current.id);
@@ -113,13 +110,6 @@ export function readCurrent(view, cx) {
     cx.notify();
   });
 }
-// The messages of the open ticket, from the private file. True when they changed.
-export async function followTalk(view) {
-  const talk = await readA2a(view.teamRoot), changed = talk !== view.talk;
-  view.talk = talk;
-  view.talkRead = true;
-  return changed;
-}
 // The ticket on screen with the changes on their way. null while it is read.
 export function currentTicket(view) {
   const { current } = view, known = view.byId?.get(current?.id), base = known?.created_at ? known : current?.full;
@@ -128,7 +118,6 @@ export function currentTicket(view) {
 // Something typed here would be lost if the project changed.
 export function pageDirty(view) {
   const { current } = view;
-  if (replyBusy(view)) return true;
   if (!current) return false;
   return Boolean(view.directorInputs?.get(COMMENT)?.value().trim())
     || Boolean(current.editing && view.directorInputs.get(FIELD[current.editing]).value() !== (current.seen[current.editing] ?? ""));
@@ -144,7 +133,6 @@ export function pageKeys(view) {
     escape(cx) {
       if (view.current.editing) return cancelEdit(view, cx);
       if (view.directorTyping === COMMENT) return keysOf(view)?.focus();
-      if (leaveReply(view, keysOf(view))) return;
       closePage(view, cx);
     } };
 }
@@ -319,8 +307,8 @@ const externalRow = (t, view, ticket) => {
     .child(uiIcon(t, "external", 12, t.muted));
 };
 // Its request and its issue: a button that opens it, and what is known of it.
-const outsideButton = (t, view, about) => smallButton(t, view, "ticket-" + (about.a2a ? "a2a" : about.issue ? "issue" : "request"), "", about.url ? (_, cx) => openOutside(about, cx) : null, "ghost", outsideIcon(t, about)).px(6).max_w("100%")
-  .font_normal().tooltip(outsideTip(about)).accessibility_label(`${about.name}, ${about.look[2]}. Open it in the browser`)
+const outsideButton = (t, view, about) => smallButton(t, view, "ticket-" + (about.a2a ? "a2a" : about.issue ? "issue" : "request"), "", opens(about) ? (_, cx) => openOutside(about, cx, view) : null, "ghost", outsideIcon(t, about)).px(6).max_w("100%")
+  .font_normal().tooltip(outsideTip(about)).accessibility_label(about.open ? `${about.name}. Open the conversation` : `${about.name}, ${about.look[2]}. Open it in the browser`)
   .child(text(t, about.name, "control", t.text)).when(about.look[2], el => el.child(text(t, about.look[2], "control", t.secondary))).when(about.url, el => el.child(uiIcon(t, "external", 12, t.muted)));
 const outsideRows = (t, view, ticket) => outsideOf(ticket).map(about => v_flex().w_full().gap(2).child(line(0).child(outsideButton(t, view, about).ml(-6)))
   .children(requestFacts(about).length ? [text(t, requestFacts(about).join(" · "), "small", t.muted).whitespace_normal().pb(4)] : []));
@@ -352,7 +340,7 @@ function strips(t, view, ticket, live) {
     .filter(run => typeof run?.name === "string" && typeof run.link === "string").map(run => ciLink(t, line(4).id("ticket-check-" + run.id).h(24).px(6).rounded(6).tooltip(run.link)
       .child(text(t, run.name, "small", t.secondary)).child(uiIcon(t, "external", 12, t.muted)), run.link))) }));
   for (const note of ticketNotes(t, view, ticket, live)) {
-    if (["decision", "ci", "flag", "report", "step", "a2a"].includes(note.key)) continue;
+    if (["decision", "ci", "flag", "report", "step"].includes(note.key)) continue;
     const reason = note.key === "reason";
     list.push(pageStrip(t, view, note.text.toLowerCase().replace(/[^a-z]+/g, "-").slice(0, 24), { icon: reason ? statusIcon(t, ticket.status) : note.color === "danger" ? statusIcon(t, "error") : note.color === "attention" ? statusIcon(t, "warning") : uiIcon(t, "clock", 14, t.muted), ...(!reason && note.tip !== note.text && { [note.tip.includes("\n") ? "tip" : "more"]: note.tip }),
       words: reason ? ticket.status === "blocked" && ticket.history && blockedReason(ticket) || reasonText(ticket, view) : note.text }));
@@ -436,9 +424,6 @@ function pageContent(t, view, ticket, live, narrow, pad) {
   // In a narrow page they come before the description, which can be long.
   const chosen = narrow && line(2).flex_none().flex_wrap().mx(-6).py(4).children(PROPERTIES.map(name => property(t, view, name, ticket, true))).children(outsideOf(ticket).map(about => outsideButton(t, view, about))).when(link, el => el.child(link));
   const parts = [ticketWords(t, view, ticket, chosen), spaced(6, strips(t, view, ticket, live)), narrow && spaced(2, [...links(t, view, ticket), ...workRows(t, view, ticket, live)])];
-  const from = a2aOf(ticket);
-  if (from) parts.push(ticketTalk(t, view, ticket.id, from, view.talk?.items.get(ticket.id) ?? null, { root: view.teamRoot, done: async cx => { await followTalk(view); view.refresh(cx); readCurrent(view, cx); } },
-    { read: Boolean(view.talkRead), main: view.pendingDecision(ticket)?.status !== "open" }));
   parts.push(activity(t, view, ticket));
   if (current.toEnd) { current.toEnd = false; view.pageScroll?.scroll_to_bottom?.(); }
   return v_flex().size_full().min_h(0).children(boardStrips(t, view)).child(scrollPage("ticket-scroll", view.pageScroll, parts, { max: size.readMax - 2 * pad, pad, top: narrow ? 12 : 24, bottom: 16, gap: 16 }))

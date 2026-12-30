@@ -356,8 +356,12 @@ export default class UiTest extends Director {
         if (u.mode === "add") a2a.adding = true;
         if (["channels", "people"].includes(u.mode)) a2a.startPick(u.mode, cx);
         if (u.mode === "token") a2a.startForm(a2a.entry().provider, cx, a2a.entry());
+        if (u.mode === "work") a2a.setMode(cx, "work");
+        if (["more", "remove"].includes(u.mode)) a2a.more = true;
         if (u.mode === "remove") a2a.removing = true;
-        if (u.scroll) cx.timer.after(600, cx => { a2a.scroll.scroll_to_bottom?.(); cx.notify(); });
+        if (["talk", "forget"].includes(u.mode)) a2a.openTalk([...a2a.data.items].find(([, item]) => !u.connection || item.connection === a2a.openId)[0], cx);
+        if (u.mode === "forget") a2a.forgetting = true;
+        if (u.on != null) cx.timer.after(600, cx => { a2a.scroll.scroll_to_item(u.on); cx.notify(); }); // a row of the page
         cx.notify();
         return;
       }

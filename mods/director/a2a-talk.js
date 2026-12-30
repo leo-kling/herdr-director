@@ -1,15 +1,15 @@
 /*
- * What people outside wrote and what the lead answers, for the A2A page and the page of a ticket. view is the part that draws: it has the
- * controls and keeps view.a2aEdits, what the user does with each draft. Text from outside is drawn as text: no Markdown, no link, no command.
+ * What people outside wrote and what the lead answers, for the A2A page. view is the part that draws: it has the controls and keeps
+ * view.a2aEdits, what the user does with each draft. Text from outside is drawn as text: no Markdown, no link, no command.
  */
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { radius } from "./director.js";
-import { button, createInput, data, keyText, line, removeInput, smallButton, text, textarea, uiIcon } from "./components.js";
+import { button, createInput, keyText, line, removeInput, smallButton, text, textarea, uiIcon } from "./components.js";
 import { PARTS, a2aCommand, a2aMessage, lastMessage, partsOf, readA2a, sendDraft, service, talkOf } from "./a2a-model.js";
 import { ago, dateTime } from "./terms.js";
 
-const AT_FIRST = 10, EXCERPT = 600; // messages at first in a ticket, and letters of a message on the page
+const AT_FIRST = 20, EXCERPT = 600; // messages at first in a conversation, and letters of a message in a list
 export const REPLY = "a2a-reply-";
 
 // ── What the user does with a draft ──
@@ -103,22 +103,16 @@ export function replyBox(t, view, id, item, act, { main = true } = {}) {
     .when(!edit.editing, el => el.child(button(t, view, name + "-discard", "Discard", on(cx => { change(view, id, { discarding: draft.revision }); cx.notify(); }), "ghost"))));
 }
 
-// A message on the page: who, where, and its first words. The whole of it is on the ticket.
+// The last message of a conversation in a list: its first words. The whole of it is one click away.
 export function messageExcerpt(t, item, lines = false) {
   const last = lastMessage(item), said = last?.text ?? "", short = [...said].length > EXCERPT ? [...said].slice(0, EXCERPT).join("").trimEnd() + "…" : said;
   return lines ? words(t, short || "This message has no text.", said ? t.secondary : t.muted) : text(t, said.replace(/\s+/g, " ").trim() || "This message has no text.", "small", t.muted).truncate();
 }
 
-// The conversation on the page of a ticket. a2a: what the ticket says of it. item: null while it is read or when it is not on this computer.
-export function ticketTalk(t, view, id, a2a, item, act, { read, main }) {
-  const open = a2a.url && smallButton(t, view, "ticket-a2a-open", `Open in ${a2a.label}`, (_, cx) => cx.open_url(a2a.url), "ghost", uiIcon(t, "external", 12, t.muted), { tip: a2a.url }).mr(-6);
-  const el = v_flex().id("ticket-a2a").w_full().flex_none().gap(8).pt(16).border_t_1().border_color(t.divider)
-    .child(line(8).w_full().child(uiIcon(t, a2a.provider, 16, t.text)).child(text(t, "Conversation", "control", t.text).font_medium().role("heading"))
-      .child(data(t, a2a.channel, 12).text_color(t.muted).min_w(0).truncate().flex_1()).when(open, el => el.child(open)))
-    .child(text(t, a2a.work ? "Somebody here may ask for changes to the project. You chose who on the A2A page." : `From outside. Your lead may only answer ${a2a.author}, not change the project.`, "small", t.muted).whitespace_normal());
-  if (!item) return el.child(text(t, read ? "The messages stay on the computer that received them." : "Loading the messages…", "control", t.muted).whitespace_normal());
-  const talk = talkOf(item), hidden = view.current?.wholeTalk ? 0 : Math.max(0, talk.length - AT_FIRST);
-  return el.when(hidden, el => el.child(line(0).child(smallButton(t, view, "ticket-a2a-earlier", `Show ${hidden} earlier`, (_, cx) => { view.current.wholeTalk = true; cx.notify(); }, "ghost").text_color(t.secondary))))
-    .children(talk.slice(hidden).map(message => bubble(t, item.provider, message)))
-    .when(item.draft && (item.state === "draft" || item.draft.stale && item.state === "new"), el => el.child(replyBox(t, view, id, item, act, { main })));
+// A whole conversation, oldest first, then the reply that waits: a list for scrollPage. earlier(cx) shows the messages that are left out at first.
+export function talkRows(t, view, id, item, act, { whole, earlier }) {
+  const talk = talkOf(item), hidden = whole ? 0 : Math.max(0, talk.length - AT_FIRST);
+  return [hidden > 0 && line(0).child(smallButton(t, view, "a2a-earlier", `Show ${hidden} earlier`, (_, cx) => earlier(cx), "ghost").text_color(t.secondary)),
+    ...talk.slice(hidden).map(message => bubble(t, item.provider, message)),
+    item.draft && (item.state === "draft" || item.draft.stale && item.state === "new") && replyBox(t, view, id, item, act)];
 }
