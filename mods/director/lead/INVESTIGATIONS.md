@@ -6,8 +6,8 @@ An investigation answers a question with evidence and changes nothing. Implement
 
 1. Look at the evidence that exists first. Follow the kind that `director-ticket show <ID>` gives. For a new question:
    `director-ticket add "<question>" --kind investigation --assignee dev --estimate <minutes>`.
-2. Take a slug of its own, make the worktree, and set `--dev <slug> --status doing` before you dispatch. If the ticket is yours, keep the
-   same slug and run folder for the report.
+2. Take a slug of its own, make the worktree, write its steps (`director-ticket steps <ID> "…" "…" "…"`), and set `--dev <slug>
+   --status doing` before you dispatch. If the ticket is yours, keep the same slug and run folder for the report.
 3. `director-dev start`, then `ask` with `--expect <run folder>/report.json`. The dev's address, for the brief, is in `director-dev ls`.
    Keep the dev alive while its answer may be implemented.
 
@@ -19,8 +19,9 @@ Use <absolute worktree path> from <branch> at <full commit ID>. Your dev address
 Read <absolute paths to conventions and context>. Work read-only by default.
 Allowed experiments are <none, or exact checks and scratch files inside this worktree only>.
 Do not implement, commit, push or deploy. Leave unrelated work untouched.
-At milestones run `director-ticket progress <0-100>` from the worktree.
-At each milestone and before reporting, run `director-dev inbox --mine` there. Handle only investigation notes within scope, recheck for cancellations and run `director-dev inbox --mine --done N` for each one completed.
+Steps: <3 to 7, the same as on the ticket, each with a visible end>. When one is done, run `director-ticket step done` from the worktree.
+After each step and before you report, run `director-dev inbox --mine` there. Do each note that fits the investigation, then run `director-dev inbox --mine --done N`. A note that is no longer listed was canceled. Name in the report those you did not do.
+If you need a decision, ask it plainly and stop: your lead answers.
 Write <absolute run folder>/findings.md with method, evidence, findings, uncertainties,
 recommendation, experiments left behind and open decisions (or explicitly none).
 Write <absolute run folder>/report.json last
@@ -49,7 +50,7 @@ Settle an unclear scope first (`scope`). Then:
    it yourself:
    `director-ticket set <ID> --if-status review --if-ready --kind change --status todo --comment "<report path>"`.
 2. Read the report again, and check the assignee, comments, pauses and waits. Write a **new** brief, `implement.md`, with the path of the
-   report, the agreed scope, the checks and the rules for commits.
+   report, the agreed scope, the checks and the rules for commits. Write the new steps on the ticket too.
 3. Set `doing`. If the dev is idle, with the same address and folder, and the same base branch is checked out:
    `director-dev ask <slug> --if-clean <original commit ID> --file <new brief> --expect <report.json> --log <log>`.
 4. If the dev is gone, you cannot check who it is, the base moved or the worktree is not clean: leave the old worktree as it is. Make a new

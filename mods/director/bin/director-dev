@@ -3630,7 +3630,7 @@ def warn_lead(entry: dict) -> None:
         if chapters:
             also = " Also changed" if again else f"Changed in {book.parent}"
             again += f'{"." if again else ""}{also}: {", ".join(chapters)}. Re-read a changed chapter before you next use it'
-        message = f"Director: {reason}. {again}, then run `director-dev lead-sync --ack` and `director-dev context`."
+        message = f"Director: {reason}. {again}, then run `director-dev lead-sync --ack`."
         print(" ".join(message.splitlines()), file=sys.stderr)
 
 
@@ -5057,8 +5057,8 @@ def brief_text(title: str, goal: str, work: Path, name: str, scope: list[str], c
         "Context: start with the files of the scope and their tests.",
         missing and f"This copy is new. First, in the copy: {', '.join(missing)}.",
         steps,
-        "At each milestone and before reporting, run `director-dev inbox --mine` there. Handle open notes within scope, recheck for "
-        "cancellations and run `director-dev inbox --mine --done N` for each one completed.",
+        "After each step and before you report, run `director-dev inbox --mine` there. Do each note that fits the scope, then run "
+        "`director-dev inbox --mine --done N`. A note that is no longer listed was canceled. Name in the report those you did not do.",
         "To ask another agent: `director-chat agents`, then `director-chat open \"<what to settle>\" --with "
         "dev-2|anyone --ask \"…\"` and `director-chat wait C-n`. On `Director: chat C-n`, `director-chat read C-n` says how to "
         "answer. A long message starts with one plain sentence, then an empty line. Nothing to add: `director-chat react C-n N "
@@ -5074,7 +5074,8 @@ def report_text(report: Path) -> str:
     return (f"Report: write {report} as your last step, once your work is committed:\n"
             '  {"status": "done|partial|blocked", "summary": "...", "commits": ["<sha> <subject>"],\n'
             '   "files": ["..."], "checks": [{"cmd": "...", "exit": 0, "note": "..."}],\n'
-            '   "not_done": ["..."], "questions": ["..."]}')
+            '   "not_done": ["..."], "questions": ["..."]}\n'
+            "done: the goal is met and every check passes. partial: `not_done` says what is left. blocked: you cannot go on without an answer.")
 
 
 def round_text(number: int, record: dict, goal: str, brief: Path, report: Path, steps: str) -> str:

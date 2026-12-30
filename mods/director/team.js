@@ -28,7 +28,7 @@ const length = text => [...text].length;
 // Short enough to read at a glance: focus tells the lead what to hand over, instructions tell the teammate how to work.
 const ROLES = [
   ["Frontend", "Screens, components, forms and accessibility.",
-    "Reuse the project's components before adding one. Check each screen at a narrow and a wide width, with the keyboard, in light and dark. Attach a screenshot to your report."],
+    "Reuse the project's components before adding one. Check each screen at a narrow and a wide width, with the keyboard, in light and dark. Put the path of a screenshot in your report."],
   ["Backend", "APIs, data models, jobs and integrations.",
     "Validate input at the edges and keep errors explicit. Make data changes safe to run twice. Cover the main path and the failures with tests."],
   ["Full-stack", "Features that go from the data to the screen.",
@@ -42,7 +42,7 @@ const ROLES = [
   ["Writer", "Documentation, guides, release notes and interface text.",
     "Write for someone who sees this for the first time. Use short sentences and real examples. Run every command you document."],
   ["Researcher", "Exploring options, reading docs and comparing solutions.",
-    "Do not change code. Give a recommendation first, then the evidence with its sources. Say what is certain, likely or unknown."],
+    "Change no code unless the brief asks for it. Give a recommendation first, then the evidence with its sources. Say what is certain, likely or unknown."],
   ["DevOps", "Builds, CI, deployments and tooling.",
     "Prefer small, reversible changes. Never print or store secrets. Say how to check the change and how to undo it."],
   ["Security", "Permissions, secrets, input handling and dependencies.",

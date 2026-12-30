@@ -500,13 +500,13 @@ function ticketMessage(event, status) {
   return {
     __proto__: null,
     now: `Director: the user forced ${id} now: ${pickup} Do it before anything else.${comment}`,
-    cancel: `Director: the user canceled ${id}: "${title}". ${dev}.${comment} Stop its dev, keep the worktree and branch, and ask the user whether to keep or drop the work.`
+    cancel: `Director: the user canceled ${id}: "${title}". ${dev}.${comment} Stop its dev, keep the worktree and branch, and never drop the work on your own: closures in director-dev decisions says whether to ask.`
       + (clipped ? ` Read director-ticket show ${id}.` : ""),
     pause: status === "backlog"
       ? `Director: the user moved ${id} to the backlog: "${title}". ${dev}; leave the ticket and its dev alone until it is moved back to todo.`
       : `Director: the user paused ${id}: "${title}". ${dev}; leave the ticket and its dev alone until it is resumed.`,
     blocked: `Director: the user marked ${id} blocked: "${title}". ${dev}.${comment} Stop dispatching it and leave its dev idle; read director-ticket show ${id}.`,
-    close: `Director: the user closed ${id}: "${title}". Stop working on it: stop its dev, remove its worktree once its work is merged; ask the user before dropping unmerged work.`,
+    close: `Director: the user closed ${id}: "${title}". Stop its dev. Remove its worktree only once its work is merged. Never drop unmerged work on your own: closures in director-dev decisions says whether to ask.`,
     resume: `Director: the user resumed ${id}: "${title}". Continue it (director-ticket show ${id}); its dev keeps its context.${comment}`,
     implement: `Director: the user approved implementation of ${id}: ${pickup} Read the investigation report.`
       + (assignee === "lead" ? "" : " Write a new brief. Reuse its idle dev only with ask --if-clean at the original base, otherwise restart from the report in a fresh worktree.") + comment,

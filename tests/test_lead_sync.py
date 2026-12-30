@@ -132,7 +132,7 @@ def test_one_warning_without_changing_normal_output(app, tool, args, code):
     path.write_text("updated")
     (data / "install.json").write_text('{"version":"0.1.26"}')
     expected = (f"Director: this lead read an older playbook (v0.1.20 → v0.1.26). Re-read {path} "
-                "in full now, then run `director-dev lead-sync --ack` and `director-dev context`.\n")
+                "in full now, then run `director-dev lead-sync --ack`.\n")
 
     def run(terminal):
         return cli(*args, terminal=terminal, tool=tool, code=code)
@@ -172,7 +172,7 @@ def test_same_version_warning_identifies_a_changed_copy(app):
     cli("lead-sync", "--ack")
     path.write_text("changed without a release")
     expected = ("Director: this lead read an older copy of the playbook (v0.1.28, changed since). "
-                f"Re-read {path} in full now, then run `director-dev lead-sync --ack` and `director-dev context`.\n")
+                f"Re-read {path} in full now, then run `director-dev lead-sync --ack`.\n")
     assert cli("integration").stderr == expected
     assert cli("list", tool="ticket").stderr == expected
     cli("lead-sync", "--ack")

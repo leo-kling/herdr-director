@@ -1578,7 +1578,7 @@ test("pickup checks the current owner and revision after next and quotes only th
 test("cancel, blocked and comment deliver the user's reason and the next step for the lead", async () => {
   const comment = "Wait for\r\nreview";
   assert.equal(await deliverEvent("cancel", { comment, outcome: "not-running" }),
-    'Director: the user canceled T-7: "Queued". No running dev was found for it. Comment: "Wait for review". Stop its dev, keep the worktree and branch, and ask the user whether to keep or drop the work.');
+    'Director: the user canceled T-7: "Queued". No running dev was found for it. Comment: "Wait for review". Stop its dev, keep the worktree and branch, and never drop the work on your own: closures in director-dev decisions says whether to ask.');
   assert.equal(await deliverEvent("blocked", { comment }),
     'Director: the user marked T-7 blocked: "Queued". Its dev was not interrupted. Comment: "Wait for review". Stop dispatching it and leave its dev idle; read director-ticket show T-7.');
   assert.equal(await deliverEvent("comment", { comment }),

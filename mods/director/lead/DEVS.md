@@ -43,8 +43,6 @@ workspace-write sandbox, for the first conversation.
   to bypass.
 - An approved command does not approve the integration of the branch.
 
-In `yolo` mode, basic engines get their known options for automatic approval.
-
 ## Added agents (`acp:<id>`)
 
 They are devs like any other: same commands, exit codes and notes. A first launch can take minutes while a new version downloads. Three
