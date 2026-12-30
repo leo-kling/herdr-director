@@ -445,6 +445,8 @@ def test_only_the_team_that_finishes_a_request_checks_it(teams):
     teams.look("red")
     teams.world.say("discord", asked, "The red one")
     teams.look("red")
+    assert "new message" in teams["red"]("lead", "give-back", "T-1", code=4)
+    teams["red"]("lead", "read", "T-1")
     teams["red"]("lead", "give-back", "T-1")
     teams.look("red")
     assert checked(teams) == [], "given back: it is still open"
@@ -558,7 +560,7 @@ def test_a_crash_while_it_is_given_back(teams, monkeypatch, where):
 def test_a_give_back_that_is_refused_changes_nothing(teams):
     teams.say()
     teams.look("red")
-    teams.world.fail(f"{CHANNEL}/messages$", status=403, body={"message": "no", "code": 50013}, times=1)
+    teams["red"].fail_send(f"{CHANNEL}/messages$", status=403, body={"message": "no", "code": 50013}, times=1)
     assert "Nothing was sent" in teams["red"]("lead", "give-back", "T-1", code=1)
     teams["red"]("lead", "reply", "T-1", "--text", "I do it")
     assert teams.world.sent[0]["text"] == "I do it"

@@ -410,18 +410,18 @@ def test_a_deleted_message(a2a):
 def test_sending_fails_and_what_is_left_becomes_a_draft(a2a):
     pinged(a2a, rights={"reply": "on"})
     send = a2a.world.rooms["discord"][ROOM["discord"]]
-    a2a.world.fail(r"/messages$", 403, body={"message": "Missing Permissions", "code": 50013})
+    a2a.fail_send(r"/messages$", 403, body={"message": "Missing Permissions", "code": 50013})
     assert "Nothing was sent" in a2a("lead", "reply", "T-1", "--text", "x", code=1)
-    a2a.world.fail(r"/messages$", 429, {"Retry-After": "1"}, {"retry_after": 1})
+    a2a.fail_send(r"/messages$", 429, {"Retry-After": "1"}, {"retry_after": 1})
     a2a("lead", "reply", "T-1", "--text", "after a second")
-    a2a.world.fail(r"/messages$", 429, {"Retry-After": "60"}, {"retry_after": 60})
+    a2a.fail_send(r"/messages$", 429, {"Retry-After": "60"}, {"retry_after": 60})
     assert "Nothing was sent" in a2a("lead", "reply", "T-1", "--text", "x", code=75)
     assert len(a2a.world.sent) == 1 and send
 
 
 def test_an_answer_cut_in_the_middle_is_not_sent_twice(a2a):
     pinged(a2a, rights={"reply": "on"})
-    a2a.world.fail(r"/messages$", 502)
+    a2a.fail_send(r"/messages$", 502)
     code, _, err = a2a.run("lead", "reply", "T-1", "--text", "Hello")
     assert code == 5 and "may have left" in err, err
     assert "--again" in a2a("lead", "reply", "T-1", "--text", "Hello", code=4)

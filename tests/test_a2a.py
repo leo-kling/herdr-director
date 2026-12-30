@@ -78,6 +78,17 @@ class Setup:
         return self("user", "add", provider, "--name", name, "--config", json.dumps(config), *args,
                     *(["--secrets-file", "-"] if private else []), text=json.dumps(private), code=code)
 
+    def fail_send(self, *args, **kwargs):
+        """Discord reads and writes at the same path. Fail only the next POST."""
+        answer = self.world.answer
+
+        def fail(method, path, *more):
+            if method == "POST" and path.endswith(("/messages", "/chat.postMessage", "/sendMessage")):
+                self.world.answer = answer
+                self.world.fail(*args, **kwargs)
+            return answer(method, path, *more)
+        self.monkeypatch.setattr(self.world, "answer", fail)
+
     def saved(self, suffix=""):
         return json.loads((self.data / "a2a" / f"{self.api.key_of(str(self.root))}{suffix}.json").read_text())
 

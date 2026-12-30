@@ -29,6 +29,7 @@ In a shared Discord channel, Director took the request for your team, before any
 
 - Your answer goes in the thread of the request. People of the list write there without a mention.
 - **You cannot do it?** `director-a2a give-back T-n` lets another team take it and closes your ticket. Do it early, before you answer. Your team does not get it again.
+  If someone writes before you give it back, read the ticket again first. When you take a request another team gave back, people can still write in the first thread. Your answer goes in the new one.
   It leaves without the user, and counts as a reply. With replies off, it is refused: tell the user.
 - **You need another team:** `director-a2a reply T-n --file F --ask NAME`, without `--done`. NAME is a bot that `read` lists. Ask one clear question, and give what it needs: it reads
   only that message. Its answer comes back on your ticket. Then answer the person, with `--done`.
@@ -53,6 +54,8 @@ Ask on the Board (`LEAD.md` §1), and tell the person only that you are checking
 ## Limits
 
 - A new message in the same thread joins the ticket: `reply` is refused until you read it, and a draft that waited no longer leaves. Read, then write one reply for all of it.
+  Director checks again before sending. If a message waits for the next hour, keep the ticket open and wait for it. If the check fails, try later.
+  When Director finds an earlier answer, a new question or a different bot needs a separate reply even if the words are the same.
   If a reply is refused, read the reason. Never go around it with
   another tool, another bot, or a workflow. If Director does not know whether a reply left, run the same command after a minute: it looks for it first. If it still asks,
   look at the thread, and use `--again` only if it is not there. When only some parts left, the same command sends the rest.

@@ -100,11 +100,11 @@ class Service:
             if not more:
                 break
         rows = sorted({r["ts"]: r for r in rows if order(r["ts"]) > order(after)}.values(), key=lambda r: order(r["ts"]))
-        kept = rows[-100:]
+        kept = rows if scope.get("checking") else rows[-100:]
         cursor = {"after": kept[-1]["ts"] if kept else after, **({"start": True} if more and start else {})}
         if start:  # the first look at a thread that was there before: only its end is noted
             return {"messages": [], "skipped": 0, "cursor": cursor}
-        return {"messages": [self.message(r, scope["channel"]) for r in kept if self.spoken(r)], "skipped": len(rows) - len(kept), "cursor": cursor}
+        return {"messages": [self.message(r, scope["channel"]) for r in kept if self.spoken(r)], "skipped": len(rows) - len(kept), "cursor": cursor, "more": bool(more)}
 
     @staticmethod
     def spoken(row: dict) -> bool:

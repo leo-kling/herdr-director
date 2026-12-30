@@ -122,7 +122,18 @@ class Service:
             threads = [int(r.get("last_message_id") or 0) for r in self.active(guild) if str(r.get("parent_id")) == channel] if scope.get("shared") and guild else []
             return {"messages": [], "cursor": {"after": after, "guild": guild, "since": str(max(int(after), first_id(self.call.headers.get("Date")), *threads))}, "skipped": 0}
         after, guild = int(cursor["after"]), cursor.get("guild", "")
-        rows, skipped = self.newer(thread or channel, after)
+        more = False
+        if scope.get("checking"):  # a correction before Send can be older than the newest 100
+            rows, skipped, last = [], 0, after
+            for _ in range(9):
+                page = self.call("GET", f"/channels/{thread or channel}/messages?limit=100&after={last}")
+                rows.extend(sorted(page, key=lambda r: int(r["id"])))
+                more = len(page) == 100
+                if not more:
+                    break
+                last = int(rows[-1]["id"])
+        else:
+            rows, skipped = self.newer(thread or channel, after)
         now, messages = {**cursor, "after": str(rows[-1]["id"]) if rows else str(after)}, []
         if not thread:
             now.setdefault("since", str(after))
@@ -134,7 +145,7 @@ class Service:
                 now["runs"], now["last"] = in_a_row(message["author"], now["runs"], now["last"])
                 message["runs"] = now["runs"]
             messages.append(message)
-        return {"messages": messages, "skipped": skipped, "cursor": now}
+        return {"messages": messages, "skipped": skipped, "cursor": now, "more": more}
 
     def role(self, guild: str) -> str:
         """The role that Discord made for this bot, "" without one. It has the bot's name, so people pick it for the bot after an @."""
@@ -235,14 +246,16 @@ class Service:
             last = max(int(r["id"]) for r in page)
         return rows, str(last)
 
-    def in_a_row(self, thread: str) -> int:
-        """Replies of bots there since a person wrote, all bots together."""
-        runs, last = 0, ""
-        for row in sorted(self.call("GET", f"/channels/{thread}/messages?limit=100"), key=lambda r: int(r["id"])):
-            if row.get("type", 0) in SPOKEN:
-                author = person(row["author"])
-                runs, last = in_a_row({**author, "bot": author["bot"] or bool(row.get("webhook_id"))}, runs, last)
-        return runs
+    @staticmethod
+    def conversation(item: dict, home: dict) -> list[dict]:
+        """Replies to the request in its channel, and messages in its threads, including the first after a handoff."""
+        channel = item["channel"]
+        scopes = [{"key": channel, "channel": channel, "shared": bool(item["thread"])}]
+        for thread in dict.fromkeys((item["thread"], item.get("request"))):
+            if thread:
+                scopes.append({"key": f"{channel}:{thread}", "channel": channel, "thread": thread,
+                               "after": home.get("since") or thread, "guild": home.get("guild", "")})
+        return scopes
 
     def user(self, ident: str) -> dict:
         return person(self.call("GET", f"/users/{ident}"))
