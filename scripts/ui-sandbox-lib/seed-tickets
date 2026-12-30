@@ -104,7 +104,7 @@ steps(auth, [27, 17, 4], "Routes that touch the session", "Token rotation", "Rev
 search = add(3 * HOUR, "Build the product search index", "--assignee", "dev", "--estimate", "20", "--priority", "high", *BACKEND, *PERF, "--label", "search:#6FA8A0")
 life(search, 0, (95 * MIN, ["--status", "doing", "--dev", "search-index", "--member", "noa"]))
 steps(search, [70, 40, 6], "Fields to index", "Index build", "Search query", "Test on the full catalog")
-run(6 * MIN, "step", "why", "--ticket", search, "The full catalog takes 20 minutes to index at each try")
+run(6 * MIN, "step", "why", "The full catalog takes 20 minutes to index at each try", "--ticket", search)
 docs = add(70 * MIN, "Sweep the docs for outdated API examples", "--assignee", "dev", "--size", "small", "--priority", "low", *DOCS)
 life(docs, 0, (12 * MIN, ["--status", "doing", "--dev", "docs-sweep"]))
 steps(docs, [6, 3], "List the examples", "Correct the REST pages", "Correct the webhook pages", "Run every example")
