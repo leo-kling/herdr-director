@@ -240,7 +240,7 @@ export function rightsLine(entry) {
 export function rulesWords(pin, { people }) {
   const who = named(pin.author) || "Somebody", bot = people === "anyone"; // then only a bot is refused
   return { none: ["Nothing is pinned here.", "Pin a message there, and your lead can follow it."],
-    new: [`${who} pinned rules.`, "Your lead follows them only once you accept them. They give no right."],
+    new: [`${who} pinned rules.`, "Your lead follows them only once you accept them. They give nobody new rights."],
     changed: [`${who} changed the pinned rules.`, "Your lead follows the text from before until you accept this one."],
     accepted: [`Follows the rules pinned by ${who}.`, ""],
     gone: ["These rules are no longer pinned.", "Your lead still follows the text you accepted."],

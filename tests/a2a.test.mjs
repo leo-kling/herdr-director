@@ -740,7 +740,7 @@ test("a pinned text is followed only after a yes, for the exact text on the page
   const h = host({ connections: [shared()] });
   await h.poll();
   h.part.openOne("team", cx);
-  assert.match(said(h.draw()), /Sam pinned rules\. Your lead follows them only once you accept them\. They give no right[\s\S]*Answer in French/);
+  assert.match(said(h.draw()), /Sam pinned rules\. Your lead follows them only once you accept them\. They give nobody new rights[\s\S]*Answer in French/);
   let kept = 0;
   h.part.directorFocus.set("a2a-pin-100001-use", { is_focused: () => true, focus() {}, release() {} });
   h.part.directorFocus.set("a2a-pin-100001-show", { focus() { kept++; }, release() {} });

@@ -30,6 +30,8 @@ const BOT_ASKS = "This is a bot. Whoever controls it could then ask for changes 
 const HELPED = ["no_token", "token_refused", "not_invited", "intent_off", "scopes_missing", "privacy_on", "webhook_set", "channel_closed", "threads_off", "no_channel", "nobody"];
 const BROKEN = ["no_token", "token_refused", "unreachable", "channel_closed"], HERE = { no_channel: ["channels", "Add a channel"], nobody: ["people", "Add someone"] };
 // An icon of a standing or of a line of the log. The shapes of a trouble are statuses.
+// How many rows these parts are in what scrolls.
+const rowsOf = parts => parts.flat(3).filter(Boolean).length;
 const markOf = (t, icon, color, size = 14) => ["error", "warning"].includes(icon) ? statusIcon(t, icon, { size }) : uiIcon(t, icon, size, t[color]);
 
 export class A2aPart {
@@ -556,16 +558,21 @@ export class A2aPart {
   // ── The page ──
   main(t, narrow) {
     const { drafts, fresh } = waitingItems(this.data), { list } = this, adding = this.adding || !list.length;
+    const parts = [this.failure(t), this.sleeping(t),
+      drafts.length > 0 && this.section(t, "Replies for you to send", "", drafts.map(({ id, item }, i) => this.draftRow(t, id, item, i === 0))),
+      fresh.length > 0 && this.section(t, "Waiting for your lead", "", fresh.map(({ id, item }, i) => this.waitingRow(t, id, item, i === fresh.length - 1))),
+      this.section(t, "Connections", "", [...list.map(entry => this.connection(t, entry)), this.addRow(t), ...adding ? this.serviceRows(t) : []])];
+    if (this.toServices) { // they open under the last row, maybe out of the window
+      this.toServices = false;
+      this.scroll?.scroll_to_item(rowsOf(parts) - 1);
+    }
     return { header: viewHeader(t, this, { count: list.length ? `${list.length} connection${list.length === 1 ? "" : "s"}` : null, right: [this.guideButton(t)] }),
-      body: this.body(t, narrow, [this.failure(t), this.sleeping(t),
-        drafts.length > 0 && this.section(t, "Replies for you to send", "", drafts.map(({ id, item }, i) => this.draftRow(t, id, item, i === 0))),
-        fresh.length > 0 && this.section(t, "Waiting for your lead", "", fresh.map(({ id, item }, i) => this.waitingRow(t, id, item, i === fresh.length - 1))),
-        this.section(t, "Connections", "", [...list.map(entry => this.connection(t, entry)), this.addRow(t), ...adding ? this.serviceRows(t) : []])]) };
+      body: this.body(t, narrow, parts) };
   }
   // Always the last row. The services open under it.
   addRow(t) {
-    const id = "a2a-add", open = (_, cx) => { this.adding = !this.adding; cx.notify(); };
-    return line(0).w_full().py(6).child(pressable(t, this, line(12).id(id).w_full().min_h(size.row).px(8).mx(-8).rounded(radius.action).hover(s => s.bg(t.hover))
+    const id = "a2a-add", open = (_, cx) => { this.adding = !this.adding; this.toServices = this.adding; cx.notify(); };
+    return line(0).w_full().py(6).child(pressable(t, this, line(12).id(id).flex_1().min_h(size.row).px(8).mx(-8).rounded(radius.action).hover(s => s.bg(t.hover))
       .child(line(0).flex_none().size(20).justify_center().child(uiIcon(t, this.adding ? "chevron-down" : "plus", 16, t.secondary))).child(text(t, "Add a connection", "control", t.text).font_medium()), id, open, "Add a connection"));
   }
   // Nothing is read then, so nothing else on this page is true.
@@ -577,7 +584,7 @@ export class A2aPart {
   // Who wrote last, and where. A click opens the whole conversation.
   from(t, id, item, more) {
     const last = lastMessage(item), key = "a2a-open-" + id, open = (_, cx) => this.openTalk(id, cx);
-    return pressable(t, this, v_flex().id(key).w_full().gap(2).px(8).py(6).mx(-8).rounded(radius.action).hover(s => s.bg(t.hover))
+    return pressable(t, this, v_flex().id(key).gap(2).px(8).py(6).mx(-8).rounded(radius.action).hover(s => s.bg(t.hover))
       .child(line(8).w_full().child(uiIcon(t, item.provider ?? "a2a", 16, t.secondary)).child(text(t, last?.name ?? "Someone", "control", t.text).font_medium().min_w(0).truncate())
         .child(text(t, item.channel, "small", t.muted).flex_1().min_w(0).truncate()).child(text(t, ago(last?.at) || "", "small", t.muted).flex_none().tooltip(dateTime(last?.at))))
       .when(more, el => el.child(more)), key, open, `${last?.name ?? "Someone"}, ${item.channel}. Open the conversation`);
@@ -697,7 +704,7 @@ export class A2aPart {
         control: checkbox(t, this, "a2a-ignore", { label: "Ignore .env", checked: form.ignore, disabled: form.saving, onChange: on => { form.ignore = on; form.error = null; } }) }),
       env.seen && line(6).items_start().py(8).child(line(0).h(16).flex_none().child(statusIcon(t, "warning"))).child(this.note(t, "Other accounts of this computer can read this .env. To keep it to yourself, run: chmod 600 .env", t.text).flex_1())]),
       groupHeader(t, this, "a2a-storage", { label: form.id ? "Storage" : "Name and storage", open, onToggle: (_, cx) => { form.unfolded = !open; cx.notify(); } }).mt(8)
-        .when(!open, el => el.child(text(t, [!form.id && name, file ? `${env.name} in .env` : "In Director"].filter(Boolean).join(" · "), "small", t.muted).min_w(0).truncate())),
+        .when(!open && !narrow, el => el.child(text(t, [!form.id && name, file ? `${env.name} in .env` : "In Director"].filter(Boolean).join(" · "), "small", t.muted).min_w(0).truncate())),
       ...open ? settingRows(t, null, [
         !form.id && settingRow(t, { label: "Name", hint: "How you and your lead call it.", narrow, error: wrong("name"), control: box("name", "Name") }),
         this.choice(t, narrow, "a2a-place", { label: "Keep the token", value: form.place, disabled: form.saving, options: PLACES, error: env.shut || wrong("place"),
@@ -727,7 +734,7 @@ export class A2aPart {
       card, this.modes(t, narrow, entry), this.channels(t, narrow, entry), this.people(t, narrow, entry)];
     if (this.toActivity) { // back from a conversation
       this.toActivity = false;
-      this.scroll?.scroll_to_item(before.flatMap(part => [part].flat(2).filter(Boolean)).length);
+      this.scroll?.scroll_to_item(rowsOf(before));
     }
     return { header, body: this.body(t, narrow, [...before, this.activity(t, narrow, entry), this.others(t, narrow, entry, stuck)]) };
   }
@@ -818,7 +825,7 @@ export class A2aPart {
   // Who asked and what, then the last answer: enough to follow without a click.
   talkRow(t, id, item) {
     const last = lastMessage(item), answer = item.sent.at(-1), [icon, color, words] = standingOf(item), key = "a2a-talk-" + id, one = value => value.replace(/\s+/g, " ").trim();
-    return v_flex().w_full().py(2).border_b_1().border_color(t.divider).child(pressable(t, this, line(8).id(key).w_full().items_start().px(8).py(6).mx(-8).rounded(radius.action).hover(s => s.bg(t.hover))
+    return v_flex().w_full().py(2).border_b_1().border_color(t.divider).child(pressable(t, this, line(8).id(key).items_start().px(8).py(6).mx(-8).rounded(radius.action).hover(s => s.bg(t.hover))
       .child(line(0).h(18).flex_none().child(markOf(t, icon, color)))
       .child(v_flex().flex_1().min_w(0).gap(2).child(line(8).w_full().child(text(t, last?.name ?? "Someone", "control", t.text).font_medium().min_w(0).truncate())
         .child(text(t, [item.channel, words, ...item.tickets].join(" · "), "small", t.muted).flex_1().min_w(0).truncate()).child(text(t, ago((answer && item.state !== "new" ? answer : last)?.at) || "", "small", t.muted).flex_none()))
@@ -853,7 +860,7 @@ export class A2aPart {
   others(t, narrow, entry, stuck) {
     const open = this.more || stuck, { id } = entry, checking = this.checking.has(id);
     return [groupHeader(t, this, "a2a-more", { label: "More", open, onToggle: (_, cx) => { this.more = !open; cx.notify(); } }).child(text(t, "Instructions, limits, token", "small", t.muted).flex_none()), ...open ? [
-      ...this.told(t), ...this.fields.filter(f => f.other != null).map(f => this.conflict(t, f).mt(12)),
+      div().h(12), ...this.told(t), ...this.fields.filter(f => f.other != null).map(f => this.conflict(t, f).mt(12)),
       ...settingRows(t, null, [
         mayPost(entry) && this.flag(t, narrow, "a2a-post", { label: "May start a message", hint: "In these channels, without being asked there.", on: entry.rights.post }, (on, cx) => this.right(cx, "post", on)),
         mayReact(entry) && this.flag(t, narrow, "a2a-react", { label: "Marks the messages it took", hint: "With a reaction, and another one once it has answered.", on: entry.rights.react }, (on, cx) => this.right(cx, "react", on)),
@@ -865,7 +872,7 @@ export class A2aPart {
   // Private words for the lead. The command refuses a secret in them.
   told(t) {
     const wrong = this.wrong?.key === "instructions" && this.wrong.text;
-    return this.section(t, "Instructions", "For your lead only: the tone, the subjects, what to ask for. They give no right, and win over a pinned message.", [
+    return this.section(t, "Instructions", "For your lead only: the tone, the subjects, what to ask for. They give nobody new rights, and win over a pinned message.", [
       v_flex().w_full().gap(6).pt(12).child(textarea(t, this, "a2a-instructions", { label: "Instructions", error: Boolean(wrong) })).when(wrong, el => el.child(this.note(t, wrong, t.danger).role("alert")))]);
   }
   picker(t, entry) {
@@ -889,7 +896,7 @@ export class A2aPart {
   }
   limits(t, narrow, entry) {
     const number = (key, label, hint, unit) => settingRow(t, { label, hint, narrow, error: this.wrong?.key === key && this.wrong.text,
-      control: line(8).child(line(0).w(64).child(input(t, this, "a2a-" + key, { label, error: this.wrong?.key === key }))).child(text(t, unit, "small", t.muted).flex_none()) });
+      control: line(8).child(line(0).w(64).child(input(t, this, "a2a-" + key, { label, error: this.wrong?.key === key }))).child(text(t, unit, "small", t.muted).flex_none().w(52)) });
     return [number("messages_hour", "Messages", `More of them wait for the next hour.${entry.people === "anyone" ? " Somebody who is not in your list has 5." : ""}`, "an hour"),
       entry.rights.reply !== "off" && number("replies_hour", "Replies", "Your lead waits after that.", "an hour"),
       entry.shared.length > 0 && number("requests_open", "Open requests", "In each channel where the first free team replies. Your team takes no other one until it has answered.", "at once"),
