@@ -64,7 +64,7 @@ Not tried for real: Linear with a real account (we used a stand-in for its serve
 
 ## If something goes wrong
 
-- **"Needs …"** names what is missing in the form.
+- **"Needs …"** names what is missing in the form. If a copied MCP server does not need a variable, remove its row and press **Save**.
 - **A red line** gives the reason of the failure. A wrong password and a closed network are the most common.
 - **Postgres refuses the encryption.** Ask who runs it. **Off** is accepted only for this computer or a private network.
 

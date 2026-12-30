@@ -1039,6 +1039,7 @@ def change(store: Store, args: argparse.Namespace) -> dict:
             entry["config"] = read_config(entry["provider"], given_json(args.config, "--config"), entry["config"])
         changes = read_secrets(entry["provider"], given, entry["config"])
         kinds = {s["key"] for s in FIELDS[entry["provider"]] if s["kind"] in SECRET_KINDS and applies(s, entry["config"])}
+        forgotten = {name for name, value in changes.items() if value is None and name.startswith("env.")}
         gone = {name: None for name in entry["secrets"] if name.partition(".")[0] not in kinds}
         kept = [name for name in entry["secrets"] if name not in changes and name not in gone]
         moved = server_of(before) != server_of(entry)
@@ -1051,8 +1052,9 @@ def change(store: Store, args: argparse.Namespace) -> dict:
         if changes:
             store.secrets.write(entry, changes)
         entry["secrets"] = sorted({*entry["secrets"], *changes} - {k for k, v in changes.items() if v is None})
-        entry["expects"] = [name for name in entry.get("expects") or [] if name.partition(".")[0] in kinds]
-        if changes or entry["config"] != before["config"]:
+        expected = entry.get("expects") or []
+        entry["expects"] = [name for name in expected if name.partition(".")[0] in kinds and name not in forgotten]
+        if changes or entry["expects"] != expected or entry["config"] != before["config"]:
             changed(entry)
     return {**shown(entry), "revision": saved["revision"]}
 

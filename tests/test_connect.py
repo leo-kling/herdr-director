@@ -602,6 +602,16 @@ def test_a_long_command_is_marked_added_after_copy(connect):
     assert connect("found")["servers"][0]["added"]
 
 
+def test_forget_a_copied_variable_that_never_had_a_value(elsewhere):
+    server = next(s for s in elsewhere("found")["servers"] if s["name"] == "Search")
+    elsewhere("add", "--from-found", server["id"])
+    assert "REGION missing" in elsewhere("check", "search")["error"]
+    elsewhere("set", "search", "--secrets-file", "-", text='{"env": {"REGION": null}}')
+    row = elsewhere("show", "search")
+    assert row["missing"] == [] and row["secrets"] == ["env.KEY"]
+    assert row["error"] is None and row["state"] == "unchecked"
+
+
 def test_a_copy_takes_exactly_what_was_shown(elsewhere):
     rows = {row["name"]: row for row in elsewhere("found")["servers"]}
     row = elsewhere("add", "--from-found", rows["Search"]["id"])

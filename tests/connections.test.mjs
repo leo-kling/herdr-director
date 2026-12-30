@@ -274,6 +274,15 @@ test("a list that changed elsewhere asks only when this very connection changed"
   assert.equal(h.part.view, "list");
 });
 
+test("removing a missing MCP variable asks to forget it even without a saved value", async () => {
+  const h = host([row("tools", { provider: "mcp", config: { transport: "stdio", command: ["tools"] }, secrets: [], missing: ["env.LOG_LEVEL"] })]);
+  await h.open();
+  await h.press("connection-tools");
+  await h.press("connections-env-1-drop");
+  await h.press("connections-save");
+  assert.deepEqual(h.secrets, [{ env: { LOG_LEVEL: null } }]);
+});
+
 test("a command and its variables: fields follow the type, words are split and values stay private", async () => {
   const h = host([row("tools", { provider: "mcp", config: { transport: "stdio", command: ["npx", "-y", "my server"] }, secrets: ["env.OLD", "env.KEPT"], missing: ["env.TOKEN"], address: "npx" })]);
   await h.open();
