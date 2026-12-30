@@ -46,7 +46,7 @@ export class A2aPart {
     this.scroll.release();
     this.directorFocus = this.scroll = this.form = this.pick = null;
   }
-  get act() { return { root: this.root, gone: () => Boolean(this.closed), done: () => { this.lastAt = null; } }; }
+  get act() { return { root: this.root, gone: () => Boolean(this.closed), done: cx => this.closed ? null : this.read(cx) }; }
   // A project switch waits for this.
   get busy() { return Boolean(this.writing || this.form?.saving || this.form && this.typed || replyBusy(this)); }
   get typed() { return FIELDS.some(key => this.field(key)?.value() !== this.form.start[key]); }

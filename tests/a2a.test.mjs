@@ -296,6 +296,7 @@ test("a draft: Send sends what is on screen, Edit sends the words of the user, D
   await h.press("a2a-T-4-send");
   assert.deepEqual(h.calls.find(([verb]) => verb === "send"), ["send", "T-4", "--if-revision=2", "--file", PRIVATE]);
   assert.equal(h.given.at(-1), "Yes, until 18:00.");
+  assert.doesNotMatch(said(h.draw()), /Yes, until 18:00/, "what is sent leaves the page at once");
   await h.poll();
   await h.press("a2a-T-5-edit");
   h.part.directorInputs.get("a2a-reply-T-5").type("We ship to Spain and Italy.");

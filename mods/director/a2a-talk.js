@@ -41,7 +41,7 @@ async function keepWords(view, id, { root }) {
   if (now.draft.text === edit.draft.text) change(view, id, { draft: now.draft });
   else if (typed !== now.draft.text && typed.trim().endsWith(now.draft.text.trim())) drop(view, id);
 }
-// act: { root, gone(), done(cx) }.
+// act: { root, gone(), done(cx) }. done reads what was saved.
 function run(view, id, word, act, cx, work) {
   if (editOf(view, id).busy) return;
   change(view, id, { busy: word, error: null });
@@ -49,8 +49,8 @@ function run(view, id, word, act, cx, work) {
   cx.spawn(async cx => {
     try {
       await work();
+      await act.done(cx); // the draft leaves the screen with its buttons, never before
       drop(view, id);
-      act.done(cx);
     } catch (e) {
       await keepWords(view, id, act);
       change(view, id, { busy: null, error: a2aMessage(e) });

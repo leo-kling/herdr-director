@@ -442,7 +442,7 @@ function pageContent(t, view, ticket, live, narrow, pad) {
     if (more.length || work.length) column.child(v_flex().w_full().flex_none().gap(2).children(more).children(work));
   } else if (alerts) column.child(alerts);
   const from = a2aOf(ticket);
-  if (from) column.child(ticketTalk(t, view, ticket.id, from, view.talk?.items.get(ticket.id) ?? null, { root: view.teamRoot, done: cx => { view.refresh(cx); readCurrent(view, cx); } },
+  if (from) column.child(ticketTalk(t, view, ticket.id, from, view.talk?.items.get(ticket.id) ?? null, { root: view.teamRoot, done: async cx => { await followTalk(view); view.refresh(cx); readCurrent(view, cx); } },
     { read: Boolean(view.talkRead), main: view.pendingDecision(ticket)?.status !== "open" }));
   column.child(activity(t, view, ticket));
   if (current.toEnd) { current.toEnd = false; view.pageScroll?.scroll_to_bottom?.(); }
