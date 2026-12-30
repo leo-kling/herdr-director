@@ -546,3 +546,24 @@ test("Ask the lead says when the comment stayed in the backlog", async () => {
     assert.equal(p.part.directorToast.words, notify ? "Sent to the lead" : "Comment saved. T-1 is in the backlog, so the lead is not told");
   }
 });
+
+test("Tab brings each control of a question into view: its row is a direct child of what scrolls", async () => {
+  const p = await page([question(1)]), { part } = p;
+  const rows = handle => {
+    const went = [];
+    handle.scroll_to_item = i => went.push(i);
+    p.keyUps = [];
+    p.draw();
+    for (const up of p.keyUps) up({ key: "tab" }, p.cx);
+    assert.deepEqual(went, went.map((_, i) => i));
+    return went.length;
+  };
+  part.scroll = { release() {} };
+  assert.equal(rows(part.scroll), 5, "the question, why, the options, the note and the buttons");
+  await p.click("decision-new");
+  part.formScroll = { release() {} };
+  const before = rows(part.formScroll);
+  assert.ok(before >= 13, `${before} rows`);
+  await p.click("decision-new-add");
+  assert.equal(rows(part.formScroll), before + 1, "each option is one row");
+});

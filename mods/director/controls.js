@@ -320,20 +320,23 @@ export const settingGroup = (t, title, rows) => v_flex().w_full().children(setti
 export const boxRows = (t, rows) => rows.map((el, i) => v_flex().w_full().flex_none().overflow_hidden().border_x_1().border_color(t.divider)
   .when(i === 0, el => el.border_t_1().rounded_t(radius.card)).when(i === rows.length - 1, el => el.border_b_1().rounded_b(radius.card)).child(el));
 
+// Elements with gap between two of them, as a list for scrollPage or followTab.
+export const spaced = (gap, rows) => rows.filter(Boolean).map((el, i) => v_flex().w_full().flex_none().when(i, el => el.pt(gap)).child(el));
+/* The rows of what scrolls: Tab brings the row of the control it reaches into view. scroll: the ScrollHandle that the parent of the rows tracks.
+ * Herdr scrolls to a direct child only, and does not say where a control is: so give every child of that parent here, in order, and split what has
+ * several controls and can be higher than the window. Herdr keeps the press of Tab for itself. The control that has just got the keyboard hears
+ * the key come up. */
+export const followTab = (scroll, rows) => rows.filter(Boolean).map((el, i) => el.on_key_up((e, cx) => {
+  if (e.key !== "tab") return;
+  scroll.scroll_to_item(i);
+  cx.notify();
+}));
 /* The part of a page that scrolls, in one column. scroll: a ScrollHandle of the view. parts: elements, with gap between two of them. A part
- * that is a list of rows (settingRows, boxRows) has none between its rows. max: the width of the column, without pad on each side.
- * Tab brings the row of the control it reaches into view. Herdr scrolls to a direct child only, and does not say where a control is: so
- * each row is a direct child here, and a part with several controls that can be higher than the window has to be a list. Herdr keeps the
- * press of Tab for itself. The control that has just got the keyboard hears the key come up. */
+ * that is a list of rows (settingRows, boxRows, spaced) has none between its rows. max: the width of the column, without pad on each side. */
 export function scrollPage(id, scroll, parts, { max, pad, top = 24, bottom = 32, gap = 24 }) {
   const rows = parts.map(part => [part].flat(2).filter(Boolean)).filter(part => part.length).flatMap((part, i) => part.map((el, j) => [el, j ? 0 : i ? gap : top]));
   return v_flex().id(id).flex_1().w_full().min_h(0).track_scroll(scroll).overflow_y_scrollbar().items_center()
-    .children(rows.map(([el, above], i) => v_flex().w_full().max_w(max + 2 * pad).flex_none().px(pad).pt(above).when(i === rows.length - 1, el => el.pb(bottom)).child(el)
-      .on_key_up((e, cx) => {
-        if (e.key !== "tab") return;
-        scroll.scroll_to_item(i);
-        cx.notify();
-      })));
+    .children(followTab(scroll, rows.map(([el, above], i) => v_flex().w_full().max_w(max + 2 * pad).flex_none().px(pad).pt(above).when(i === rows.length - 1, el => el.pb(bottom)).child(el))));
 }
 
 // label: { name, color }. The color stays in the dot, so any #RRGGBB is readable.

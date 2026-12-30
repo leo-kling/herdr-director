@@ -9,7 +9,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { appHome, exec, readTextFile, settings } from "herdr";
 import { cachedPython, lineHeight, radius, size, toolError, type } from "./director.js";
-import { avatar, button, checkMark, closeMenu, createInput, createList, emptyState, focusKey, iconButton, initControls, input, keycap, keyRouter, keyText, line, menu, menuKey, menuOpen, openMenu, own, releaseControls, row, rowList, rowText, rowTitle, segmented, smallButton, statusName, syncControls, text, textarea, typedSince, uiIcon } from "./components.js";
+import { avatar, button, checkMark, closeMenu, createInput, createList, emptyState, focusKey, iconButton, initControls, input, keycap, keyRouter, keyText, line, menu, menuKey, menuOpen, openMenu, own, releaseControls, row, rowList, rowText, rowTitle, scrollPage, segmented, smallButton, statusName, syncControls, text, textarea, typedSince, uiIcon } from "./components.js";
 import { readTeam, teamOf, teammate, teamPath } from "./team.js";
 import { viewHeader } from "./shell.js";
 import { ago } from "./terms.js";
@@ -50,6 +50,7 @@ export class ChatPart {
 
   init(cx) {
     initControls(this, cx, [], true);
+    this.formScroll = own(this, ScrollHandle.new());
     this.rows = createList(this, "chat-rows");
     this.keys = keyRouter(this, cx, { list: () => this.rows.shown().length && (this.wide || !this.open) ? this.rows : null,
       page: { escape: cx => this.back(cx), "mod-enter": cx => this.submit(cx) } });
@@ -301,7 +302,7 @@ export class ChatPart {
     this.mode = mode;
     this.failed = null;
     if (mode === "close") this.summary.focus();
-    else if (mode === "new") { this.form.title.focus(); cx.spawn(cx => this.loadAgents(cx)); }
+    else if (mode === "new") { this.formScroll.scroll_to_item(0); this.form.title.focus(); cx.spawn(cx => this.loadAgents(cx)); }
     else this.keys.focus();
     cx.notify();
   }
@@ -1014,8 +1015,7 @@ export class ChatPart {
   }
 
   newForm(t, wide) {
-    const { form } = this, free = !this.saving, field = (name, hint, content) => v_flex().w_full().min_w(0).gap(6)
-      .child(line().child(text(t, name, "control", t.text).font_medium()).when(hint, el => el.child(text(t, hint, "small", t.muted)))).child(content);
+    const { form } = this, free = !this.saving, field = (name, hint, ...rows) => [line().pb(6).child(text(t, name, "control", t.text).font_medium()).when(hint, el => el.child(text(t, hint, "small", t.muted))), ...rows];
     const people = this.agents?.length ? this.agents.map(agent => {
       const { name, face, doing } = this.person(agent), id = "chat-pick-" + agent.id, checked = form.picked.has(agent.id);
       return row(t, this, id, { checked, label: `${name}, ${doing.join(", ")}, ${checked ? "chosen" : "not chosen"}`, onOpen: (_, cx) => {
@@ -1026,15 +1026,15 @@ export class ChatPart {
     }) : [text(t, this.agentsError || (this.agents ? "Nobody is running now." : "Looking for who is running…"), "control", this.agentsError ? t.danger : t.muted).py(8).whitespace_normal()];
     const wrong = form.error || this.failed;
     return v_flex().id("chat-new-form").size_full().min_h(0).min_w(0).child(this.topBar(t, "New conversation", wide))
-      .child(v_flex().id("chat-new-scroll").flex_1().min_h(0).min_w(0).overflow_y_scrollbar().items_center().px(wide ? 32 : 16).py(24)
-        .child(v_flex().flex_none().w_full().max_w(size.readMax).min_w(0).gap(16)
-          .child(field("Subject", "", input(t, this, "chat-new-title", { label: "Subject" })))
-          .child(field("With", "Everyone you choose is woken", v_flex().w_full().children(people)))
-          .child(field("Ticket", "Optional", input(t, this, "chat-new-ticket", { label: "Ticket, optional" })))
-          .child(field("First message", "Optional", textarea(t, this, "chat-new-text", { label: "First message, optional" })))
-          .when(wrong, el => el.child(text(t, oneLine(wrong), "control", t.danger).id("chat-new-error").whitespace_normal()))
-          .child(line().child(div().flex_1())
-            .child(button(t, this, "chat-new-cancel", "Cancel", (_, cx) => this.setMode(null, cx), "ghost"))
-            .child(this.action(t, "chat-start", "Start conversation", free, cx => this.start(cx), "primary")))));
+      .child(scrollPage("chat-new-scroll", this.formScroll, [
+        field("Subject", "", input(t, this, "chat-new-title", { label: "Subject" })),
+        field("With", "Everyone you choose is woken", ...people),
+        field("Ticket", "Optional", input(t, this, "chat-new-ticket", { label: "Ticket, optional" })),
+        field("First message", "Optional", textarea(t, this, "chat-new-text", { label: "First message, optional" })),
+        wrong && text(t, oneLine(wrong), "control", t.danger).id("chat-new-error").whitespace_normal(),
+        line().child(div().flex_1())
+          .child(button(t, this, "chat-new-cancel", "Cancel", (_, cx) => this.setMode(null, cx), "ghost"))
+          .child(this.action(t, "chat-start", "Start conversation", free, cx => this.start(cx), "primary")),
+      ], { max: size.readMax, pad: wide ? 32 : 16, bottom: 24, gap: 16 }));
   }
 }

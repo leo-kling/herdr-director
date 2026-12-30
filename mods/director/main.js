@@ -45,7 +45,7 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex, InputState, ScrollHandle } from "gpui-base";
 import { claudePermission, codexAccess, engineReview, engineTint, fmtReset, limitTip, usageLimits, usagePaceText, usageStatus, dateTime } from "./terms.js";
 import { exec, hc, home, appHome, knownAgents, readTextFile, writeTextFile, checking, focused, panes, spaces, terminals, run, props, window, settings, shared, setShared, openOverlay, closeOverlay } from "herdr";
-import { acpAgents, acpName, badge, button, closeMenu, closePopover, directorMark, initControls, line, menuOpen, popoverOpen, programIcons, releaseControls, syncControls, text } from "./components.js";
+import { acpAgents, acpName, badge, button, closeMenu, closePopover, directorMark, initControls, line, menuOpen, own, popoverOpen, programIcons, releaseControls, syncControls, text } from "./components.js";
 import { boardPages, devTerminalName, lostJob, shareWork, size, validDevSlug } from "./director.js";
 import { accentHSV, accentKey, defaultAccent, parseAccent } from "./accent.js";
 import { directorTheme } from "./theme.js";
@@ -568,6 +568,7 @@ export default class Director extends View {
         power: ["power-cancel", "power-all", "power-quit"],
       };
       initControls(this, cx, ids[this.part] || [], true);
+      if (this.part === "head") this.briefScroll = own(this, ScrollHandle.new());
       if (this.part === "main") this.keys = appKeys(this, cx);
     }
     // A busy machine can make Herdr stop a draw midway. Its error banner stays until the next one, so ask for it soon.

@@ -1132,3 +1132,20 @@ test("a mention takes priority over a question for a dev without replying to it"
   assert.equal(h.sections(h.chats)[0].key, "you");
   assert.equal(h.part.replyTo(h.chats[0]), null);
 });
+
+// What scrolls, the handle of its view, and the controls that Tab reaches, in order: each one is in its own child of what scrolls, or shares it with the one before.
+const follows = (area, scroll, ids) => {
+  const found = ids.map(id => area.kids.findIndex(row => byId(row, id))), went = [];
+  scroll.scroll_to_item = i => went.push(i);
+  assert.ok(found.every((row, i) => row >= (found[i - 1] ?? 0)), `${ids}: ${found}`);
+  for (const row of found) area.kids[row].calls.on_key_up[0]({ key: "tab" }, cx);
+  assert.deepEqual(went, found);
+  return new Set(found).size;
+};
+
+test("Tab brings each control of a new conversation into view: its row is a direct child of what scrolls", async () => {
+  const h = host(talk());
+  await h.tick();
+  const ids = ["chat-new-title", "chat-pick-lead", "chat-pick-dev:auth", "chat-pick-dev:docs", "chat-new-ticket", "chat-new-text", "chat-start"];
+  assert.equal(follows(byId(await h.click("chat-new"), "chat-new-scroll"), h.part.formScroll, ids), ids.length);
+});

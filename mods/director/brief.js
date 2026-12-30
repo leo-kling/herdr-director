@@ -2,7 +2,7 @@
 // Only the composer can request a terminal send.
 import { settings } from "herdr";
 import { v_flex, Input } from "gpui-base";
-import { cell, emptyState, line, row, rowText, rowTitle, smallButton, statusIcon, text, uiIcon } from "./components.js";
+import { cell, emptyState, followTab, line, row, rowText, rowTitle, smallButton, spaced, statusIcon, text, uiIcon } from "./components.js";
 import { lineHeight, radius, size, type } from "./director.js";
 import { ago } from "./terms.js";
 import { leadEngine } from "./common.js";
@@ -52,12 +52,10 @@ export function renderBrief(t, view, brief, team, message, navigate, date, engin
   const { turns = [], handoff, checks } = brief.files || {};
   const { results, waits, decisions } = ticketUpdates(brief.tickets || []);
   const narrow = view.headW < 480;
-  const body = v_flex().id("lead-brief-scroll").flex_1().min_h(0).min_w(0).overflow_y_scrollbar()
-    .when(view.headW < 160, el => el.overflow_scrollbar()).py(12).gap(20);
+  const parts = [];
   // How long ago in the line, the exact time on hover.
   const stamped = (label, at) => [label, ago(at)].filter(Boolean).join(" · "), exact = (label, at) => [label, date(at)].filter(Boolean).join(" · ");
-  const section = (title, ...children) => body.child(v_flex().w_full().flex_none().gap(4)
-    .child(text(t, title, "section", t.text).font_semibold().px(12)).children(children));
+  const section = (title, ...children) => parts.push(spaced(4, [text(t, title, "section", t.text).font_semibold().px(12), ...children]));
   const update = ({ source, at, text: words, tone }, i) => row(t, view, `lead-brief-${tone}-${i}-${source}`, { height: size.compactRow })
     .child(cell(16, "center").child(toneIcon(t, tone))).child(rowTitle(t, words).font_normal().tooltip(words))
     .child(rowText(t, stamped(source, at)).flex_none().max_w(narrow ? 120 : 220).tooltip(exact(source, at)));
@@ -69,8 +67,8 @@ export function renderBrief(t, view, brief, team, message, navigate, date, engin
 
   const empty = !turns.length && !checks && !results.length && !decisions.length && !waits.length && !team.length && !handoff?.text;
   if (empty)
-    body.child(emptyState(t, { icon: "note", title: "No updates yet", text: "The terminal shows what the lead does now.",
-      action: smallButton(t, view, "lead-open", "Open terminal", () => view.selectLead(false), "secondary", null, { quiet: true }) }));
+    parts.push([emptyState(t, { icon: "note", title: "No updates yet", text: "The terminal shows what the lead does now.",
+      action: smallButton(t, view, "lead-open", "Open terminal", () => view.selectLead(false), "secondary", null, { quiet: true }) })]);
   // What needs the user and the latest exchange stay near the top, even on a busy board.
   if (decisions.length) section("Needs you", ...decisions.map(d => {
     const open = () => navigate(d.id);
@@ -117,7 +115,10 @@ export function renderBrief(t, view, brief, team, message, navigate, date, engin
       .child(smallButton(t, view, "lead-send", "Send", message?.pending ? null : (_, cx) => view.submitMessage(cx), "secondary", null, { tip: "Send to the lead, Enter" }).h(32)));
   // Leave the updates reachable even when the composer would fill the pane.
   const short = view.briefShort && decisions.length;
-  if (short) body.child(composer);
+  if (short) parts.push([composer]);
+  const body = v_flex().id("lead-brief-scroll").flex_1().min_h(0).min_w(0).track_scroll(view.briefScroll).overflow_y_scrollbar()
+    .when(view.headW < 160, el => el.overflow_scrollbar()).py(12)
+    .children(followTab(view.briefScroll, parts.flatMap((part, i) => part.map((el, j) => i && !j ? v_flex().w_full().flex_none().pt(20).child(el) : el))));
   return v_flex().id("lead-brief-content").flex_1().min_h(0).min_w(0)
     .on_size_change(({ height }, cx) => {
       const small = height / (settings().zoom || 1) < 180;
