@@ -19,7 +19,7 @@ import time
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType
 from typing import Callable, Iterator
 
 HERE = Path(__file__).resolve().parent
@@ -42,9 +42,9 @@ class CannotRun(ValueError):
 
 
 @lru_cache(maxsize=1)
-def agents() -> SimpleNamespace:
+def agents() -> ModuleType:
     """The downloader, the unpacker and the platform of director-agents."""
-    return SimpleNamespace(**runpy.run_path(str(HERE / "bin/director-agents")))
+    return runpy.run_path(str(HERE / "cached.py"))["load"](str(HERE / "bin/director-agents"))
 
 
 @lru_cache(maxsize=1)

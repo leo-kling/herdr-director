@@ -44,7 +44,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from urllib.parse import unquote, urlsplit
 
 log = logging.getLogger("director-agents")
@@ -137,9 +137,20 @@ class Stopped(ValueError):
     """Nobody wants this download any more."""
 
 
+def load(path: Path) -> ModuleType | SimpleNamespace:
+    """Another part of Director, from its kept compiled code. A copy in ~/.local/bin has no launcher beside it."""
+    launcher = Path(__file__).resolve().parents[1] / "cached.py"
+    return runpy.run_path(str(launcher))["load"](str(path)) if launcher.is_file() else SimpleNamespace(**runpy.run_path(str(path)))
+
+
+def sibling(name: str) -> ModuleType | SimpleNamespace:
+    """Another command of bin/."""
+    return load(Path(__file__).resolve().with_name(name))
+
+
 @lru_cache(maxsize=1)
-def ticket_api() -> SimpleNamespace:
-    return SimpleNamespace(**runpy.run_path(str(Path(__file__).resolve().with_name("director-ticket"))))
+def ticket_api() -> ModuleType | SimpleNamespace:
+    return sibling("director-ticket")
 
 
 def beside(name: str) -> Path:
@@ -150,8 +161,8 @@ def beside(name: str) -> Path:
     return path
 
 
-def module(name: str) -> SimpleNamespace:
-    return SimpleNamespace(**runpy.run_path(str(beside(name))))
+def module(name: str) -> ModuleType | SimpleNamespace:
+    return load(beside(name))
 
 
 @lru_cache(maxsize=1)
@@ -1383,7 +1394,7 @@ def add(store: Store, args: argparse.Namespace) -> dict:
 
 def lead_project(store: Store) -> str:
     """The project of the lead whose terminal runs this: nobody else proposes in its name."""
-    chat = SimpleNamespace(**runpy.run_path(str(Path(__file__).resolve().with_name("director-chat"))))
+    chat = sibling("director-chat")
     root = str(ticket_api().project_root(Path.cwd()).resolve(strict=True))
     try:
         who = chat.speaker(root, store.data, {})["id"]
@@ -1479,7 +1490,7 @@ def custom_agent(args: argparse.Namespace) -> dict:
 
 def remove(store: Store, args: argparse.Namespace) -> dict:
     find(store.read(), args.id)
-    dev = SimpleNamespace(**runpy.run_path(str(Path(__file__).resolve().with_name("director-dev"))))
+    dev = sibling("director-dev")
     try:
         busy = [d["labels"]["director.slug"] for d in dev.list_devs()
                 if d["labels"].get("director.engine") == f"acp:{args.id}"]

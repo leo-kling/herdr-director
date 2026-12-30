@@ -105,7 +105,7 @@ class Local:
 
     def __init__(self, tmp):
         self.mod, self.data = tmp / "mod", tmp / "data"
-        for name in ("bin/director-local", "bin/director-ticket", "bin/director-issue", "local/__init__.py", "local-models.json"):
+        for name in ("bin/director-local", "bin/director-ticket", "bin/director-issue", "cached.py", "local/__init__.py", "local-models.json"):
             (self.mod / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(MOD / name, self.mod / name)
         for name, body in STAND_INS.items():

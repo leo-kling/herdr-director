@@ -14,8 +14,9 @@ import subprocess
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-_mark = runpy.run_path(str(Path(__file__).resolve().parent / "bin/director-sign"))
-marked, signed, with_trailer = _mark["marked"], _mark["signed"], _mark["with_trailer"]
+HERE = Path(__file__).resolve().parent
+_mark = runpy.run_path(str(HERE / "cached.py"))["load"](str(HERE / "bin/director-sign"))
+marked, signed, with_trailer = _mark.marked, _mark.signed, _mark.with_trailer
 
 KINDS = ("request", "issue")
 PAGE, PAGES, BATCH = 50, 5, 20  # open items in one call, calls at most, items whose text is read in one call

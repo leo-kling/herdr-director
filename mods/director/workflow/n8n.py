@@ -37,7 +37,7 @@ BIN = Path(__file__).resolve().parents[1] / "bin"
 def tool(name: str, *args: str, timeout: float = 30, cwd: str | None = None, given: str = "") -> subprocess.CompletedProcess:
     """One of Director's own commands, with this Python. given is its input: no secret ever goes through a file or an argument."""
     try:
-        return subprocess.run([sys.executable, str(BIN / name), *args], capture_output=True, text=True, timeout=timeout, check=False, cwd=cwd, input=given)
+        return subprocess.run([sys.executable, str(BIN.parent / "cached.py"), str(BIN / name), *args], capture_output=True, text=True, timeout=timeout, check=False, cwd=cwd, input=given)
     except subprocess.TimeoutExpired as exc:
         raise Failure(f"{name} did not answer in {timeout:g} seconds.") from exc
 
