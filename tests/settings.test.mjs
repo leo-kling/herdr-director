@@ -200,7 +200,7 @@ test("the search knows the rows that the pages draw", async () => {
 
 // ── A2A ──
 const bot = (id, more = {}) => ({ id, provider: "discord", name: "Shop community", enabled: true, state: "ok", channels: [{ id: "3", name: "support" }], allowed: [{ id: "1", name: "Ada" }], people: "listed", listen: "mentions",
-  rights: { reply: "ask", work: [] }, limits: { tickets_hour: 10 }, ...more });
+  rights: { reply: "ask", work: [] }, limits: { messages_hour: 30 }, ...more });
 async function a2aHost(connections, { project = {}, fails } = {}) {
   const h = host(), path = "/app/data/director/a2a/", asked = [], saved = connections && { revision: 1, connections, items: {} };
   h.read = file => file.startsWith(path) && saved ? JSON.stringify(saved) : undefined;

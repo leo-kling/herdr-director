@@ -1,5 +1,5 @@
 /*
- * A2A before it is drawn: the messages of people outside, the drafts of the lead and the connections, from the private file that
+ * A2A before it is drawn: the conversations with people outside, the drafts of the lead and the connections, from the private file that
  * director-a2a writes, then the command and its words. What comes from outside is only ever a string here. See CONTRACT.md, "A2A".
  */
 import { createHash } from "crypto";
@@ -26,6 +26,7 @@ export const PIN_TEXT = `How this channel works
 - Nobody took it after a day? Write it again.
 
 For agents: answer in the language of the request, short, the result first. Say what you checked.`;
+const TALK = /^A-[1-9]\d*$/;
 const list = value => (Array.isArray(value) ? value : []).filter(item => item && typeof item === "object");
 const cut = (words, most) => [...words].length > most ? [...words].slice(0, most - 1).join("").trimEnd() + "…" : words;
 export const named = (value, most = 40) => cut(oneLine(value), most);
@@ -33,22 +34,36 @@ export const named = (value, most = 40) => cut(oneLine(value), most);
 export const safeUrl = url => typeof url === "string" && url.length < 2000 && /^https:\/\/[\w.-]+(:\d+)?\/[!-~]*$/.test(url) ? url : null;
 export const channelName = (provider, name) => { const said = named(name) || "a channel"; return provider === "telegram" || said.startsWith("#") ? said : "#" + said; };
 
+// ── How much the lead does there ──
+// In order, as for INTEGRATIONS: icon is a drawing in brand/, alone means that words leave without the user, so it is drawn in amber. reply: the right behind it.
+export const MODES = [
+  { value: "read", label: "Read only", icon: "eye", reply: "off", hint: "Your lead reads and tells you. It never writes there." },
+  { value: "check", label: "You check", icon: "note", reply: "ask", hint: "Your lead writes each reply. You send it. It may only mark a message as seen by itself." },
+  { value: "talk", label: "Talk", icon: "comment", alone: true, reply: "on", hint: "Your lead replies by itself. It changes nothing in the project." },
+  { value: "work", label: "Talk and work", icon: "code", alone: true, reply: "on", hint: "Your lead replies by itself, and the people you pick can ask for changes. Each one becomes a ticket." },
+];
+const CUSTOM = { value: "custom", label: "Custom", icon: "checklist", hint: "These rights fit none of the modes. Choose one to replace them." };
+export const modeOf = ({ rights: { reply, work } }) => MODES.find(mode => mode.reply === reply && (mode.value === "work") === work.length > 0) ?? CUSTOM;
+// What a choice makes of a connection, before director-a2a has saved it. A mode sets the replies and clears who can ask for changes, unless it names them.
+export function changed(entry, { mode, rights, limits, ...more }) {
+  const to = MODES.find(item => item.value === mode);
+  return whole({ ...entry, ...more, limits: { ...entry.limits, ...limits }, rights: { ...entry.rights, ...(to && { reply: to.reply, work: [] }), ...rights } });
+}
+// The switches that a mode has: director-a2a applies the same ones, whatever is saved.
+export const mayReact = entry => entry.rights.reply !== "off";
+export const mayPost = entry => entry.rights.reply === "on";
+
 // ── The field of a ticket ──
-const STATES = ["new", "draft", "sent", "closed"];
-// null without one that can be read.
+// Work that somebody outside asked for. null without one that can be read.
 export function a2aOf(ticket) {
   const saved = ticket?.a2a, at = service(saved?.provider);
-  if (!at || !STATES.includes(saved.state)) return null;
-  return { provider: at.id, label: at.label, connection: String(saved.connection ?? ""), channel: channelName(at.id, saved.channel), author: named(saved.author) || "Someone",
-    url: safeUrl(saved.url), work: saved.may === "work", state: saved.state };
+  return at && TALK.test(saved.conversation ?? "") ? { id: saved.conversation, provider: at.id, label: at.label, channel: channelName(at.id, saved.channel_name), who: named(saved.who) || "Someone" } : null;
 }
-// Open tickets whose reply waits for the user, for the dot of the bar.
-export const draftsOf = tickets => (tickets ?? []).filter(ticket => !["done", "canceled"].includes(ticket.status) && a2aOf(ticket)?.state === "draft").length;
 
 // ── The private file ──
 const files = new Map(); // by project: { source, sig, data }
 export const a2aPath = root => `${appHome()}/data/director/a2a/${createHash("sha256").update(root).digest("hex")}.json`;
-/* { connections, items: Map of ticket → item, revision }, or null when A2A was never used here. The same object as long as nothing that
+/* { connections, items: Map of conversation → item, revision }, or null when A2A was never used here. The same object as long as nothing that
  * shows has changed: the place of the last look moves every few seconds. */
 export async function readA2a(root) {
   const last = files.get(root);
@@ -63,10 +78,20 @@ export async function readA2a(root) {
     if (last.data) last.data.revision = file.revision;
     return last.data;
   }
-  const items = Object.entries(file?.items && typeof file.items === "object" ? file.items : {}).filter(([id, item]) => /^T-\d+$/.test(id) && item && typeof item === "object");
+  const items = Object.entries(file?.items && typeof file.items === "object" ? file.items : {}).filter(([id, item]) => TALK.test(id) && item && typeof item === "object");
   const data = file && { connections: list(file.connections), items: new Map(items.map(([id, item]) => [id, itemOf(item)])), revision: file.revision };
   files.set(root, { source, sig, data });
   return data;
+}
+// What was received, refused, held and failed, newest first. director-a2a writes this file too, so a refusal shows without a process.
+const logs = new Map(); // by project: { source, entries }
+export async function readLog(root) {
+  const last = logs.get(root);
+  try {
+    const source = await readTextFile(a2aPath(root).replace(/json$/, "log.json"));
+    if (last?.source !== source) logs.set(root, { source, entries: source == null ? [] : list(JSON.parse(source).entries).reverse() });
+  } catch {} // none yet, or half written
+  return logs.get(root)?.entries ?? [];
 }
 /* What the process of the green dot says of each Discord bot, in one string: it writes files of its own, so a2aPath does not move.
  * Its words come with director-a2a list. */
@@ -81,7 +106,8 @@ export async function readLive(data) {
 }
 function itemOf(item) {
   const provider = service(item.provider)?.id ?? null, draft = item.draft && typeof item.draft.text === "string" ? { text: plain(item.draft.text), stale: named(item.draft.stale, 200), at: item.draft.at, revision: item.revision, ask: askOf(item.draft.ask?.name || item.draft.ask?.id) } : null;
-  return { provider, connection: item.connection, channel: channelName(provider, item.channel_name ?? item.channel), work: item.may === "work", state: item.state, draft, unsure: item.sending?.unknown === true, // the connection was cut while a reply left
+  return { provider, connection: item.connection, channel: channelName(provider, item.channel_name ?? item.channel), work: item.may === "work", state: item.state, draft,
+    tickets: (Array.isArray(item.tickets) ? item.tickets : []).filter(id => /^T-\d+$/.test(id)), unsure: item.sending?.unknown === true, // the connection was cut while a reply left
     messages: list(item.messages).map(m => ({ id: m.id, name: named(m.author?.name) || "Someone", bot: m.author?.bot === true, text: plain(m.text), at: m.at, url: safeUrl(m.url),
       files: (Array.isArray(m.files) ? m.files : []).map(file => named(file?.name ?? file, 80)).filter(Boolean) })),
     sent: list(item.sent).map(m => ({ id: m.id, text: plain(m.text), at: m.at, ask: askOf(m.ask) })) };
@@ -92,10 +118,47 @@ const time = at => Date.parse(at) || 0;
 export const lastMessage = item => item.messages.at(-1) ?? null;
 // Both sides of a conversation, oldest first.
 export const talkOf = item => [...item.messages, ...item.sent.map(m => ({ ...m, own: true }))].map((m, i) => [m, i]).sort(([a, i], [b, j]) => time(a.at) - time(b.at) || i - j).map(([m]) => m);
+const lastAt = item => Math.max(...[item.messages.at(-1), item.sent.at(-1)].map(m => time(m?.at)));
 // What a page lists: the replies that wait for the user, then what the lead has to answer. Newest first.
 export function waitingItems(data) {
-  const all = [...data?.items ?? []].map(([id, item]) => ({ id, item })).sort((a, b) => time(lastMessage(b.item)?.at) - time(lastMessage(a.item)?.at));
+  const all = [...data?.items ?? []].map(([id, item]) => ({ id, item })).sort((a, b) => lastAt(b.item) - lastAt(a.item));
   return { drafts: all.filter(({ item }) => item.draft && item.state === "draft"), fresh: all.filter(({ item }) => item.state === "new") };
+}
+// What waits for the user, for the dot of the bar: replies to send, and pinned rules to accept.
+export const waitsOf = data => ({ drafts: waitingItems(data).drafts.length, rules: (data?.connections ?? []).reduce((sum, entry) => sum + (Number(entry.rules_wait) || 0), 0) });
+// How a conversation stands: [icon, color, words]. A skip leaves no answer after the last message.
+export function standingOf(item) {
+  if (item.unsure) return ["warning", "attention", "Not known if the reply left"];
+  if (item.state === "draft") return ["note", "action", "A reply for you to send"];
+  if (item.state === "new") return ["clock", "attention", "Waiting for your lead"];
+  if (item.sent.length && time(item.sent.at(-1).at) >= time(lastMessage(item)?.at)) return ["check", "working", "Answered"];
+  return ["minus", "muted", item.state === "closed" ? "Closed without an answer" : "No answer needed"];
+}
+
+// ── Activity of a connection ──
+const TROUBLE = { refused: ["shield", "muted", "Not taken"], held: ["clock", "attention", "Waits for the next hour"], failed: ["error", "danger", "Failed"], skipped: ["minus", "muted", "Left out"] };
+const OTHER = { post: ["comment", "secondary", "Your lead started a message"], returned: ["reply", "secondary", "Given back to the other teams"] };
+export const FILTERS = [{ value: "all", label: "All" }, { value: "talks", label: "Conversations" }, { value: "problems", label: "Problems" }];
+const haystacks = new WeakMap(); // an item stays the same object until the file changes
+const lookIn = (row, make) => { if (!haystacks.has(row)) haystacks.set(row, make().join("\n").toLowerCase()); return haystacks.get(row); };
+const REASONS = [[/^not in the list$/, who => `${who} is not in your list of people.`], [/^a bot that is not in the list$/, who => `${who} is a bot, and it is not in your list.`],
+  [/^(\d+) an hour$/, (_, most) => `Your limit is ${most} messages an hour.`], [/^(\d+) messages wait already$/, (_, most) => `${most} messages wait already, the most Director keeps.`],
+  [/^no text: see check$/, () => "It came without its text. Check the connection."]];
+// The reason of a line of the log, as a sentence. One that is not known keeps the words of director-a2a.
+export function reasonOf(entry) {
+  const said = named(entry.why, 300), who = named(entry.who) || "Its author";
+  for (const [shape, words] of REASONS) { const found = shape.exec(said); if (found) return words(who, ...found.slice(1)); }
+  return said && said[0].toUpperCase() + said.slice(1) + (/[.!?]$/.test(said) ? "" : ".");
+}
+/* Rows { id, item, at } for a conversation and { entry, look, at } for a line of the log, newest first. What a conversation shows already
+ * (received, drafted, sent) is not said again. query: a person, a channel or words of either side. */
+export function activityOf(connection, data, log, { filter = "all", query = "" } = {}) {
+  const words = query.trim().toLowerCase();
+  const talks = filter === "problems" ? [] : [...data?.items ?? []].filter(([, item]) => item.connection === connection.id).map(([id, item]) => ({ id, item, at: lastAt(item),
+    find: () => lookIn(item, () => [id, item.channel, ...item.tickets, ...talkOf(item).flatMap(m => [m.name ?? "", m.text])]) }));
+  const lines = filter === "talks" ? [] : log.filter(entry => entry.connection === connection.id).map(entry => ({ entry, look: TROUBLE[entry.what] ?? (filter === "all" ? OTHER[entry.what] : null), at: time(entry.at),
+    find: () => lookIn(entry, () => [entry.who, entry.channel, entry.why].map(value => named(value, 300))) })).filter(row => row.look);
+  return [...talks, ...lines].filter(row => !words || row.find().includes(words)).sort((a, b) => b.at - a.at);
 }
 export const partsOf = (provider, text) => Math.ceil([...text].length / (service(provider)?.part ?? 2000));
 
@@ -131,7 +194,7 @@ export function whole(entry) {
   return { ...entry, channels: list(entry.channels), allowed: list(entry.allowed), listen: entry.listen === "all" ? "all" : "mentions", people: entry.people === "anyone" ? "anyone" : "listed",
     shared: Array.isArray(entry.shared) ? entry.shared : [], instructions: typeof entry.instructions === "string" ? entry.instructions : "", pins: list(entry.pins),
     rights: { react: rights.react !== false, reply: ["off", "on"].includes(rights.reply) ? rights.reply : "ask", post: rights.post === true, work: Array.isArray(rights.work) ? rights.work : [] },
-    limits: { tickets_hour: 10, replies_hour: 20, requests_open: 1, ...limits }, every: entry.every ?? 10 };
+    limits: { messages_hour: 30, replies_hour: 20, requests_open: 1, ...limits }, every: entry.every ?? 10 };
 }
 // The first thing that is missing, in the words of director-a2a: { step, text, link: { label, url } or null }. It alone works that out.
 // Its words are also for the lead and the terminal: a screen leaves out where the button is.
@@ -154,24 +217,38 @@ export function setupTicket(provider, id) {
     detail: `The user asked for this on the A2A page. Read the chapter \`BOTS.md\` of your playbook, then follow it with them for ${label}.\n\n\`director-a2a next ${id ?? provider}\` says what is missing now. `
       + "Only the user signs in, handles the token, authorizes the bot and chooses the rights." };
 }
-// Everything it may do, one sentence each: [allowed, words].
-export function rightsOf(entry) {
-  const { rights, allowed } = entry, workers = allowed.filter(person => rights.work.includes(person.id)).map(person => named(person.name) || person.id);
-  const [shared, own] = [true, false].map(on => entry.channels.filter(channel => entry.shared.includes(channel.id) === on).map(channel => channelName(entry.provider, channel.name ?? channel.id)));
-  const where = own.length ? names(own) : "the channels you choose", whoOf = some => entry.people === "anyone" ? "anyone there" : some.length ? names(some.map(person => named(person.name) || person.id)) : "nobody yet";
-  const who = whoOf(allowed);
-  return [
-    shared.length > 0 && [true, `Takes requests in ${names(shared)}, shared with other teams. When your lead is free, each new message becomes its ticket if no other team was faster, from ${whoOf(allowed.filter(person => !person.bot))}. No mention is needed.`],
-    (own.length > 0 || !shared.length) && [true, `Reads ${where}. ${entry.listen === "all" ? "Every message" : "Only a message that mentions the bot"} becomes a ticket for your lead, from ${who}.`],
-    [rights.reply !== "off", { off: "Your lead does not reply there.", ask: "Your lead writes a reply. It goes out when you press Send.", on: "Your lead replies there without asking you." }[rights.reply]],
-    [rights.post, rights.post ? "Your lead can start a message in these channels." : "Your lead cannot start a message. It only answers."],
-    [workers.length > 0, workers.length ? `${names(workers)} can ask for changes to the project. The others only get answers.` : "Nobody can ask for changes to the project. Your lead only answers."],
-    [rights.react, rights.react ? "The bot marks a message it took, and again when the ticket is done." : "The bot does not mark the messages it took."],
-  ].filter(Boolean);
+// ── What a connection may do ──
+export const workersOf = entry => entry.allowed.filter(person => entry.rights.work.includes(person.id));
+const nameOf = person => named(person.name) || String(person.id);
+// The sentence of its mode, with the names of those who can ask for changes.
+export function modeWords(entry) {
+  const mode = modeOf(entry);
+  if (mode.value !== "work") return mode.hint;
+  const people = workersOf(entry).map(nameOf);
+  return `Your lead replies by itself. ${people.length ? names(people) : "Nobody of the list"} can ask for changes, and each one becomes a ticket.`;
 }
-// The same in one line, for the list.
+// Who may write, for the list: "2 people, 1 bot".
+export function whoLine(entry) {
+  const bots = entry.allowed.filter(person => person.bot === true).length, people = entry.allowed.length - bots;
+  return [entry.people === "anyone" ? "Anyone there" : people || !bots ? many(people, "person", "people") : null, bots && many(bots, "bot")].filter(Boolean).join(", ");
+}
 export function rightsLine(entry) {
-  const workers = entry.allowed.filter(person => entry.rights.work.includes(person.id)).length, bots = entry.allowed.filter(person => person.bot === true).length;
-  return [entry.people === "anyone" ? "Anyone in the channel" : many(entry.allowed.length - bots, "person", "people"), bots > 0 && many(bots, "bot"), entry.shared.length && "Shared by teams", { off: "No replies", ask: "You send each reply", on: "Replies alone" }[entry.rights.reply],
-    entry.rights.post && "Starts messages", workers ? `${workers} can ask for changes` : "Answers only"].filter(Boolean).join(" · ");
+  const workers = workersOf(entry).length;
+  return [modeOf(entry).label, whoLine(entry), modeOf(entry).value === "work" && `${workers} can ask for changes`].filter(Boolean).join(" · ");
 }
+/* The pinned rules of one channel: [what is so, what to do about it]. open: the text shows without a click, because it waits for a yes. */
+export function rulesWords(pin, { people }) {
+  const who = named(pin.author) || "Somebody", bot = people === "anyone"; // then only a bot is refused
+  return { none: ["Nothing is pinned here.", "Pin a message there, and your lead can follow it."],
+    new: [`${who} pinned rules.`, "Your lead follows them only once you accept them. They give no right."],
+    changed: [`${who} changed the pinned rules.`, "Your lead follows the text from before until you accept this one."],
+    accepted: [`Follows the rules pinned by ${who}.`, ""],
+    gone: ["These rules are no longer pinned.", "Your lead still follows the text you accepted."],
+    other: bot ? [`The rules pinned by ${who} are not followed: ${who} is a bot.`, "A person has to pin them."]
+      : [`The rules pinned by ${who} are not followed: ${who} is not in your list.`, `Add ${who} under People, or ask somebody of the list to pin them.`],
+    unreadable: ["The bot cannot read what is pinned here.", "Give it Read Message History in this channel, then check again."] }[pin.state] ?? null;
+}
+// What a shared channel means, under its row.
+export const sharedWords = entry => entry.rights.reply === "off" ? "In Read only, your team takes no request here."
+  : `Each request goes to one team only. Not for a discussion.${entry.rights.reply === "ask" ? " Your bot opens a thread to take a request, before you check the reply." : ""}`;
+export const rulesWait = pin => ["new", "changed"].includes(pin.state);
