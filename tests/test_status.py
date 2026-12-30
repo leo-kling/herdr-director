@@ -280,6 +280,34 @@ def test_claude_transcript_is_parsed_incrementally(env):
     assert second["offset"] < path.stat().st_size
 
 
+def test_a_very_long_transcript_is_read_in_several_calls(env, monkeypatch):
+    """Each call is cut after five seconds: what it read must be kept, and a line longer than a step must not stop it."""
+    monkeypatch.setattr(cs, "READ_STEP", 1000)
+    long_line = {"type": "user", "message": {"content": "x" * 5000}}
+    path = _jsonl(env["tmp"] / "t.jsonl", [_assistant(f"m{n}", inp=1, out=1) for n in range(8)] + [long_line, _assistant("last", inp=7, out=1)])
+    seen = []
+    for _ in range(20):
+        cache = cs.Cache()  # as in a new call
+        state = cs.parse_transcript(str(path), cache)
+        cache.save()
+        seen.append(state["offset"])
+    assert 0 < seen[0] <= 1000 and seen == sorted(seen) and seen[-1] == path.stat().st_size
+    assert state["committed"]["input"] == 8 and state["last_usage"]["input"] == 7
+
+
+def test_a_history_without_effort_is_not_read_to_its_start(env, monkeypatch):
+    monkeypatch.setattr(cs, "EFFORT_BYTES", 3000)
+    monkeypatch.setattr(cs, "TAIL_CHUNK", 500)
+    old, filler = _assistant("old", effort="high"), [{"type": "user", "message": {"content": "x" * 400}}] * 20
+    path = _jsonl(env["tmp"] / "t.jsonl", [old, *filler, _assistant("new", model="claude-haiku-5-5")])
+    read = []
+    lines = cs._tail_lines
+    monkeypatch.setattr(cs, "_tail_lines", lambda *a: (read.append(len(line)) or line for line in lines(*a)))
+    assert cs._last_claude_turn(path) == ("claude-haiku-5-5", None) and sum(read) < 4000
+    path = _jsonl(path, [old, *filler])  # the model itself is looked for as far as needed
+    assert cs._last_claude_turn(path) == ("claude-opus-5-5", "high")
+
+
 def test_a_line_or_count_that_cannot_be_read_never_stops_the_transcript(env):
     cache = cs.Cache()
     path = env["tmp"] / "t.jsonl"

@@ -1368,6 +1368,21 @@ def test_lead_parking_suppresses_queued_work_and_clears_pause(tmp_path):
     assert ticket(tmp_path, "list") == ""
 
 
+@pytest.mark.parametrize("change, code, said", [
+    (dict(title=5), 0, "T-1 in {} has no title"), (dict(status="deferred"), 1, "invalid defer_until for D-1"),
+    (dict(status="deferred", defer_until="soon"), 1, "invalid defer_until for D-1")])
+def test_a_file_changed_by_hand_says_what_is_wrong(tmp_path, change, code, said):
+    ticket(tmp_path, "add", "Export")
+    ask(tmp_path, "--wait")
+    raw = json.loads((tmp_path / FILE).read_text())
+    item = raw["tickets"][0]
+    (item if "title" in change else item["decisions"][0]).update(change)
+    (tmp_path / FILE).write_text(json.dumps(raw))
+    for args in (["list"], ["show", "T-1"]):
+        result = subprocess.run([*RUN, *args], cwd=tmp_path, capture_output=True, text=True)
+        assert result.returncode == code and said.format(tmp_path / FILE) in result.stderr and "Traceback" not in result.stderr
+
+
 def test_only_user_force_now_promotes_backlog(tmp_path):
     queue = tmp_path / "q.json"
     ticket(tmp_path, "add", "Later", "--status", "backlog")

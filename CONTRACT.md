@@ -3048,8 +3048,8 @@ pending summaries when starting again. Example entry (times are Unix seconds)
 `$XDG_CACHE_HOME/director/compiled` (default `~/.cache/director/compiled`), never in the installed or linked folder. Python checks the file's date and size
 at each start. Without a writable cache the command still runs. `common.js:tool` starts `director-status` and
 `director-watch` this way, and starts them directly when Python cannot open the launcher (an update that has not brought it yet).
-`director-dev` reads the other commands whose functions it uses through `load` of the same file, and as plain scripts when it
-is a copy in `~/.local/bin`, with no launcher beside it.
+`director-dev`, `director-ticket` and `director-watch` read the other commands whose functions they use through `load` of the same file, and as plain
+scripts when they are copies in `~/.local/bin`, with no launcher beside them. `director-dev` starts the others by the same rule.
 In the tests, `moduleSource` of `tests/director-host.js` drops the launcher before a fake `exec` sees it.
 
 ### Private project events and `director-watch`
@@ -3093,9 +3093,9 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
   `watch` keeps the detector's ticket and instance observations across reloads.
 - A scan at rest answers from `events/<key>.quiet` without reading anything else: `{args, at, until, paths, stamps, answer}`.
   `stamps` are the inode, size and date of every file a scan reads (settings, queues, tickets, reports, the tools themselves),
-  `until` the first grace, claim, mandate or CI date, 60 s at most. A scan writes it only when it had nothing to deliver and
+  `until` the first grace, claim, mandate or CI date still to come, 60 s at most. A scan writes it only when it had nothing to deliver and
   no file is younger than 2 s. Anything different means a full scan. Never follow a link for it, and never use it for events.
-- An event file that is not JSON (a power cut) moves to `<key>.bad` and the next scan observes everything again.
+- An event file that is not a JSON object (a power cut) moves to `<key>.bad` and the next scan observes everything again.
 - A source that cannot be read (away mandates, chat reminders, workflow news or `tickets.json`) stops only what depends on it.
   The scan prints its answer and exits 1 naming the file, so Director warns. With a `token`, `ci_due` or `forge_due` it exits 0 first, and the next scan warns.
 - A dev that is open and has had no brief yet does not wake the lead by becoming idle. Its first send, a report, an error or a later turn does.
@@ -3234,7 +3234,8 @@ Status cache and snapshot writes use private, unique files in the destination di
 The first snapshot of a terminal deletes the snapshots unwritten for 30 days and temporary files over a day old.
 Parallel calls merge their changes to the caches under `status-cache.lock`, and skip saving when it stays busy.
 The cache keeps the last 128 transcripts, 128 rollouts and 256 entries of each other kind. A cached transcript or
-rollout is read only from where it stopped. Earlier releases can read the file and ignore what they do not know.
+rollout is read only from where it stopped. A transcript is read 64 MB at a time, one step for each call, so the status of a very long one
+that Director sees for the first time follows it for a few calls. Earlier releases can read the file and ignore what they do not know.
 
 - Claude `context.used` comes from the snapshot, else from the transcript: the last answer's prompt, or the size
   recorded by a compaction with no answer since.

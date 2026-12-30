@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -98,11 +99,44 @@ def test_kept_compiled_code_follows_the_command(tmp_path):
         (tmp_path / "cache").chmod(0o700)
 
 
-def test_director_dev_keeps_the_compiled_code_of_the_commands_it_uses(tmp_path):
-    env = {**os.environ, "HERDR_APP_HOME": str(tmp_path / "app"), "XDG_CACHE_HOME": str(tmp_path / "cache")}
-    subprocess.run([sys.executable, str(BIN / "director-dev"), "note", "orders", "hello"], env=env, cwd=tmp_path, check=True)
-    kept = [p.name for p in (tmp_path / "cache/director/compiled").rglob("*.pyc")]
-    assert len(kept) == 1 and kept[0].startswith("director-ticket")
+def test_director_dev_reads_another_command_once():
+    """It asks for its functions dozens of times in one start."""
+    dev = runpy.run_path(str(BIN / "director-dev"))
+    assert dev["sibling"]("director-ticket") is dev["sibling"]("director-ticket")
+
+
+def in_a_lead_terminal(tmp_path):
+    """The environment of a known lead, whose ticket commands also read director-dev."""
+    data = tmp_path / "app/data/director"
+    data.mkdir(parents=True)
+    (data / "leads.json").write_text(json.dumps({"t0": {"project": str(tmp_path), "engine": "claude", "started_at": 1}}))
+    return {**os.environ, "HERDR_APP_HOME": str(tmp_path / "app"), "XDG_CACHE_HOME": str(tmp_path / "cache"), "HC_TERMINAL_ID": "t0"}, data
+
+
+@pytest.mark.parametrize("command, args, used", [
+    ("director-dev", ["note", "orders", "hello"], ["director-ticket"]), ("director-ticket", ["list"], ["director-dev"]),
+    ("director-watch", ["scan", "--devs", "[]"], ["director-ticket"])])
+def test_a_command_keeps_the_compiled_code_of_the_ones_it_uses(tmp_path, command, args, used):
+    env, data = in_a_lead_terminal(tmp_path)
+    place = ["--root", str(tmp_path), "--data", str(data)] if command == "director-watch" else []
+    subprocess.run([sys.executable, str(BIN / command), *args, *place], env=env, cwd=tmp_path, check=True)
+    assert [p.name.partition("cpython")[0].rstrip(".") for p in (tmp_path / "cache/director/compiled").rglob("*.pyc")] == used
+
+
+def test_an_empty_home_variable_is_the_usual_home(tmp_path):
+    """Else private notes land in the current folder."""
+    home, shop = tmp_path / "home", tmp_path / "shop"
+    data = home / ".config/herdr-app/data/director"
+    data.mkdir(parents=True)
+    shop.mkdir()
+    (data / "leads.json").write_text(json.dumps({"t0": {"project": str(shop), "engine": "acp:x", "started_at": 1}}))
+    (data / "state.json").write_text(json.dumps({"projects": {str(shop): {"lead": {"follow_ci": True}}}}))
+    env = {**os.environ, "HOME": str(home), "HERDR_APP_HOME": "", "XDG_CACHE_HOME": str(tmp_path / "cache")}
+    subprocess.run([sys.executable, str(BIN / "director-dev"), "note", "orders", "hello"], env=env, cwd=shop, check=True)
+    assert list(data.glob("inboxes/*/orders.json")) and not list(shop.iterdir())
+    code = ("import runpy, sys\nticket = runpy.run_path(sys.argv[1])\nprint(ticket['added_lead'](), ticket['local_ci_enabled'](sys.argv[2]))")
+    said = subprocess.run([sys.executable, "-c", code, str(BIN / "director-ticket"), str(shop)], env=env, cwd=shop, capture_output=True, text=True)
+    assert said.stdout.split() == ["True", "True"], said.stderr
 
 
 def test_commands_copied_alone_still_find_the_others(tmp_path):
@@ -111,13 +145,17 @@ def test_commands_copied_alone_still_find_the_others(tmp_path):
     shutil.copytree(BIN, copies, ignore=shutil.ignore_patterns("__pycache__"))
     mod.mkdir(parents=True)
     shutil.copy(BIN.parent / "net.py", mod)
-    env = {**os.environ, "HERDR_APP_HOME": str(tmp_path / "app"), "XDG_CACHE_HOME": str(tmp_path / "cache"),
-           "DIRECTOR_ACP_REGISTRY": "http://127.0.0.1:9/registry.json"}
+    env, data = in_a_lead_terminal(tmp_path)
+    env["DIRECTOR_ACP_REGISTRY"] = "http://127.0.0.1:9/registry.json"
 
     def run(*args):
         return subprocess.run([sys.executable, str(copies / args[0]), *args[1:]], env=env, capture_output=True, text=True,
                               cwd=tmp_path, check=False)
     ran = run("director-dev", "note", "orders", "hello")
     assert (ran.returncode, ran.stderr) == (0, "")
+    for command in (["director-ticket", "list"], ["director-watch", "scan", "--root", tmp_path, "--data", data, "--devs", "[]"]):
+        ran = run(*command)
+        assert (ran.returncode, ran.stderr) == (0, "")
+    assert not (tmp_path / "cache/director/compiled").exists()
     ran = run("director-agents", "list", "--refresh")
     assert "could not be read" in ran.stderr and "No such file" not in ran.stderr

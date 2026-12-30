@@ -221,7 +221,7 @@ MODES = ("yolo", "safe", "auto")
 AUTO_FLAGS = {"claude": ["--permission-mode", "auto"], "codex": ["--approve-for-me"]}
 IDLE = {"idle", "done"}
 STUCK = {"blocked", "error"}  # the lead must look: exit 3
-SETTINGS_DIR = Path(os.environ.get("HERDR_APP_HOME", Path.home() / ".config" / "herdr-app")) / "data" / "director"
+SETTINGS_DIR = Path(os.environ.get("HERDR_APP_HOME") or Path.home() / ".config" / "herdr-app") / "data" / "director"
 CONFIG = SETTINGS_DIR / "config.json"
 STATE = SETTINGS_DIR / "state.json"
 AGENTS = SETTINGS_DIR / "agents.json"
@@ -452,9 +452,8 @@ def added_agents(data: Path) -> list[dict]:
 @lru_cache(maxsize=1)
 def _agent_rows(data: Path, _version: tuple[int, int]) -> dict[str, dict]:
     """One launch reads its settings several times: ask once per version of the list."""
-    cli = Path(__file__).resolve().with_name("director-agents")
     try:
-        out = subprocess.run([sys.executable, str(cli), "--data", str(data), "list", "--json"], capture_output=True,
+        out = subprocess.run([*beside("director-agents"), "--data", str(data), "list", "--json"], capture_output=True,
                              text=True, check=True, timeout=AGENTS_TIMEOUT_S).stdout
         return {a["id"]: a for a in json.loads(out)["added"]}
     except (OSError, ValueError, LookupError, TypeError, subprocess.SubprocessError) as exc:
@@ -466,9 +465,8 @@ def silent_engine(key: str, name: str) -> str:
     """Why a basic engine that never reported its state cannot work, and the ACP agent to use instead."""
     words = (f"{name} never told Herdr what it is doing, so Director cannot give it a ticket. "
              "Basic support needs a version of it that reports its state.")
-    cli = Path(__file__).resolve().with_name("director-agents")
     try:  # the saved copy of the registry: no request
-        out = subprocess.run([sys.executable, str(cli), "--data", str(AGENTS.parent), "list", "--json"], capture_output=True,
+        out = subprocess.run([*beside("director-agents"), "--data", str(AGENTS.parent), "list", "--json"], capture_output=True,
                              text=True, check=True, timeout=AGENTS_TIMEOUT_S).stdout
         twins = [a for a in json.loads(out)["agents"] if key in a["engines"]]
     except (OSError, ValueError, LookupError, TypeError, subprocess.SubprocessError):
@@ -2184,8 +2182,7 @@ def number_lock(root: str):
 
 def ticket(root: str, *args: str) -> str:
     """Automatic ticket changes must not select the lead's project."""
-    cli = Path(__file__).resolve().with_name("director-ticket")
-    return subprocess.run(["python3", str(cli), *args, "--root", root],
+    return subprocess.run([*beside("director-ticket"), *args, "--root", root],
                           env={**os.environ, "HC_TERMINAL_ID": ""},
                           capture_output=True, text=True, check=True, timeout=30).stdout
 
@@ -2425,14 +2422,18 @@ def away_parser(sub) -> None:
                 p.add_argument("--" + key, required=True)
 
 
-@lru_cache(maxsize=None)
-def sibling(name: str) -> ModuleType | SimpleNamespace:
-    """Another command of bin/, from its kept compiled code. A copy in ~/.local/bin has no launcher beside it."""
+def beside(name: str) -> list[str]:
+    """How to start another command of bin/, with its kept compiled code. A copy in ~/.local/bin has no launcher beside it."""
     path = Path(__file__).resolve().with_name(name)
     launcher = path.parents[1] / "cached.py"
-    if launcher.is_file():
-        return runpy.run_path(str(launcher))["load"](str(path))
-    return SimpleNamespace(**runpy.run_path(str(path)))
+    return [sys.executable, *([str(launcher)] if launcher.is_file() else []), str(path)]
+
+
+@lru_cache(maxsize=None)
+def sibling(name: str) -> ModuleType | SimpleNamespace:
+    """The functions of another command of bin/, by the same rule."""
+    *launcher, path = beside(name)[1:]
+    return runpy.run_path(launcher[0])["load"](path) if launcher else SimpleNamespace(**runpy.run_path(path))
 
 
 def ticket_api() -> ModuleType | SimpleNamespace:
@@ -3142,8 +3143,10 @@ def commits_only_in(root: Path, tip: str, refs: list[str]) -> list[str]:
 
 
 def changed_files(work: Path) -> list[str]:
-    return git_out(work, "--no-optional-locks", "status", "--porcelain", "--untracked-files=all",
-                   "--ignore-submodules=none").splitlines()
+    """One line for each, for people to read: accents as they are written, and a mark for what is not UTF-8."""
+    said = git_out(work, "--no-optional-locks", "-c", "core.quotePath=false", "status", "--porcelain", "--untracked-files=all",
+                   "--ignore-submodules=none")
+    return os.fsencode(said).decode("utf-8", "replace").rstrip("\n").split("\n") if said else []
 
 
 def submodule_commits(work: Path) -> list[str]:
@@ -3806,9 +3809,8 @@ def choose_number(dev: DevTerminal, peers: list[dict], items: list[dict]) -> int
 
 def plan_used(spec: DevSpec) -> float | None:
     """The highest percent among the current usage windows of the account the dev would run on, None if unknown."""
-    cli = Path(__file__).resolve().with_name("director-status")
     try:
-        out = subprocess.run(["python3", str(cli), "--profile", spec.engine, "--account", spec.account or "default"],
+        out = subprocess.run([*beside("director-status"), "--profile", spec.engine, "--account", spec.account or "default"],
                              capture_output=True, text=True, check=True, timeout=USAGE_TIMEOUT_S).stdout
         limits = json.loads(out)["limits"]
         return max((w["percent"] for w in limits if type(w.get("percent")) in (int, float)), default=None)
@@ -4177,7 +4179,7 @@ def observe_turn(dev: DevTerminal, info: dict | None) -> None:
         return
     observation = dict(slug=dev.name, instance=dev.instance, state=state(info), turn=(info or {}).get("turn"))
     try:
-        subprocess.run(["python3", str(Path(__file__).resolve().with_name("director-watch")), "observe",
+        subprocess.run([*beside("director-watch"), "observe",
                         "--data", str(SETTINGS_DIR), "--root", dev.root, "--devs", json.dumps([observation])],
                        capture_output=True, check=True, timeout=3)
     except (OSError, subprocess.SubprocessError) as exc:
