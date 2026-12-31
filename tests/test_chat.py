@@ -705,6 +705,35 @@ def test_a_mark_wakes_nobody_and_is_no_message(world):
     assert marks_of(world, 2) == [("user", "agree", None)]
 
 
+def test_a_mark_on_one_mention_leaves_the_earlier_one(world):
+    """The lead marks the last message before it reads the rest: what the user asked still waits."""
+    world.ok("t2", "open", "One", "--with", "lead")
+    scan(world, {"cmd": "ack", "token": scan(world)["token"]})
+    world.ok("t1", "read", "C-1")
+    world.ok("user", "send", "C-1", "@lead please check shipping")
+    late = world.ok("t2", "send", "C-1", "@lead please check tax")["message"]["metadata"]["n"]
+    path = chat.chat_dir(world.data, str(world.root)) / "wake.json"
+    assert [e["id"] for e in scan(world)["events"]] == ["C-1"]
+    world.ok("t1", "react", "C-1", late, "seen")
+    [wake] = json.loads(path.read_text())["wakes"]
+    assert (wake["to"], wake["n"], wake["user"]) == ("lead", late - 1, True)
+    again = scan(world)
+    assert again["pending"] == 1 and world.ok("t1", "inbox", "--mine")[0]["why"] == ["mention"]
+    world.ok("t1", "react", "C-1", late - 1, "seen")
+    assert not world.wakes() and scan(world)["pending"] == 0
+
+
+def test_an_ordinary_reply_never_becomes_a_reminder(world):
+    world.ok("t2", "open", "One", "--with", "mia", "--text", "I rename the field.")
+    all_read(world, "t3")
+    world.ok("t3", "react", "C-1", 2, "agree")  # it wakes nobody
+    world.ok("t3", "send", "C-1", "Fine for me.", "--reply-to", 2)
+    n = world.ok("t3", "send", "C-1", "@dev-2 when is it done?")["message"]["metadata"]["n"]
+    assert world.wakes() == {("dev:auth", "C-1")}
+    world.ok("t2", "react", "C-1", n, "seen")
+    assert not world.wakes()
+
+
 def test_what_a_mark_refuses(world):
     world.dev("t4", 40, "docs", 4, "sam")
     world.ok("t2", "open", "One", "--with", "mia", "--text", "I rename the field.")
