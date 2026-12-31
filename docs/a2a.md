@@ -28,7 +28,7 @@ So the people who can wake your lead are those you list, in the channels you lis
 
 A conversation is not a ticket, and is not on the Board. A ticket is made only when somebody you picked [asks for a change](#choose-a-mode).
 
-**Somebody writes again before you press Send?** Director looks at the conversation just before it sends. A new message makes the reply out of date: your lead reads it and writes another one. If you press **Discard**, the question goes back to your lead.
+**Somebody writes again before you press Send?** Director looks at the conversation just before it sends. A new message makes the reply out of date: your lead reads it and writes another one. On Discord, so does an edit of the question. If you press **Discard**, the question goes back to your lead.
 
 **Two words cost nothing on Discord.** In **Talk** and **Talk and work**, a mention of the bot and `help` or `status`, alone, are answered by Director itself: your lead is not told, and no conversation is made. `aide` and `statut` answer in French. `status` says if your team is online or away, and shows the last five requests of this channel that your team has, each with its state, its link and the first words of its author. It never shows the title of a ticket. They never hold up a reply. Director answers once every 30 seconds in a channel, and keeps half of the replies of the hour for your lead.
 
@@ -166,7 +166,7 @@ A conversation usually closes 24 hours after the last message or reply. It stays
 
 Director keeps the last 500 closed conversations, on this computer. **Forget** deletes one from Director for good. When you remove a connection, all of its conversations are deleted too, and the tickets stay. What was sent stays in Discord, Slack or Telegram.
 
-Director keeps a message as it was when it read it. If somebody edits or deletes it later, your lead does not see that.
+Director keeps a message as it was when it read it. If somebody edits or deletes it later, your lead does not see that. On Discord, an edit shows when a reply to it is about to leave.
 
 ## Pictures, files and forwards
 

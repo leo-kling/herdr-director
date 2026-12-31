@@ -2807,8 +2807,29 @@ def most_of(saved: dict, item: dict) -> int:
     return IN_A_ROW - (not any(i.get("claim") == item["thread"] and not i.get("given") and i["connection"] == item["connection"] for i in saved["items"].values()))
 
 
-def check_conversation(store: Store, asked, conn: dict, item: dict) -> int:
-    """Only the places where a follow-up can arrive. The same read counts consecutive Discord replies."""
+def edited(asked, conn: dict, item: dict, guild: str) -> list[dict]:
+    """The messages that this answers whose words, forward or files changed since, as they are now. One request for each place where they are."""
+    places, out = {}, []
+    for message in [m for m in item["messages"] if m["n"] > item["answered"]] or [newest(item)]:
+        places.setdefault(place_of(item, message), []).append(message)
+    for place, messages in places.items():
+        with readable(conn["name"]):
+            found = asked.again(item["channel"], "" if place == item["channel"] else place, [m["id"] for m in messages], guild)
+        for message in messages:
+            now = message["id"] in found and dict(kept(found[message["id"]], conn), n=message["n"])
+            by = "name" if any(None in row for row in content(message, "id")[2:]) else "id"  # an old state has the names of the files only
+            if now and content(now, by) != content(message, by):
+                out.append(now)
+    return out
+
+
+def content(message: dict, by: str) -> list:
+    """What an edit can change, each file told by its id or its name."""
+    return [message["text"], (message.get("forward") or {}).get("text", ""), *([f.get(by) for f in row] for row in held_files(None, message)[:2])]
+
+
+def check_conversation(store: Store, asked, conn: dict, item: dict, answers: bool = False) -> int:
+    """Only the places where a follow-up can arrive. The same read counts consecutive Discord replies. answers: also what it answers, that an edit can have changed."""
     saved, channel = store.read(), item["channel"]
     cursors = saved["cursors"].get(conn["id"], {})
     if conn["provider"] == "discord":
@@ -2820,6 +2841,7 @@ def check_conversation(store: Store, asked, conn: dict, item: dict) -> int:
     found = [(scope, look_in(asked, {**scope, "checking": True}, cursors.get(scope["key"]))) for scope in scopes]
     if asked.call.api.THREADED:
         name_people(asked, conn, saved, found[0][1]["messages"])
+    changed = edited(asked, conn, item, cursors.get(channel, {}).get("guild", "")) if answers and conn["provider"] == "discord" else []
     with store.edit(quiet=True) as box:
         now = find(box.data, conn["id"])
         if now["edit"] != conn["edit"] or now.get("proved") != asked.proof:
@@ -2828,11 +2850,27 @@ def check_conversation(store: Store, asked, conn: dict, item: dict) -> int:
         if any(places.get(s["key"]) not in (cursors.get(s["key"]), seen["cursor"]) for s, seen in found):
             raise Refused("Another look moved ahead. Read the conversation again before sending.")
         places = receive(store, box, now, cursors, found, totals())
+        if changed:
+            correct(item_of(box.data, item["id"]), changed)
         reflect(store, box)
         schedule(store, box)
+    if changed:
+        raise Refused(f"{changed[0]['author']['name'] or 'Its author'} edited message {changed[0]['n']} of {item['id']}. Read it again first.")
     if any(seen.get("more") for _, seen in found):
         raise Refused("More messages are waiting. Try again after the next look.")
     return places.get(f"{channel}:{item['thread']}", {}).get("runs", 0)
+
+
+def correct(item: dict, changed: list[dict]) -> None:
+    """The new words take the place of the old ones, and the lead is told once: no answer to the old ones leaves."""
+    now = {m["n"]: m for m in changed}
+    for message in item["messages"]:
+        if message["n"] in now:
+            message.update({k: now[message["n"]].get(k) for k in ("text", "files", "forward")})
+    item.update(answered=min(item["answered"], min(now) - 1), revision=item["revision"] + 1)
+    if item["draft"]:
+        item["draft"]["stale"] = "The question was edited after this reply."
+    ask_again(item)
 
 
 def allowed_now(asked, ask: dict | None, runs: int, most: int) -> None:
@@ -2854,7 +2892,7 @@ def transmit(store: Store, conn: dict, item: dict, op: dict, asked=None) -> None
             raise Refused(f"The token of {conn['name']} changed. Try again in a minute.")
         if len(op["there"]) == first:  # also after the service asked us to wait
             try:
-                runs = 0 if op["what"] == "post" else check_conversation(store, asked, conn, item)
+                runs = 0 if op["what"] == "post" else check_conversation(store, asked, conn, item, op["what"] in ("reply", "send"))
                 if op["what"] != "give-back":
                     allowed_now(asked, None if op["there"] else op["ask"], runs, most_of(store.read(), item))
             except Trouble as exc:

@@ -251,6 +251,15 @@ class Service:
                 raise
             return None
 
+    def again(self, channel: str, thread: str, idents: list[str], guild: str) -> dict:
+        """{id: message} of these as they are now, without those that were deleted. One request, from the oldest on, unless 100 others are between them."""
+        found, left = {}, sorted(idents, key=int)
+        while left:
+            rows = self.call("GET", f"/channels/{thread or channel}/messages?limit=100&after={int(left[0]) - 1}")
+            found.update({str(r["id"]): self.message(r, channel, guild, thread) for r in rows if str(r["id"]) in left})
+            left = [i for i in left if len(rows) >= 100 and int(i) > max(int(r["id"]) for r in rows)]
+        return found
+
     def above(self, channel: str, thread: str, ident: str, count: int) -> list[dict]:
         """What was written there just before this message, oldest first."""
         guild = str(self.room(channel)["guild_id"])
