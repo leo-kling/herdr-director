@@ -2,6 +2,51 @@
 
 Every push to main bumps the patch version; entries come from commit subjects.
 
+## [0.1.92] - 2026-12-31
+
+Your Discord bot reads and sends pictures, reads forwards, and wakes your lead less often. Merges, pauses and answers hold in more cases.
+
+### Your bot on Discord
+
+- Your lead reads forwarded messages, opens pictures and text files, and can look at the messages above a question (b242dd5)
+- Your lead can add up to four pictures of the project to a reply. You see each one before **Send**, unless you choose otherwise under **Images** (9cd9caf, 5695430)
+- Several messages in a row are one request: your lead is told once, after a **Quiet time** that you choose (b868610, 656ecc4)
+- A mention with `help` or `status` alone is answered by Director, without your lead (b868610, a1592c7)
+- When somebody edits a question, the reply to the old words does not leave (71bdbda)
+- What somebody sends right after a request stays with it, and your lead can close a finished thread (eac67a7, 9cd9caf)
+- Questions and drafts wait for seven days, and the tokens of your bots stay out of the copies of the devs (bf52c7c)
+- Did you invite your bot with an earlier version? Give **Attach Files** to its role, or turn **Images** off (3c80fd5)
+- Remove somebody from the list of your bot, and the others still get their answer (ee864b3)
+- On Telegram, a forwarded message never counts as a request of the person who forwards it (09eb642)
+- The bot refuses a picture that moves, and any text with the path of your project or home folder (41996f0)
+
+### Your lead and your tickets
+
+- A comment no longer hides the request before it: a cancel, a pause, a close or an approval reaches your lead (529c103)
+- Nothing is sent to a dev whose tickets are all paused, canceled or in the backlog (529c103)
+- Your lead is no longer woken for a dev that it stopped or a round that it already reviewed, and a new lead reads only what still waits (529c103)
+- A message of yours keeps waiting until your lead reads it, and wakes it only once (7c85c5a, 954a23b)
+- A **Not yet** to a merge, and the checks of a task, hold when another agent becomes the lead (f996032)
+- Nothing is merged or sent once your away time has ended, also when the clock is set back (9ca257c)
+- A dev's copy keeps its base branch and is never removed under a dev that works there (6922fb7)
+- A full disk no longer leaves half a conversation, and a slow dev gets its brief once (b0644b1)
+
+### Pull requests, workflows and local models
+
+- Somebody's pull request is approved or merged only when its checks pass, checked once more at the last moment (f80def9, 1b97902)
+- An answer goes only to the step of a workflow that waits for it (b469065, cd7b822, 32f9067)
+- Two leads that save the same workflow at once keep both changes, and a retry that n8n refused says so (71774dc, a523937)
+- **Cancel** during a change of local model brings the previous one back (3a3df77)
+- Plan usage follows the account that is signed in, also after a change of account (3a3df77)
+
+### Install, update and uninstall
+
+- The install line only installs a release that is on GitHub, and never overwrites a file of yours (60aa389, 4e7447d, b2b82b6)
+- Uninstall keeps what it removed for a day, so an edit that you save late is not lost (93497cb, a1257ae)
+- The upgrade from the earlier name installs the `herdr-director` command, and going back leaves your own branches alone (7f29a9c, fe483b2)
+- An update that is refused says what to do when you changed the clone, and uninstall says where to remove n8n from (fe50be4, 13411cb)
+- Private values of an MCP server and the names of your branches stay out of logs and reports (666f09f, 4e40702)
+
 ## [0.1.91] - 2026-12-31
 
 Nothing is lost when your lead merges, and older tickets, answers and restarts stay where you look for them.
