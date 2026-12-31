@@ -2232,7 +2232,6 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
                 name_people(asked, conn, saved, [m for _, seen in found for m in seen["messages"]])
             if conn["provider"] == "discord":
                 pinned = pins.look(asked, conn, look, stamp())
-                name_words(asked, conn, [m for _, seen in found for m in seen["messages"]])
     except Trouble as exc:
         trouble = exc
     except (Unreachable, OSError, ValueError) as exc:
@@ -2363,24 +2362,9 @@ def mark_all(store: Store, conn: dict, asked) -> None:
 # ---------------------------------------------------------------- help and status, answered by code
 
 
-def name_words(asked, conn: dict, messages: list[dict]) -> None:
-    """Which of them are one word for code. A text calls a bot by the name that it shows, which its token does not say: Discord is asked, and only for these."""
-    called = [m for m in messages if quick.word(m)]
-    bots = [conn["bot"] if conn.get("bot") else asked.bot, *(p for p in conn["allowed"] if p.get("bot") and any(m["others"] for m in called))]
-    names = [bot["name"] for bot in bots]
-    for bot in bots if called else ():
-        try:
-            with readable(conn["name"]):
-                names.append(asked.user(bot["id"])["name"])
-        except Trouble:
-            continue  # the message goes to the lead, like any other
-    for message in called:
-        message["word"] = quick.word(message, names)
-
-
 def ask_code(box: SimpleNamespace, conn: dict, message: dict, out: dict) -> bool:
     """Whether this message is for code alone. The one that passes is noted for answer_code: no conversation, and the lead never hears of it."""
-    word, author, channel = message.get("word"), message["author"], message["channel"]
+    word, author, channel = quick.word(message, message["bots"]), message["author"], message["channel"]
     if not word:
         return False
     lines = conn.setdefault("lines", {})

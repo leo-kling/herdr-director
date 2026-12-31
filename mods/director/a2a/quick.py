@@ -61,14 +61,14 @@ def line(lines: dict, message: dict, at: int, edit: str, shared: bool) -> dict:
 # ---------------------------------------------------------------- help and status
 
 
-def word(message: dict, names: list | None = None) -> str:
-    """The word, when a person wrote only the name of a bot and one of WORDS. "" for any other message. Without names: any name."""
+def word(message: dict, names: list) -> str:
+    """The word, when a person wrote only the name of a bot and one of WORDS. "" for any other message. names: of the bots that it mentions, as its text shows them."""
     text = " ".join(message["text"].split()).casefold()
     if (message["author"]["bot"] or message["reply_to"] or message["files"] or message.get("forward") or not (message["ping"] or message["others"])
             or len(text) > SHORT or not (said := CALLED.fullmatch(text) or CALLS_LAST.fullmatch(text))):
         return ""
     called = said["name"].strip(ENDS)
-    return said["word"] if names is None or called.startswith("<@&") or called[1:] in {" ".join(n.split()).casefold().strip(ENDS) for n in names if n} else ""
+    return said["word"] if called.startswith("<@&") or called[1:] in {" ".join(n.split()).casefold().strip(ENDS) for n in names if n} else ""
 
 
 HELP = {

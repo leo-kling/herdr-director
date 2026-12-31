@@ -8,6 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_a2a import FAKE, PROVIDERS, ROOM, Setup, a2a, person  # noqa: E402,F401
+from test_a2a_images import outgoing, picture  # noqa: E402
 from test_a2a_messages import conversations, look, ready, scan, ticket_commands  # noqa: E402
 from test_a2a_shared import BOT, CHANNEL, Crash, teams  # noqa: E402,F401
 
@@ -602,12 +603,33 @@ def test_a_status_says_nothing_of_a_thread(teams):
     assert "No request here yet." in teams.world.sent[-1]["text"] and "door" not in str(teams.world.sent)
 
 
-@pytest.mark.parametrize("status, body", [(500, ""), (404, {"message": "Unknown User", "code": 10013}), (200, []), (200, {"id": "2"})])
-def test_a_name_that_discord_does_not_give(teams, status, body):
-    teams.world.fail(f"/users/{BOT['blue']}$", status=status, body=body)
-    teams.say("status", ping="otherbot")
+def test_a_word_is_known_without_asking_whose_name_it_is(teams):
+    """The message itself says which bots it mentions."""
+    asked = [teams.say("status", ping="otherbot"), teams.say("<@&77> help"), teams.say("help me", ping="otherbot", who="lin")]
+    teams.world.rooms["discord"][CHANNEL]["messages"][1]["mention_roles"] = ["77"]  # each stand-in bot sees this role as its own
+    teams.world.seen.clear()
     teams.look("blue")
-    assert teams.world.sent == [] and teams.took() == {"blue": ["A-1"]}, "it is a message for the lead, like any other"
+    assert [s["body"]["message_reference"]["message_id"] for s in teams.world.sent] == asked[:1] and list(teams.world.opened) == asked[2:]
+    assert [path for _, path, *_ in teams.world.seen if "/users/" in path] == [f"/discord/users/{BOT['blue']}"], "only to write the answer"
+    assert entries(teams["blue"], "refused")[0]["why"] == "asked again within 30 seconds", "by the role too"
+
+
+@pytest.mark.parametrize("by_role", [False, True])
+@pytest.mark.parametrize("cmd", ["reply", "send"])
+def test_a_word_just_before_a_reply_does_not_stop_it(a2a, cmd, by_role):
+    a2a.globals["lead_runs"] = lambda store: True
+    ready(a2a, mode="talk")
+    say(a2a, "is it open on Saturday?", ping=True)
+    look(a2a)
+    a2a("lead", "read", "A-1")
+    if cmd == "send":
+        a2a("lead", "reply", "A-1", "--text", "Yes", "--image", picture(a2a))
+    say(a2a, "<@&77> status", mention_roles=["77"]) if by_role else say(a2a, "status", ping=True)
+    a2a("user", "send", "A-1") if cmd == "send" else a2a("lead", "reply", "A-1", "--text", "Yes")
+    assert conversations(a2a)[0]["state"] == "answered" and wakes(a2a) == {} and len(texts(a2a)) == 1
+    look(a2a)
+    first, second = a2a.world.sent
+    assert first["text"] == "Yes" and bool(first["body"].get("attachments")) == (cmd == "send") and second["text"].startswith("The team is online.")
 
 
 def test_online_or_away(a2a, clock):

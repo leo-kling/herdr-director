@@ -176,14 +176,16 @@ class Service:
         author = person(row["author"])
         author["bot"] = author["bot"] or bool(row.get("webhook_id"))
         named = {str(u["id"]): person(u)["name"] for u in row.get("mentions") or []}
+        bots = [person(u)["name"] for u in row.get("mentions") or [] if u.get("bot") is True]
         about, sent_on = row.get("referenced_message") or {}, forwarded(row)
         text = self.plain(row.get("content"), named)
         called = bool(row.get("mention_roles")) and self.role(guild) in map(str, row["mention_roles"])
         if called:
             text = text.replace(f"<@&{self.role(guild)}>", "@" + self.bot["name"])
+            bots.append(self.bot["name"])
         others = {str(u["id"]) for u in row.get("mentions") or [] if u.get("bot") is True} - {self.bot["id"]}
         # Only the bot itself, or its own role: @everyone and the other roles call somebody else.
-        return {"id": str(row["id"]), "channel": channel, "author": author, "text": text, "at": row["timestamp"],
+        return {"id": str(row["id"]), "channel": channel, "author": author, "text": text, "bots": bots, "at": row["timestamp"],
                 "url": f"https://discord.com/channels/{guild or '@me'}/{thread or channel}/{row['id']}",
                 "files": attached(row), "forward": self.copy(sent_on) if sent_on else None, "thread": thread,
                 "reply_to": "" if sent_on is not None else str((row.get("message_reference") or {}).get("message_id") or ""), "ping": self.bot["id"] in named or called or str((about.get("author") or {}).get("id")) == self.bot["id"],
