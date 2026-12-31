@@ -14,7 +14,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_a2a import FAKE, OTHER, ROOM, Setup, person  # noqa: E402
-from test_a2a_messages import look, ready  # noqa: E402
+from test_a2a_messages import conversations, look, ready  # noqa: E402
 from test_a2a_shared import teams, setting  # noqa: E402,F401
 
 HERE = ROOM["discord"]
@@ -756,3 +756,17 @@ def test_what_a_broken_service_says_of_a_file(a2a, given, kept_as):
     rows = a2a.files.entries(given, a2a.api.clean)
     assert [(r["name"], r["type"], r["size"]) for r in rows] == kept_as
     assert a2a.files.entries(rows, a2a.api.clean) == rows, "reading it again changes nothing"
+
+
+def test_what_was_written_before_or_while_off_is_no_message_and_can_be_looked_at(a2a):
+    a2a.world.say("discord", HERE, "before the channel was added", ping=True)
+    ready(a2a)
+    a2a("user", "off", "team")
+    a2a.world.say("discord", HERE, "while off", ping=True)
+    a2a("user", "on", "team")
+    look(a2a)
+    assert conversations(a2a) == []
+    a2a.world.say("discord", HERE, "Question", ping=True)
+    look(a2a)
+    assert [m["text"] for m in conversations(a2a)[0]["messages"]] == ["@acme-helper Question"]
+    assert [m["text"] for m in a2a("lead", "before", "A-1")["messages"]] == ["@acme-helper before the channel was added", "@acme-helper while off"]

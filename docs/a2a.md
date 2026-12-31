@@ -32,7 +32,7 @@ A conversation is not a ticket, and is not on the Board. A ticket is made only w
 
 **Two words cost nothing on Discord.** In **Talk** and **Talk and work**, a mention of the bot and `help` or `status`, alone, are answered by Director itself: your lead is not told, and no conversation is made. `aide` and `statut` answer in French. `status` says if your team is online or away, and shows the last five requests of this channel that your team has, each with its state, its link and the first words of its author. It never shows the title of a ticket. They never hold up a reply. Director answers once every 30 seconds in a channel, and keeps half of the replies of the hour for your lead.
 
-**When Director is closed, nobody looks.** The same if you turn off **Wake on events** in [Settings](settings.md#automation). When you open it again, it reads what came in the meantime, up to 100 messages for each channel, and says how many it skipped. What was written before you added a channel, or while its connection was off, is never read.
+**When Director is closed, nobody looks.** The same if you turn off **Wake on events** in [Settings](settings.md#automation). When you open it again, it reads what came in the meantime, up to 100 messages for each channel, and says how many it skipped. What was written before you added a channel, or while its connection was off, is never taken as a message: it wakes nobody. On Discord, your lead can still [look at it](#pictures-files-and-forwards) as context.
 
 ## Discord
 
@@ -160,7 +160,7 @@ In both, Director stops after 6 replies in a row without a person. The first cho
 - **Nobody is free?** The request waits 24 hours for a team. After that, write it again.
 - **To ask one team,** mention its bot. In the thread, write without a mention: the team that took the request reads it. Another team hears only mentions of its bot and direct replies to it. Your lead can ask that team for help too.
 - **Your lead can give a request back.** The bot then writes "Free again. Another team can take this request.", and your team does not take it again. The new team also reads the original thread and answers in a new one.
-- **In You check, two things leave without you:** your bot opens a thread to take a request, before you check the reply, and it gives a request back with the sentence above. Your team keeps the request until you send the reply. Choose **Talk** if nobody is there to press **Send**.
+- **In You check, three things leave without you:** your bot opens a thread to take a request, before you check the reply. It gives a request back with the sentence above. And your lead can close the thread of a request that is done, which writes nothing there. Your team keeps the request until you send the reply. Choose **Talk** if nobody is there to press **Send**.
 
 Discord archives a new request thread after a day without a message. Your lead can close it earlier with `director-a2a close A-12` once the reply and all linked work are done.
 This needs **Manage Threads**. The invitation leaves it out because it also lets the bot see private threads and delete other people’s threads in that channel. You can leave it off and let Discord archive the thread.
@@ -240,7 +240,7 @@ Who has the token can read and write as your bot. You choose one of two places:
 
 **Your agents can read it.** They run as you: without a sandbox, one can open `.env`, and so can any program you start. Director tells them not to and never writes a token in a ticket, a log or an error. When copying `.env` or `.env.*` for a dev, it omits every line containing a current bot token, even in a comment or under another name. If it cannot read a token, it skips the file. See [what agents may do](safety.md#what-agents-may-do).
 
-Director refuses to send a reply that contains the token, a password it recognizes in the project's `.env`, an address with a password in it, what looks like a key, or the path of your home folder or of the project, whatever sign follows it. A refusal can name the setting in `.env` without showing its value. Common words such as `root`, `admin` and `test` can pass even as passwords. Director still checks them for names ending in `TOKEN`, `KEY` or `SECRET`. Other secrets, private code or a plan can also pass. For a private project, stay on **You check**.
+Director refuses to send a reply that contains the token, a password it recognizes in the project's `.env`, an address with a password in it, what looks like a key, or a path of your home folder or of the project, whatever sign follows it. A refusal can name the setting in `.env` without showing its value. Common words such as `root`, `admin` and `test` can pass even as passwords. Director still checks them for names ending in `TOKEN`, `KEY` or `SECRET`. Other secrets, private code or a plan can also pass. For a private project, stay on **You check**.
 
 ### What the rights do not protect against
 
