@@ -430,7 +430,10 @@ class Flows:
         return made
 
     def replace(self, workflow: dict, body: dict) -> dict:
-        return self.api.api("PUT", f"/workflows/{quote(str(workflow['id']), safe='')}", body)
+        """body was made from this workflow: another save since then would be lost. n8n cannot compare, so our own saves take turns."""
+        with self.store.alone():
+            self.fetch(str(workflow["id"]), workflow.get("versionId"))
+            return self.api.api("PUT", f"/workflows/{quote(str(workflow['id']), safe='')}", body)
 
     def fetch(self, workflow_id: str, revision: str | None = None) -> dict:
         try:
@@ -599,17 +602,25 @@ class Flows:
             return self.launch(workflow, *self.trigger(triggers, given))
         if graph.uses_bridge(workflow, self.bridge_url):
             self.wake_bridge()
+
+        def attempts() -> list[str]:
+            return [str(e["id"]) for e in self.executions(str(workflow["id"]), 20) if str(e.get("retryOf")) == run]
+
+        before = attempts()
         try:  # n8n answers when the new run ends or waits
             answer = self.api.send("POST", f"/api/v1/executions/{run}/retry", {"loadWorkflow": True}, timeout=5)
         except graph.Failure:
             answer = {"ok": False, "status": None}
         if answer["ok"] and isinstance(answer.get("json"), dict) and answer["json"].get("id"):
             return {"run": str(answer["json"]["id"])}
-        again = next((e for e in self.executions(str(workflow["id"]), 20) if str(e.get("retryOf")) == run), None)
-        if again:
-            return {"run": str(again["id"])}
         said = answer["json"].get("message") if isinstance(answer.get("json"), dict) else answer.get("error")
-        raise graph.Refused(graph.one_line(said or "n8n did not retry this run.", 500))
+        if 400 <= (answer.get("status") or 0) < 500:  # it said no: an earlier attempt is not this one
+            raise graph.Refused(graph.one_line(said or "n8n did not retry this run.", 500))
+        again = next((i for i in attempts() if i not in before), None)
+        if again:
+            return {"run": again}
+        raise graph.Refused(f"n8n did not say whether it retried this run ({graph.one_line(said or 'no answer', 300)}). "
+                            "Look at the runs of this workflow before you try again.")
 
     def open(self, workflow_id: str | None, password: bool, show_only: bool) -> dict:
         row = n8n.connection_row(self.data, self.api.connection) or {}

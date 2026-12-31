@@ -127,7 +127,8 @@ class Http(Session):
 class Stdio(Session):
     """A child in a group of its own, so that everything it started ends with it."""
 
-    def __init__(self, argv: list[str], env: dict[str, str], cwd: str):
+    def __init__(self, argv: list[str], env: dict[str, str], cwd: str, private: bool = False):
+        self.private = private  # it was given secrets: what it writes as an error can hold a piece of one
         self.errors = tempfile.TemporaryFile()  # pylint: disable=consider-using-with
         try:
             self.child = subprocess.Popen(argv, env=env, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,  # pylint: disable=consider-using-with
@@ -156,7 +157,7 @@ class Stdio(Session):
         except BrokenPipeError:
             pass
         if "id" in message:
-            raise ValueError(f"{CLOSED}{self.last_words()}")
+            raise ValueError(CLOSED if self.private else f"{CLOSED}{self.last_words()}")
 
     def last_words(self) -> str:
         """The last line it wrote as an error."""

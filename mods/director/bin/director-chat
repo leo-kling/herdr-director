@@ -762,13 +762,17 @@ class Turn:
 
     def withdraw(self, n: int, only: str = "") -> None:
         """Nothing is expected any more about the question n, from anybody or from one person."""
-        for id_, person in self.chat["people"].items():
-            if id_ != self.chat["questions"][str(n)]["by"] and only in ("", id_):
-                person["asked"] = [a for a in person["asked"] if a["n"] != n]
+        for id_ in {*self.chat["people"], *(w["to"] for w in self.box.wakes)} - {self.chat["questions"][str(n)]["by"]}:
+            if only in ("", id_):
+                self.settled(id_, n)
+
+    def settled(self, id_: str, n: int) -> None:
+        """This person is done with the message n. Their reminder goes back to the last one that still waits, if any."""
+        person = self.chat["people"].get(id_, {"asked": []})
+        person["asked"] = [a for a in person["asked"] if a["n"] != n]
+        left = [a["n"] for a in person["asked"] if a["why"] != "reply" or a.get("news", "marked") != "marked"]
         for wake in list(self.box.wakes):
-            if wake["chat"] == self.chat["id"] and wake["n"] == n and only in ("", wake["to"]) \
-                    and wake["to"] != self.chat["questions"][str(n)]["by"]:
-                left = [a["n"] for a in self.chat["people"].get(wake["to"], {}).get("asked", ()) if a["why"] != "reply" or a.get("news")]
+            if (wake["to"], wake["chat"], wake["n"]) == (id_, self.chat["id"], n):
                 if left:
                     wake["n"] = left[-1]
                 else:
@@ -1559,9 +1563,7 @@ class App:
                 turn.tell(author, n, "marked", wake=False)
             if news:
                 told.append(args.mark)
-            if turn.inside(me):  # the mark says that it was read
-                turn.chat["people"][me]["asked"] = [a for a in turn.chat["people"][me]["asked"] if a["n"] != n]
-            turn.box.wakes[:] = [w for w in turn.box.wakes if (w["to"], w["chat"], w["n"]) != (me, turn.chat["id"], n)]
+            turn.settled(me, n)  # the mark says that it was read
         said = "taken off" if off else f"marked {args.mark}"
         return self.done(turn, message, f"{turn.chat['id']} #{n} {said}." + (" It is your answer." + self.closer(turn, question) if answers else ""), expects=False)
 

@@ -113,7 +113,8 @@ without `--decision`. Two cases stay the user's question, with the command that 
   again.
 - **Never go around a protection**: failed or running checks, checks of the project that did not run on this request, a conflict, a review
   that a person still owes, a rule of the branch. The user's click does not change that.
-- `review --approve` needs the same yes as a merge, because it can start one. It also needs the checks of the project to have run.
+- `review --approve` needs the same yes as a merge, because it can start one. It also needs the checks of the project to have run and
+  passed. Until then, use `--comment` or `--changes`.
 - The ticket: `doing` while you read, `blocked` with a comment while it waits for its author, `done` once merged, `canceled` once refused.
 
 ## When to stay silent

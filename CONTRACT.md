@@ -687,7 +687,7 @@ one they already have. Say it in one line on the setup screen, with a link to th
 | `on ID` · `off ID` · `rm ID` · `copy ID` · `export ID` | `rm` archives |
 | `run ID [--input JSON]` | runs the saved version now, on or off, and prints `{run}` |
 | `runs [ID] [--limit N]` · `run-show RUN` | runs, and one run with the state, duration, output (first 64 KB) and error of each node |
-| `cancel RUN` · `retry RUN` | print `{run}`. A failed run is retried from its failed step with the saved version. A canceled one starts over |
+| `cancel RUN` · `retry RUN` | print `{run}`. A failed run is retried from its failed step with the saved version. A canceled one starts over. If n8n refuses, exit 4 with its reason. If it does not answer in time, `run` is the attempt that appeared since, else exit 4 |
 | `open [ID] [--print\|--password]` | opens the n8n editor in the browser. `--print` only prints `{url, account}`, `--password` copies the local copy's password |
 | `examples` · `example NAME [--save]` | ready-made workflows for Director, in n8n's format with a Director bridge call, filled in with what the project says about itself. `--save` uploads it like `save` and adds `{filled, needs, commands_off}` to what it prints |
 | `pieces` · `piece NAME [--into ID --after STEP [--out N] [--if-revision R]]` | ready chains of steps (`ask-dev`, `ask-lead`, `ask-you`, `run-command`, `ticket-once`). Alone it prints one in n8n's format. With `--into` it goes after a step of a saved workflow, on output N (0 is the first), and what followed that output now follows the first output of the chain. Prints like `save`, with `added`: the names of the new steps |
@@ -726,7 +726,7 @@ Credentials show by name only. `problem` is one sentence: an unknown node or a c
   and `/rest/mcp/api-key/rotate`. The `N8N_INSTANCE_OWNER_*` and `N8N_MCP_MANAGED_BY_ENV` variables are not used: they lock the same settings in the editor and still give no key.
 - A tag name has at most 24 characters (a longer one is refused as "already exists"). A project's tag is `director:<first 8 of the folder name>-<6 of key>`.
 - A run shows its finished steps while it runs only with `settings.saveExecutionProgress`, so `save` turns it on. Running ones are missing from `/executions` unless asked with `status=running`.
-- `versionId` is the revision. The API has no conditional write, so `--if-revision` reads it again just before writing. Saving a published workflow publishes the new version.
+- `versionId` is the revision. The API has no conditional write, so `save`, `edit` and `piece` read it again just before writing, one at a time on this machine, and exit 4 if it moved since they first read it. A save made in n8n itself in that instant can still be lost. Saving a published workflow publishes the new version.
 - An unknown node and a missing credential can be saved. n8n refuses them on publish, in a sentence that is shown as is.
 
 **The Director bridge** lets a workflow use the team. It is a small HTTP server on loopback, one per machine, started when Director opens a project (only once a workflow engine is set up), with the page, a run or a workflow turned on, and stopped when unused: no call for 30 minutes, nothing unfinished and no workflow that uses it turned on.
@@ -750,7 +750,10 @@ In a file, `http://director.bridge/v1/…` stands for its address and the creden
   If you switch connections, the bridge skips the reply and waits up to 7 days after a dev finishes for you to switch back. Then it stops following that call without announcing that the run ended.
 - A call has an id: its `id` field, else one made from its `resume` address and content. A repeated one does nothing twice, and unfinished ones are picked up again after a restart. Without an `id`, the same call made after the run received its answer is a new one: a loop asks again. A command that was running then is reported as interrupted, never run again.
 - Every Wait step of a run has the same address. So before it answers, the bridge reads in the run which Wait step belongs to which call: an answer that comes twice, or after the time limit of its own step, is dropped instead of
-  passing for the answer to the next one. A question the run no longer waits for is withdrawn, and so is all that a run canceled in n8n asked. A dev at work is left to the lead. An answer waits for a stopped n8n as long as it takes.
+  passing for the answer to the next one. An answer is sent only when the run waits on a webhook and this call is the only one it can be for. When the run cannot be read (an error, cut data, more than 10 MB), or when it waits
+  for several calls or for none that it names, nothing is sent: the bridge tries again for 2 days, and after 5 tries in a row adds one ticket for the user that says why. It closes that ticket if the answer leaves after all. A run
+  that n8n no longer shows gets the same ticket, without another try. An answer waits for a stopped n8n as long as it takes.
+- A question the run no longer waits for is withdrawn, also when the run ended (`success`, `error` or `crashed`), and so is all that a run canceled in n8n asked. A status that is unknown or cannot be read withdraws nothing. A dev at work is left to the lead.
 - Turning a workflow on, or running it, authorizes the steps it shows and nothing more. The lead leaves a workflow it wrote inactive unless the user asked for it to run by itself.
 
 Exit codes: 0 done, 1 error, 2 usage or invalid value, 3 unknown id, 4 changed since `--if-revision` or refused by its state, 5 n8n is not set up or not running.
@@ -785,7 +788,7 @@ else use the number. The lead and the user can step in anywhere. Naming someone 
 
 - **Waking.** A mention or an invitation wakes an idle dev or lead through the same turn guard as notes and events, with a fixed line starting with `Director: chat C-n` and never the text of the message. A busy one sees it at its next milestone.
   For a dev, `director-dev inbox SLUG --deliver` sends its notes first, else the chat line, with the same checks and three attempts at most. For the lead, `director-watch scan` turns an unread mention into a `chat` event, always in its own batch.
-  With **Wake on events** off, only the user's mentions wake the lead. One stays the user's until the lead reads it, whoever mentions the lead next. Reading or closing the conversation withdraws the reminder. An unread mention keeps a one-shot dev open, like an open note.
+  With **Wake on events** off, only the user's mentions wake the lead. One stays the user's until the lead reads it, whoever mentions the lead next. Reading or closing the conversation withdraws the reminder. A mark withdraws it for that message only: it goes back to the last mention still unread. An unread mention keeps a one-shot dev open, like an open note.
   The text output of `open`, `send` and `invite` says how the answer arrives, so nobody sleeps and polls.
   `director-dev inbox --mine` also names the conversations with something for the dev, so a busy one hears of them at its next milestone.
 - **Marks** wake nobody and count towards no limit. Two of them wake the author of the message, as a mention does: `disagree`, once per person and message, and the mark that answers a question.
@@ -870,6 +873,7 @@ In text, every line of a message starts with `  | ` under a notice that it has n
 - **Secrets** never appear in `connections.json`, output, logs, errors, arguments or exports: only their names do. An address or a command that holds one is refused. When checking an address, normalizing the scheme or dropping an empty query does not count as hiding a secret. On macOS they live in the login Keychain (service `director`),
   written through `security -i` on stdin, at most 2000 bytes each. Elsewhere, or with `DIRECTOR_SECRETS=file`, in `<data>/secrets/<id>.json` (0600, folder 0700). The page passes new ones with `--secrets-file F`, a private file
   directly under `<data>/drafts/` that the command deletes as soon as it is read. `--secrets-file -` reads them from the input instead, for commands.
+  A local MCP server that has secrets and stops before it answers gets a fixed error, without what it wrote: a short secret, or one line of a longer one, cannot be recognized there.
   If the service repeats a secret, hide it before shortening an error or saving the result of a check. This includes JSON escapes in a JSON reply and slashes written as `\/` even in plain text or a stream of JSON values.
 - A connection that is off is refused everywhere, by `check` too (exit 4). Nothing calls a connection by itself except `director-workflow` (for `n8n`), the lead when a request needs it, or **Check**.
 - HTTPS is required, except on loopback and private addresses (also `localhost`, `*.local`, `*.internal`). Certificates are always verified (`postgres` with `ssl: require` encrypts without verifying, like `libpq`, and says so).
@@ -2347,6 +2351,7 @@ director-forge skip    <number|url> [--issue] [--dry-run]
 - `merge` names the SHA to the site, which refuses it when the head moved. If reading the request took several calls, `merge` and `review --approve` read its head and base once more, and are refused when one changed. It is refused for a draft, a head other than `--head`, checks that fail or still run, checks of the project that did not run on it (except on
   Director's own request), a conflict, a review that asks for changes or is still awaited, or a rule of the branch. No option goes around them.
 - A project has checks when the last commit of the base has some, or when a workflow of the repository is active (GitHub), or when it ever had a pipeline (GitLab). If that cannot be read, or if they did not run on the request, `merge` and `review --approve` are refused, whatever the user answered.
+  So are they while the checks fail or still run: an approval can start the merge. `review --comment` and `--changes` stay possible.
   When it has none, the request of somebody else is merged or approved only with `--decision D-n`, whatever the decisions say, and the text of that question must hold `This project has no checks`.
 - `merge`, `close` and `review --approve` on the request of somebody else need `decisions.pull_requests`, or a decision made with `decide add --request` and answered by a click for this host, number and
   head: one of the two `Accept` for `merge` and `--approve`, `Refuse` for `close`. The click counts for the repository of the question, and for its branch if it named one. Without the click, `merge` and `review --approve` also need each key of `needs`. `show`, `merge` and `--dry-run` name the same keys.
@@ -2374,14 +2379,14 @@ issues pause delivery. Network errors are temporary. Resume without changing con
 `director-issue report --component NAME --summary TEXT --expected TEXT --actual TEXT` accepts
 a known component (see `--help`) and three generic single lines of at most 240 characters each.
 Off is a no-op. Refuse unsafe text or unreadable project context with exit 2. Report the rule
-locally without echoing the input. Private names are the project, ticket, dev and branch names,
+locally without echoing the input. Private names are the project, ticket, dev and branch names (every local branch, checked out or not, and the last part of its name),
 the names in this project's team (removed teammates included), its conversation titles, the workflow names kept for the lead,
 the connection names with their host, database and user, the agents added with a custom command, the owner and repository of each Git
 remote, the Git user name and mailbox name, the login and the host name.
 Skip a remote, Git, login or host name shorter than three characters or generic (`admin`, `github`, `macbook`).
 Match private names at word boundaries, ignoring case and internal separators. Refuse numbers of eight digits
-or more. Exempt the project names `director` and `herdr-director`, the default branch names `main`,
-`master`, `trunk`, `develop` and `dev`, and the public repository's own owner.
+or more. Exempt the project names `director` and `herdr-director`, the public repository's own owner, and as a branch name
+a common one (`main`, `dev`, `test`, `release`), the name of a component or one shorter than three characters.
 
 Crash hooks supply only fixed identifiers and Director frames. The command can include its first subcommand if it is on the fixed list. No diagnostic strings,
 argument values or project data enter a crash report. The mod supplies a fixed site and

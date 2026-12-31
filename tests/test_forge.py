@@ -956,6 +956,28 @@ def test_an_approval_waits_for_the_checks_of_the_project(site, ci, words):
     site.run("review", 12, "--comment", "--file", site.body, "--head", SHA)
 
 
+@pytest.mark.parametrize("state, words", [("pending", "still run"), ("failed", "checks fail")])
+def test_an_approval_waits_until_the_checks_pass(site, state, words):
+    """Neither the setting nor a click goes around it, and an answer stays possible."""
+    site.settings(decisions={"pull_requests": True})
+    site.put(site.request(checks=state))
+    site.add()
+    ident = re.search(r"D-\d+", site.ticket("decide", "add", "T-1", "What?", "--request", site.host, 12, SHA, "--recommend", ACCEPT, "--why", "x",
+                                            "--category", "pull_requests,secrets"))[0]
+    click(site, ident, ACCEPT)
+    approve = ("review", 12, "--approve", "--file", site.body, "--head", SHA)
+    for more in ((), ("--dry-run",), ("--decision", ident)):
+        assert words in site.refused(*approve, *more)
+    assert not site.writes()
+    site.run("review", 12, "--comment", "--file", site.body, "--head", SHA)
+    assert site.writes()
+    site.body.write_text("Another point.")
+    site.run("review", 12, "--changes", "--file", site.body, "--head", SHA)
+    site.change(12, checks="passed", updated=at(7))
+    site.body.write_text("It works.")
+    site.run(*approve)
+
+
 def test_mise_manifests_need_repo_changes(site):
     paths = [".mise.toml", "mise.local.toml", ".config/mise/config.toml", "app/.mise.test.local.toml", "mise/config.toml"]
     site.put(site.request(files=paths))

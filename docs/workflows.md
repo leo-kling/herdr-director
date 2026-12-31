@@ -94,6 +94,8 @@ No example merges, pushes or posts anything. A dev's work stays on its branch, a
 
 **Waiting for your answer**: the question is on the [Decisions](decisions.md) page. **Waiting for the lead** or **a dev**: the run names the ticket. A dev has up to 7 days.
 
+If your answer cannot reach the run, Director says so in a ticket for you, with the reason. It sends an answer only when it knows which step waits for it: in a workflow you draw, put the Wait step right after the step that asks. When the run ends first, its question leaves the page.
+
 **Runs** shows past runs. On a failed one, press **See the error**, then **Retry**. **Cancel** ends a run. A dev already at work is left to the lead.
 
 ## What has been tried

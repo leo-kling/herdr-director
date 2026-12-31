@@ -37,6 +37,8 @@ Copy them from an example.
 
 - `resume` is `={{ $execution.resumeUrl }}`. The next step is a **Wait** on a webhook, method POST. The answer is in `$json.body`: test `ok`
   with an **If**.
+- **One question at a time**: no second call with `resume` before the **Wait** of the first. All the Wait steps of a run have one address, so
+  Director could not tell whose answer is due: it sends none, and tells the user in a ticket.
 - A `command` runs in the project folder, which does not have a dev's work. To check that work, give it the `branch` that the dev step
   answered with.
 - What comes from outside (an issue, a web page, a log) goes in `task` or `detail`, as data. If a stranger wrote it, put an `ask` before a

@@ -38,6 +38,7 @@ IDLE = 1800
 DEV_LIMIT = 7 * 86400
 ANSWER_LIMIT = 2 * 86400
 COMMAND_LIMIT = 3600
+UNSURE = 5  # tries, about ten seconds, before the user hears that an answer is held
 SYNC_LIMIT = 240  # n8n gives up on an answer after five minutes
 PATIENCE = 1800  # Director refuses its own commands while it updates
 FRESH = 60  # a wait on a date ends without a change of the tickets
@@ -488,41 +489,108 @@ class Bridge:
             call["answered"] = True  # nothing waits for it: the same words are a new question
             self.finish(call)
             return
-        end, pause = time.time() + ANSWER_LIMIT, 1.0
+        end, pause, unsure = time.time() + ANSWER_LIMIT, 1.0, 0
         while True:
+            why, late = "", time.time() > end
             try:
                 connection = self.store.read()["connection"]
                 if not connection or not on_connection(call, connection):
                     break
                 api = n8n.N8n(self.store.data, connection)
-                if call["id"] in self.past(api, call["run"]):  # it got this answer already, or it did not wait that long
+                place, why = self.place(api, call)
+                if place == "past":  # it got this answer already, or it did not wait that long
                     call["answered"] = True
                     break
-                got = api.send("POST", call["resume"], call["result"], timeout=20)
-            except graph.Failure as exc:
-                got = {"ok": False, "status": None, "error": str(exc)}
-            text = str(got.get("text") or got.get("error") or "")
-            call["answered"] = got["ok"]
-            if got["ok"] or (got.get("status") in (401, 404, 409, 410) and "running" not in text.lower()):
-                if not got["ok"]:
-                    log.warning("run %s no longer waits: %s", call.get("run"), graph.one_line(graph.hide(text), 200))
-                break
-            if got.get("status") and time.time() > end:
-                break
+                if place == "over":
+                    log.info("run %s no longer waits: %s", call["run"], why or "it ended")
+                    if why:
+                        self.undelivered(call, why, "Run the workflow again if you still need it.")
+                    if not why or call.get("told") or late:
+                        break
+                unsure = unsure + 1 if place == "unsure" else 0
+                if place == "here":
+                    got = api.send("POST", call["resume"], call["result"], timeout=20)
+                    text = str(got.get("text") or got.get("error") or "")
+                    call["answered"] = got["ok"]
+                    if got["ok"]:
+                        self.delivered(call)
+                        break
+                    if got.get("status") in (401, 404, 409, 410) and "running" not in text.lower():
+                        log.warning("run %s no longer waits: %s", call["run"], graph.one_line(graph.hide(text), 200))
+                        break
+                    late = late and bool(got.get("status"))
+                if place != "over" and (late or unsure >= UNSURE):
+                    self.undelivered(call, why or "The run did not come to the step that waits for it.",
+                                     "Director no longer tries." if late else "Director tries again for 2 days.")
+                if late:
+                    break
+            except graph.Failure as exc:  # n8n is stopped, or Director updates: as long as it takes
+                log.info("run %s: %s", call["run"], exc)
             if self.stop.wait(min(pause, 60)):
                 return
             pause *= 1.6
         self.finish(call)
 
-    def past(self, api: n8n.N8n, run: str) -> set[str]:
-        """The calls of a run that it no longer waits for."""
+    def place(self, api: n8n.N8n, call: dict) -> tuple[str, str]:
+        """Where the run of a call is, and why: `here` when it waits for this call and no other, `later` before that, `past` after,
+        `over` when nothing waits any more, `unsure` when nobody can tell."""
+        path = f"/api/v1/executions/{call['run']}?includeData="
+        got = api.send("GET", path + "true")
+        if got.get("status") is None or got["status"] >= 502:
+            raise graph.Down(str(got.get("error")))
+        if got["status"] == 404:
+            return "over", "n8n no longer shows this run."
+        found = got.get("json") if got["ok"] else None
+        why = f"Director could not read this run in n8n: {graph.one_line(graph.hide(str(got.get('error') or 'its answer makes no sense')), 200)}."
+        if not isinstance(found, dict) or "status" not in found:
+            short = api.send("GET", path + "false").get("json")  # without its steps, n8n can still say that it ended
+            ended = isinstance(short, dict) and short.get("status") in (*graph.ENDED, "canceled")
+            return ("over", "") if ended else ("unsure", why)
         try:
-            found = api.api("GET", f"/executions/{run}", includeData="true")
-            results = {c["id"]: c.get("result") for c in self.store.all_calls() if c.get("run") == run}
-            return graph.past_calls(found, results, address(self.store.read()))
-        except (graph.Failure, AttributeError, KeyError, TypeError) as exc:  # what n8n says of the answer decides
+            past, now = self.steps(found, call["run"])
+        except (AttributeError, KeyError, TypeError):
+            return "unsure", why
+        if call["id"] in past:
+            return "past", ""
+        if found["status"] in (*graph.ENDED, "canceled"):
+            return "over", ""
+        if found["status"] == "waiting" and now is not None:
+            return ("here", "") if call["id"] in now else ("unsure", "Director could not tell which step of this run waits for it.")
+        return "later", ""
+
+    def steps(self, found: dict, run: str) -> tuple[set[str], set[str] | None]:
+        results = {c["id"]: c.get("result") for c in self.store.all_calls() if c.get("run") == run}
+        return graph.past_calls(found, results, address(self.store.read()))
+
+    def past(self, api: n8n.N8n, run: str) -> set[str]:
+        """The calls of a run that it no longer waits for, none when n8n does not say."""
+        try:
+            return self.steps(api.api("GET", f"/executions/{run}", includeData="true"), run)[0]
+        except (graph.Failure, AttributeError, KeyError, TypeError) as exc:
             log.info("run %s: %s", run, exc)
             return set()
+
+    def undelivered(self, call: dict, why: str, then: str) -> None:
+        """Tell the user, once, that a run did not get its answer. A ticket: they may not look at the run."""
+        if call.get("told"):
+            return
+        what = f"Your answer to “{graph.one_line(call['question'], 200)}”" if call["kind"] == "ask" else \
+            f"The result of “{graph.one_line(call.get('title') or 'a command', 120)}”"
+        detail = (f"{what} has not reached run {call['run']} of a workflow. {why} {then}\n\n"
+                  "Director sends an answer only when it knows which step waits for it: another one could take it for its own. "
+                  "If the run still waits, you can cancel it on the Workflows page and run the workflow again.")
+        try:
+            self.note(call, told=self.ticket(call["root"], "add", f"--detail={detail}", "--assignee", "user",
+                                             words=("A workflow did not get its answer",))["id"])
+        except graph.Failure as exc:  # the next try says it
+            log.info("run %s: %s", call["run"], exc)
+
+    def delivered(self, call: dict) -> None:
+        if call.get("told"):
+            try:
+                self.ticket(call["root"], "set", call["told"], "--status", "done", "--comment", "The workflow has it now.")
+            except graph.Failure as exc:
+                log.info("%s: %s", call["told"], exc)
 
     # ---- what the lead is woken for
 
@@ -568,11 +636,16 @@ class Bridge:
         except graph.Failure as exc:
             log.info("n8n: %s", exc)
             return
-        status = graph.STATES.get(found.get("status"))
-        asks = [c for c in calls if c["kind"] == "ask"]
-        past = self.past(api, run) if status == "waiting" and asks else set()
-        for call in calls if status == "canceled" else [c for c in asks if c["id"] in past]:
-            self.store.cancel(call["id"], CANCELED if status == "canceled" else "The workflow went on without this answer.")
+        status = found.get("status")
+        if status == "canceled":
+            gone, reason = calls, CANCELED
+        else:  # a dev at work is left to the lead
+            gone, reason = [c for c in calls if c["kind"] == "ask"], "The workflow ended without this answer."
+            if status not in graph.ENDED:
+                past = self.past(api, run) if status == "waiting" and gone else set()
+                gone, reason = [c for c in gone if c["id"] in past], "The workflow went on without this answer."
+        for call in gone:
+            self.store.cancel(call["id"], reason)
 
     def end_run(self, run: str, calls: list[dict]) -> None:
         connection, name = self.store.read()["connection"], ""
