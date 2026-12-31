@@ -172,20 +172,16 @@ class Repo:
         if tracked:
             raise ValueError(f"tracked metadata or stage under {self.root}")
 
+    def slug_branches(self, prefix):
+        refs = run(self.root, "for-each-ref", "--format=%(refname:strip=2)", f"refs/heads/{prefix}/")
+        return [name for name in os.fsdecode(refs).splitlines() if slug_ok(name.partition("/")[2])]
+
     def initial_branches(self):
         """Bind a new project without planning moves or inspecting unrelated worktrees."""
         self.untracked()
-        existing = []
-        refs = run(self.root, "for-each-ref", "--format=%(refname:strip=2)",
-                   "refs/heads/claudex/", "refs/heads/director/")
-        for name in os.fsdecode(refs).splitlines():
-            prefix, _, slug = name.partition("/")
-            if not slug_ok(slug):
-                continue
-            if prefix == "claudex":
-                raise ValueError(f"orphan branch {name} in {self.root}")
-            existing.append(name)
-        return existing
+        for name in self.slug_branches("claudex"):
+            raise ValueError(f"orphan branch {name} in {self.root}")
+        return self.slug_branches("director")
 
     def ignored(self, names):
         for name in names:

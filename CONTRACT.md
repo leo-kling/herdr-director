@@ -1594,8 +1594,8 @@ Commands wait up to three seconds for the project lock and recheck the binding a
 acquisition. A busy root is deferred independently.
 
 On first creation after an upgrade, check tracked metadata and legacy refs and register an
-empty journal for rollback. Record existing `director/*` branches so rollback leaves them in
-place. Ordinary access in a standard checkout checks the binding and journal without running
+empty journal for rollback. There, and before the first move of a project with old metadata, record
+existing `director/*` branches so rollback leaves them in place. Ordinary access in a standard checkout checks the binding and journal without running
 a Git migration preflight. A pending migration or rollback still requires full discovery.
 The project adapter
 uses Git worktree moves, branch renames and exact record edits. On downgrade it inventories

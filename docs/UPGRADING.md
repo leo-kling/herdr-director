@@ -54,6 +54,7 @@ Keep the folder `data/.director-migration/`: it is what makes going back possibl
 
 - **To go back before the clone has changed version:** `python3 -B "$helper/migration/upgrade.py" --rollback --session "$HC_SESSION"`.
 - **To go back after:** close Herdr, make sure every upgraded project is on disk, and run `./install.sh --rollback` before any other update. The clone stays on its new version.
+  A `director/…` branch that a project had before its upgrade keeps its name. Those made since become `claudex/…` again.
 
 Drafts you did not save and the memory of running agents cannot be brought back.
 

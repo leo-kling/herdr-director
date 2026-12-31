@@ -152,6 +152,21 @@ switch.cutover(upgrade.Path(os.environ['HERDR_APP_HOME']), upgrade.api, None, ro
         "claudex/later", "director/existing", "main"]
 
 
+def test_rollback_leaves_the_branches_a_project_had_before_the_upgrade(lab):
+    prepare(lab, "copy")
+    switch(lab)
+    before = lab.git("branch", "--format=%(refname:short)").splitlines()
+    assert "claudex/trace" in before
+    lab.git("branch", "director/manual")
+    runtime = lab.app / "data/director/migration/runtime.py"
+    lab.run(sys.executable, "-B", runtime, lab.app, lab.root)
+    now = lab.git("branch", "--format=%(refname:short)").splitlines()
+    assert {"director/manual", "director/trace"} <= set(now) and not any(name.startswith("claudex/") for name in now)
+    lab.git("branch", "director/later")
+    lab.run("./install.sh", "--rollback", cwd=lab.source)
+    assert lab.git("branch", "--format=%(refname:short)").splitlines() == sorted([*before, "claudex/later", "director/manual"])
+
+
 @pytest.mark.parametrize("mode", ["copy", "link"])
 def test_update_from_migrated_release_and_reinstall(lab, mode):
     # Migrate with the published v0.1.68 installer, then let its updater pull the new skill.
