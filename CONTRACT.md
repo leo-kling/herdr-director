@@ -1508,7 +1508,9 @@ as separate arguments. Herdr terminals can start without `HERDR_APP_HOME`.
   manifest and this checkout's hooks. It deletes a regular `programs.json` or `keys.json` only if the resulting
   object is empty and the manifest records `created: true` for that file. Older manifests without `created`
   leave those files in place. The manifest goes last: a stopped uninstall keeps it, with the `files` that remain
-  (even none), so another `--uninstall` finishes. It keeps `config.json`, `state.json`, tickets, backups, changed files
+  (even none), so another `--uninstall` finishes. Each path is compared with its fingerprint again just before it goes, then moved to
+  `data/director/.removed-…` and compared there before it is deleted. One that changed goes back and is named. If its name was taken meanwhile, it stays in that folder, and the
+  uninstall says where. It keeps `config.json`, `state.json`, tickets, backups, changed files
   and the gpui-shell cache from `herdr-app check`.
 
 ```json
@@ -1619,8 +1621,8 @@ Commands wait up to three seconds for the project lock and recheck the binding a
 acquisition. A busy root is deferred independently.
 
 On first creation after an upgrade, check tracked metadata and legacy refs and register an
-empty journal for rollback. Record existing `director/*` branches so rollback leaves them in
-place. Ordinary access in a standard checkout checks the binding and journal without running
+empty journal for rollback. There, and before the first move of a project with old metadata, record
+existing `director/*` branches so rollback leaves them in place. Ordinary access in a standard checkout checks the binding and journal without running
 a Git migration preflight. A pending migration or rollback still requires full discovery.
 The project adapter
 uses Git worktree moves, branch renames and exact record edits. On downgrade it inventories
@@ -1643,10 +1645,13 @@ the first one, so a cut download runs nothing. Options: `--yes` (no question), `
 4. **Install** what is missing, in this order: Apple's Command Line Tools (Apple's own window), Herdr with its official installer
    (`https://releases.herdr.dev/app/install.sh`, never a copy of ours), Director.
 5. **Director** is cloned in `${XDG_DATA_HOME:-~/.local/share}/herdr-director`, on `main` at its last release tag, so `director-update` works there.
-   The clone is made beside it under another name and renamed when it is complete. Then `herdr-director setup --asked`.
-   A folder left by an earlier stop is first brought to the last release, fast-forward only: changes made there end it. A release from before `herdr-director` is installed with its own `install.sh`.
+   The clone is made in a new folder beside it (`herdr-director.part.XXXXXX`) and moved when it is complete, only if the name is still free. A stop deletes that folder.
+   Any other `herdr-director.part*` is named and never touched. Then `herdr-director setup --asked`.
+   A folder left by an earlier stop is first brought to the last release, fast-forward only: changes made there, or an ignored file in the way, end it. A release from before `herdr-director` is installed with its own `install.sh`.
+   A folder already ahead of the last release is not installed: it stays as it is and the script says what to do.
 
-A Director already installed, wherever its folder is, is updated with `herdr-director update`. There is never a second clone. The same line goes on after a stop at any step.
+A Director already installed, wherever its folder is, is updated with `herdr-director update --release`: always to a release, never to what `main` has after it. One installed before that
+option existed is updated with the `director-update` of the last release. For a package, `herdr-director update` says what to type. There is never a second clone. The same line goes on after a stop at any step.
 
 ## `herdr-director`
 
@@ -1656,7 +1661,7 @@ its real path is in, else `source` of `install.json`. Exit codes: 0 done, 1 refu
 | Command | Effect |
 | --- | --- |
 | `setup [--yes]` | checks Git, Python and Herdr, says what it will do and that agents run commands without asking, asks once, installs Herdr if it is missing, runs `install.sh` with the options of the last install, says what to do next and offers to open Herdr. `--asked`, for `get.sh`: the question was answered |
-| `update` | `director-update apply`, in words. For a package, the command to type, exit 1 |
+| `update [--release]` | `director-update apply`, in words. For a package, the command to type, exit 1. `--release`, for `get.sh`: only to a release, and a clone ahead of it stays as it is, exit 0 |
 | `uninstall [--yes]` | says what to stop first and what stays, asks, runs `install.sh --uninstall`. Deletes neither the clone nor the package |
 | `doctor` | what is there and what is missing, one line each. Changes nothing. Exit 1 when something Director needs is missing |
 | `open` | opens Herdr, or brings its window to the front |
@@ -1758,6 +1763,9 @@ need one reinstall to record the path. Commands print one JSON object on success
   it still installs.
   On success it refreshes the cache and returns
   `{"from":"0.1.1","to":"0.1.3","installer_changed":true,"restart_lead":true}`.
+  A clone with commits of its own is refused, also after a rebase: the message says to run `./install.sh` there.
+  `apply --release` stops at the last release tag of the upstream (`git describe`), with the same checks. When the clone is already ahead of it, nothing is merged or installed and the
+  answer has `"ahead":"v0.1.3"`, the same `from` and `to`, and `restart_lead: false`. Without a release on the upstream it is refused.
   `installer_changed` covers `install.sh` and `hooks/` since the recorded install commit (pre-pull HEAD
   if absent). A refusal or failure exits 1 with a message on stderr.
 

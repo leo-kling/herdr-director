@@ -23,12 +23,23 @@ The bar says why. The clone below is the `herdr-director` folder you installed f
 
 | Message | What to do |
 | --- | --- |
-| `Uncommitted changes to tracked files` | You changed files in the clone. Commit them or set them aside with `git stash`, then update. |
+| `Uncommitted changes to tracked files` | You changed files in the clone. Set them aside with `git stash`, then update. To keep them in Director, see [below](#if-you-change-the-clone-yourself). |
 | `The untracked file … is in the way` | Move that file out of the clone, then update. |
-| `Cannot fast-forward from upstream` | The clone has commits of its own. Run `git pull --rebase` there, then update. |
+| `Cannot fast-forward from upstream` | The clone has commits of its own, and there is a new version. See [below](#if-you-change-the-clone-yourself). |
+| `Nothing to update: origin has nothing new` | The clone has commits of its own, and you have the last version. To install them, run `./install.sh` in the clone. |
 | `This clone is on …, which does not contain v…` | Run `git switch main` in the clone, then update. |
 | `Update deferred` | A message is being sent, or an agent is busy. Wait a moment and click **Update** again. |
 | `Could not fetch updates` | Check your connection, and that `git fetch` works in the clone. |
+
+### If you change the clone yourself
+
+**Update** refuses a clone that has commits of its own, also after a rebase. Commit your changes, then run this in the clone for each new version:
+
+```bash
+git pull --rebase && ./install.sh
+```
+
+Add the options you installed with, such as `--link` or `--no-bin`.
 
 ## If a package manager installed Director
 
@@ -53,6 +64,9 @@ The command has two parts. The first one updates the package, and `herdr-directo
 ## Update by hand
 
 Run `~/.local/bin/herdr-director update`. It does the same as the button.
+
+If you installed with one line, you can paste [that line](getting-started.md#1-install) again. It only ever installs a release. If your clone is already ahead of
+the last one, it leaves it as it is and says so.
 
 Or, in the clone:
 
@@ -104,9 +118,10 @@ If an install is interrupted, run it again: it first puts back what it had moved
 Do this in order: after step 3, the commands of step 2 are gone.
 
 1. In each open project, click its name in the bar and choose **Exit Director**. This stops its lead and devs, not its workflows.
-2. If you used workflows or connections, remove them:
+2. If you used workflows or connections, remove them. Start from the folder of one of your projects: from your home folder, the first command refuses.
 
    ```bash
+   cd ~/code/acme-shop                     # one of your projects
    ~/.local/bin/director-workflow remove   # the n8n that Director started
    ~/.local/bin/director-connect list      # your connections, with their ID
    ~/.local/bin/director-connect rm ID     # one connection and its secret
@@ -137,7 +152,8 @@ It removes the files it installed, the **New tab** entry, the shortcuts and what
   `acp/npm/`, with the Node.js and mise that Director installed for them, in `runtimes/`. They can be large.
 - n8n and the secrets of your connections, if you skipped step 2. n8n keeps running, with its workflows.
 - The clone, and Herdr. You can delete the clone.
-- Installed files that you edited.
+- Installed files that you edited, also while the uninstall runs. If a new file has taken the place of one, the edited one is in
+  `~/.config/herdr-app/data/director/`, in a `.removed-…` folder that the uninstall names.
 - A small cache, in `~/.cache/director/`.
 - In each project: the `.director/` folder, with its tickets and the devs' copies, and the `director/…` branches.
 

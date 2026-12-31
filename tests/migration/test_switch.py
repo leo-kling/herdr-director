@@ -55,7 +55,12 @@ def test_install_cutover(lab, mode, skip):
     assert (data / "ticket-queue.json").read_bytes() == queue
     assert not (lab.app / "mods/claudex").exists()
     assert not list(lab.tools.glob("claudex-*"))
-    assert (lab.tools / "director-ticket").is_symlink() == (mode == "link")
+    for name in ("director-ticket", "herdr-director"):
+        tool = lab.tools / name
+        assert tool.is_symlink() == (mode == "link") and os.access(tool, os.X_OK)
+        assert tool.read_bytes() == (lab.source / "mods/director/bin" / name).read_bytes()
+    assert "Director " + (lab.source / "VERSION").read_text().strip() in subprocess.run(
+        [lab.tools / "herdr-director", "doctor"], env=lab.env, capture_output=True, text=True, timeout=lab.TIMEOUT).stdout
     assert (lab.source / ".git/director-install").read_bytes().startswith(b"director-hooks-3\0")
     assert not (lab.source / ".git/claudex-install").exists()
     assert (lab.account / "skills/director").samefile(lab.skills / "director")
@@ -68,7 +73,7 @@ def test_install_cutover(lab, mode, skip):
     assert lab.meta.exists()
     lab.run("./install.sh", "--rollback", cwd=lab.source)
     assert lab.data.stat().st_ino == expected and not data.exists()
-    assert (lab.tools / "claudex-ticket").is_file()
+    assert (lab.tools / "claudex-ticket").is_file() and not os.path.lexists(lab.tools / "herdr-director")
     assert not os.path.lexists(lab.skills / "director-issues")
     assert not os.path.lexists(lab.account / "skills/director-issues")
     assert (lab.data / "ticket-queue.json").read_bytes() == queue
@@ -147,6 +152,21 @@ switch.cutover(upgrade.Path(os.environ['HERDR_APP_HOME']), upgrade.api, None, ro
         "claudex/later", "director/existing", "main"]
 
 
+def test_rollback_leaves_the_branches_a_project_had_before_the_upgrade(lab):
+    prepare(lab, "copy")
+    switch(lab)
+    before = lab.git("branch", "--format=%(refname:short)").splitlines()
+    assert "claudex/trace" in before
+    lab.git("branch", "director/manual")
+    runtime = lab.app / "data/director/migration/runtime.py"
+    lab.run(sys.executable, "-B", runtime, lab.app, lab.root)
+    now = lab.git("branch", "--format=%(refname:short)").splitlines()
+    assert {"director/manual", "director/trace"} <= set(now) and not any(name.startswith("claudex/") for name in now)
+    lab.git("branch", "director/later")
+    lab.run("./install.sh", "--rollback", cwd=lab.source)
+    assert lab.git("branch", "--format=%(refname:short)").splitlines() == sorted([*before, "claudex/later", "director/manual"])
+
+
 @pytest.mark.parametrize("mode", ["copy", "link"])
 def test_update_from_migrated_release_and_reinstall(lab, mode):
     # Migrate with the published v0.1.68 installer, then let its updater pull the new skill.
@@ -174,8 +194,9 @@ def test_update_from_migrated_release_and_reinstall(lab, mode):
 @pytest.mark.parametrize("conflict", ["primary", "account"])
 def test_cutover_preserves_foreign_issues_paths(lab, conflict):
     prepare(lab, "copy")
-    tool = lab.tools / "director-github"
-    tool.write_text("mine")
+    tools = [lab.tools / name for name in ("director-github", "herdr-director")]
+    for tool in tools:
+        tool.write_text("mine")
     primary = lab.skills / "director-issues"
     account = lab.account / "skills/director-issues"
     if conflict == "primary":
@@ -189,9 +210,9 @@ def test_cutover_preserves_foreign_issues_paths(lab, conflict):
     else:
         assert (primary / "SKILL.md").is_file()
     entries = json.loads((lab.app / "data/director/install.json").read_bytes())["files"]
-    assert not {str(account), str(tool)} & {e["path"] for e in entries}
+    assert not {str(account), *map(str, tools)} & {e["path"] for e in entries}
     lab.run("./install.sh", "--rollback", cwd=lab.source)
-    assert tool.read_text() == "mine"
+    assert [tool.read_text() for tool in tools] == ["mine", "mine"]
     if conflict == "primary":
         assert (primary / "notes").read_text() == "mine"
     else:

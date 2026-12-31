@@ -279,7 +279,8 @@ def migrate(app, root, *, undo=False, creating=False):
         if not log and not actions:
             raise ValueError(f"Missing original project: {root}")
         if not entry.exists():
-            save(entry, record)
+            # Before any move: a rollback renames the other director/ branches only.
+            save(entry, dict(record, existing_branches=repo.slug_branches("director") if repo else []))
         adapter = project.Adapter(root)
         home.run(directory, scope="project", root=root, actions=actions, reverse=undo,
                  inspect=adapter.inspect, apply=adapter.apply, check=check)

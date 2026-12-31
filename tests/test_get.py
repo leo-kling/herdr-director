@@ -1,4 +1,5 @@
 """get.sh, herdr-director and Director from a package: a private home, stand-ins for Herdr and curl, no network."""
+import hashlib
 import json
 import os
 import pty
@@ -32,6 +33,13 @@ def script(path, body):
 def tree(folder):
     """Every path under it, with what it holds."""
     return {str(p.relative_to(folder)): None if p.is_dir() else p.read_bytes() for p in folder.rglob("*")}
+
+
+def during_the_download(c, body):
+    """Git, which runs `body` first when it clones."""
+    (c.tools / "git").unlink()  # a link to the real one: never write through it
+    script(c.tools / "git", f"""if [ "$1" = clone ]; then {body}; fi
+exec "{shutil.which("git")}" "$@" """)
 
 
 @pytest.fixture(scope="session")
@@ -209,6 +217,50 @@ def test_a_director_already_there_is_updated_where_it_is(computer, published):
     assert "up to date: 1.0.1" in c.get("y").said
 
 
+def older_director(c):
+    """The installed commands as they were before --release."""
+    info = c.manifest()
+    mod = next(entry for entry in info["files"] if entry["label"] == "mods/director")
+    for name in ("bin/herdr-director", "bin/director-update"):
+        path = Path(mod["path"]) / name
+        path.write_text(path.read_text().replace('"--release"', '"--not-yet"'))
+        mod["fp"]["files"][name] = hashlib.sha256(path.read_bytes()).hexdigest() + "+x"
+    (c.app / "data/director/install.json").write_text(json.dumps(info))
+
+
+@pytest.mark.parametrize("older", [False, True])
+def test_the_line_never_installs_what_no_release_has(computer, older):
+    """main has a commit after v1.0.1, as between a merge and its release."""
+    c = computer
+    c.get("y")
+    before = c.manifest()
+    if older:
+        older_director(c)
+    done = c.get("y")
+    assert done.returncode == 0 and "up to date" in done.said, done.said
+    assert c.manifest()["commit"] == before["commit"] and c.manifest()["files"] == before["files"]  # the release, whole
+    assert not (c.folder / "not-released").exists()
+
+
+@pytest.mark.parametrize("older", [False, True])
+def test_a_clone_ahead_of_the_last_release_is_left_as_it_is(computer, older):
+    c = computer
+    c.get("y")
+    c.run("git", "-C", str(c.folder), "merge", "-q", "--ff-only", "origin/main").check_returncode()
+    c.run("bash", str(c.folder / "install.sh"), PATH=f"{c.home}/.local/bin:{c.tools}:/usr/bin:/bin").check_returncode()
+    if older:
+        older_director(c)
+    before = c.manifest()
+    done = c.get("y")
+    assert done.returncode == 0 and f"left as it is: {c.folder} is ahead of the last release, v1.0.1." in done.said, done.said
+    assert c.manifest() == before and (c.folder / "not-released").exists()
+    # Without Director in Herdr, nothing says that this folder may be installed.
+    shutil.rmtree(c.app)
+    done = c.get("y")
+    assert done.returncode == 1 and "is ahead of the last release, v1.0.1, and was left as it is" in done.said, done.said
+    assert not c.app.exists() and (c.folder / "not-released").exists()
+
+
 def test_a_director_whose_folder_is_gone_is_installed_again(computer):
     c = computer
     c.get("y")
@@ -224,8 +276,12 @@ def test_the_same_line_goes_on_after_a_stop(computer):
     assert done.returncode == 1 and "Herdr is not installed" in done.said and not c.folder.exists()
     (c.home / "herdr-fails").unlink()
     # Stopped during the download of Director, then once it was complete.
-    (c.folder.parent / "herdr-director.part/.git").mkdir(parents=True)
-    assert c.get("y").returncode == 0 and not (c.folder.parent / "herdr-director.part").exists()
+    during_the_download(c, "kill -TERM $PPID")
+    done = c.get("y")
+    assert done.returncode == 1 and "Stopped. To go on" in done.said and not list(c.folder.parent.iterdir()), done.said
+    (c.tools / "git").unlink()
+    (c.tools / "git").symlink_to(shutil.which("git"))
+    assert c.get("y").returncode == 0 and [p.name for p in c.folder.parent.iterdir()] == ["herdr-director"]
     shutil.rmtree(c.app)
     done = c.get("y")
     assert done.returncode == 0 and "Downloading" not in done.said and c.manifest()["version"] == "1.0.1", done.said
@@ -261,6 +317,41 @@ def test_changes_made_in_that_folder_are_never_lost(computer, published):
     done = c.get("y")
     assert done.returncode == 1 and "has changes of its own" in done.said, done.said
     assert (c.folder / "install.sh").read_text() == "mine" and not c.app.exists()
+
+
+def test_an_ignored_file_in_that_folder_is_never_overwritten(computer, published):
+    c = computer
+    c.give_herdr()
+    old_clone(c, published)
+    with (c.folder / ".git/info/exclude").open("a") as file:
+        file.write("/mods/director/main.js\n")
+    mine = c.folder / "mods/director/main.js"
+    mine.write_text("mine")
+    done = c.get("y")
+    assert done.returncode == 1 and "has changes of its own" in done.said, done.said
+    assert mine.read_text() == "mine" and not c.app.exists()
+
+
+def test_a_folder_beside_the_download_is_never_deleted(computer):
+    c = computer
+    c.give_herdr()
+    notes = c.folder.parent / "herdr-director.part/notes"
+    notes.parent.mkdir(parents=True)
+    notes.write_text("mine")
+    done = c.get("y")
+    assert done.returncode == 0 and f"{notes.parent} was already there and stays" in done.said, done.said
+    assert notes.read_text() == "mine" and c.manifest()["version"] == "1.0.1"
+    assert {p.name for p in c.folder.parent.iterdir()} == {"herdr-director", "herdr-director.part"}
+
+
+def test_a_folder_that_appears_during_the_download_is_left_alone(computer):
+    c = computer
+    c.give_herdr()
+    during_the_download(c, f'mkdir "{c.folder}"; echo mine > "{c.folder}/notes"')
+    done = c.get("y")
+    assert done.returncode == 1 and "appeared during the download and was left as it is" in done.said, done.said
+    assert tree(c.folder) == {"notes": b"mine\n"} and not c.app.exists()
+    assert [p.name for p in c.folder.parent.iterdir()] == ["herdr-director"]
 
 
 def test_a_last_release_without_herdr_director_runs_its_own_installer(computer, published):
@@ -661,6 +752,27 @@ def test_the_installed_command_updates_checks_and_removes_the_clone(computer):
     done = c.run(command, "uninstall", "--yes")
     assert done.returncode == 0 and str(c.folder) in done.stdout and "director-workflow remove" in done.stdout, done.stderr
     assert not (c.app / "mods/director").exists() and c.folder.is_dir()
+
+
+def test_the_n8n_of_director_is_removed_as_the_uninstall_says(computer):
+    c = computer
+    c.get("y")
+    settings = c.app / "data/director/workflows/settings.json"
+    settings.parent.mkdir()
+    settings.write_text('{"local": {"container": "example"}}')
+    script(c.tools / "docker", """echo "$@" >> "$HOME/docker"
+case "$1" in container) echo running 1 ;; rm) echo removed ;; *) exit 1 ;; esac""")
+    said = c.talk([str(c.home / ".local/bin/herdr-director"), "uninstall"], "n").said
+    before, command = next(line for line in said.splitlines() if "director-workflow" in line).split("then run: ")
+    assert "Go to the folder of one of your projects" in before
+    # Herdr's private data is under the home folder, which is why the command refuses there.
+    done = c.run("sh", "-c", command)
+    assert done.returncode == 2 and not (c.home / "docker").exists(), done.stdout + done.stderr
+    c.run("git", "init", "-q", "acme-shop").check_returncode()
+    done = c.run("sh", "-c", f"cd acme-shop && {command}")
+    assert done.returncode == 0 and "rm -f example" in (c.home / "docker").read_text(), done.stdout + done.stderr
+    guide = (ROOT / "docs/updating.md").read_text().split("## Uninstall")[1]
+    assert guide.index("cd ~/code/acme-shop") < guide.index("director-workflow remove")
 
 
 def test_open_starts_herdr_only_where_there_is_a_desktop(computer):

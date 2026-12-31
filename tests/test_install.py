@@ -865,6 +865,63 @@ def test_uninstall_keeps_settings_and_changes(clone):
     assert "Nothing to uninstall" in c.install("--uninstall").stdout
 
 
+def uninstall_while(c, point, body):
+    """Uninstall while something else runs `body` at `point`."""
+    indent = point[:len(point) - len(point.lstrip())]
+    patch_installer(c, point, "".join(f"{indent}{line}\n" for line in body.splitlines()) + point)
+    result = c.install("--uninstall")
+    c.git("restore", "install.sh")
+    return result.stdout
+
+
+def test_uninstall_keeps_what_is_edited_while_it_runs(clone):
+    c = clone
+    c.install()
+    tool, note = c.tools / "director-ticket", c.app / "mods/director/my-file.txt"
+    said = uninstall_while(c, "    publish()\n", f"Path({str(tool)!r}).write_text('mine')\nPath({str(note)!r}).write_text('mine')")
+    assert tool.read_text() == note.read_text() == "mine"
+    for path in (tool, note.parent):
+        assert f"{path} has your changes: left in place" in said
+    assert [p.name for p in c.tools.iterdir()] == ["director-ticket"] and not (c.data / "lead").exists()
+    assert not list(c.data.glob(".removed-*"))
+
+
+def test_uninstall_keeps_what_is_edited_during_the_last_look(clone):
+    """An editor that holds a file open writes to it wherever it is."""
+    c = clone
+    c.install()
+    tool, note = c.tools / "director-ticket", c.app / "mods/director/my-file.txt"
+    uninstall_while(c, "        ours = fingerprint(aside) == expected\n",
+                    "if path.name == 'director-ticket': aside.write_text('mine')\n"
+                    "if path.name == 'director' and path.parent.name == 'mods': (aside / 'my-file.txt').write_text('mine')")
+    assert tool.read_text() == note.read_text() == "mine"
+    assert not list(c.data.glob(".removed-*"))
+
+
+def test_uninstall_loses_neither_of_two_changes_at_once(clone):
+    c = clone
+    c.install()
+    tool = c.tools / "director-ticket"
+    said = uninstall_while(c, "        ours = fingerprint(aside) == expected\n",
+                           "if path.name == 'director-ticket':\n    aside.write_text('first')\n    path.write_text('second')")
+    kept, = c.data.glob(".removed-*/director-ticket")
+    assert tool.read_text() == "second" and kept.read_text() == "first" and f"kept in {kept}" in said
+
+
+@pytest.mark.parametrize("name", ["SIGKILL", "SIGTERM"])
+def test_uninstall_stopped_while_it_removes_loses_nothing(clone, name):
+    c = clone
+    c.install()
+    tool = c.tools / "director-ticket"
+    before = tool.read_bytes()
+    interrupt(c, name, "        ours = fingerprint(aside) == expected\n", "--uninstall")
+    kept = [p for p in c.data.glob(".removed-*/*")]
+    assert len(kept) == (name == "SIGKILL") and (tool.read_bytes() == before or kept[0].read_bytes() == before)
+    said = c.install("--uninstall").stdout
+    assert payload(c) == {} and not (c.data / "install.json").exists()
+    assert all(p.exists() and f"{p.parent} was left by an uninstall that was cut" in said for p in kept)
+
+
 def test_uninstall_keeps_a_changed_menu_entry(clone):
     c = clone
     c.install()

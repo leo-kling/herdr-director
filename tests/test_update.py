@@ -275,7 +275,10 @@ def test_apply_refuses_without_installing(clone, state):
     message = update("apply", exit_code=1)
     assert expected in message.lower()
     if state == "diverged":
-        assert "1 local commit not on origin, which has 1 new" in message and "git pull --rebase" in message
+        assert "1 local commit not on origin, which has 1 new" in message
+        assert "Run git pull --rebase there, then ./install.sh" in message and "then update" not in message
+    elif state != "detached":
+        assert "git stash, then update" in message and "ommit them" not in message
     assert git(c.repo, "rev-parse", "HEAD") == head
     assert not c.calls.exists()
 
@@ -572,6 +575,37 @@ def test_apply_still_takes_an_intermediate_release(clone):
     assert update("apply")["to"] == "1.0.10"
 
 
+def test_apply_release_stops_at_the_last_release(clone):
+    c = clone
+    release(c)
+    tagged = git(c.seed, "rev-parse", "HEAD")
+    git(c.seed, "commit", "--allow-empty", "-m", "not released")
+    git(c.origin, "fetch", "-q", str(c.seed), "main:main")
+    assert update("apply", "--release")["to"] == "1.0.10"
+    assert git(c.repo, "rev-parse", "HEAD") == tagged
+    assert update("apply", "--release") == {"from": "1.0.9", "to": "1.0.10", "installer_changed": False, "restart_lead": True}
+    calls = c.calls.read_text()
+    # Without the option, as with the button, the clone follows main. The option then changes nothing.
+    update("apply")
+    head = git(c.repo, "rev-parse", "HEAD")
+    assert head == git(c.seed, "rev-parse", "HEAD") and c.calls.read_text() == calls + "\n"
+    assert update("apply", "--release") == {"from": "1.0.9", "to": "1.0.9", "installer_changed": False, "restart_lead": False,
+                                            "ahead": "v1.0.10"}
+    assert git(c.repo, "rev-parse", "HEAD") == head and c.calls.read_text() == calls + "\n"
+
+
+def test_apply_release_keeps_the_other_checks(clone):
+    c = clone
+    git(c.repo, "commit", "--allow-empty", "-m", "local")
+    release(c)
+    assert "Cannot fast-forward" in update("apply", "--release", exit_code=1)
+    git(c.repo, "reset", "-q", "--hard", "HEAD~1")
+    git(c.repo, "tag", "-d", "v1.0.9", "v1.0.10")
+    git(c.repo, "config", "remote.origin.tagOpt", "--no-tags")
+    assert "No release found" in update("apply", "--release", exit_code=1)
+    assert not c.calls.exists()
+
+
 def test_a_message_nobody_can_receive_defers_nothing(clone, monkeypatch):
     """The lead of a project was closed, or its folder removed, with a message still waiting for it."""
     c, tab = clone, director_tab()
@@ -699,6 +733,30 @@ def test_apply_says_what_blocks_it(clone):
     c.origin.rename(away)
     message = update("apply", exit_code=1)
     assert "Could not fetch" in message and str(c.repo) not in message and str(c.origin) not in message
+
+
+def test_what_a_refusal_says_to_do_works(clone):
+    """The guide says the same."""
+    c = clone
+    edit = c.repo / "install.sh"
+    edit.write_text(edit.read_text() + "# mine\n")
+    release(c)
+    assert "git stash, then update" in update("apply", exit_code=1)
+    git(c.repo, "stash")
+    assert update("apply")["to"] == "1.0.10"
+    git(c.repo, "stash", "pop")
+    git(c.repo, "commit", "-qam", "mine")
+    release(c, "1.0.11")
+    assert "git pull --rebase there, then ./install.sh" in update("apply", exit_code=1)
+    git(c.repo, "pull", "-q", "--rebase")
+    # An update is still refused there, so nothing sends to it any more.
+    message = update("apply", exit_code=1)
+    assert "1 local commit. To install what it holds, run ./install.sh there" in message
+    calls = c.calls.read_text()
+    subprocess.run(["./install.sh"], cwd=c.repo, check=True, capture_output=True)
+    assert c.calls.read_text() == calls + "\n" and (c.repo / "VERSION").read_text() == "1.0.11\n"
+    guide = (CLI.parents[3] / "docs/updating.md").read_text()
+    assert "git pull --rebase && ./install.sh" in guide and "git pull --rebase` there, then update" not in guide
 
 
 def test_only_apply_has_more_time_to_fetch(clone, monkeypatch):

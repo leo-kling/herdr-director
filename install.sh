@@ -229,6 +229,39 @@ def remove(p):
         shutil.rmtree(p)
 
 
+def remove_unchanged(path, expected):
+    """Delete what Director installed, checked again once nobody can reach it by its name. False: it changed and is kept."""
+    if fingerprint(path) != expected:
+        return False
+    # Not beside the mod: Herdr would find a second one there.
+    parent = data if data.stat().st_dev == path.parent.stat().st_dev else path.parent
+    folder = Path(tempfile.mkdtemp(dir=parent, prefix=".removed-"))
+    aside, ours = folder / path.name, False
+    try:
+        os.rename(path, aside)
+        ours = fingerprint(aside) == expected
+        return ours
+    finally:
+        if ours:  # never put back: half of a folder would look like a change
+            remove(aside)
+        elif os.path.lexists(aside):
+            try:  # each of these fails when something new took the name
+                if aside.is_symlink():
+                    path.symlink_to(os.readlink(aside))
+                    aside.unlink()
+                elif aside.is_dir():
+                    os.rename(aside, path)
+                else:
+                    os.link(aside, path)
+                    aside.unlink()
+            except OSError:
+                print(f"  {path} changed during the uninstall: what was there is kept in {aside}")
+        try:
+            folder.rmdir()
+        except OSError:
+            pass
+
+
 def check_unchanged(path, expected):
     try:
         now = path.read_bytes()
@@ -949,11 +982,13 @@ try:
         else:
             state[str(dest)] = entry
             print(f"  {dest} -> {target}")
+    if action == "uninstall":
+        for folder in sorted(data.glob(".removed-*")):
+            print(f"  {folder} was left by an uninstall that was cut. Look inside before you delete it.")
     for path, unchanged in prune:
         if unchanged and action == "install":
             continue
-        if unchanged:
-            remove(path)
+        if unchanged and (fingerprint(path) is None or remove_unchanged(path, owned[str(path)]["fp"])):
             print(f"  removed {path}")
         else:
             print(f"  {path} has your changes: left in place (no longer managed by Director)")
