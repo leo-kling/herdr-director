@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent / "helpers"))
-from tasks import GOOD, WRONG, World, dd  # noqa: E402  pylint: disable=wrong-import-position
+from tasks import GOOD, TEST, WRONG, World, dd  # noqa: E402  pylint: disable=wrong-import-position
 
 YES, NO = "--option=Yes, merge it", "--option=Not yet"
 
@@ -113,6 +113,48 @@ def test_a_no_asks_for_new_work_or_another_question(w):
     assert [d["status"] for d in w.questions()] == ["answered", "open"] and untouched(w, before)
 
 
+@pytest.mark.parametrize("engine", ["codex", "claude", "acp:hermes"])
+def test_a_refusal_holds_for_the_next_lead(w, engine):
+    before = w.git("rev-parse", "main")
+    w.give()
+    seen = asked(w)
+    assert w.board("answer", NO, "--text=Round it up").returncode == 0
+    w.led_by(engine)
+    code, said = w.land()
+    assert code == 2 and "Not yet · Round it up" in said and untouched(w, before)
+    assert "Ask nothing more" in w.land("cart", "--reviewed", seen)[1] and untouched(w, before)
+    for args in ((), ("--reviewed", seen)):
+        assert "waits for the user's yes: D-2" in w.land("cart", *args)[1] and untouched(w, before)
+    assert w.board("drop").returncode == 0  # no answer: the first one still holds
+    assert "It asks the user on the Board" in w.land()[1]
+    w.land("cart", "--reviewed", seen)
+    assert w.board("answer", YES).returncode == 0
+    assert "is merged into main" in w.land()[1] and w.tickets()["T-1"]["status"] == "done"
+
+
+def test_a_refusal_outlives_another_test_command_and_an_empty_round(w):
+    before = w.git("rev-parse", "main")
+    w.turns["cart"].append(lambda slug: True)  # the dev changes nothing
+    w.give()
+    seen = asked(w)
+    w.board("answer", NO)
+    w.land("cart", "--check", "true")
+    w.led_by("codex")
+    assert "Ask nothing more" in w.land("cart", "--reviewed", seen)[1] and untouched(w, before)
+    w.give(goal="Round it up", first=False)
+    assert "Ask nothing more" in w.land("cart", "--reviewed", seen)[1] and untouched(w, before)
+
+
+def test_new_code_lifts_a_refusal(w):
+    w.turns["cart"].append(w.work(code=GOOD + "\n\ndef more():\n    return 1\n"))
+    w.give()
+    asked(w)
+    w.board("answer", NO)
+    w.led_by("codex")
+    w.give(goal="Add more", first=False)
+    assert "is merged into main" in w.reviewed()[1] and len(w.questions()) == 1
+
+
 def test_a_dropped_question_is_no_yes(w):
     before = w.git("rev-parse", "main")
     w.give()
@@ -188,6 +230,63 @@ def test_a_wrong_test_command_can_be_replaced(w, command):
     w.board("answer", YES)
     before = w.git("rev-parse", "main")
     assert "Nothing is merged yet" in w.land("cart", "--check", "true")[1] and w.git("rev-parse", "main") == before  # the yes named the other command
+
+
+# ---- a check added by the lead before this one
+
+
+OPEN = "! grep -q Closed README.md"
+
+
+@pytest.fixture
+def taken_over(w, monkeypatch):
+    """A lead on the full playbook added a check. It passes in the copy and fails on main. Then the short lead comes, at this point."""
+    def until(point):
+        w.led_by("codex")
+        w.turns["cart"] = [w.work(), w.work(GOOD + "# 2\n")]
+        w.give()
+        w.write("README.md", "Closed\n")
+        w.git("commit", "-qam", "Change")
+        _, said = w.land("cart", "--check", OPEN)
+        seen = re.search(r"--reviewed ([0-9a-f]{10})", said)[1]
+        if point == "merged":
+            def dies(*_):
+                raise SystemExit(143)
+            with monkeypatch.context() as patch:
+                patch.setattr(dd, "failed_check", dies)
+                assert w.land("cart", "--reviewed", seen)[0] == 143
+            assert w.git("merge-base", "main", "director/cart") == w.git("rev-parse", "director/cart")
+        w.led_by("acp:opencode")
+    return until
+
+
+@pytest.mark.parametrize("point", ["reviewed", "merged"])
+def test_the_next_lead_keeps_an_added_check(w, taken_over, point):
+    taken_over(point)
+    before = w.git("rev-parse", "main^" if point == "merged" else "main")
+    if point == "reviewed":
+        asked(w)
+        assert OPEN in w.questions()[0]["why"]
+        w.board("answer", YES)
+    code, said = w.land()
+    assert code == 0 and "correction 1 of 2" in said and w.tickets()["T-1"]["status"] != "done"
+    assert point == "merged" or w.git("rev-parse", "main") == before
+    assert OPEN in (w.run_folder() / "round-2.md").read_text()  # Director sent it back: nobody dropped the check
+    assert OPEN in w.land()[1]
+
+
+@pytest.mark.parametrize("command", ["land", "give"])
+def test_the_next_lead_drops_an_added_check_on_purpose(w, taken_over, command):
+    taken_over("reviewed")
+    if command == "land":
+        w.land("cart", "--check", TEST)
+    else:
+        w.give("cart", "--check", TEST, first=False)
+    asked(w)
+    why = w.questions()[0]["why"]
+    assert f"copy: {TEST}. The lead replaced its first test command: {TEST}, {OPEN}." in why
+    w.board("answer", YES)
+    assert "is merged into main" in w.land()[1]
 
 
 def test_land_takes_the_ticket_too(w):

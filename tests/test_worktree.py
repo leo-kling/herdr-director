@@ -403,6 +403,24 @@ def test_force_loses_the_work_but_never_a_running_dev(lab):
     assert not work.exists() and not lab.git("branch", "--list", "director/one")
 
 
+def test_remove_sees_a_live_dev_after_the_project_was_moved(lab):
+    lab.add("one")
+    work, old = lab.copies / "one", lab.base / "before"
+    old.mkdir()
+
+    def dev(slug, cwd):
+        lab.env["FAKE_DEVS"] = json.dumps([{"name": f"dr-{slug}", "address": "t9", "state": "live", "cwd": str(cwd), "status": {"state": "idle"},
+                                            "labels": {"director.role": "dev", "director.project": str(old), "director.slug": slug}}])
+    dev("other", work)  # its terminal is there
+    assert "hc kill dr-other" in lab.cli("worktree", "remove", "one", code=1)
+    dev("one", old / "one")  # the dev of another project, with the same name
+    assert json.loads(lab.cli("worktree", "ls", "--json"))[0]["dev"] == "none"
+    old.rmdir()  # that project is gone: it may be this one
+    assert "hc kill dr-one" in lab.cli("worktree", "remove", "one", code=1) and work.exists()
+    lab.env["FAKE_DEVS"] = "[]"
+    lab.cli("worktree", "remove", "one")
+
+
 def test_remove_a_copy_made_by_hand_or_deleted_by_hand(lab):
     lab.git("worktree", "add", "-q", lab.copies / "old", "-b", "director/old")
     lab.cli("worktree", "remove", "old")

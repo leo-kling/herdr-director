@@ -19,7 +19,7 @@ import sys
 import time
 import unicodedata
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from functools import cached_property
 from pathlib import Path
 from types import SimpleNamespace
@@ -325,13 +325,25 @@ class Store:
             yield box
             for id_, messages in self.added.items():
                 self._append(folder, find_chat(index, id_), messages)
-            # Wakes first: one without its message is harmless, a message nobody hears of is not.
-            waits = waiting(index)
-            if json.dumps([box.wakes, waits]) != before[1]:
-                folder.write("wake.json", json.dumps(
-                    {"version": 1, "root": self.root, "wakes": box.wakes, "waiting": waits}) + "\n")
-            if json.dumps(index) != before[0]:
-                folder.write("index.json", json.dumps(index) + "\n", durable=True)
+            after = json.dumps(index), json.dumps([box.wakes, waiting(index)])
+
+            def wake(text):
+                wakes, waits = json.loads(text)
+                folder.write("wake.json", json.dumps({"version": 1, "root": self.root, "wakes": wakes, "waiting": waits}) + "\n")
+
+            def wake_first():  # a wake without its message would keep a dev waiting, a message without its wake would reach nobody
+                if after[1] != before[1]:
+                    wake(after[1])
+            if after[0] == before[0]:
+                wake_first()
+                return
+            try:
+                folder.write("index.json", after[0] + "\n", durable=True, ready=wake_first)
+            except BaseException:
+                if after[1] != before[1]:
+                    with suppress(OSError):
+                        wake(before[1])
+                raise
         finally:
             folder.close()
 

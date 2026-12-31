@@ -577,6 +577,38 @@ def test_only_an_unread_mention_of_this_dev_counts(followed):
     assert followed.follow(["wait", "auth"])[0] == 1
 
 
+@pytest.mark.parametrize("last", [False, True])
+def test_a_full_disk_saves_the_conversation_and_its_reminder_or_none(world, monkeypatch, last):
+    """last: the room is missing for the very last step, once both files are ready."""
+    world.ok("t2", "open", "First", "--with", "mia", "--text", "Hello")
+    here = chat.chat_dir(world.data, str(world.root))
+    names = "index.json", "wake.json"
+    saved = lambda: [(here / name).read_text() for name in names]  # noqa: E731
+    folder, real, replace = chat.ticket.Folder, chat.ticket.Folder.write, os.replace
+
+    def write(self, name, *args, **kwargs):
+        if name == "index.json":
+            raise OSError(28, "No space left on device")
+        return real(self, name, *args, **kwargs)
+
+    def rename(old, new, **kwargs):
+        if new == "index.json":
+            raise OSError(28, "No space left on device")
+        return replace(old, new, **kwargs)
+    before = saved()
+    for command in (("user", "open", "Price", "--with", "auth,lead"), ("t3", "read", "C-1")):
+        with monkeypatch.context() as patch:
+            patch.setattr(*((os, "replace", rename) if last else (folder, "write", write)))
+            assert world.run(*command)[0] == 1
+        assert saved() == before and world.store().waiting("billing") and not world.store().waiting("auth")
+        assert not [name for name in os.listdir(here) if name.endswith(".tmp")]
+    assert watch.lead_mentions(world.data, str(world.root)) == {}
+    world.ok("t3", "read", "C-1")
+    assert not world.store().waiting("billing")
+    world.ok("user", "open", "Price", "--with", "auth,lead")
+    assert world.store().waiting("auth") and "C-2" in watch.lead_mentions(world.data, str(world.root))
+
+
 def test_notes_go_first_and_share_the_turn(sleeping):
     world, box, target, typed = sleeping
     with box.edit() as data:

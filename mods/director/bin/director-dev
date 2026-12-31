@@ -3115,15 +3115,14 @@ def worktree_add(root: Path, name: str, base: str = "", branch: str = "") -> dic
     ref = full_ref(root, base or "HEAD") or commit
     private_folder(root, "worktrees")
     keep_private(root)
+    # First: a copy without its base would be merged into the branch of the day.
+    run = keep_record(root, slug, {"branch": branch, "base": ref, "commit": commit})
     # --no-track: from origin/main, a push would otherwise go to main.
     code, _, err = git_run(root, "worktree", "add", "--quiet", "--no-track", "-b", branch, str(work), commit)
     if code:
         left = f" {work} was left behind: check it, then director-dev worktree remove {slug}." if work.exists() else ""
         raise ValueError(f"git worktree add failed: {err or f'exit {code}'}.{left}")
-    run = private_folder(root, "runs", slug)
     held = sorted(path.name for path in run.iterdir() if path.name != "worktree.json")
-    with ticket_folder(run) as folder:
-        folder.write("worktree.json", json.dumps({"branch": branch, "base": ref, "commit": commit}) + "\n")
     copied, skipped = copy_local_files(root, work)
     return {"slug": slug, "path": str(work), "branch": branch, "base": short_ref(ref), "commit": commit,
             "run": str(run), "run_holds": held, "copied": copied, "skipped": skipped,
@@ -3155,8 +3154,15 @@ def print_added(data: dict) -> None:
         print(f"Missing: {row['name']}" + (f". Get it in the copy with: {row['command']}" if row["command"] else ""))
 
 
+def keep_record(root: Path, slug: str, data: dict) -> Path:
+    run = private_folder(root, "runs", slug)
+    with ticket_folder(run) as folder:
+        folder.write("worktree.json", json.dumps(data) + "\n")
+    return run
+
+
 def copy_record(root: Path, slug: str) -> dict:
-    """What worktree add wrote. A copy made by hand has none: its base is the main checkout's branch."""
+    """What worktree add wrote. A copy made by hand has none: its base is the main checkout's branch, and kept is false."""
     try:
         with ticket_folder(root / ".director/runs" / slug) as folder:
             data = json.loads(folder.read("worktree.json", limit=CONTEXT_BYTES) or "{}")
@@ -3164,7 +3170,7 @@ def copy_record(root: Path, slug: str) -> dict:
         data = {}
     data = data if isinstance(data, dict) else {}
     return {"branch": _text(data.get("branch")) or f"director/{slug}",
-            "base": _text(data.get("base")) or full_ref(root, "HEAD")}
+            "base": _text(data.get("base")) or full_ref(root, "HEAD"), "kept": bool(_text(data.get("base")))}
 
 
 def commits_only_in(root: Path, tip: str, refs: list[str]) -> list[str]:
@@ -3200,8 +3206,10 @@ def devs_by_copy(root: Path) -> dict[str, dict]:
     """Live devs by slug, and by the copy their terminal is in."""
     found = {}
     home = root / ".director/worktrees"
-    for info in list_devs(str(root)):
-        found[info["labels"]["director.slug"]] = info
+    for info in list_devs():  # the label of a project that was moved still has its old path
+        project = info["labels"]["director.project"]
+        if project == str(root) or not os.path.isdir(project):
+            found[info["labels"]["director.slug"]] = info
         cwd = Path(_text(info.get("cwd")) or "/").resolve()
         if cwd.is_relative_to(home) and cwd != home:
             found[cwd.relative_to(home).parts[0]] = info
@@ -3216,8 +3224,9 @@ def refuse_running_dev(root: Path, slug: str, force: bool) -> None:
             return
         raise ValueError(f"Cannot check whether a dev runs there ({exc}). Open Herdr, or pass --force if none does.") from exc
     if dev:
-        raise ValueError(f"A dev runs there ({dev['name']}). Stop it first: director-dev stop "
-                         f"{dev['labels']['director.slug']}")
+        ours = dev["labels"]["director.project"] == str(root)
+        raise ValueError(f"A dev runs there ({dev['name']}). Stop it first: "
+                         + (f"director-dev stop {dev['labels']['director.slug']}" if ours else f"hc kill {dev['name']}"))
 
 
 def refuse_lost_work(root: Path, work: Path, tips: list[str], refs: list[str]) -> None:
@@ -3245,6 +3254,12 @@ def refuse_lost_work(root: Path, work: Path, tips: list[str], refs: list[str]) -
 
 
 def worktree_remove(root: Path, name: str, into: str = "", force: bool = False, landed: str = "") -> dict:
+    """No dev of the project starts between the look at the live ones and the end of the copy."""
+    with number_lock(str(root)) if os.path.lexists(root / ".director") else nullcontext():
+        return remove_copy(root, name, into, force, landed)
+
+
+def remove_copy(root: Path, name: str, into: str, force: bool, landed: str) -> dict:
     """landed: the commit that land read, tested and merged. Nothing else may go with the copy."""
     slug = ticket_api().validate_slug(name)
     work = root / ".director/worktrees" / slug
@@ -3808,7 +3823,9 @@ def check_dispatch(dev: DevTerminal, mandate: str, used: int | None = None, *,
     m = records[-1] if records else None
     if not mandate and (not m or m.get("returned_at")):
         return items
-    if not mandate or not m or m["id"] != mandate or m["stopped_at"] is not None or time.time() >= m["until"]:
+    if m and ticket_api().away_status(m) == "expired":
+        ticket_api().note_ended((data or SETTINGS_DIR) / "ticket-queue.json", dev.root)
+    if not mandate or not m or m["id"] != mandate or ticket_api().away_status(m) != "active":
         raise ValueError("Dispatch on hold. Check director-dev away show and the mandate ID.")
     if not items or any(t["id"] not in m["tickets"] or snapshot(t) != m["scope"][t["id"]]["snapshot"]
                         or t.get("assignee") != "dev" or t.get("paused_at")
@@ -4116,6 +4133,8 @@ def launch_dev(name: str, cwd: str, task: str, root: str, spec: DevSpec, mandate
         if busy:
             raise DevSlotsFull(f"{choice.name} is busy on {busy}")
     if not reuse:
+        if Path(root) / ".director/worktrees" in Path(cwd).parents and not os.path.isdir(cwd):  # worktree remove holds the same lock
+            raise NotReady(f"{cwd} was removed. Nothing was started.")
         check_dev_slots(root, len(peers))
     number = choose_number(dev, peers, items)
     instance = secrets.token_hex(16)
@@ -4490,7 +4509,8 @@ def sole_sender(dev: DevTerminal, data: Path | None = None) -> Iterator[io.TextI
 
 
 def send_turn(dev: DevTerminal, info: dict, text: str, expect: str, log_path: str, timeout: float,
-              mandate: str, keys: list[str] | None = None, *, role: bool = False, ticket_id: str = "") -> int:
+              mandate: str, keys: list[str] | None = None, *, role: bool = False, ticket_id: str = "",
+              accepted: Callable[[], None] | None = None) -> int:
     """Use the last pre-send snapshot only after hc confirms delivery."""
     items = []
     began = int(time.time() * 1000)
@@ -4509,6 +4529,8 @@ def send_turn(dev: DevTerminal, info: dict, text: str, expect: str, log_path: st
             send_line(dev.address, text, force=state(info) in STUCK, seen=info, check=check)
 
     def finish():
+        if accepted:
+            accepted()
         if role:
             mark_briefed(dev)
         handoff_tickets(dev, items)
@@ -4540,8 +4562,9 @@ def check_prompt(prompt_file: str) -> Path | None:
 
 def ask(name: str, prompt_file: str, expect: str = "", log_path: str = "", timeout: float = 3600,
         cwd: str = "", run_dev: DevTerminal | None = None, if_clean: str | None = None,
-        mandate: str = "", ticket_id: str = "") -> int:
-    """Send the prompt file to the dev, wait for its turn to end, check the expected output. ticket_id: only while this ticket is the dev's and ready."""
+        mandate: str = "", ticket_id: str = "", accepted: Callable[[], None] | None = None) -> int:
+    """Send the prompt file to the dev, wait for its turn to end, check the expected output. ticket_id: only while this ticket is the dev's and ready.
+    accepted: called as soon as the terminal has the line."""
     dev = run_dev or DevTerminal(name, project_root(cwd or os.getcwd()))
     items = assigned_tickets(dev, sending=not ticket_id)
     info = dev.poll()
@@ -4568,7 +4591,7 @@ def ask(name: str, prompt_file: str, expect: str = "", log_path: str = "", timeo
     role = write_role(dev) if dev.member and not dev.briefed else None
     if role:
         text = f"Read the file {role} first: it is your role in this team. Then r{text[1:]}"
-    return send_turn(dev, info, text, expect, log_path, timeout, mandate, role=bool(role), ticket_id=ticket_id)
+    return send_turn(dev, info, text, expect, log_path, timeout, mandate, role=bool(role), ticket_id=ticket_id, accepted=accepted)
 
 
 def wait(name: str, expect: str = "", log_path: str = "", timeout: float = 3600) -> int:
@@ -4793,9 +4816,10 @@ class Inbox:
             "Handle open notes within your brief and mark each finished note with "
             "director-dev inbox --mine --done N.")
         # hc's own guard closes the race with a new turn, but it has none for "done": look once more right before.
-        # The user may also have paused the ticket meanwhile.
+        # The user may also have paused the ticket meanwhile, and a mandate may have ended.
         try:
             now_is = self.eligible() and ready()
+            check_dispatch(dev, mandate, data=self.data)
         except (HcTimeout, OSError, ValueError):
             now_is = ""
         mismatch = not now_is
@@ -5261,6 +5285,9 @@ def give(a: argparse.Namespace) -> int:
                 save()
             print(f"{called(dev)} has finished this task. Nothing was sent again. Next: director-dev land {name}")
             return 0
+        if again and info and sent.get("to") == dev.instance:
+            raise NotReady(f"{called(dev)} already got this, and its turn has not started yet. Nothing was sent again. End your turn: Director wakes you when it "
+                           f"has finished. If it never starts: director-dev stop {name}, then run this again.")
         if info and info.get("cwd") and not Path(info["cwd"]).resolve().is_relative_to(work):
             raise NotReady(f"{called(dev)} works in {info['cwd']}, not in its own copy. Nothing was sent. Stop it, then run this again: "
                            f"director-dev stop {name}")
@@ -5279,6 +5306,11 @@ def give(a: argparse.Namespace) -> int:
             check_dispatch(dev, a.mandate, items=[item])
         if copy and not record and not (item and item.get("dev") == name) and (dirty(work) or commits_only_in(root, copy["HEAD"], [copy_record(root, name)["base"]])):
             raise NotReady(f"A copy named {name} already holds other work. Use another name.")
+        if copy and not sent and not (saved := copy_record(root, name))["kept"]:
+            if record:  # not made by hand: an earlier give was stopped while it made this copy
+                raise NotReady(f"The copy of {name} was not finished, and Director does not know which branch it came from. Nothing was sent. Remove it, with "
+                               f"the name of that branch, then run this again: director-dev worktree remove {name} --into BRANCH")
+            keep_record(root, name, {"branch": saved["branch"], "base": saved["base"], "commit": copy["HEAD"]})
         options = (known["title"], a.effort, a.model, a.engine, a.mode)
         if info is None:
             start(name, str(root), *options, True, a.account, a.mandate, a.teammate, item["id"] if item else "")
@@ -5324,8 +5356,13 @@ def give(a: argparse.Namespace) -> int:
         for old in ("tested", "left", "merge", "failing"):  # what was merged before this round says nothing of the new work
             record.pop(old, None)
         save()
+
+        def accepted():
+            record["sent"]["to"] = dev.instance
+            save()
         with held_warnings() as held:
-            code = ask(name, str(run / record["file"]), str(report), "", GIVE_S, str(work), dev if info is None else None, mandate=a.mandate, ticket_id=item["id"])
+            code = ask(name, str(run / record["file"]), str(report), "", GIVE_S, str(work), dev if info is None else None, mandate=a.mandate,
+                       ticket_id=item["id"], accepted=accepted)
         if code not in (0, 2):
             for said in held:
                 log.handle(said)
@@ -5492,7 +5529,7 @@ def show_review(root: Path, name: str, found: SimpleNamespace, record: dict, che
              if asks else f"\nRight: director-dev land {name} --reviewed {seen}\nWrong: ") + correct_it(name))
 
 
-# A lead on a short playbook merges only after a click of the user on the Board, for that very code.
+# A lead on a short playbook merges only after a click of the user on the Board, for that very code. So does any lead once they said no to it.
 
 
 def merge_question(root: Path, name: str, record: dict, seen: str) -> tuple[str, dict]:
@@ -5514,6 +5551,12 @@ def merge_question(root: Path, name: str, record: dict, seen: str) -> tuple[str,
     return ("yes" if {key: clicked.get(key) for key in right} == right else ""), found
 
 
+def declined(root: Path, name: str, seen: str) -> bool:
+    """The user said no to this very code. It holds for the next lead too, whatever its playbook, until they say yes to it."""
+    return any(d.get("merge") == {"dev": name, "hash": seen} and d.get("status") == "answered" and d.get("answer") != ticket_api().MERGE_YES
+               for item in ticket_rows(str(root)) for d in item.get("decisions", []))
+
+
 def drop_question(root: Path, record: dict) -> None:
     """Another code is there now: a question about the old one must not stay on the Board."""
     asked = record.pop("asked", None)
@@ -5527,9 +5570,12 @@ def drop_question(root: Path, record: dict) -> None:
 
 def replace_checks(root: Path, record: dict, checks: list[str]) -> None:
     """A small model names a test command that cannot work, then finds the right one. The user reads both in the question."""
-    if checks and checks != record.get("checks"):
+    tested = record.get("tested") or ["", []]  # with those that a lead before this one added
+    before = list(dict.fromkeys([*(record.get("checks") or []), *tested[1]]))
+    if checks and checks != before:
         drop_question(root, record)  # it named the command from before
-        record.update(checks_before=record.get("checks_before") or record.get("checks") or [], checks=checks)
+        record.update(checks_before=record.get("checks_before") or before, checks=checks)
+        tested[1] = []
 
 
 def ask_to_merge(root: Path, name: str, found: SimpleNamespace, record: dict, checks: list[str], seen: str) -> str:
@@ -5711,9 +5757,11 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
         merged = bool(merge) and not git_run(root, "merge-base", "--is-ancestor", merge["tip"], "HEAD")[0]
         if merged:
             refuse_newer(name, record, mine)
-        # What this very code passed stays required: the command that land prints does not repeat it. A short lead replaces its command instead.
-        passed = tested[1] if not short and tested[0] == (merge["tip"] if merged else commit_of(root, copy_ref(root, name))) else []
+        # What this very code passed stays required, also for the next lead: the command that land prints does not repeat it.
+        passed = tested[1] if tested[0] == (merge["tip"] if merged else commit_of(root, copy_ref(root, name))) else []
         checks = list(dict.fromkeys([*record.get("checks", []), *passed, *a.check]))
+        if short:  # only its own --check replaces them, not the rounds that Director sends when they fail
+            record["checks"] = checks
         if not checks:
             raise NotReady(f"Which command runs the tests? director-dev land {name} --check \"TEST COMMAND\"")
         if _load_json(STATE) is None:
@@ -5734,11 +5782,12 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
             if short:
                 review_tickets(found.dev)
             seen = hashlib.sha256(f"{found.start} {found.tip}".encode()).hexdigest()[:10]
+            asks = not branches and (short or declined(root, name, seen))
             if a.reviewed and a.reviewed != seen:
                 log.error("%s is not the code to land now: it changed, or the hash is wrong.", a.reviewed)
-                show_review(root, name, found, record, checks, seen, short and not branches)
+                show_review(root, name, found, record, checks, seen, asks)
                 return 2
-            if short and not branches:
+            if asks:
                 if not user_agrees(root, name, found, record, save, checks, seen, bool(a.reviewed)):
                     return 0
             elif not a.reviewed:
@@ -5749,6 +5798,7 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
             latest = landable(root, name, record, branches, a.mandate)
             if latest.tip != found.tip:
                 raise NotReady(f"The code changed in the meantime. Nothing was merged. Run director-dev land {name} again.")
+            check_dispatch(found.dev, a.mandate)  # the user can leave, or a mandate end, while Git looks at the copy
             record["tickets"] = [item["id"] for item in found.items]
             record["statuses"] = {item["id"]: item["status"] for item in latest.items}
             record.setdefault("ticket", record["tickets"][0])

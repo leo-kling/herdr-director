@@ -84,7 +84,7 @@ when the work started. A failed check stops the merge.
 
 *On screen:* the tickets become **Done** and leave the open tickets of the **Board**. The lead tells you what it merged and what it checked.
 
-The lead then removes each dev's copy and branch. The command it uses refuses while a dev still runs there, or when work would be lost.
+The lead then removes each dev's copy and branch. The command it uses refuses while a dev still runs there, also after you moved the project's folder, or when work would be lost.
 
 ### 7. The push
 

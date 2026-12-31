@@ -1,11 +1,13 @@
 """director-dev give: one command makes the ticket, the copy and the brief, and starts the dev. Called again, it makes nothing twice.
 
 And what worktree add, start and run say to a lead that should use it."""
+import errno
 import json
 import re
 import shlex
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -554,3 +556,116 @@ def test_the_steps_of_the_next_round_are_its_own(w):
     steps = ("Build", "More tests", "Commit")
     assert w.give("cart", *(arg for step in steps for arg in ("--step", step)), goal="More", first=False)[0] == 0
     assert [(step["text"], step["done_at"]) for step in w.tickets()["T-1"]["steps"]] == [(step, None) for step in steps]
+
+
+# ---- a full disk, two commands at once, a dev that starts slowly
+
+
+def full_disk(monkeypatch, file):
+    folder = dd.ticket_api().Folder
+    real = folder.write
+
+    def write(self, name, *args, **kwargs):
+        if name == file:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(self, name, *args, **kwargs)
+    monkeypatch.setattr(folder, "write", write)
+
+
+@pytest.mark.parametrize("command", ["give", "worktree add"])
+def test_no_copy_is_made_without_its_base(w, monkeypatch, command):
+    w.git("branch", "release")
+    with monkeypatch.context() as patch:
+        full_disk(patch, "worktree.json")
+        assert (w.give() if command == "give" else w.dev("worktree", "add", "cart", "--base", "release"))[0] == 1
+    assert not w.copy().exists() and "director/cart" not in w.git("branch") and not w.sent
+    w.write("only-main.txt", "Not for release")
+    w.git("add", "-A")
+    w.git("commit", "-qm", "Only for main")
+    w.git("switch", "-q", "release")
+    w.turns["cart"] = [w.work()]
+    assert w.give()[0] == 0
+    assert w.reviewed()[0] == 0 and not (w.root / "only-main.txt").exists() and (w.root / "shop.py").exists()
+
+
+def test_a_copy_whose_base_is_not_known_is_not_used(w, monkeypatch):
+    """Left by a version that wrote the base after it made the copy."""
+    def dies(*args):
+        real(*args)
+        (w.run_folder() / "worktree.json").unlink()
+        raise KeyboardInterrupt
+    real = dd.worktree_add
+    with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(dd, "worktree_add", dies)
+        w.give()
+    w.git("switch", "-qc", "release")
+    code, said = w.give()
+    assert code == 2 and "does not know which branch it came from" in said and "director-dev worktree remove cart --into BRANCH" in said and not w.sent
+    assert w.dev("worktree", "remove", "cart", "--into", "main")[0] == 0
+    assert w.give()[0] == 0 and len(w.sent) == 1
+
+
+def test_a_copy_made_by_hand_keeps_the_branch_it_was_given_on(w):
+    w.settings(dev={"max_concurrent": 1})
+    dd.worktree_add(w.root, "busy")
+    dd.start("busy", str(w.copy("busy")))
+    w.git("worktree", "add", "-q", w.copy(), "-b", "director/cart")
+    assert w.give()[0] == 75
+    w.dev("stop", "busy")
+    w.turns["cart"] = [w.work()]
+    assert w.give()[0] == 0  # it waited for a slot: still a copy made by hand
+    w.git("switch", "-qc", "release")
+    code, said = w.land()
+    assert code == 2 and "this work goes into main" in said
+
+
+@pytest.mark.parametrize("command", ["remove", "land"])
+def test_no_dev_starts_in_a_copy_that_is_being_removed(w, monkeypatch, command):
+    if command == "land":
+        w.turns["cart"] = [w.work()]
+        w.give()
+    else:
+        dd.worktree_add(w.root, "cart")
+    real, said = dd.refuse_running_dev, []
+
+    def launch():
+        try:
+            dd.start("cart", str(w.copy()))
+        except ValueError as exc:
+            said.append(str(exc))
+    late = threading.Thread(target=launch)
+
+    def looked(*args):
+        real(*args)
+        late.start()
+        late.join(0.3)  # it waits for the end of the removal
+        assert late.is_alive()
+    monkeypatch.setattr(dd, "refuse_running_dev", looked)
+    code, text = w.reviewed() if command == "land" else w.dev("worktree", "remove", "cart")
+    late.join(20)
+    assert code == 0 and not w.copy().exists() and not w.terminal(), text
+    assert said == [f"{w.copy()} was removed. Nothing was started."]
+
+
+@pytest.mark.parametrize("next_lead", ["codex", "acp:opencode"])
+def test_a_dev_that_has_not_started_its_turn_gets_the_brief_once(w, monkeypatch, next_lead):
+    w.led_by("claude")
+    monkeypatch.setattr(w, "turn", lambda slug, text: None)  # the terminal has the line, and still says idle
+    assert w.give()[0] == 0
+    w.led_by(next_lead)
+    for first in (True, False):
+        code, said = w.give(first=first)
+        assert code == 2 and "Dev #1 (cart) already got this" in said and "Nothing was sent again" in said and "director-dev stop cart" in said
+    assert len(w.sent) == 1
+    # What the message says: another dev gets it.
+    assert w.dev("stop", "cart")[0] == 0 and w.give()[0] == 0 and len(w.sent) == 2
+
+
+def test_a_brief_that_did_not_leave_is_sent_again(w, monkeypatch):
+    def fails(*args, **kwargs):
+        raise RuntimeError("Herdr does not answer")
+    with monkeypatch.context() as patch:
+        patch.setattr(dd, "send_line", fails)
+        assert w.give()[0] == 1
+    assert not w.sent and w.terminal()
+    assert w.give()[0] == 0 and len(w.sent) == 1

@@ -818,7 +818,7 @@ Private storage under `<data>/chat/<key>/` (0700, files 0600), never in the chec
 | `C-n.jsonl` | messages, one per line. Only the first `size` bytes count, so a killed writer leaves no half message |
 | `wake.json` | `{version: 1, root, wakes: [{to: "dev:auth"\|"lead", chat, n, at, user?, anyone?, reminded?, attempts?}], waiting?: ["C-2"]}`, read by the mod and `director-watch`. No text. `waiting` lists the open conversations with something the user has not read that asks for them, a question or poll that waits for them, or that are `held`. The app reads it with the wakes for the dot of **Chat**, so it costs no other read |
 
-Writers hold a lock on the folder. Text at most 8000 characters. Exit codes: 0 done, 1 error, 2 usage or invalid value, 3 unknown id, 4 refused by its state or by who is asking, 75 nothing new yet.
+`index.json` and `wake.json` are saved together: when the disk has no room for one, neither changes. Writers hold a lock on the folder. Text at most 8000 characters. Exit codes: 0 done, 1 error, 2 usage or invalid value, 3 unknown id, 4 refused by its state or by who is asking, 75 nothing new yet.
 
 **JSON.** `show`, `read` and `wait` print `{chat, notice, messages}`, `list` an array of `chat`, and a write `{chat, message, woken, asleep}`.
 `chat` is `{id, contextId, title, ticket, state, by, opened_at, updated_at, closed_at, closed_by, messages, people: [{id, name, label, number, member, left, unread}], held: {reason: "conversation"|"agents", limit, ids}|null, unread, asks}`.
@@ -2064,8 +2064,8 @@ reason on stderr, 2 for a wrong option. Outside Git and beside a bare repository
   detached main checkout without `--base`, and a link in place of `.director/`, `worktrees/` or `runs/<slug>/`.
 - Adds `/.director/` to the clone's `info/exclude` unless Git already ignores it.
 - Makes `.director/worktrees/<slug>` on `director/<slug>` (or `--branch`), without an upstream, from the main checkout's
-  current branch (or `--base`). Makes `.director/runs/<slug>/`, or keeps the one that is there, and writes
-  `worktree.json` in it: `{"branch": "director/x", "base": "refs/heads/main", "commit": "<full ID>"}`.
+  current branch (or `--base`). Before that, makes `.director/runs/<slug>/`, or keeps the one that is there, and writes
+  `worktree.json` in it: `{"branch": "director/x", "base": "refs/heads/main", "commit": "<full ID>"}`. If it cannot be written, no copy is made.
 - Copies local files. `.worktreeinclude` at the root of the main checkout lists them in `.gitignore` syntax. Only files
   that match and that Git ignores are copied. Inside an ignored folder, a file is copied if a pattern matches the
   folder or begins with its path. Without that file: `.env`, `.env.*` and `mise.local.toml` at the root.
@@ -2080,7 +2080,9 @@ reason on stderr, 2 for a wrong option. Outside Git and beside a bare repository
 
 `director-dev worktree remove <slug> [--into REF] [--force]`
 
-- Always refuses while a live dev has this slug or its terminal is in the copy.
+- Always refuses while a live dev has this slug or its terminal is in the copy, whatever project its label names: a project that was moved has devs with
+  the old path. A dev of this slug whose project folder is gone counts too. The message has the command that stops it.
+- Holds the lock that a dev start takes, from that look to the end. A dev that waited for it is not started in a copy that is gone.
 - Without `--force`, also refuses if Herdr cannot say so, with a merge or the like in progress, with uncommitted or untracked files, with
   submodule commits or a stash there on no remote (a tag is not enough for a commit made in the copy), and with commits that are neither in the base of `worktree.json` (else the main
   checkout's branch) nor in `--into`. A commit counts as there when the ref has it or has the same change (`git cherry`).
@@ -2144,10 +2146,13 @@ engine options of `start`. Repeat `--check` for each command.
   sends the brief and returns: the lead ends its turn, and Director wakes it.
 - `--size` is medium when nothing says it and the ticket has no estimate. Repeat `--step` for the 3 to 7 steps of the brief. Without it, the brief asks the dev to write them. A later round
   has steps only when `--step` gives them.
-- **Called again, nothing is made or sent twice.** It goes on where it stopped. With the same goal it says where the dev is. With another goal, once
+- **Called again, nothing is made or sent twice.** It goes on where it stopped. With the same goal it says where the dev is. When the terminal of
+  this dev took the brief and its turn has not started yet, it refuses, exit 2: `director-dev stop <slug>`, then `give`, sends it to a new dev. With another goal, once
   the dev has finished, it sends the next round (`round-N.md`) to the same dev, or to a new one if that dev is closed. `--title`, `--scope` and
   `--check` are kept.
 - A dev that is already open outside the copy, as in the main folder, is refused: its commits would go to the user's branch.
+- A copy made by hand is taken, and the main checkout's branch of that moment is written as its base. A copy that an earlier `give` left without `worktree.json` is refused, exit 2,
+  with the `worktree remove` command to run first: nobody can say which branch it came from.
 - It keeps every rule of `run`: assignment, waits, pauses, mandates, the rule of the team and the limit of devs. These refusals come before
   anything is made, and before the ticket gets the slug: the teammate of the ticket counts too. A ticket that changed since `give` read it is left as it is, exit 2. Steps that the ticket would refuse are refused there too. A pause that comes while the dev starts, or a ticket
   that is closed or given to another dev meanwhile, is seen before each try to send the brief. With no free slot the ticket and its copy are made, the ticket stays in `todo` with one comment, and the same command starts
@@ -2162,13 +2167,13 @@ engine options of `start`. Repeat `--check` for each command.
    capitals on a disk that does not tell them apart. When all
    that changed there is the commit of a submodule, as after a merge that moved it, it names the `git submodule update` for the user to run.
 2. It runs the checks given to `give`, and those of `--check`, in the copy (30 minutes at most each). A failure is a refusal, whatever the report says.
-   A check of `--check` that passed stays required for this commit: in the call with `--reviewed`, after the merge and after an interruption, without typing it again. A new commit or a new
-   round of `give` forgets it. A lead on a short playbook replaces its test command instead, as said below.
+   A check of `--check` that passed stays required for this commit: in the call with `--reviewed`, after the merge, after an interruption and for the next lead, without typing it again. A new commit or a new
+   round of `give` forgets it. A lead on a short playbook has another rule: it keeps every check, also in the rounds that Director sends, until it names others with `--check`, as said below.
 3. Without the right `--reviewed`, it prints the task, what the dev says, the files outside the scope, the diff (250 lines, then the command that
    shows the rest) and a hash of what would be merged. Nothing is merged. Exit 0, or 2 when a wrong hash was given. The hash changes with the code.
 4. With it, it merges the commit that was shown into the current branch, without a merge commit when it can, and runs the checks there. If they fail, the merge is undone
    (`git reset --keep`), but only when it is still the last thing on the branch and brings back no file where one outside Git is now. Otherwise it stays, and the lead is told
-   why and to tell the user. A conflict
+   why and to tell the user. The assignment and the mandate are read once more just before the merge, or before the branch of `+branches`: once the mandate has ended, nothing is merged. A merge that began is finished. A conflict
    undoes the merge and follows **Merge conflicts** in Decisions. These checks count only on the branch that has the merge, and for the commit they started on. When the main folder is on another
    branch before or after them, also in a call that goes on after an interruption, or when the branch has a new commit after them, it refuses: the merge, the dev, the copy and the ticket stay as
    they are, the other branch is not touched, and the same command goes on once the user is back.
@@ -2182,11 +2187,13 @@ engine options of `start`. Repeat `--check` for each command.
    step 1, with checks of its own. When the slug has both, from a landing that was interrupted, it refuses before it stops anything, with the command that takes the newer ticket off.
    A dev of `run` without a ticket is not stopped either: no open ticket belongs to it.
 
-**A lead on a short playbook merges only after the user's yes on the Board**, for each version of the code. The other leads merge at step 4 as above.
+**A lead on a short playbook merges only after the user's yes on the Board**, for each version of the code. The other leads merge at step 4 as above,
+except a version that the user already refused.
 
 - `--reviewed HASH` puts one question in Decisions, "Merge TITLE into BASE?", linked to the tickets, with what was tested, and ends there. Called again, there is still
   one question. Once the user chose **Yes, merge it** for this hash, `land <slug>` merges, with or without `--reviewed`.
-- Another answer is a no: exit 2, with the user's words, the `give` command for a correction and the command that asks again. New code, or a new round of `give`, drops an open
+- Another answer is a no: exit 2, with the user's words, the `give` command for a correction and the command that asks again. This no holds for that hash whatever the playbook of the next lead: `land` then asks
+  any lead for the user's yes, as here, also when a second question is open or was dropped. New code, or a new round of `give`, drops an open
   question and needs a new one. During an absence the question waits for the user. With `+branches` nothing merges, so nothing is asked.
 - **Who can say yes.** The question has `merge: {dev, hash}`. `decide answer` accepts it only when Herdr's page runs the command, read from the parents of the process, and then writes
   the answer in `ticket-queue.json`, under `merges`. `land` reads it there, not in `.director/tickets.json`, which the lead can write. `decide take` is refused.
@@ -2635,6 +2642,7 @@ restarts. Writers flock the project inbox directory across read, change and atom
 - Send one fixed, unforced message pointing to `inbox --mine` for the pending batch. Never
   paste note text. Use `hc send --if idle` so a new turn during delivery prevents input.
   hc has no such condition for `done`: verify the terminal, launch and turn once more right before that send, like for the lead, and the ticket too.
+  The mandate is read again there for every send. When it has ended, the reminder is not typed, stays pending and uses up no attempt.
 - Leave the reminder pending while the prompt holds a draft. hc waits a minute for one, then submits it with our line.
   Text in the last prompt line (`❯` or `›`) counts, unless it is dimmed: agents show their own hints that way. `hc attach --observe`
   shows the styles without typing or resizing. A screen that cannot be read counts as a draft.
@@ -3385,6 +3393,9 @@ pending summaries when starting again. Example entry (times are Unix seconds)
  "tickets":["T-2","T-5"],"max_concurrent":2,"note":"Check the import first",
  "stopped_at":null,"returned_at":null,"summary":null}
 ```
+
+`ended_at` is added by the first command that sees the deadline behind it: `show`, a scan or a refused dispatch. A mandate with `ended_at`, a summary or `returned_at` is `expired` for good, also when the
+clock is set back. `stopped_at` stays null: the user did not stop it.
 
 - `director-dev away show` returns JSON with `root`, `mandates` (including computed status
   `active`, `expired` or `stopped`) and `ready` tickets (empty with `error` on a Board failure). All actions accept `--root DIR`.

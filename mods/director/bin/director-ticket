@@ -17,6 +17,7 @@ import subprocess
 import sys
 import time
 import unicodedata
+from collections.abc import Callable
 from contextlib import nullcontext, suppress
 from datetime import date, datetime, timezone
 from functools import lru_cache
@@ -177,8 +178,8 @@ class Folder:
                 raise ValueError(f"{name} exceeds {limit} bytes")
             return data.decode("utf-8")
 
-    def write(self, name: str, text: str | bytes, *, durable: bool = False) -> None:
-        """Replace the whole file so readers always see a complete snapshot."""
+    def write(self, name: str, text: str | bytes, *, durable: bool = False, ready: Callable[[], None] | None = None) -> None:
+        """Replace the whole file so readers always see a complete snapshot. ready: called when only the replacement is left."""
         tmp = f".{name}.{secrets.token_hex(6)}.tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=self.fd)
         try:
@@ -191,6 +192,8 @@ class Folder:
                     except OSError as exc:
                         if exc.errno not in (errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP):  # a disk without fsync
                             raise
+            if ready:
+                ready()
             os.replace(tmp, name, src_dir_fd=self.fd, dst_dir_fd=self.fd)
         finally:
             try:
@@ -1497,9 +1500,26 @@ AWAY_EVENTS = ("away", "back")
 
 
 def away_status(m: dict) -> str:
+    """What ended stays ended, whatever the clock says later."""
     if m["stopped_at"] is not None:
         return "stopped"
-    return "active" if time.time() < m["until"] else "expired"
+    return "expired" if m.get("ended_at") or m.get("summary") or m.get("returned_at") or time.time() >= m["until"] else "active"
+
+
+def keep_ended(q: Queue, events: list[dict], records: list[dict]) -> None:
+    """Write down each end that the clock brought. A full disk stops nothing: the mandate is over all the same."""
+    late = [m for m in records if away_status(m) == "expired" and not m.get("ended_at")]
+    for m in late:
+        m["ended_at"] = int(time.time())
+    if late:
+        with suppress(OSError):
+            q.save(events)
+
+
+def note_ended(path: Path, root: str) -> None:
+    with suppress(OSError), Queue(path) as q:
+        events = q.events()
+        keep_ended(q, events, q.data.get("away", {}).get(root, []))
 
 
 def away_event(root: str, m: dict, kind: str) -> dict:
@@ -1586,6 +1606,7 @@ def away_command(root: str, path: Path, args: argparse.Namespace) -> dict:
             events = q.events()
             records = q.data.setdefault("away", {}).setdefault(root, [])
             last = records[-1] if records else None
+            keep_ended(q, events, records)
             if args.action == "show":
                 for m in records:
                     m["status"] = away_status(m)

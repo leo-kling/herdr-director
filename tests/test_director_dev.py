@@ -1949,6 +1949,7 @@ def _claude_trust(cwd, repo=None):
 def test_start_claude_answers_a_dialog_once(started, settings, mode, linked):
     """Even a blocked status may lag behind the keystroke. Wait for idle before sending the brief."""
     cwd = settings.root + "/.director/worktrees/fix" if linked else settings.root
+    Path(cwd).mkdir(parents=True, exist_ok=True)
     hc = started([None, ("blocked", 0), ("blocked", 0), ("idle", 0), ("idle", 0), ("done", 1)],
                  screen=_claude_trust(cwd, settings.root if linked else None))
     assert cd.main(["run", "fix", "--cwd", cwd, "--engine", "claude", "--mode", mode,
@@ -1990,6 +1991,7 @@ def _claude_question(path, what="repository", cols=0, more=": https://code.claud
 @pytest.mark.parametrize("linked", [True, False])
 def test_start_claude_answers_the_question_of_2_1_358_once(started, settings, mode, linked):
     cwd = settings.root + "/.director/worktrees/fix" if linked else settings.root
+    Path(cwd).mkdir(parents=True, exist_ok=True)
     hc = started([None, ("blocked", 0), ("blocked", 0), ("idle", 0), ("idle", 0), ("done", 1)],
                  screen=_claude_question(settings.root, "repository" if linked else "folder"))
     assert cd.main(["run", "fix", "--cwd", cwd, "--engine", "claude", "--mode", mode,
@@ -3457,7 +3459,7 @@ def test_away_admission_requires_current_selected_dev_and_both_limits(started, s
     assert cd.main(away) == 1  # still doing
     cd.ticket(root, "set", "T-1", "--status", "todo")
     assert cd.main(away) == 0
-    monkeypatch.setattr(cd.time, "time", lambda: 4102444800)
+    monkeypatch.setattr(time, "time", lambda: 4102444800)  # the clock of director-ticket too
     assert cd.main([*args[:-1], "M-2"]) == 1
     assert cd.main(args[:-2]) == 1
 

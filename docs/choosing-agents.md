@@ -61,7 +61,7 @@ An agent you add gets a shorter playbook than Claude Code, so that a small model
 
 For it, Director has two commands that refuse the usual mistakes. One gives a task to a dev, the other checks the work and merges it. If the agent tries to prepare a dev by hand, Director refuses and answers with the command to use. They run the tests, show the agent the code before a merge, and refuse work that fails, that is not committed, or that the lead changed itself. Work that fails its tests goes back to the dev, twice at most. Then the agent tells you what fails. It also happens when the agent chose a test command that cannot work: give it the right one. If the tests fail after the merge, the merge is undone.
 
-**It asks you before each merge.** The question is on the Board, in **Decisions**, for one version of the code. Only your click there is a yes: a yes in the conversation merges nothing. Director also refuses `git merge` and `git push` to this agent, but only when the agent asks before it runs a command, or when it is OpenCode 2 or later. Another agent that runs Git without asking is not stopped.
+**It asks you before each merge.** The question is on the Board, in **Decisions**, for one version of the code. Only your click there is a yes: a yes in the conversation merges nothing. If you answer **Not yet**, that version stays out also when another agent becomes the lead, until you say yes to it. Director also refuses `git merge` and `git push` to this agent, but only when the agent asks before it runs a command, or when it is OpenCode 2 or later. Another agent that runs Git without asking is not stopped.
 
 If it does the same thing five times in a row, Director stops it and says so. Write to it to go on.
 
