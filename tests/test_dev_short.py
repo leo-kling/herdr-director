@@ -405,6 +405,14 @@ def test_what_it_may_not_do_with_git(w, command, verb):
     assert dd.git_by_hand(command, str(w.root)) == verb
 
 
+def test_an_unfinished_git_command_does_not_hold_up_the_next_one(w):
+    options = "git " + "--git-dir=repo " * 18
+    start = time.process_time()
+    assert dd.git_by_hand(options, str(w.root)) == ""
+    assert time.process_time() - start < 0.25
+    assert dd.git_by_hand(options + "; A=1 B=2 /usr/bin/git -C 'my repo' -c a=b --no-pager push && gh pr merge 2", str(w.root)) == "push"
+
+
 def test_the_settings_of_the_user_open_git(w):
     w.settings(integration="push")
     assert dd.git_by_hand("git push", str(w.root)) == "" and dd.git_by_hand("git merge x", str(w.root)) == "merge"

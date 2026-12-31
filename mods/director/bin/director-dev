@@ -5648,7 +5648,22 @@ def send_back(root: Path, name: str, failure: TestsFail, mandate: str) -> int:
 
 # In command position only: "git merge" in a title or a commit message is not one. -C DIR and -c KEY=VALUE come before the verb.
 QUOTED = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*\"""", re.S)
-GIT_VERB = re.compile(r"(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*(?:\S*/)?(?:git(?:\s+-[cC]\s+\S+|\s+--?[\w-]+(?:=\S+)?)*\s+([a-z-]+)|gh\s+pr\s+(merge))(?=\s|$|[;&|)])")
+
+
+def git_verbs(command: str) -> Iterator[str]:
+    """Read each option once, even on an unfinished command with no verb."""
+    for part in re.split(r"[;&|()\n]", QUOTED.sub("Q", command)):
+        words = iter(part.split())
+        program = next((word for word in words if not ASSIGN.match(word)), "").rpartition("/")[2]
+        if program == "gh" and next(words, "") == "pr" and next(words, "") == "merge":
+            yield "merge"
+        elif program == "git":
+            for word in words:
+                if word in ("-c", "-C"):
+                    next(words, None)
+                elif not word.startswith("-"):
+                    yield word
+                    break
 
 
 def refused_git(root: str) -> set[str]:
@@ -5661,7 +5676,7 @@ def refused_git(root: str) -> set[str]:
 
 def git_by_hand(command: str, root: str) -> str:
     """The refused verb in this command line, '' when there is none. A guard against a mistake, not a wall: a script hides it."""
-    found = [match[1] or match[2] for match in GIT_VERB.finditer(QUOTED.sub("Q", command))]
+    found = list(git_verbs(command))
     refused = refused_git(root) if found else set()
     return next((verb for verb in found if verb in refused), "")
 
