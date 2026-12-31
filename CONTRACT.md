@@ -2062,8 +2062,8 @@ reason on stderr, 2 for a wrong option. Outside Git and beside a bare repository
   detached main checkout without `--base`, and a link in place of `.director/`, `worktrees/` or `runs/<slug>/`.
 - Adds `/.director/` to the clone's `info/exclude` unless Git already ignores it.
 - Makes `.director/worktrees/<slug>` on `director/<slug>` (or `--branch`), without an upstream, from the main checkout's
-  current branch (or `--base`). Makes `.director/runs/<slug>/`, or keeps the one that is there, and writes
-  `worktree.json` in it: `{"branch": "director/x", "base": "refs/heads/main", "commit": "<full ID>"}`.
+  current branch (or `--base`). Before that, makes `.director/runs/<slug>/`, or keeps the one that is there, and writes
+  `worktree.json` in it: `{"branch": "director/x", "base": "refs/heads/main", "commit": "<full ID>"}`. If it cannot be written, no copy is made.
 - Copies local files. `.worktreeinclude` at the root of the main checkout lists them in `.gitignore` syntax. Only files
   that match and that Git ignores are copied. Inside an ignored folder, a file is copied if a pattern matches the
   folder or begins with its path. Without that file: `.env`, `.env.*` and `mise.local.toml` at the root.
@@ -2078,7 +2078,9 @@ reason on stderr, 2 for a wrong option. Outside Git and beside a bare repository
 
 `director-dev worktree remove <slug> [--into REF] [--force]`
 
-- Always refuses while a live dev has this slug or its terminal is in the copy.
+- Always refuses while a live dev has this slug or its terminal is in the copy, whatever project its label names: a project that was moved has devs with
+  the old path. A dev of this slug whose project folder is gone counts too. The message has the command that stops it.
+- Holds the lock that a dev start takes, from that look to the end. A dev that waited for it is not started in a copy that is gone.
 - Without `--force`, also refuses if Herdr cannot say so, with a merge or the like in progress, with uncommitted or untracked files, with
   submodule commits or a stash there on no remote (a tag is not enough for a commit made in the copy), and with commits that are neither in the base of `worktree.json` (else the main
   checkout's branch) nor in `--into`. A commit counts as there when the ref has it or has the same change (`git cherry`).
@@ -2146,6 +2148,8 @@ engine options of `start`. Repeat `--check` for each command.
   the dev has finished, it sends the next round (`round-N.md`) to the same dev, or to a new one if that dev is closed. `--title`, `--scope` and
   `--check` are kept.
 - A dev that is already open outside the copy, as in the main folder, is refused: its commits would go to the user's branch.
+- A copy made by hand is taken, and the main checkout's branch of that moment is written as its base. A copy that an earlier `give` left without `worktree.json` is refused, exit 2,
+  with the `worktree remove` command to run first: nobody can say which branch it came from.
 - It keeps every rule of `run`: assignment, waits, pauses, mandates, the rule of the team and the limit of devs. These refusals come before
   anything is made, and before the ticket gets the slug: the teammate of the ticket counts too. A ticket that changed since `give` read it is left as it is, exit 2. Steps that the ticket would refuse are refused there too. A pause that comes while the dev starts, or a ticket
   that is closed or given to another dev meanwhile, is seen before each try to send the brief. With no free slot the ticket and its copy are made, the ticket stays in `todo` with one comment, and the same command starts

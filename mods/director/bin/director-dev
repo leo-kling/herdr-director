@@ -3115,15 +3115,14 @@ def worktree_add(root: Path, name: str, base: str = "", branch: str = "") -> dic
     ref = full_ref(root, base or "HEAD") or commit
     private_folder(root, "worktrees")
     keep_private(root)
+    # First: a copy without its base would be merged into the branch of the day.
+    run = keep_record(root, slug, {"branch": branch, "base": ref, "commit": commit})
     # --no-track: from origin/main, a push would otherwise go to main.
     code, _, err = git_run(root, "worktree", "add", "--quiet", "--no-track", "-b", branch, str(work), commit)
     if code:
         left = f" {work} was left behind: check it, then director-dev worktree remove {slug}." if work.exists() else ""
         raise ValueError(f"git worktree add failed: {err or f'exit {code}'}.{left}")
-    run = private_folder(root, "runs", slug)
     held = sorted(path.name for path in run.iterdir() if path.name != "worktree.json")
-    with ticket_folder(run) as folder:
-        folder.write("worktree.json", json.dumps({"branch": branch, "base": ref, "commit": commit}) + "\n")
     copied, skipped = copy_local_files(root, work)
     return {"slug": slug, "path": str(work), "branch": branch, "base": short_ref(ref), "commit": commit,
             "run": str(run), "run_holds": held, "copied": copied, "skipped": skipped,
@@ -3155,8 +3154,15 @@ def print_added(data: dict) -> None:
         print(f"Missing: {row['name']}" + (f". Get it in the copy with: {row['command']}" if row["command"] else ""))
 
 
+def keep_record(root: Path, slug: str, data: dict) -> Path:
+    run = private_folder(root, "runs", slug)
+    with ticket_folder(run) as folder:
+        folder.write("worktree.json", json.dumps(data) + "\n")
+    return run
+
+
 def copy_record(root: Path, slug: str) -> dict:
-    """What worktree add wrote. A copy made by hand has none: its base is the main checkout's branch."""
+    """What worktree add wrote. A copy made by hand has none: its base is the main checkout's branch, and kept is false."""
     try:
         with ticket_folder(root / ".director/runs" / slug) as folder:
             data = json.loads(folder.read("worktree.json", limit=CONTEXT_BYTES) or "{}")
@@ -3164,7 +3170,7 @@ def copy_record(root: Path, slug: str) -> dict:
         data = {}
     data = data if isinstance(data, dict) else {}
     return {"branch": _text(data.get("branch")) or f"director/{slug}",
-            "base": _text(data.get("base")) or full_ref(root, "HEAD")}
+            "base": _text(data.get("base")) or full_ref(root, "HEAD"), "kept": bool(_text(data.get("base")))}
 
 
 def commits_only_in(root: Path, tip: str, refs: list[str]) -> list[str]:
@@ -3200,8 +3206,10 @@ def devs_by_copy(root: Path) -> dict[str, dict]:
     """Live devs by slug, and by the copy their terminal is in."""
     found = {}
     home = root / ".director/worktrees"
-    for info in list_devs(str(root)):
-        found[info["labels"]["director.slug"]] = info
+    for info in list_devs():  # the label of a project that was moved still has its old path
+        project = info["labels"]["director.project"]
+        if project == str(root) or not os.path.isdir(project):
+            found[info["labels"]["director.slug"]] = info
         cwd = Path(_text(info.get("cwd")) or "/").resolve()
         if cwd.is_relative_to(home) and cwd != home:
             found[cwd.relative_to(home).parts[0]] = info
@@ -3216,8 +3224,9 @@ def refuse_running_dev(root: Path, slug: str, force: bool) -> None:
             return
         raise ValueError(f"Cannot check whether a dev runs there ({exc}). Open Herdr, or pass --force if none does.") from exc
     if dev:
-        raise ValueError(f"A dev runs there ({dev['name']}). Stop it first: director-dev stop "
-                         f"{dev['labels']['director.slug']}")
+        ours = dev["labels"]["director.project"] == str(root)
+        raise ValueError(f"A dev runs there ({dev['name']}). Stop it first: "
+                         + (f"director-dev stop {dev['labels']['director.slug']}" if ours else f"hc kill {dev['name']}"))
 
 
 def refuse_lost_work(root: Path, work: Path, tips: list[str], refs: list[str]) -> None:
@@ -3245,6 +3254,12 @@ def refuse_lost_work(root: Path, work: Path, tips: list[str], refs: list[str]) -
 
 
 def worktree_remove(root: Path, name: str, into: str = "", force: bool = False, landed: str = "") -> dict:
+    """No dev of the project starts between the look at the live ones and the end of the copy."""
+    with number_lock(str(root)) if os.path.lexists(root / ".director") else nullcontext():
+        return remove_copy(root, name, into, force, landed)
+
+
+def remove_copy(root: Path, name: str, into: str, force: bool, landed: str) -> dict:
     """landed: the commit that land read, tested and merged. Nothing else may go with the copy."""
     slug = ticket_api().validate_slug(name)
     work = root / ".director/worktrees" / slug
@@ -4118,6 +4133,8 @@ def launch_dev(name: str, cwd: str, task: str, root: str, spec: DevSpec, mandate
         if busy:
             raise DevSlotsFull(f"{choice.name} is busy on {busy}")
     if not reuse:
+        if Path(root) / ".director/worktrees" in Path(cwd).parents and not os.path.isdir(cwd):  # worktree remove holds the same lock
+            raise NotReady(f"{cwd} was removed. Nothing was started.")
         check_dev_slots(root, len(peers))
     number = choose_number(dev, peers, items)
     instance = secrets.token_hex(16)
@@ -5282,6 +5299,11 @@ def give(a: argparse.Namespace) -> int:
             check_dispatch(dev, a.mandate, items=[item])
         if copy and not record and not (item and item.get("dev") == name) and (dirty(work) or commits_only_in(root, copy["HEAD"], [copy_record(root, name)["base"]])):
             raise NotReady(f"A copy named {name} already holds other work. Use another name.")
+        if copy and not sent and not (saved := copy_record(root, name))["kept"]:
+            if record:  # not made by hand: an earlier give was stopped while it made this copy
+                raise NotReady(f"The copy of {name} was not finished, and Director does not know which branch it came from. Nothing was sent. Remove it, with "
+                               f"the name of that branch, then run this again: director-dev worktree remove {name} --into BRANCH")
+            keep_record(root, name, {"branch": saved["branch"], "base": saved["base"], "commit": copy["HEAD"]})
         options = (known["title"], a.effort, a.model, a.engine, a.mode)
         if info is None:
             start(name, str(root), *options, True, a.account, a.mandate, a.teammate, item["id"] if item else "")

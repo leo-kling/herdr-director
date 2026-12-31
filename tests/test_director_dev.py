@@ -1949,6 +1949,7 @@ def _claude_trust(cwd, repo=None):
 def test_start_claude_answers_a_dialog_once(started, settings, mode, linked):
     """Even a blocked status may lag behind the keystroke. Wait for idle before sending the brief."""
     cwd = settings.root + "/.director/worktrees/fix" if linked else settings.root
+    Path(cwd).mkdir(parents=True, exist_ok=True)
     hc = started([None, ("blocked", 0), ("blocked", 0), ("idle", 0), ("idle", 0), ("done", 1)],
                  screen=_claude_trust(cwd, settings.root if linked else None))
     assert cd.main(["run", "fix", "--cwd", cwd, "--engine", "claude", "--mode", mode,
@@ -1990,6 +1991,7 @@ def _claude_question(path, what="repository", cols=0, more=": https://code.claud
 @pytest.mark.parametrize("linked", [True, False])
 def test_start_claude_answers_the_question_of_2_1_358_once(started, settings, mode, linked):
     cwd = settings.root + "/.director/worktrees/fix" if linked else settings.root
+    Path(cwd).mkdir(parents=True, exist_ok=True)
     hc = started([None, ("blocked", 0), ("blocked", 0), ("idle", 0), ("idle", 0), ("done", 1)],
                  screen=_claude_question(settings.root, "repository" if linked else "folder"))
     assert cd.main(["run", "fix", "--cwd", cwd, "--engine", "claude", "--mode", mode,
