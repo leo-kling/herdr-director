@@ -23,12 +23,23 @@ The bar says why. The clone below is the `herdr-director` folder you installed f
 
 | Message | What to do |
 | --- | --- |
-| `Uncommitted changes to tracked files` | You changed files in the clone. Commit them or set them aside with `git stash`, then update. |
+| `Uncommitted changes to tracked files` | You changed files in the clone. Set them aside with `git stash`, then update. To keep them in Director, see [below](#if-you-change-the-clone-yourself). |
 | `The untracked file … is in the way` | Move that file out of the clone, then update. |
-| `Cannot fast-forward from upstream` | The clone has commits of its own. Run `git pull --rebase` there, then update. |
+| `Cannot fast-forward from upstream` | The clone has commits of its own, and there is a new version. See [below](#if-you-change-the-clone-yourself). |
+| `Nothing to update: origin has nothing new` | The clone has commits of its own, and you have the last version. To install them, run `./install.sh` in the clone. |
 | `This clone is on …, which does not contain v…` | Run `git switch main` in the clone, then update. |
 | `Update deferred` | A message is being sent, or an agent is busy. Wait a moment and click **Update** again. |
 | `Could not fetch updates` | Check your connection, and that `git fetch` works in the clone. |
+
+### If you change the clone yourself
+
+**Update** refuses a clone that has commits of its own, also after a rebase. Commit your changes, then run this in the clone for each new version:
+
+```bash
+git pull --rebase && ./install.sh
+```
+
+Add the options you installed with, such as `--link` or `--no-bin`.
 
 ## If a package manager installed Director
 

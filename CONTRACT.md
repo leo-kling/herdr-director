@@ -1736,6 +1736,7 @@ need one reinstall to record the path. Commands print one JSON object on success
   it still installs.
   On success it refreshes the cache and returns
   `{"from":"0.1.1","to":"0.1.3","installer_changed":true,"restart_lead":true}`.
+  A clone with commits of its own is refused, also after a rebase: the message says to run `./install.sh` there.
   `apply --release` stops at the last release tag of the upstream (`git describe`), with the same checks. When the clone is already ahead of it, nothing is merged or installed and the
   answer has `"ahead":"v0.1.3"`, the same `from` and `to`, and `restart_lead: false`. Without a release on the upstream it is refused.
   `installer_changed` covers `install.sh` and `hooks/` since the recorded install commit (pre-pull HEAD

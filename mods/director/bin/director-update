@@ -257,10 +257,11 @@ def diverged(source: str) -> str:
         ahead = behind = 0
     commits = "commit" if ahead == 1 else "commits"
     if ahead and not behind:
-        return f"Nothing to update: origin has nothing new, and this clone has {ahead} local {commits} to push."
+        return (f"Nothing to update: origin has nothing new, and this clone has {ahead} local {commits}. "
+                "To install what it holds, run ./install.sh there, with the options you installed with.")
     if ahead:
         return (f"Cannot fast-forward from upstream. This clone has {ahead} local {commits} not on origin, which has "
-                f"{behind} new. Run git pull --rebase (or push yours first), then update.")
+                f"{behind} new. Run git pull --rebase there, then ./install.sh with the options you installed with.")
     return "Cannot fast-forward from upstream. Check the upstream and branch history."
 
 
@@ -521,7 +522,7 @@ def apply(path: Path, source: str, current: str, manifest: dict, gate_fd: int, l
     if not git(source, "branch", "--show-current"):
         raise ValueError("Detached HEAD. Check out a branch before updating.")
     if git(source, "status", "--porcelain", "--untracked-files=no"):
-        raise ValueError("Uncommitted changes to tracked files. Commit or stash them before updating.")
+        raise ValueError("Uncommitted changes to tracked files. Set them aside with git stash, then update.")
     # A previous pull may have skipped the automatic install or the install may have failed.
     previous = manifest.get("commit") or git(source, "rev-parse", "HEAD")
     if not isinstance(previous, str) or not re.fullmatch(r"[a-fA-F0-9]{4,64}", previous):
