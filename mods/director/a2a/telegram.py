@@ -70,6 +70,11 @@ def person(row: dict) -> dict:
             "bot": user.get("is_bot") is True}
 
 
+def forwarded(row: dict) -> bool:
+    """Whether nothing in it is of the person who sends it. Earlier versions of the Bot API gave forward_date."""
+    return "forward_origin" in row or "forward_date" in row
+
+
 class Service:
     def __init__(self, call, bot: dict | None = None):
         self.call, self.bot, self.app = call, bot or {}, ""
@@ -122,15 +127,16 @@ class Service:
             about = {}  # the start of a topic, not an answer to somebody
         text = str(row.get("text") or row.get("caption") or "")
         number, topic = row["message_id"], str(row.get("message_thread_id") or "") if row.get("is_topic_message") else ""
+        files = [str((row.get(k) or {}).get("file_name") or k) if isinstance(row.get(k), dict) else k for k in ("document", "photo", "voice", "video", "audio") if k in row]
+        sent_on = forwarded(row)  # a mention in it calls nobody
         place = chat.get("username") or (f"c/{str(chat['id'])[4:]}" if str(chat["id"]).startswith("-100") else "")
-        return {"id": str(number), "channel": str(chat["id"]), "author": author, "text": text,
+        return {"id": str(number), "channel": str(chat["id"]), "author": author, "text": "" if sent_on else text,
                 "at": datetime.fromtimestamp(row["date"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "url": f"https://t.me/{place}/{number}" if place and chat.get("type") != "private" else "",
-                "files": [str((row.get(k) or {}).get("file_name") or k) if isinstance(row.get(k), dict) else k
-                          for k in ("document", "photo", "voice", "video", "audio") if k in row],
+                "files": [] if sent_on else files, "forward": {"text": text, "files": files} if sent_on else None,
                 "thread": topic, "reply_to": str(about.get("message_id") or ""), "mine": author["id"] == self.bot["id"],
-                "ping": chat.get("type") == "private" or str((about.get("from") or {}).get("id")) == self.bot["id"] or self.named(row, text),
-                "quote": {**person(about), "text": str(about.get("text") or about.get("caption") or "")}
+                "ping": chat.get("type") == "private" or str((about.get("from") or {}).get("id")) == self.bot["id"] or not sent_on and self.named(row, text),
+                "quote": {**person(about), "text": "Forwarded: " * forwarded(about) + str(about.get("text") or about.get("caption") or "")}
                 if about.get("from") or about.get("sender_chat") else None}
 
     def named(self, row: dict, text: str) -> bool:
@@ -159,7 +165,7 @@ class Service:
     @staticmethod
     def quiet(text: str) -> str:
         """Telegram has no switch for it: an invisible sign after @ keeps a name from being called."""
-        return re.sub(r"(?<![\w.])@(?=\w)", "@\u2060", text)
+        return re.sub(r"(?<!\w)@(?=\w)", "@\u2060", text)
 
     def mark(self, channel: str, message: str, mark: str) -> None:
         self.ask("setMessageReaction", chat_id=int(channel), message_id=int(message), reaction=[{"type": "emoji", "emoji": MARKS[mark]}])

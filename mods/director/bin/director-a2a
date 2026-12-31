@@ -1173,10 +1173,7 @@ def verify(store: Store, args: argparse.Namespace) -> dict:
             for channel in now["channels"]:
                 channel["name"] = found["names"].get(channel["id"]) or channel["name"]
             for person in now["allowed"]:
-                details = found["bots"].get(person["id"], {})
-                if details.get("bot") and not person.get("bot") and person["id"] in now["rights"]["work"]:
-                    now["rights"]["work"].remove(person["id"])
-                person.update(details)
+                known_as(box, now, person, found["bots"].get(person["id"], {}))
         box.save()
         schedule(store, box, {} if found["error"] else {now["id"]: {"at": 0, "delay": 0, "pins": found.get("pins", ({},))[0]}})
     return {**shown(store, box.data, now), "problems": found["problems"]}
@@ -2197,13 +2194,20 @@ def receive(store: Store, box, now: dict, cursors: dict, found: list, out: dict)
                 out["skipped"] += seen["skipped"]
                 note(box, now, "skipped", why=f"{seen['skipped']} older messages were left out after a pause", channel=room_of(now, scope["channel"]))
     for person in now["allowed"]:
-        if "bot" not in person and any(m["author"]["id"] == person["id"] and m["author"]["bot"] for m in fresh):
-            person["bot"] = True
-            if person["id"] in now["rights"]["work"]:
-                now["rights"]["work"].remove(person["id"])  # choose again with the bot warning
+        kinds = [m["author"].get("is_bot", True) for m in fresh if m["author"]["id"] == person["id"] and m["author"]["bot"]]
+        if "bot" not in person and (True in kinds or False in kinds):
+            known_as(box, now, person, {"bot": True in kinds})
     if found:
         take(box, now, fresh, out)
     return places
+
+
+def known_as(box, conn: dict, person: dict, details: dict) -> None:
+    """What the service says of somebody in the list. One that turns out to be a bot asks for work only once the user chose it again, with the warning."""
+    if details.get("bot") and not person.get("bot") and person["id"] in conn["rights"]["work"]:
+        conn["rights"]["work"].remove(person["id"])
+        note(box, conn, "refused", {"author": person, "channel": ""}, why="This account is a bot, so it may no longer ask for changes. Choose it again to allow it")
+    person.update(details)
 
 
 def slack_threads(saved: dict, conn: dict) -> dict:
@@ -2325,10 +2329,16 @@ def next_look(conn: dict, look: dict, trouble: Trouble | None, asked, looked: li
 
 
 def name_people(asked, conn: dict, saved: dict, messages: list[dict]) -> None:
-    """Slack gives ids. Ask a name only for those who are heard."""
+    """Slack gives ids. Ask a name only for those who are heard, and once whether somebody of the list who writes through an app is a bot."""
     known, left = {p["id"]: p["name"] for p in conn["allowed"]}, 20
+    kinds = {p["id"]: None for p in conn["allowed"] if "bot" not in p}  # None: not asked yet
     for message in messages:
         author = message["author"]
+        if author.get("is_bot", 0) is None and author["id"] in kinds:
+            try:
+                kinds[author["id"]] = author["is_bot"] = asked.is_bot(author["id"]) if kinds[author["id"]] is None else kinds[author["id"]]
+            except Trouble:
+                del kinds[author["id"]]  # nothing is taken from them, and the next look asks again
         if author["name"] or message["mine"] or refusal(conn, author) or not (message["ping"] or conn["listen"] == "all" or linked(saved, conn, message)):
             continue
         author["name"] = known.get(author["id"], "")

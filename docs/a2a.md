@@ -96,7 +96,7 @@ When you choose **Talk and work**, the page asks who can ask for changes. Your l
 Two other choices say who wakes your lead:
 
 - **It reads**: **Mentions of the bot** at first. With **Every message**, each one of an accepted person uses your plan.
-- **People**: **People I choose** at first, by account and not by name. A bot is never answered unless you add it.
+- **People**: **People I choose** at first, by account and not by name. A bot is never answered unless you add it. If somebody in your list turns out to be a bot, it can no longer ask for changes until you choose it again, and **Activity** says so.
 
 **Anyone there is a risk in a public channel.** Every member can then wake your lead, use your plan and try to trick it, those who join later too. Somebody who is not in your list can send 5 messages an hour and have 5 more waiting. Messages waiting only because of that person’s limit leave your lead free to answer. Further messages from that person appear only as refusals in Activity. Everyone shares the limit of the connection. Keep it for a channel where you trust everybody. For a public one, stay on **You check**. Use **Talk** there only if everything in the project may be public.
 
@@ -179,11 +179,11 @@ Director keeps a message as it was when it read it. If somebody edits or deletes
 
 ## Pictures, files and forwards
 
-This is for Discord. On Slack and Telegram, you and your lead see the name of a file and nothing more.
+This is for Discord. On Slack and Telegram, you and your lead see the name of a file and nothing more. Forwards are set apart on Telegram too.
 
 - **A picture or a file** is one line in the conversation: its name, its kind and its size. Nothing is downloaded until you press **Show** or **Open**, or your lead needs it. Director opens pictures (PNG, JPEG, GIF and WebP, up to 10 MB) and plain texts (`.txt`, `.md`, `.log`, `.json` and `.csv`, up to 200 KB). It refuses everything else, such as a zip, a PDF or a video, and more than 30 files an hour. The reason shows under the file.
 - **An older picture.** Reply to it and mention the bot: your lead can then open it, if its author is in your list.
-- **A forwarded message** is set apart, under **Forwarded, author unknown**: Discord does not say who wrote it. So a forward never asks for a change by itself, even when you forward it. Write what you want in your own words, just after.
+- **A forwarded message** is set apart, under **Forwarded, author unknown**: Director does not know who wrote it. So a forward never asks for a change by itself, even when you forward it. Write what you want in your own words, just after.
 - **"The two ideas above".** Your lead can look at the messages written just before, up to 30. Director keeps none of them, and hides those of people who are not in your list.
 
 The files that you or your lead opened stay on this computer, 50 MB at most for a project: the oldest are deleted first. They are deleted with their conversation, or when you remove the connection.
@@ -200,6 +200,8 @@ You need a workspace where you may install an app. An administrator may have to 
 5. **Invite the bot.** In each channel, write `/invite @` and the name of your app. Then press **Check again**, and go on as for Discord, from [step 7](#give-it-to-director).
 
 The link asks for `channels:read`, `channels:history`, `users:read`, `chat:write` and `reactions:write`, and for private channels `groups:read` and `groups:history`. If you change these scopes, install the app again.
+
+A message that a person posts through another app gets an answer, but cannot ask for a change: an app can write in their name. The person keeps their right for what they write themselves.
 
 Mention the bot in the channel itself. Director then follows the thread of that message. It cannot see a first mention in a thread it has never followed.
 
