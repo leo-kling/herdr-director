@@ -49,7 +49,7 @@ def told(row: dict, label: str, plain, line) -> str:
             lines += [f"Pinned in #{row['channel_name']}. The user accepted this text on {pinned['accepted_at'][:10]}:", *quoted(pinned["text"])]
     lines += ["", f"--- outside text {code} ---"]
     for m in row["messages"]:
-        kind, may = "bot" if m["author"]["bot"] else "person", "may ask for a change" if m["may"] == "work" else "only gets an answer"
+        kind, may = "bot" if m["author"]["bot"] else "person", "may ask for a change" if m["may"] == "work" else "only gets an answer" if m["heard"] else "no longer in the list, do not answer"
         lines.append(f"#{m['n']} {may} · {kind} {m['author']['id']} · {m['at']} · says their name is {plain(m['author']['name'], 'not known')}")
         if m["quote"]:
             lines += quote_of(m["quote"], plain, line, row["id"])

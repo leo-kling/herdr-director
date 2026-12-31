@@ -28,11 +28,11 @@ So the people who can wake your lead are those you list, in the channels you lis
 
 A conversation is not a ticket, and is not on the Board. A ticket is made only when somebody you picked [asks for a change](#choose-a-mode).
 
-**Somebody writes again before you press Send?** Director looks at the conversation just before it sends. A new message makes the reply out of date: your lead reads it and writes another one. On Discord, so does an edit of the question. If you press **Discard**, the question goes back to your lead.
+**Somebody writes again before you press Send?** Director looks at the conversation just before it sends. A new message makes the reply out of date: your lead reads it and writes another one. On Discord, so does an edit of the question. If somebody left your list meanwhile, the reply still leaves for the others who asked, and your lead no longer reads what that person edits. If you press **Discard**, the question goes back to your lead.
 
 **Two words cost nothing on Discord.** In **Talk** and **Talk and work**, a mention of the bot and `help` or `status`, alone, are answered by Director itself: your lead is not told, and no conversation is made. `aide` and `statut` answer in French. `status` says if your team is online or away, and shows the last five requests of this channel that your team has, each with its state, its link and the first words of its author. It never shows the title of a ticket. They never hold up a reply. Director answers once every 30 seconds in a channel, and keeps half of the replies of the hour for your lead.
 
-**When Director is closed, nobody looks.** The same if you turn off **Wake on events** in [Settings](settings.md#automation). When you open it again, it reads what came in the meantime, up to 100 messages for each channel, and says how many it skipped. What was written before you added a channel, or while its connection was off, is never read.
+**When Director is closed, nobody looks.** The same if you turn off **Wake on events** in [Settings](settings.md#automation). When you open it again, it reads what came in the meantime, up to 100 messages for each channel, and says how many it skipped. What was written before you added a channel, or while its connection was off, is never taken as a message: it wakes nobody. On Discord, your lead can still [look at it](#pictures-files-and-forwards) as context.
 
 ## Discord
 
@@ -96,7 +96,7 @@ When you choose **Talk and work**, the page asks who can ask for changes. Your l
 Two other choices say who wakes your lead:
 
 - **It reads**: **Mentions of the bot** at first. With **Every message**, each one of an accepted person uses your plan.
-- **People**: **People I choose** at first, by account and not by name. A bot is never answered unless you add it.
+- **People**: **People I choose** at first, by account and not by name. A bot is never answered unless you add it. If somebody in your list turns out to be a bot, it can no longer ask for changes until you choose it again, and **Activity** says so.
 
 **Anyone there is a risk in a public channel.** Every member can then wake your lead, use your plan and try to trick it, those who join later too. Somebody who is not in your list can send 5 messages an hour and have 5 more waiting. Messages waiting only because of that person’s limit leave your lead free to answer. Further messages from that person appear only as refusals in Activity. Everyone shares the limit of the connection. Keep it for a channel where you trust everybody. For a public one, stay on **You check**. Use **Talk** there only if everything in the project may be public.
 
@@ -119,7 +119,9 @@ Before you go back to an older version of Director, send or discard the drafts t
 - **By itself**: pictures leave with any reply that your mode lets leave alone, and with a message that your lead may start.
 - **Off**: your lead cannot send one.
 
-A picture is a PNG, JPEG, GIF or WebP that does not move, up to 8 MB, and 20 MB for all those of a reply.
+A picture is a PNG, JPEG, GIF or WebP, up to 8 MB, and 20 MB for all those of a reply. Director refuses one that moves: you could miss what comes after its first image.
+
+If the network stops and nothing left, your lead's next try takes the file as it is now. When Director cannot tell, the picture stays the first one.
 
 ## Pin the rules of a channel
 
@@ -158,7 +160,7 @@ In both, Director stops after 6 replies in a row without a person. The first cho
 - **Nobody is free?** The request waits 24 hours for a team. After that, write it again.
 - **To ask one team,** mention its bot. In the thread, write without a mention: the team that took the request reads it. Another team hears only mentions of its bot and direct replies to it. Your lead can ask that team for help too.
 - **Your lead can give a request back.** The bot then writes "Free again. Another team can take this request.", and your team does not take it again. The new team also reads the original thread and answers in a new one.
-- **In You check, two things leave without you:** your bot opens a thread to take a request, before you check the reply, and it gives a request back with the sentence above. Your team keeps the request until you send the reply. Choose **Talk** if nobody is there to press **Send**.
+- **In You check, three things leave without you:** your bot opens a thread to take a request, before you check the reply. It gives a request back with the sentence above. And your lead can close the thread of a request that is done, which writes nothing there. Your team keeps the request until you send the reply. Choose **Talk** if nobody is there to press **Send**.
 
 Discord archives a new request thread after a day without a message. Your lead can close it earlier with `director-a2a close A-12` once the reply and all linked work are done.
 This needs **Manage Threads**. The invitation leaves it out because it also lets the bot see private threads and delete other people’s threads in that channel. You can leave it off and let Discord archive the thread.
@@ -179,11 +181,11 @@ Director keeps a message as it was when it read it. If somebody edits or deletes
 
 ## Pictures, files and forwards
 
-This is for Discord. On Slack and Telegram, you and your lead see the name of a file and nothing more.
+This is for Discord. On Slack and Telegram, you and your lead see the name of a file and nothing more. Forwards are set apart on Telegram too.
 
 - **A picture or a file** is one line in the conversation: its name, its kind and its size. Nothing is downloaded until you press **Show** or **Open**, or your lead needs it. Director opens pictures (PNG, JPEG, GIF and WebP, up to 10 MB) and plain texts (`.txt`, `.md`, `.log`, `.json` and `.csv`, up to 200 KB). It refuses everything else, such as a zip, a PDF or a video, and more than 30 files an hour. The reason shows under the file.
 - **An older picture.** Reply to it and mention the bot: your lead can then open it, if its author is in your list.
-- **A forwarded message** is set apart, under **Forwarded, author unknown**: Discord does not say who wrote it. So a forward never asks for a change by itself, even when you forward it. Write what you want in your own words, just after.
+- **A forwarded message** is set apart, under **Forwarded, author unknown**: Director does not know who wrote it. So a forward never asks for a change by itself, even when you forward it. Write what you want in your own words, just after.
 - **"The two ideas above".** Your lead can look at the messages written just before, up to 30. Director keeps none of them, and hides those of people who are not in your list.
 
 The files that you or your lead opened stay on this computer, 50 MB at most for a project: the oldest are deleted first. They are deleted with their conversation, or when you remove the connection.
@@ -200,6 +202,8 @@ You need a workspace where you may install an app. An administrator may have to 
 5. **Invite the bot.** In each channel, write `/invite @` and the name of your app. Then press **Check again**, and go on as for Discord, from [step 7](#give-it-to-director).
 
 The link asks for `channels:read`, `channels:history`, `users:read`, `chat:write` and `reactions:write`, and for private channels `groups:read` and `groups:history`. If you change these scopes, install the app again.
+
+A message that a person posts through another app gets an answer, but cannot ask for a change: an app can write in their name. The person keeps their right for what they write themselves.
 
 Mention the bot in the channel itself. Director then follows the thread of that message. It cannot see a first mention in a thread it has never followed.
 
@@ -236,7 +240,7 @@ Who has the token can read and write as your bot. You choose one of two places:
 
 **Your agents can read it.** They run as you: without a sandbox, one can open `.env`, and so can any program you start. Director tells them not to and never writes a token in a ticket, a log or an error. When copying `.env` or `.env.*` for a dev, it omits every line containing a current bot token, even in a comment or under another name. If it cannot read a token, it skips the file. See [what agents may do](safety.md#what-agents-may-do).
 
-Director refuses to send a reply that contains the token, a password it recognizes in the project's `.env`, an address with a password in it, what looks like a key, or a path of your home folder or of the project. A refusal can name the setting in `.env` without showing its value. Common words such as `root`, `admin` and `test` can pass even as passwords. Director still checks them for names ending in `TOKEN`, `KEY` or `SECRET`. Other secrets, private code or a plan can also pass. For a private project, stay on **You check**.
+Director refuses to send a reply that contains the token, a password it recognizes in the project's `.env`, an address with a password in it, what looks like a key, or a path of your home folder or of the project, whatever sign follows it. A refusal can name the setting in `.env` without showing its value. Common words such as `root`, `admin` and `test` can pass even as passwords. Director still checks them for names ending in `TOKEN`, `KEY` or `SECRET`. Other secrets, private code or a plan can also pass. For a private project, stay on **You check**.
 
 ### What the rights do not protect against
 
@@ -261,7 +265,7 @@ Open the connection. **Next step** says what is missing, with a button for it. T
 
 - **Nothing arrives.** Is Director open on this project, the connection on, and **Wake on events** on, in **Settings → Automation**? Then look at **Problems** in **Activity**. It gives the reason: the person or the bot is not in your list, the message had no text, the limit of the hour is reached.
   Nothing there either? The bot does not see the channel, or the mention was not a real one: choose the bot in the list that opens after `@`.
-- **A reply does not leave.** The message says why: the connection is off, the mode is **Read only**, the person is no longer in your list, somebody wrote again, or the limit of the hour is reached.
+- **A reply does not leave.** The message says why: the connection is off, the mode is **Read only**, nobody who waits for this reply is still in your list, somebody wrote again, or the limit of the hour is reached.
 - **Your lead does not follow the pinned message.** Look at the page of the connection: it says if the text waits for you, or why it does not count.
 
 | It says | Do this |

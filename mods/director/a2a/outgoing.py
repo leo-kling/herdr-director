@@ -16,7 +16,8 @@ def sensitive(store, saved, text, connect, env_value):
     """Describe the kind of private data, never its value."""
     if re.search(r"[a-zA-Z][\w+.-]*://[^/\s@:]*:[^/\s@]+@", text):
         return "an address with a password"
-    if any(re.search(re.escape(base.rstrip("/")) + r"(?:/|$|\s)", text) for base in (store.root, str(Path.home()))):
+    # Whatever sign follows, Markdown's _ too, but not the longer name of another folder.
+    if any(re.search(re.escape(base.rstrip("/")) + r"(?![-_]*[^\W_])", text) for base in (store.root, str(Path.home()))):
         return "a private file path"
     try:
         env = store.env.read()

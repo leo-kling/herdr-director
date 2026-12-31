@@ -116,7 +116,8 @@ class Service:
         base = self.bot.get("url", "").rstrip("/")
         url = f"{base}/archives/{channel}/p{row['ts'].replace('.', '')}" + (f"?thread_ts={thread}&cid={channel}" if thread != row["ts"] else "")
         ids = {who, app} - {""}
-        return {"id": row["ts"], "author": {"id": who or app, "ids": sorted(ids), "name": str(row.get("username") or ""), "bot": bool(app or not who)},
+        return {"id": row["ts"], "author": {"id": who or app, "ids": sorted(ids), "name": str(row.get("username") or ""), "bot": bool(app or not who),
+                                             **({"is_bot": None} if app and who else {})},  # an app writes as itself or as a person: is_bot() tells them apart
                 "text": self.plain(text), "at": moment(row["ts"]), "url": url if base else "",
                 "files": [str(f.get("name")) for f in row.get("files") or []], "thread": thread, "reply_to": "",
                 "ping": f"<@{self.bot['id']}>" in text or f"<@{self.bot['id']}|" in text or channel.startswith("D"),
@@ -136,6 +137,9 @@ class Service:
             found = self.ask("bots.info", bot=who)["bot"] if bot else self.ask("users.info", user=who)["user"]
             self.names[who] = found.get("name") if bot else self.shown(found)
         return str(self.names[who] or "")
+
+    def is_bot(self, who: str) -> bool:
+        return self.ask("users.info", user=who)["user"].get("is_bot") is True
 
     @staticmethod
     def shown(user: dict) -> str:

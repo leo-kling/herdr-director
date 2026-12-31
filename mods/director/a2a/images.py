@@ -18,9 +18,12 @@ PNG = b"\x89PNG\r\n\x1a\n"
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
-def require(ok):
+def require(ok, why="The image is incomplete or has an invalid format."):
     if not ok:
-        raise ValueError("The image is incomplete or has an invalid format.")
+        raise ValueError(why)
+
+
+MOVES = "This image moves. Choose one that does not."
 
 
 def png(data):
@@ -63,7 +66,8 @@ def png(data):
             require(stream.eof and not stream.unused_data and not expected)
             return bytes(out + data[at:end])
         else:
-            require(kind[0] & 32 and kind not in (b"acTL", b"fcTL", b"fdAT"))
+            require(kind not in (b"acTL", b"fcTL", b"fdAT"), MOVES)
+            require(kind[0] & 32)
             ended = bool(pixels)
             at = end
             continue
@@ -136,6 +140,7 @@ def gif(data):
             require(frame and at + 1 == len(data))
             return bytes(out + b";")
         if kind == 0x2c:
+            require(not frame, MOVES)
             require(all(struct.unpack_from("<HH", data, at + 5)))
             flags = data[at + 9]
             at += 10 + (6 << (flags & 7) if flags & 128 else 0)
@@ -149,10 +154,9 @@ def gif(data):
             at += 1 + data[at]
         at += 1
         block = data[start:at]
-        if kind == 0x2c or re.fullmatch(b"!\xf9\x04....\0|!\xff\x0b(?:NETSCAPE2.0|ANIMEXTS1.0)\x03\x01..\0", block, re.S):
+        if kind == 0x2c or block[1] == 0xf9:
+            require(kind == 0x2c or re.fullmatch(b"!\xf9\x04....\0", block, re.S))
             out.extend(block)
-        elif data[start + 1] == 0xf9:
-            require(False)
     require(False)
 
 
@@ -160,8 +164,8 @@ def chunk(kind, body):
     return kind + struct.pack("<I", len(body)) + body + (b"\0" if len(body) % 2 else b"")
 
 
-def webp(data, nested=False):
-    at, out, animated, frames, alpha = 0, bytearray(), False, 0, False
+def webp(data):
+    at, out, frame, alpha = 0, bytearray(), False, False
     while at < len(data):
         kind, size = struct.unpack_from("<4sI", data, at)
         end = at + 8 + size
@@ -169,29 +173,23 @@ def webp(data, nested=False):
         at = end + size % 2
         require(at <= len(data))
         if kind == b"VP8X":
-            require(not nested and not out and size == 10)
-            body = bytes([body[0] & 0x12]) + b"\0\0\0" + body[4:]
-        elif kind == b"ANIM":
-            require(not nested and not animated and not frames and size == 6)
-            animated = True
-        elif kind == b"ANMF":
-            require(animated and size > 16)
-            body = body[:16] + webp(body[16:], True)
-            frames += 1
+            require(not out and size == 10)
+            body = bytes([body[0] & 0x10]) + b"\0\0\0" + body[4:]
         elif kind == b"ALPH":
-            require(not animated and not frames and not alpha and size > 1)
+            require(not frame and not alpha and size > 1)
             alpha = True
         elif kind in (b"VP8 ", b"VP8L"):
-            require(not frames and not animated)
+            require(not frame)
             if kind == b"VP8 ":
                 require(size > 10 and body[3:6] == b"\x9d\x01\x2a" and (int.from_bytes(body[:3], "little") >> 5) <= size - 10)
             else:
                 require(not alpha and size > 5 and body[0] == 47 and body[4] < 32)
-            frames += 1
+            frame = True
         else:
+            require(kind not in (b"ANIM", b"ANMF"), MOVES)
             continue  # includes ICC, EXIF and XMP
         out.extend(chunk(kind, body))
-    require(frames)
+    require(frame)
     return bytes(out)
 
 
