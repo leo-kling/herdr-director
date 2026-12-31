@@ -754,6 +754,27 @@ def test_the_installed_command_updates_checks_and_removes_the_clone(computer):
     assert not (c.app / "mods/director").exists() and c.folder.is_dir()
 
 
+def test_the_n8n_of_director_is_removed_as_the_uninstall_says(computer):
+    c = computer
+    c.get("y")
+    settings = c.app / "data/director/workflows/settings.json"
+    settings.parent.mkdir()
+    settings.write_text('{"local": {"container": "example"}}')
+    script(c.tools / "docker", """echo "$@" >> "$HOME/docker"
+case "$1" in container) echo running 1 ;; rm) echo removed ;; *) exit 1 ;; esac""")
+    said = c.talk([str(c.home / ".local/bin/herdr-director"), "uninstall"], "n").said
+    before, command = next(line for line in said.splitlines() if "director-workflow" in line).split("then run: ")
+    assert "Go to the folder of one of your projects" in before
+    # Herdr's private data is under the home folder, which is why the command refuses there.
+    done = c.run("sh", "-c", command)
+    assert done.returncode == 2 and not (c.home / "docker").exists(), done.stdout + done.stderr
+    c.run("git", "init", "-q", "acme-shop").check_returncode()
+    done = c.run("sh", "-c", f"cd acme-shop && {command}")
+    assert done.returncode == 0 and "rm -f example" in (c.home / "docker").read_text(), done.stdout + done.stderr
+    guide = (ROOT / "docs/updating.md").read_text().split("## Uninstall")[1]
+    assert guide.index("cd ~/code/acme-shop") < guide.index("director-workflow remove")
+
+
 def test_open_starts_herdr_only_where_there_is_a_desktop(computer):
     c = computer
     c.give_herdr()

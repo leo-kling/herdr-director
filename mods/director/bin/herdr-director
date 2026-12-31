@@ -244,7 +244,7 @@ def uninstall(args) -> None:
     folder, tools = source(), APP / "mods/director/bin"
     print(f"""Before you remove Director:
   - In each open project, click its name in the bar and choose Exit Director.
-  - If you used workflows, stop the n8n that Director started: {tools / 'director-workflow'} remove
+  - If you used workflows, stop the n8n that Director started. Go to the folder of one of your projects, then run: {tools / 'director-workflow'} remove
   - If you used connections, remove them: {tools / 'director-connect'} list, then rm and the ID.
 
 These stay: your settings in {DATA}, the .director folder of each project, and Herdr.

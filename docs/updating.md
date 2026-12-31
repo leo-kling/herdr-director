@@ -107,9 +107,10 @@ If an install is interrupted, run it again: it first puts back what it had moved
 Do this in order: after step 3, the commands of step 2 are gone.
 
 1. In each open project, click its name in the bar and choose **Exit Director**. This stops its lead and devs, not its workflows.
-2. If you used workflows or connections, remove them:
+2. If you used workflows or connections, remove them. Start from the folder of one of your projects: from your home folder, the first command refuses.
 
    ```bash
+   cd ~/code/acme-shop                     # one of your projects
    ~/.local/bin/director-workflow remove   # the n8n that Director started
    ~/.local/bin/director-connect list      # your connections, with their ID
    ~/.local/bin/director-connect rm ID     # one connection and its secret
