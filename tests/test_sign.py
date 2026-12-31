@@ -574,7 +574,8 @@ def test_merges(terminal):
     t.answer(pr_view=[pull, "", 0], api_graphql=["Add a\n\nCo-authored-by: B <b@example.com>\n", "", 0])
     t.run("gh pr merge 5 --squash --delete-branch")
     calls = t.calls()
-    assert "way=SQUASH" in calls[1]["argv"] and "github.com" in calls[1]["argv"]
+    assert calls[1]["argv"][:4] == ["api", "graphql", "--hostname", "github.com"]
+    assert "way=SQUASH" in calls[1]["argv"]
     assert calls[2]["argv"] == ["pr", "merge", "--squash", "--delete-branch", f"--body=Add a\n\nCo-authored-by: B <b@example.com>\n{TRAILER}", "5"]
     t.run("gh pr merge 5 --merge --body 'Why'")
     assert t.calls()[-1]["argv"] == ["pr", "merge", "--merge", f"--body=Why\n\n{TRAILER}\n", "5"]
@@ -600,7 +601,7 @@ def test_merges_and_closes_of_glab(terminal):
     t.answer(mr_view=[view, "", 0], api_graphql=[project(False), "", 0])
     t.run("glab mr merge 5 --yes")
     calls = t.calls()
-    assert "gitlab.example.com" in calls[1]["argv"]
+    assert calls[1]["argv"][:4] == ["api", "graphql", "--hostname", "gitlab.example.com"]
     assert calls[2]["argv"] == ["mr", "merge", "--yes", f"--message=Merge branch 'a'\n\nSee merge request !5\n\n{TRAILER}", "5"]
     t.run("glab mr accept 5 -s -y")
     assert f"--squash-message=Add a\n\n{TRAILER}" in t.calls()[2]["argv"]

@@ -45,6 +45,7 @@ class Registry:
         self.cert = cert
         self.plain, self.safe = self.serve(), self.serve()
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(cert, key)
         self.safe.socket = context.wrap_socket(self.safe.socket, server_side=True)
         self.url = f"http://127.0.0.1:{self.plain.server_port}/registry.json"

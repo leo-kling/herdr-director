@@ -691,6 +691,7 @@ class Postgres:
             if not self.tls:
                 return
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
             context.load_cert_chain(*certificate())
             sock = context.wrap_socket(sock, server_side=True)
         file = sock.makefile("rb")
