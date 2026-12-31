@@ -43,6 +43,7 @@ class Setup:
             monkeypatch.setenv(f"DIRECTOR_A2A_{provider.upper()}_URL", f"{self.server.url}/{provider}")
         self.api = SimpleNamespace(**runpy.run_path(str(BIN / "director-a2a")))
         self.globals = self.api.main.__globals__
+        self.globals["QUIET"] = 0  # the lead is told at once: tests/test_a2a_wake.py is about the wait
 
     def git(self, *args):
         return subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True, text=True).stdout
