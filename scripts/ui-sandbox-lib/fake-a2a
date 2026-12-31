@@ -71,6 +71,7 @@ class World:
         self.member, self.threads = "member", []
         self.opened, self.pins = {}, {}  # threads that a bot opened from a message, with the id of the message. Pinned messages, as (channel, id, date)
         self.invited = {"discord": True, "slack": True}
+        self.files, self.downloads = {}, []  # what the file server of Discord holds: {"/attachments/1/2/a.png": (status, headers, bytes)}, and the headers it got
         self.count = 0
 
     # -------- what people do
@@ -102,7 +103,7 @@ class World:
         mentions = [self.user(bot, who["name"], True)] if ping or (about and about["author"]["id"] == bot) else []
         return {"id": number, "type": 19 if reply_to else 0, "channel_id": channel, "content": f"<@{bot}> {text}" if ping else text,
                 "author": self.user(person["discord"], person["name"], person.get("bot", False)), "timestamp": iso(time.time()), "mentions": mentions,
-                "mention_roles": [], "mention_everyone": False, "attachments": [{"filename": f} for f in files],
+                "mention_roles": [], "mention_everyone": False, "attachments": [f if isinstance(f, dict) else {"filename": f} for f in files],
                 **({"message_reference": {"message_id": reply_to, "channel_id": channel}, "referenced_message": about} if reply_to else {})}
 
     @staticmethod
@@ -154,6 +155,9 @@ class World:
             raw = failing["body"]
             return failing["status"], failing["headers"], raw if isinstance(raw, bytes) else (raw if isinstance(raw, str) else json.dumps(raw)).encode()
         provider, _, rest = path.strip("/").partition("/")
+        if provider == "cdn":  # it asks for no token
+            self.downloads.append((path, dict(headers)))
+            return self.files.get("/" + rest, (404, {}, b""))
         with self.lock:
             try:
                 extra, out = {}, getattr(self, "on_" + provider)(method, "/" + rest, query, body, headers)
@@ -245,7 +249,7 @@ class World:
             self.nonces[body.get("nonce")] = row
             self.sent.append({"provider": "discord", "channel": parts[1], "text": body["content"], "id": number, "body": body, "by": bot["id"]})
             return row
-        found = [m for m in room["messages"] if int(m["id"]) > int(query.get("after", 0))]
+        found = [m for m in room["messages"] if int(query.get("after", 0)) < int(m["id"]) < int(query.get("before", 1 << 64))]
         limit = int(query.get("limit", 50))
         return list(reversed(found[:limit] if "after" in query else found[-limit:]))
 

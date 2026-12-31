@@ -175,7 +175,7 @@ class Service:
         author = person(row["author"])
         author["bot"] = author["bot"] or bool(row.get("webhook_id"))
         named = {str(u["id"]): person(u)["name"] for u in row.get("mentions") or []}
-        about = row.get("referenced_message") or {}
+        about, sent_on = row.get("referenced_message") or {}, forwarded(row)
         text = self.plain(row.get("content"), named)
         called = bool(row.get("mention_roles")) and self.role(guild) in map(str, row["mention_roles"])
         if called:
@@ -184,11 +184,21 @@ class Service:
         # Only the bot itself, or its own role: @everyone and the other roles call somebody else.
         return {"id": str(row["id"]), "channel": channel, "author": author, "text": text, "at": row["timestamp"],
                 "url": f"https://discord.com/channels/{guild or '@me'}/{thread or channel}/{row['id']}",
-                "files": [str(f.get("filename")) for f in row.get("attachments") or []], "thread": thread,
-                "reply_to": str((row.get("message_reference") or {}).get("message_id") or ""), "ping": self.bot["id"] in named or called or str((about.get("author") or {}).get("id")) == self.bot["id"],
+                "files": attached(row), "forward": self.copy(sent_on) if sent_on else None, "thread": thread,
+                "reply_to": "" if sent_on is not None else str((row.get("message_reference") or {}).get("message_id") or ""), "ping": self.bot["id"] in named or called or str((about.get("author") or {}).get("id")) == self.bot["id"],
                 "mine": author["id"] == self.bot["id"], "others": bool(others or thread and (about.get("author") or {}).get("bot") or not called and self.bots_called(row, guild)),
                 "threaded": threaded(row), "follows": threaded(about), "pinned": row.get("pinned") is True,
-                "quote": {**person(about["author"]), "text": self.plain(about.get("content"), {})} if about.get("author") else None}
+                "quote": self.quoted(about) if about.get("author") else None}
+
+    def copy(self, row: dict) -> dict:
+        """What a forward holds. Discord does not say who wrote it."""
+        return {"text": self.plain(row.get("content"), {str(u["id"]): person(u)["name"] for u in row.get("mentions") or []}), "files": attached(row)}
+
+    def quoted(self, row: dict) -> dict:
+        """The message that somebody answers. When it is itself a forward, its own words are often empty."""
+        inside = self.copy(forwarded(row) or {})
+        text = "\n".join(filter(None, (self.plain(row.get("content"), {}), inside["text"] and "Forwarded: " + inside["text"])))
+        return {**person(row["author"]), "text": text, "files": attached(row) + inside["files"]}
 
     def bots_called(self, row: dict, guild: str) -> bool:
         """Whether a role that it mentions is the one of a bot."""
@@ -228,6 +238,13 @@ class Service:
             if getattr(exc, "code", 0) != NO_MESSAGE:
                 raise
             return None
+
+    def above(self, channel: str, thread: str, ident: str, count: int) -> list[dict]:
+        """What was written there just before this message, oldest first."""
+        guild = str(self.room(channel)["guild_id"])
+        rows = self.call("GET", f"/channels/{thread or channel}/messages?limit={count}&before={ident}")
+        rows = sorted((r for r in rows if r.get("type", 0) in SPOKEN and int(r["id"]) < int(ident)), key=lambda r: int(r["id"]))
+        return [self.message(r, channel, guild, thread) for r in rows[-count:]]
 
     def still(self, channel: str, oldest: str, guild: str) -> tuple[dict, int]:
         """{id: message} of the 100 from this one on, and the last id that this answer covers."""
@@ -393,6 +410,19 @@ def first_id(date: str | None) -> int:
 
 def threaded(row: dict) -> bool:
     return bool(row.get("thread") or (row.get("flags") or 0) & HAS_THREAD)
+
+
+def forwarded(row: dict) -> dict | None:
+    """The copy of a message that somebody forwards, {} when Discord gives none, None for any other message."""
+    if (row.get("message_reference") or {}).get("type") != 1:
+        return None
+    return next((s["message"] for s in row.get("message_snapshots") or [] if s.get("message")), {})
+
+
+def attached(row: dict) -> list[dict]:
+    """Its files. The address expires and is never kept."""
+    return [{"id": str(f.get("id") or ""), "name": str(f.get("filename")), "type": str(f.get("content_type") or ""), "size": f.get("size"),
+             "width": f.get("width"), "height": f.get("height"), "url": f.get("url")} for f in row.get("attachments") or []]
 
 
 def in_a_row(author: dict, runs: int, last: str) -> tuple[int, str]:

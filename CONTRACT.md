@@ -904,6 +904,7 @@ People and agents outside reach the lead of a project from Discord, Slack or Tel
 and no model runs before a message that passed every filter reached a conversation.
 
 `<data>/a2a/<key>.json` (0600, folder 0700, `<key>` as for the events of the project) is `{"version": 2, "root", "revision", "last": 12, "connections": [C], "items": {"A-12": I}, "cursors": {}, "counts": {}}`. Only a change by the user moves `revision`.
+`<key>.files/` (0700, files 0600) holds the files that were downloaded: see [Files, forwards and the messages above](#files-forwards-and-the-messages-above).
 `<key>.wake.json` holds the next look of each connection and what the lead has not read: `wakes` is `{conversation: [connection, read generation]}`, one reminder per connection until read. `<key>.lock` is the lock of both. The first file makes the second one again when it is missing.
 
 C is `{"id": "team-discord", "provider": "discord|slack|telegram", "name", "enabled", "token_env": "DISCORD_BOT_TOKEN", "token_in": "env_file|private", "channels": [{"id", "name"}], "listen": "mentions|all", "people": "listed|anyone",
@@ -987,6 +988,8 @@ Example of a connection row from `show team-discord --json`
 | `inbox` | the lead, the user | Open conversations without the text |
 | `history [--connection ID] [--limit N]` | anyone | Open and closed conversations, newest activity first. Only the user and lead get `first`, the first 120 characters. Default 50 |
 | `read A-n` | the lead, the user | The messages and replies. Each outside line starts with a bar, between two marks that change each time. Only the lead ends the reminder |
+| `before A-n [--count 10] [--message N]` | the lead, the user | Discord only. The messages written in the channel or thread just before the first message of the conversation, or before message N. 1 to 30. Read now, never kept |
+| `file A-n M.K` | the lead, the user | Discord only. Downloads file K of message M, as `read` numbers it, and prints its path |
 | `skip A-n` | the lead | Mark a read conversation answered without sending anything |
 | `forget A-n` | the user | Delete the conversation. Resolve a pending send or handoff first |
 | `reply A-n --file F [--again] [--ask BOT]` | the lead | With `ask` a draft, with `on` an answer. `--ask` mentions one bot of `allowed`, by id or name on Discord |
@@ -1018,7 +1021,7 @@ Example of I as returned by `read A-12 --json`. A draft holds `text`, `at`, `see
 {
   "id":"A-12","connection":"team-discord","connection_name":"Team","provider":"discord","channel":"10","channel_name":"support","thread":"",
   "may":"work","state":"answered","revision":2,"reply":"on","unread":0,"unknown":false,"draft":null,"tickets":["T-7"],
-  "messages":[{"n":1,"id":"40","author":{"id":"20","name":"Ada","bot":false},"text":"Fix checkout?","at":"2026-03-01T10:01:00Z","url":"","files":[],"cut":false,"quote":null,"may":"work"}],
+  "messages":[{"n":1,"id":"40","author":{"id":"20","name":"Ada","bot":false},"text":"Fix checkout?","at":"2026-03-01T10:01:00Z","url":"","cut":false,"files":[{"ref":"1.1","name":"screen.png","type":"image/png","size":348160,"width":1200,"height":800}],"forward":null,"quote":null,"may":"work"}],
   "sent":[{"id":"41","text":"We will look.","at":"2026-03-01T10:03:00Z","got":1772359380,"reply":"a145"}],
   "instructions":{"own":"","pinned":null},"taken":false,"in_thread":false,"left":null,"bots":[]
 }
@@ -1040,7 +1043,7 @@ A failed `check` still returns a row with e.g. `{"state":"failed","error":"Disco
 - A draft belongs to the messages that were there and to one bot. A new message, or a token of another bot, writes the reason in `draft.stale`: `send` refuses it with that sentence, the state is `new` again, and the lead is told. A new token of the same bot changes nothing.
 - The identity of a bot goes with the token that was checked, not with the connection. When the value in `.env` changes, by hand or through another connection, nothing leaves before `check` or the next look asked the service whose token it is. Replacing a token clears its proof. The previous bot and cursors stay until the service identifies the bot. Only a different bot resets the cursors and unclaimed requests.
 - Each message in `held` keeps the receiving bot ID in `bot`. A changed token pauses delivery until verified, even after the hour. A missing or different ID drops the message with a `refused` log entry. The connection reports it in `error` until the next successful check.
-- Files are named, never fetched. A text is cut at 8,000 characters. A conversation holds its last 50 incoming messages with permanent numbers `n`, and the 500 last closed conversations are kept.
+- `read` names the files and never downloads one. A text is cut at 8,000 characters. A conversation holds its last 50 incoming messages with permanent numbers `n`, and the 500 last closed conversations are kept.
 - Every right is read again just before something leaves: each message, each part of a long one, each mark, a second try, and what is finished after a cut. One function, `may_leave`, asks for the connection and its bot,
   the channel (for a thread, only while its channel is shared), the last author, the bot of `--ask`, the rights, the conversation and the limit. For a claim: who asks, who gave the request back, and whether this team is still free. What was refused halfway stays as a draft. What left cannot be called back.
 - Over `messages_hour`, up to 100 messages wait for the next hour. The same limit (1 to 200, default 30) counts follow-ups and claims too. Each unlisted person may use five places per hour and five in the waiting list. A refusal at that personal limit goes only to the log. If the whole waiting list fills, losing a message makes the draft stale. The next lead `read` reports `missed: true` and clears it, allowing replies, skip and work again. The old draft stays stale. At 100 open requests, drop the oldest unclaimed one and log why. Over `replies_hour`, `reply` exits 75. After 6 answers in a row to bots without a person, Director stops there.
@@ -1058,6 +1061,22 @@ A failed `check` still returns a row with e.g. `{"state":"failed","error":"Disco
   A message without a valid id or date, or an answer that cannot be read, is a problem of that channel: its place does not move, and the other channels are read. A refused token is not used again until it changes or `check` accepts it.
 - Discord private messages are never read. Check reports only permissions needed by the current mode and switches. Public Bot and a group or world readable .env give notices. Discord makes a role with the name of the bot in each server. A mention of that role (`tags.bot_id` is the bot) counts as a mention of the bot. Any other role and `@everyone` do not.
 - Slack: a thread is followed once its first message mentions the bot. For seven days after closing, the 20 most recently closed threads per connection share the usual rotation with open threads and channels. A new mention starts a new conversation. Discord: a thread is a channel of its own, to be listed, except those of a shared channel. Telegram: one connection per bot, and messages older than a day are lost. A second connection with the same bot fails, and `check` says when another project of this computer reads with it.
+
+##### Files, forwards and the messages above
+
+A kept message has `files: [{"name", "type", "size", "width", "height", "id"}]`, 10 at most, as the service describes them. What it does not say is `""` or `0`. Slack and Telegram give the names only. A state of 0.1.90 or before has a list of names, and still opens. The address of a file is never kept.
+In `read --json`, each one has a `ref`, `"M.K"`: message M, file K. The author's own files come first, then those of the forward, then those of the quote.
+
+- **A forward** (`message_reference.type` 1) gives `forward: {"text", "files"}` beside the forwarder's own `text`, often empty. It is context, like a quote: its author is not known, it never asks for work, answers no message and mentions nobody. Work needs a message with words of its author. A forward without a comment is a message. One without text or file is refused as `no text`.
+- **A quote** has `files` too, under the same rule as its text: nothing of somebody who is not in the list.
+- **`before`** returns `{"id", "message", "provider", "channel_name", "messages": [{"author", "text", "at", "url", "cut", "files", "forward", "quote", "own"}]}`, oldest first. `own` is a message of the bot. With `people: listed`, a message of somebody else gives only the id of its author. Its files have no command to open them.
+- **`file`** returns `{"id", "file": "1.1", "path", "name", "type", "size", "width", "height"}`. It asks Discord for the message again, since addresses expire, and checks the rights of now, before the download and again before the file is written. Refused (4): the connection is off, the channel left the list, its author is no longer heard, the message was deleted or the file removed from it.
+  - The address must be `https://cdn.discordapp.com` or `https://media.discordapp.net`, under `/attachments/` or `/ephemeral-attachments/`. The request holds no token, follows no redirect and verifies the certificate. 60 seconds at most.
+  - Pictures are PNG, JPEG, GIF and WebP by their first bytes, whatever their name: 10 MB, 8,000 pixels a side and 40 million pixels, and 200 million for all the images of an animation. Texts are `.txt`, `.md`, `.log`, `.json` and `.csv`: 200 KB of UTF-8 without control characters or hidden signs. Everything else exits 4 with the reason, and leaves no file.
+  - 30 downloads an hour for a connection, then 75. One that fails counts too.
+  - Director makes the name, `A-12-1.1.png`. The folder holds 50 MB: the oldest leave first. The files of a conversation go with it, whatever ends it. A new state deletes those of the old one.
+
+For tests, `DIRECTOR_A2A_DISCORD_URL` also replaces the file server: `/cdn/attachments/…` on the same port.
 
 ##### A shared channel
 
