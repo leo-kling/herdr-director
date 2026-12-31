@@ -270,7 +270,7 @@ CodeQL reads the Python, the JavaScript and the workflows too. It is on in the s
 
 When you change a workflow:
 
-- Call an action by its full commit, with its version after it: `actions/checkout@<SHA> # v5.1.0`. A tag can move. `git ls-remote --tags https://github.com/actions/checkout` gives the SHA.
+- Call an action by its full commit, with its version after it: `actions/checkout@<SHA> # v7.0.1`. A tag can move. `git ls-remote --tags https://github.com/actions/checkout` gives the SHA.
 - Give each job only the permissions it uses, and add `persist-credentials: false` to each checkout.
 - Put values such as `${{ github.head_ref }}` in `env`, never in a command.
 
