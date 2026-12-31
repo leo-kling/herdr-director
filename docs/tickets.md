@@ -26,7 +26,7 @@ On the left, above the tickets, choose **Open**, **Active**, **Backlog** or **Al
 
 Choose **All** to see every finished ticket under **Done**. A search includes closed tickets too. Press Esc to return to your view. A link opens a ticket even when the list leaves it out.
 
-With **Owner** shown, a card without a picture leaves the choice of dev to the lead. Open the ticket to see its owner.
+With **Owner** shown, a card without a picture means that the lead chooses the dev. Open the ticket to see its owner.
 
 A card tells you when something is wrong or waiting. **Needs your answer** and **CI failed** are the two to look at first. **Waiting for a dev slot** means that as many devs run as you allow. The lead starts it when another dev finishes. When nothing is wrong, the card of a ticket at work shows its step and the time left.
 
@@ -61,7 +61,7 @@ Under **⋯** you can set the **Kind**:
 
 ## Change your mind
 
-Open a ticket with a click, or press Space to look at it without leaving the Board. In the list, the rows then leave out their age, estimate and owner if the panel needs the room. Drag a card to another column, or right-click it for every action below.
+Open a ticket with a click, or press Space to look at it without leaving the Board. Drag a card to another column, or right-click it for every action below.
 
 Click the branch name to copy it, including the `director/` prefix.
 
@@ -115,8 +115,6 @@ What waits for you is at the top, what is settled at the bottom. Each conversati
 - **Waiting for Dev #2 · 4 min**: an agent waits for another one. Open it to see if that one works, is being woken, is paused or has stopped. Chat checks again every 30 seconds while you have that conversation open and it waits for an agent.
 - **Paused**: the agents wrote a lot without you, 20 messages for one dev without you or the lead, or 200 in one conversation. Press **Let them go on**, or answer.
 - **Settled**: it is over. The line says how it ended.
-
-If Chat cannot read the conversation list, it tries again after 10 seconds, even if you dismiss the notice.
 
 A message shows its first paragraph. **Show details** opens the rest.
 
@@ -174,7 +172,7 @@ Director then checks every 2 minutes, for up to 24 hours. The card says when CI 
 
 ## If something goes wrong
 
-- **"Cannot read tickets".** Press **Retry**. The last tickets read stay on screen.
+- **"Cannot read tickets".** Press **Retry**. The last tickets read stay on screen. Chat tries again by itself after 10 seconds.
 - **A ticket stays in To do.** Look at its card. It may wait for another ticket, an answer or a free dev slot. If it says nothing, check on Overview that the lead is running.
 - **A ticket is missing.** A filter may hide it (`Shift F` clears them), or it is closed: look under **All**.
 

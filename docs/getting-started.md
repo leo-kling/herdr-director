@@ -273,6 +273,8 @@ conversation when it can.
 
 - **Work that comes back by itself.** Open **Workflows** in the bar and pick a ready-made one, such as **Morning brief**. It runs in n8n, a separate
   tool: [Workflows](workflows.md#your-first-workflow) says what you need and how to start.
+- **Questions from outside.** Connect Discord, Slack or Telegram: the lead writes a reply, and you send it. See [A2A](a2a.md).
+- **Your tools.** Let your agents read a database or Linear, without a password in the chat: see [Connections](connections.md).
 - **The right tools for each project.** If your project needs its own version of Node.js, Python or another tool, mise can keep it apart from the
   rest of your computer. It is optional: see [One toolbox per project](mise.md).
 

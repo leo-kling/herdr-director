@@ -68,7 +68,7 @@ Read the file before you accept it: its tasks are commands that run on your comp
 ## Files that Git does not hold
 
 A new copy of the project has only what Git holds. So when Director prepares one with `director-dev worktree add`, it also copies the `.env`, `.env.*` and `mise.local.toml` files
-found at the root, if Git ignores them.
+found at the root, if Git ignores them. The lines that hold the token of an [A2A](a2a.md#where-the-token-is) bot are left out.
 
 To choose other files, add a file named `.worktreeinclude` at the root of the project. Claude Code reads the same file. It is written like a `.gitignore`:
 
@@ -98,3 +98,5 @@ Director never runs `mise trust`. If the file is not trusted yet, the lead sees 
 ## Without mise
 
 Nothing is missing in Director. The lead then reads the commands in your `package.json`, `Makefile` or `justfile`.
+
+Next: [Settings](settings.md), for everything else you can change.

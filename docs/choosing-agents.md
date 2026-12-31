@@ -57,11 +57,20 @@ These leads also need **Wake on events**, in **Settings → Automation**, becaus
 
 If the agent needs you to sign in, or stops, the bar says so. [Troubleshooting](troubleshooting.md#the-lead) says what to do for each message.
 
-An agent you add gets a shorter playbook than Claude Code, so that a small model can follow it. A small model still leads less well: it can split the work badly, or accept code that passes its tests and is not what you asked. Look at the result before you build on it. Give it one small, clear task at a time, with an example of the right result.
+### An agent you added, as lead
 
-For it, Director has two commands that refuse the usual mistakes. One gives a task to a dev, the other checks the work and merges it. If the agent tries to prepare a dev by hand, Director refuses and answers with the command to use. They run the tests, show the agent the code before a merge, and refuse work that fails, that is not committed, or that the lead changed itself. Work that fails its tests goes back to the dev, twice at most. Then the agent tells you what fails. It also happens when the agent chose a test command that cannot work: give it the right one. If the tests fail after the merge, the merge is undone.
+It gets a shorter playbook than Claude Code, so that a small model can follow it. A small model still leads less well: it can split the work badly, or accept code that passes its tests and is not what you asked. Give it one small, clear task at a time, with an example of the right result, and look at the result before you build on it.
 
-**It asks you before each merge.** The question is on the Board, in **Decisions**, for one version of the code. Only your click there is a yes: a yes in the conversation merges nothing. If you answer **Not yet**, that version stays out also when another agent becomes the lead, until you say yes to it. Director also refuses `git merge` and `git push` to this agent, but only when the agent asks before it runs a command, or when it is OpenCode 2 or later. Another agent that runs Git without asking is not stopped.
+**It asks you before each merge.** The question is in **Decisions**, for one version of the code. Only your click there is a yes: a yes in the conversation merges nothing. If you answer **Not yet**, that version stays out until you say yes to it, also when another agent becomes the lead.
+
+**Two commands do the delicate parts for it.** One gives a task to a dev, the other checks the work and merges it:
+
+- They run the tests, show the agent the code before a merge, and refuse work that fails, that is not committed, or that the lead changed itself.
+- Work that fails its tests goes back to the dev, twice at most. Then the agent tells you what fails. If it chose a test command that cannot work, give it the right one.
+- If the tests fail after the merge, the merge is undone.
+- If the agent tries to prepare a dev by hand, Director refuses and answers with the command to use.
+
+**This is not a lock.** Director refuses `git merge` and `git push` to this agent only when the agent asks before it runs a command, or when it is OpenCode 2 or later. Another agent that runs Git without asking is not stopped.
 
 If it does the same thing five times in a row, Director stops it and says so. Write to it to go on.
 
@@ -126,9 +135,6 @@ Every agent uses your own plan, and several devs use it faster than one. The las
 - **Settings → Dev team → Max concurrent devs** limits how many run at once. Empty means no limit. An idle dev counts until it is closed. The lead closes the devs it no longer needs. To free a place now, tell it: "Stop the idle devs."
 - **Spread load across providers**, on by default, sends the next dev to the allowed agent with the most plan left. It never chooses an agent that is signed out.
 
-If you sign in to a different Codex account in the same folder, usage stays blank until a new session reports it. An old session can keep answering without changing that number.
-If the clock moves back, Director ignores usage dated in the future.
-
 If a dev stops because its agent reached its limit, its work stays in its copy of the project. Tell the lead whether to wait or to use another agent.
 
 ### Accounts
@@ -139,6 +145,7 @@ If you have two accounts for Claude Code or Codex, choose the lead's in **Settin
 
 ## If something goes wrong
 
+- **The usage of Codex is blank.** You signed in to another account: it shows after the first new session.
 - **An agent is not in the list.** Install it, start it once by itself, and sign in.
 - **"It did not start"** or **"Cannot run on this machine"** comes with the reason. Fix it, then press **Check again**.
 - **"It needs its gateway running."** Some agents, such as OpenClaw, work through a program of their own that must already run. Start it as its guide says, outside the terminals of your devs, then press **Check again**.

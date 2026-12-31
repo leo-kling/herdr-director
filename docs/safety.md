@@ -35,7 +35,7 @@ On Codex, a dev asks more often when its project uses links to folders kept else
 your files until a merge. The merge adds the dev's commits to your branch. Ask the lead if you want them undone.
 
 **The copy also receives some files that Git ignores:** the `.env`, `.env.*` and `mise.local.toml` files at the root of the project, or those that
-`.worktreeinclude` lists. A dev can read the passwords they hold. [Choose which files are copied](mise.md#files-that-git-does-not-hold).
+`.worktreeinclude` lists. A dev can read the passwords they hold. Only the tokens of your [A2A](a2a.md#where-the-token-is) bots are left out. [Choose which files are copied](mise.md#files-that-git-does-not-hold).
 
 **That copy is not a wall.** Without a sandbox, a dev could still write anywhere on your computer. That includes your other projects. The rules below are instructions. Agents
 are told to follow them, but nothing blocks one that does not:
@@ -83,6 +83,7 @@ When you allow one, the lead goes on without asking and leaves a note on the tic
 - **The lead and all the devs of this project:** click the project's name in the bar and choose **Exit Director**. Do it in each open project.
 - **Workflows:** one that runs by itself goes on after **Exit Director**, and it can start a dev. Turn it off on the **Workflows** page first. To stop those of
   all your projects, run `director-workflow stop`, which stops the n8n that Director started.
+- **A bot on Discord, Slack or Telegram:** turn it off in **Settings → A2A**. Nothing is read or sent there any more.
 
 None of these deletes files. What a dev already changed stays in its copy.
 
@@ -117,12 +118,13 @@ lead still gets `MEMORY.md`, and nothing stops an agent from opening a file by i
 | What | When |
 | --- | --- |
 | Your agents, with their own providers | All the time. They send what they read, as they do without Director. |
-| The Git remote of your Director clone | About once an hour, to look for a new version |
+| The Git remote of your Director clone, or GitHub if a package manager installed it | About once an hour, to look for a new version |
 | Google, through `agy` | If you use Antigravity, to read its models and usage |
-| GitHub, through `gh` | If you turn on **Follow GitHub CI** or **Auto issue**, or ask the lead to work with GitHub |
+| GitHub through `gh`, or GitLab through `glab` | If you let the lead open or handle [pull requests](integration.md#work-with-pull-requests) or issues, turn on **Follow GitHub CI** or **Auto issue**, or ask the lead to work there |
 | The public registry of agents | When you open **Add agent**. If you add one, Director downloads the agent and its updates |
 | npm's registry, or your company's if your `~/.npmrc` names one | If you add an agent that is an npm package, for the agent and its updates |
 | nodejs.org and GitHub | When you accept an install that lists Node.js or mise |
+| Hugging Face and GitHub | When you set up a [local model](local-models.md), to download the model and the program that runs it |
 | Docker's registry | If you start n8n from Director, to download it |
 | Discord, Slack or Telegram | If you add a bot in [A2A](a2a.md), while Director is open on the project |
 | Your own tools | If you add them in [Connections](connections.md), when they are checked or used |

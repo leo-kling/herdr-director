@@ -157,6 +157,9 @@ The account `gh` or `glab` is signed in to has no right to write in that reposit
 **n8n or a connection does not answer.**
 See [Workflows](workflows.md#if-something-goes-wrong) and [Connections](connections.md#if-something-goes-wrong).
 
+**The bot does not answer on Discord, Slack or Telegram.**
+Open **A2A** in the bar, then its connection: **Next step** says what is missing. See [A2A](a2a.md#if-something-goes-wrong).
+
 **A workflow says "mise: No such file or directory".**
 Write the full path of mise in that step. `command -v mise` shows it. See [One toolbox per project](mise.md#what-changes-with-director).
 

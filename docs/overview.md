@@ -13,8 +13,6 @@ The **lead** is the agent you talk to. The **devs** are the agents it gives the 
 3. **Look at Dev team**, in the middle. **Needs attention** comes first, then who is working and how far they are.
 4. **Talk to the lead.** Type in its terminal, as you would with any coding agent. Say what you want, not who should do it.
 
-A ticket link opens the ticket even if it has long been closed.
-
 You do not need to talk to the devs. The lead tells them what to do, answers them and checks their work.
 
 ## The lead
@@ -50,8 +48,6 @@ Click a pin to go back to the message in the lead's terminal. If Director cannot
 
 ## The dev team
 
-If a ticket read fails with the Inspector closed, the bar shows **!** and the devs keep their ticket details until the next check.
-
 Each row is one dev: the title of its ticket, its progress and its step, and who it is (a [teammate](team.md), or **Dev #3**). The groups are **Needs attention**, **Working**, **In review**, **Waiting to start** and **Idle**.
 
 - Click a row to see that dev's terminal. **All devs** brings the list back.
@@ -71,7 +67,7 @@ If you only see the dev's name, your Herdr cannot show its screen: open the dev 
 
 The Inspector, on the right, has three tabs.
 
-- **Files** shows what changed. The menu at the top picks whose files you see: yours or a dev's. **Changed** lists the changed files only, **All** lists every file. Click a file to read or edit it. In the editor, ⌘S saves, ⌘F finds and ⌘G goes to a line. **+** creates a file in the selected worktree and trims spaces around the path. In a submodule, **All** lists the submodule’s files.
+- **Files** shows what changed. The menu at the top picks whose files you see: yours or a dev's. **Changed** lists the changed files only, **All** lists every file. Click a file to read or edit it. In the editor, ⌘S saves, ⌘F finds and ⌘G goes to a line. **+** creates a file in the copy you are looking at. If your project is a Git submodule, **All** lists its own files.
 - **Tickets** is a short list of the open tickets.
 - **Notes** holds the notes for the dev whose files you are looking at.
 
@@ -131,6 +127,7 @@ The devs' news reaches a lead even when its tab is hidden. What you change on a 
 - **The lead says "Not running".** Press **Start lead** in the bar.
 - **The columns are too narrow to read.** Widen the window. At around 700 pixels the three columns do not fit well. Hiding the Inspector helps.
 - **A column is missing.** After a restart, wait about ten seconds: Director puts back what is missing. Then open the project menu and choose **Reset the layout**.
+- **The bar shows "!".** Director could not read the tickets. The devs keep the details they had, until the next check.
 - **The page shows another project.** The lead started work in another repository, and the page followed it. The name in the bar tells you where you are.
 - **The bar says "Only … GB free".** Your disk is nearly full. The devs still work. See [Troubleshooting](troubleshooting.md#the-devs).
 - **The plan usage says "not reported yet".** It appears after the first session of an agent.

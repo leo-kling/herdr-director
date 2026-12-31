@@ -19,20 +19,39 @@ You make a bot, give its token to Director, then choose which channels it reads,
 
 ## What happens, and what it costs
 
-1. While Director is open on the project, a small program looks for new messages, every 10 seconds at first. If one service is slow, Director checks the connections that have waited longest first. **Looking costs nothing:** no model runs.
-2. It drops each message that your rules do not accept: another channel, somebody who is not in your list, no mention of the bot.
-3. A message that passes makes a **conversation**, `A-1`, `A-2` and so on, or joins the one of the same place while that one is open. On Discord, what the same person writes in the next 10 minutes joins it too, with no mention, unless somebody else writes in between. **This wakes your lead, and uses your plan.** Director first waits until nothing new came for 15 seconds, one minute at most, so that your lead reads the whole thought at once: this is **Quiet time**, under **More** on the page of the connection. Your lead is told once, then again only after it has read.
-4. Your lead reads and writes a reply. At first, the reply waits for you: nothing leaves before you press **Send**. A dot on **A2A** in the bar says that a reply, or pinned rules, wait for you. In a narrow window, the dot is on **More**.
-
-So the people who can wake your lead are those you list, in the channels you list. At first, 30 messages an hour pass, all of them together. Up to 100 more wait for the next hour. If the waiting list fills up, Director tells your lead when it reads the conversation that a message was lost. An earlier draft can no longer be sent.
+1. **It looks.** While Director is open on the project, a small program looks for new messages, every 10 seconds at first. No model runs, so looking costs nothing.
+2. **It sorts.** It drops each message that your rules do not accept: another channel, somebody who is not in your list, no mention of the bot.
+3. **Your lead wakes.** A message that passes makes a **conversation**, `A-1`, `A-2` and so on, or joins the open one of the same place. Your lead reads it, and **this uses your plan.**
+4. **You send.** At first, the reply of your lead waits for you: nothing leaves before you press **Send**. A dot on **A2A** in the bar says that a reply, or pinned rules, wait for you. In a narrow window, the dot is on **More**.
 
 A conversation is not a ticket, and is not on the Board. A ticket is made only when somebody you picked [asks for a change](#choose-a-mode).
 
-**Somebody writes again before you press Send?** Director looks at the conversation just before it sends. A new message makes the reply out of date: your lead reads it and writes another one. On Discord, so does an edit of the question. If somebody left your list meanwhile, the reply still leaves for the others who asked, and your lead no longer reads what that person edits. If you press **Discard**, the question goes back to your lead.
+### What wakes your lead
 
-**Two words cost nothing on Discord.** In **Talk** and **Talk and work**, a mention of the bot and `help` or `status`, alone, are answered by Director itself: your lead is not told, and no conversation is made. `aide` and `statut` answer in French. `status` says if your team is online or away, and shows the last five requests of this channel that your team has, each with its state, its link and the first words of its author. It never shows the title of a ticket. They never hold up a reply. Director answers once every 30 seconds in a channel, and keeps half of the replies of the hour for your lead.
+At first, only a mention of the bot, by the people you list, in the channels you list.
 
-**When Director is closed, nobody looks.** The same if you turn off **Wake on events** in [Settings](settings.md#automation). When you open it again, it reads what came in the meantime, up to 100 messages for each channel, and says how many it skipped. What was written before you added a channel, or while its connection was off, is never taken as a message: it wakes nobody. On Discord, your lead can still [look at it](#pictures-files-and-forwards) as context.
+- **Several messages in a row count as one.** Director waits until nothing new came for 15 seconds, one minute at most, so that your lead reads the whole thought. For Discord, **Quiet time**, under **More** on the page of the connection, changes this. Your lead is told once, then again only after it has read.
+- **On Discord, what the same person writes in the next 10 minutes joins the conversation,** with no mention, unless somebody else writes in between.
+- **30 messages an hour pass at first,** all people together. Up to 100 more wait for the next hour. If one is lost because too many waited, your lead is told, and a reply written before can no longer be sent.
+
+### When somebody writes again before you send
+
+Director looks at the conversation just before it sends. A new message makes the reply out of date: your lead reads it and writes another one. On Discord, so does an edit of the question.
+
+If somebody left your list meanwhile, the reply still leaves for the others who asked, and your lead no longer reads what that person edits. If you press **Discard**, the question goes back to your lead.
+
+### Two words that cost nothing on Discord
+
+In **Talk** and **Talk and work**, Director itself answers a mention of the bot with `help` or `status` alone. Your lead is not told, and no conversation is made. `aide` and `statut` answer in French.
+
+`status` says if your team is online or away. It shows the last five requests of this channel that your team has, each with its state, its link and the first words of its author, never the title of a ticket.
+Director answers once every 30 seconds in a channel, and keeps half of the replies of the hour for your lead. These answers never hold up a reply.
+
+### When Director is closed
+
+Nobody looks. The same if you turn off **Wake on events** in [Settings](settings.md#automation).
+
+When you open Director again, it reads what came in the meantime, up to 100 messages for each channel, and says how many it skipped. What was written before you added a channel, or while its connection was off, wakes nobody. On Discord, your lead can still [look at it](#pictures-files-and-forwards) as context.
 
 ## Discord
 
@@ -98,7 +117,10 @@ Two other choices say who wakes your lead:
 - **It reads**: **Mentions of the bot** at first. With **Every message**, each one of an accepted person uses your plan.
 - **People**: **People I choose** at first, by account and not by name. A bot is never answered unless you add it. If somebody in your list turns out to be a bot, it can no longer ask for changes until you choose it again, and **Activity** says so.
 
-**Anyone there is a risk in a public channel.** Every member can then wake your lead, use your plan and try to trick it, those who join later too. Somebody who is not in your list can send 5 messages an hour and have 5 more waiting. Messages waiting only because of that person’s limit leave your lead free to answer. Further messages from that person appear only as refusals in Activity. Everyone shares the limit of the connection. Keep it for a channel where you trust everybody. For a public one, stay on **You check**. Use **Talk** there only if everything in the project may be public.
+**Anyone there is a risk in a public channel.** Every member can then wake your lead, use your plan and try to trick it, those who join later too.
+
+- Keep it for a channel where you trust everybody. For a public one, stay on **You check**. Use **Talk** there only if everything in the project may be public.
+- Somebody who is not in your list can send 5 messages an hour and have 5 more waiting. The next ones are refused, and **Activity** shows them. Everyone shares the limit of the connection.
 
 Under **More** are the limits of the hour (20 replies at first), your [instructions](#pin-the-rules-of-a-channel), the reactions and the token. For Discord, [**Images**](#send-images-on-discord) and **Quiet time** are there too. In **Talk** and **Talk and work**, a switch there lets your lead start a message when nobody asked.
 
@@ -238,9 +260,11 @@ Who has the token can read and write as your bot. You choose one of two places:
 - **In .env** (the choice at first): the `.env` file at the root of the project, on a line such as `DISCORD_BOT_TOKEN=…`. Director refuses a `.env` that is in Git. If Git does not ignore the file, tick **Ignore .env**: it works on this computer only. If the page says that other accounts of this computer can read the file, run `chmod 600 .env`.
 - **In Director**: in your login Keychain on macOS, in a private file on other systems. It is never in the project.
 
-**Your agents can read it.** They run as you: without a sandbox, one can open `.env`, and so can any program you start. Director tells them not to and never writes a token in a ticket, a log or an error. When copying `.env` or `.env.*` for a dev, it omits every line containing a current bot token, even in a comment or under another name. If it cannot read a token, it skips the file. See [what agents may do](safety.md#what-agents-may-do).
+**Your agents can read it.** They run as you: without a sandbox, one can open `.env`, and so can any program you start. Director tells them not to and never writes a token in a ticket, a log or an error. When Director copies `.env` or `.env.*` for a dev, it leaves out each line that holds a token of a bot. If it cannot read a token, it does not copy the file. See [what agents may do](safety.md#what-agents-may-do).
 
-Director refuses to send a reply that contains the token, a password it recognizes in the project's `.env`, an address with a password in it, what looks like a key, or a path of your home folder or of the project, whatever sign follows it. A refusal can name the setting in `.env` without showing its value. Common words such as `root`, `admin` and `test` can pass even as passwords. Director still checks them for names ending in `TOKEN`, `KEY` or `SECRET`. Other secrets, private code or a plan can also pass. For a private project, stay on **You check**.
+**Director refuses to send** a reply that contains the token, a password it recognizes in the project's `.env`, an address with a password in it, what looks like a key, or a path of your home folder or of the project. A refusal can name the setting in `.env`, never its value.
+
+**Some secrets can still pass:** private code, a plan, a secret that is not in `.env`, or a password that is a common word, such as `root`, `admin` or `test`. Director looks for such a word only when its name in `.env` ends in `TOKEN`, `KEY` or `SECRET`. For a private project, stay on **You check**.
 
 ### What the rights do not protect against
 

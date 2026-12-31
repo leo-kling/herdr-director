@@ -7,10 +7,6 @@ Workflows run in [n8n](https://n8n.io), a separate tool for automation. You need
 - **Docker, on this computer.** Director installs its own n8n for you. It downloads about 310 MB.
 - **An n8n you already have.** Give its address and an API key in **Settings → Connections**. To start runs from Director, also create an MCP access token in n8n. On another machine, it cannot ask your team or run commands.
 
-Before you switch to another n8n, let any runs waiting for an answer finish. Director skips the reply if you switch first. To see or cancel a run, select the n8n that started it.
-
-If you run your own n8n with Docker Engine on Linux, a published port lets Director call n8n. For steps that call Director back, run n8n with `--network host` and `-e N8N_LISTEN_ADDRESS=127.0.0.1`, then connect it again. Other workflows can run without this change.
-
 n8n is free for your own use and inside your company, with [limits](https://docs.n8n.io/sustainable-use-license/) beyond that.
 
 ## Your first workflow
@@ -25,8 +21,6 @@ n8n is free for your own use and inside your company, with [limits](https://docs
 [![A workflow open in Director, its steps linked from left to right. In a run, a test fails, a dev fixes it, and the last question waits for you](screenshots/workflows.png)](https://leok.dev/director/media/workflows.mp4)
 
 *One run of a similar workflow: a test fails, a dev fixes it, and you decide on the merge. [Watch the video](https://leok.dev/director/media/workflows.mp4), 8 seconds, no sound.*
-
-In a number field, type `1000` for one thousand. Director refuses a comma followed by three digits because `1,000` could also mean one. Use a point for decimals such as `1.005`.
 
 It runs only while your computer is awake, with Docker and n8n started. After a restart, open Director once: until then, it cannot run commands or ask your team. A dev started at night uses your plan.
 
@@ -77,6 +71,11 @@ director-workflow piece ask-you --into WORKFLOW_ID --after "Run the tests"
 
 `director-workflow list` gives the id. Without `--into`, it prints the piece, to paste in n8n.
 
+## If you use your own n8n
+
+- **Before you switch to another n8n,** let the runs that wait for an answer finish: after the switch, the answer is not sent. To see or cancel a run, select the n8n that started it.
+- **With Docker Engine on Linux,** a published port is enough for Director to call n8n. For the steps that call Director back, such as asking a dev or you, start n8n with `--network host` and `-e N8N_LISTEN_ADDRESS=127.0.0.1`, then connect it again.
+
 ## What never happens without you
 
 - **Installing n8n, or deleting its data.**
@@ -108,6 +107,7 @@ Not tried for real: the database report, a Linear account, Docker on Linux, n8n 
 
 - **"n8n is stopped".** Nothing runs until you start it from the page.
 - **Docker is not found.** Press **Get Docker**, start it, then **Check again**.
+- **A number is refused.** Type `1000` for one thousand, and `1.5` with a point: `1,000` can be read in two ways.
 - **n8n refuses a change.** The page shows the reason that n8n gives, and keeps your changes. Correct what it names, then save again.
 - **You want to remove it.** Ask the lead, or run `director-workflow remove`: it keeps your workflows. With `--data-too`, it deletes them for good.
 

@@ -24,9 +24,7 @@ Only **Needs you** counts in the orange number of the bar.
 
 *One question, from its options to the answer. [Watch the video](https://leok.dev/director/media/decisions.mp4), 9 seconds, no sound.*
 
-If you close the tab while sending, Director checks the saved answer or comment when it next reads the tickets. A message already sent leaves no draft.
-
-The lead gets your answer and the work goes on. A new lead sees open questions and answers still waiting for delivery, even on closed tickets. The page reminds you of the limit: "Answers this question only. Nothing is merged or pushed." Only a question that asks for a merge says something else: your yes merges that version, and pushes nothing.
+The lead gets your answer and the work goes on. If another agent becomes the lead meanwhile, it gets the open questions and your answers too. The page reminds you of the limit: "Answers this question only. Nothing is merged or pushed." Only a question that asks for a merge says something else: your yes merges that version, and pushes nothing.
 
 **A question about somebody else's pull request** also shows its state, its author, its size and its checks, with a button to read it on GitHub or GitLab. The line beside
 **Send answer** says what your choice does there: a merge, a message or the end of the request. If newer commits came since the question, the page says so, and the lead asks you again before any merge. [What each answer does](integration.md#handle-the-requests-of-other-people) is in Integration.
@@ -99,6 +97,7 @@ You have a choice to make and want it kept with its ticket. Press **+** on the D
 
 - **"This question changed while you were answering. Read it again."** The lead updated it. Read it, then press **Keep my answer** or choose again.
 - **You closed the page before sending.** Your answer is kept. The question shows **Draft** in the list.
+- **You closed the tab while it was sending.** If the answer was saved, it counts and no draft stays.
 - **You answered but nothing moves.** Check on [Overview](overview.md) that the lead is running.
 
 Next: [Away](away.md), to let the work go on while you are out.
