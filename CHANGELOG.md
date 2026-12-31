@@ -2,6 +2,36 @@
 
 Every push to main bumps the patch version; entries come from commit subjects.
 
+## [0.1.91] - 2026-12-31
+
+Nothing is lost when your lead merges, and older tickets, answers and restarts stay where you look for them.
+
+### When your lead merges
+
+- A file saved in a dev's copy at the last moment stays, and your lead says where it is (ccda03d)
+- A merge is finished only when its tests pass on the branch that has it (46b8453)
+- A check added for a merge stays required until the work is merged (796355d)
+- A dev that takes a name used before is reviewed like any other (8d787ef)
+- A ticket that you take back or pause during the merge stays as you left it (f66f7b4)
+- A ticket stays as it was when a dev cannot start on it (4aa3b95)
+
+### Board, Decisions and Chat
+
+- Search, **All** and **Decisions** find every closed ticket, not only the last 100, and a link opens an old one (2d5d646)
+- An answer or a question that was sent no longer comes back as not sent when its tab was closed (40caac1)
+- Chat says when an agent works again, and Chat and Team try again after a failed read (b7f5955, d900259)
+- With **Create more**, the label of the group stays, and each ticket is confirmed (c689098)
+- An import in Team says why a teammate was left out (aa42d72)
+
+### Also corrected
+
+- **Restart lead** waits up to 30 minutes for the lead to be idle, and you can cancel it (464124a)
+- In a Git submodule, Files opens and creates files in the right folder (371ec07)
+- A variable without a value can be removed from an MCP connection (b8f1096)
+- A workflow refuses a number such as `1,000` that can be read in two ways, and takes one file at a time (a5c1c02)
+- Your lead wakes in a project with thousands of ready tickets (051d338)
+- The time a question waited is no longer counted as work of the dev (da494ae)
+
 ## [0.1.90] - 2026-12-30
 
 Your lead can answer on Discord, Slack and Telegram, with the rights you choose. Settings are in clear groups, the logo is sharp on every screen, and Director asks less of your computer.
