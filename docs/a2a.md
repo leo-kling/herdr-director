@@ -233,7 +233,7 @@ For seven days after a conversation closes, a new mention in its thread starts a
 
 **To revoke the token,** open your app on [your apps](https://api.slack.com/apps) and choose [**Revoke all tokens**](https://docs.slack.dev/faq). Install it again to get a new one.
 
-*Read on Dec 30, 2026:* Slack's [links that fill in an app](https://docs.slack.dev/app-manifests) and [first steps](https://docs.slack.dev/app-management/quickstart-app-settings). The link itself was not tried on a real workspace.
+*Read on Dec 30, 2026:* Slack's [links that fill in an app](https://docs.slack.dev/app-manifests) and [first steps](https://docs.slack.dev/app-management/quickstart-app-settings). Only Discord was tried with a real account. Slack and Telegram were not.
 
 ## Telegram
 
