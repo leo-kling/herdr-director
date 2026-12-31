@@ -65,7 +65,7 @@ Nothing came? See [If something goes wrong](#if-something-goes-wrong).
 
 ### Good to know
 
-- **Permissions.** The link of Director asks for these and no other: View Channels, Read Message History, Send Messages, Send Messages in Threads, Create Public Threads, Add Reactions and Attach Files. **Check now**, under **More**, reports only those your settings need. A bot that you invited with an earlier version lacks **Attach Files**: give it to the role of the bot in the server or channel settings, or press **Turn Images off** on the page of the connection.
+- **Permissions.** The link of Director asks for these and no other: View Channels, Read Message History, Send Messages, Send Messages in Threads, Create Public Threads, Add Reactions and Attach Files. **Check now**, under **More**, reports only those your settings need. A bot that you invited with an earlier version lacks **Attach Files**: see [the table](#if-something-goes-wrong).
 - **The marks tell the progress.** Eyes: the message was taken. A tool: a ticket made from this message is open. A check mark: your lead answered, skipped it, or its last ticket is done. The bot takes away only its own marks. Slack and Telegram have no tool.
 - **Private messages to the bot are not read.** There is no setting for it.
 - **You already have a bot?** Do step 2 for it too. It stays in its servers and keeps working.
@@ -99,7 +99,7 @@ Two other choices say who wakes your lead:
 
 **Anyone there is a risk in a public channel.** Every member can then wake your lead, use your plan and try to trick it, those who join later too. Somebody who is not in your list can send 5 messages an hour and have 5 more waiting. Further messages from that person appear only as refusals in Activity. Everyone shares the limit of the connection. Keep it for a channel where you trust everybody. For a public one, stay on **You check**. Use **Talk** there only if everything in the project may be public.
 
-Under **More** are the limits of the hour (30 messages and 20 replies at first), your [instructions](#pin-the-rules-of-a-channel), the reactions and the token. For Discord, [**Images**](#send-images-on-discord) and **Quiet time** are there too. In **Talk** and **Talk and work**, a switch there lets your lead start a message when nobody asked.
+Under **More** are the limits of the hour (20 replies at first), your [instructions](#pin-the-rules-of-a-channel), the reactions and the token. For Discord, [**Images**](#send-images-on-discord) and **Quiet time** are there too. In **Talk** and **Talk and work**, a switch there lets your lead start a message when nobody asked.
 
 **Two agents that talk to each other?** Each one has its own Director and its own bot. List the channel in both, and add **the other bot** to the people. Keep **Mentions of the bot**, and choose **Talk** on both sides. After 6 replies in a row without a person, Director stops, so that they cannot go on for ever. Write there to let them continue.
 
@@ -114,7 +114,7 @@ If you edit the text, the pictures stay. To change one, press **Discard**: your 
 **Images**, under **More**, says who looks at them first:
 
 - **I check each** (at first): a reply with a picture waits for you, even in **Talk**.
-- **By itself**: pictures leave with any reply that your mode lets leave alone.
+- **By itself**: pictures leave with any reply that your mode lets leave alone, and with a message that your lead may start.
 - **Off**: your lead cannot send one.
 
 A picture is a PNG, JPEG, GIF or WebP that does not move, up to 8 MB, and 20 MB for all those of a reply.
@@ -265,7 +265,7 @@ Open the connection. **Next step** says what is missing, with a button for it. T
 | **Message Content Intent is off** | [Discord, step 3](#make-the-bot) |
 | **Anyone can add this bot** | [Discord, step 2](#make-the-bot). The bot works all the same |
 | **… are not listed: the bot cannot read them** | In Discord, give the bot **View Channels** and **Read Message History** there, or add it to the private channel |
-| **To send images in …, give Attach Files …** | Do that in Discord, then press **Check again**. If you do not want images, press **Turn Images off** |
+| **To send images in …, give Attach Files …** | Do it in the settings of the server or of the channel, then press **Check again**. Or press **Turn Images off** |
 | **the bot lacks …** or **may not open a thread** | Give the role of the bot this permission, in the settings of the server or of the channel |
 | **the app lacks the scope …** | Add it in Slack, under **OAuth & Permissions**, then install the app again |
 | **the bot is not in this channel** | In Slack, write `/invite @` and the name of your app there |
