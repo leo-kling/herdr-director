@@ -754,6 +754,20 @@ def test_the_installed_command_updates_checks_and_removes_the_clone(computer):
     assert not (c.app / "mods/director").exists() and c.folder.is_dir()
 
 
+def test_the_command_says_where_an_uninstall_kept_what_you_edited(computer):
+    c = computer
+    c.get("y")
+    installer, tool = c.folder / "install.sh", c.home / ".local/bin/director-ticket"
+    point = "        ours = fingerprint(aside) == expected\n"
+    body = "        if path.name == 'director-ticket':\n            aside.write_text('first')\n            path.write_text('second')\n"
+    assert point in installer.read_text()
+    installer.write_text(installer.read_text().replace(point, body + point))
+    done = c.run(str(c.home / ".local/bin/herdr-director"), "uninstall", "--yes")
+    kept, = (c.app / "data/director").glob("removed/*/*/director-ticket")
+    assert done.returncode == 0 and kept.read_text() == "first" and tool.read_text() == "second"
+    assert f"kept in {kept}" in done.stderr and "is kept for a day" in done.stderr and "director-accounts" not in done.stdout
+
+
 def test_the_n8n_of_director_is_removed_as_the_uninstall_says(computer):
     c = computer
     c.get("y")

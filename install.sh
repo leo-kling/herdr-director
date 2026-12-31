@@ -229,22 +229,32 @@ def remove(p):
         shutil.rmtree(p)
 
 
-def remove_unchanged(path, expected):
-    """Delete what Director installed, checked again once nobody can reach it by its name. False: it changed and is kept."""
+def places_aside(entries):
+    """{path: where an uninstall moves it}. Written down first, so that a later run knows what Director installed there."""
+    (data / "removed").mkdir(exist_ok=True)
+    folder = Path(tempfile.mkdtemp(dir=data / "removed", prefix=time.strftime("%Y%m%d-%H%M%S-")))
+    places = {}
+    for i, entry in enumerate(entries):
+        path, near = Path(entry["path"]), folder
+        if path.parent.stat().st_dev != data.stat().st_dev:  # a rename stays on its disk. Never in the folder of a skill: it has to go
+            near = path.parents[1 if entry["label"].startswith("skills/") else 0] / f".director-{folder.name}"
+        places[path] = near / str(i) / path.name
+    write_atomic(folder / "files.json", json.dumps({str(places[Path(e["path"])]): e["fp"] for e in entries}))
+    return places
+
+
+def remove_unchanged(path, expected, aside):
+    """Move away what Director installed, and look again once nobody can reach it by its name. False: it changed and stays."""
     if fingerprint(path) != expected:
         return False
-    # Not beside the mod: Herdr would find a second one there.
-    parent = data if data.stat().st_dev == path.parent.stat().st_dev else path.parent
-    folder = Path(tempfile.mkdtemp(dir=parent, prefix=".removed-"))
-    aside, ours = folder / path.name, False
+    aside.parent.mkdir(parents=True)
+    ours = False
     try:
         os.rename(path, aside)
         ours = fingerprint(aside) == expected
         return ours
     finally:
-        if ours:  # never put back: half of a folder would look like a change
-            remove(aside)
-        elif os.path.lexists(aside):
+        if not ours and os.path.lexists(aside):
             try:  # each of these fails when something new took the name
                 if aside.is_symlink():
                     path.symlink_to(os.readlink(aside))
@@ -255,11 +265,34 @@ def remove_unchanged(path, expected):
                     os.link(aside, path)
                     aside.unlink()
             except OSError:
-                print(f"  {path} changed during the uninstall: what was there is kept in {aside}")
+                print(f"  {path} changed during the uninstall: what was there is kept in {aside}", file=sys.stderr)
+
+
+def empty_removed():
+    """Delete what uninstalls moved away, once it is a day old: a program that had a file open can still save there."""
+    waiting = set()
+    for listed in sorted(data.glob("removed/*/files.json")):
         try:
-            folder.rmdir()
-        except OSError:
-            pass
+            files, old_enough = json.loads(listed.read_bytes()), time.time() - listed.stat().st_mtime > 86400
+            for aside, expected in ((Path(name), fp) for name, fp in files.items()):
+                if (old_enough or expected["kind"] == "link") and fingerprint(aside) == expected:
+                    remove(aside)
+                for folder in (aside.parent, aside.parent.parent):
+                    if folder.is_dir() and not any(folder.iterdir()):
+                        folder.rmdir()
+                if os.path.lexists(aside):
+                    waiting.add(aside.parent.parent)
+                    if old_enough:
+                        print(f"  {aside} was edited after an uninstall, so it stays. Delete it when you no longer need it.", file=sys.stderr)
+            if not any(os.path.lexists(name) for name in files):
+                listed.unlink()
+                listed.parent.rmdir()
+                listed.parent.parent.rmdir()
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            continue
+    if waiting and action == "uninstall":
+        print("What was removed is kept for a day, in case a program still had a file open: " + ", ".join(map(str, sorted(waiting)))
+              + "\nAfter that, the next install or uninstall deletes what nobody edited. You can also delete it yourself.", file=sys.stderr)
 
 
 def check_unchanged(path, expected):
@@ -527,6 +560,7 @@ except (OSError, RuntimeError, ValueError, KeyboardInterrupt) as e:
 
 if action == "uninstall" and old is None:
     print(f"  Nothing to uninstall: no {manifest}.")
+    empty_removed()
     sys.exit(0)
 if action == "uninstall" and legacy:
     fail(f"This install predates the install manifest: run ./install.sh once (it records what it installs), "
@@ -983,12 +1017,11 @@ try:
             state[str(dest)] = entry
             print(f"  {dest} -> {target}")
     if action == "uninstall":
-        for folder in sorted(data.glob(".removed-*")):
-            print(f"  {folder} was left by an uninstall that was cut. Look inside before you delete it.")
+        places = places_aside([owned[str(path)] for path, unchanged in prune if unchanged])
     for path, unchanged in prune:
         if unchanged and action == "install":
             continue
-        if unchanged and (fingerprint(path) is None or remove_unchanged(path, owned[str(path)]["fp"])):
+        if unchanged and (not os.path.lexists(path) or remove_unchanged(path, owned[str(path)]["fp"], places[path])):
             print(f"  removed {path}")
         else:
             print(f"  {path} has your changes: left in place (no longer managed by Director)")
@@ -1024,6 +1057,7 @@ except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired, KeyboardIn
     ignore_signals()  # a second Ctrl-C must not stop the restore
     if action == "uninstall":
         save()
+        empty_removed()
     else:
         recover()
     if transaction and not prepared:  # nothing was moved: these are copies, maybe half of one on a full disk
@@ -1047,6 +1081,7 @@ if transaction and not (can_rollback and changes):
     shutil.rmtree(transaction, ignore_errors=True)
 if previous and (changes or action == "uninstall"):
     discard(data / previous)
+empty_removed()
 print(f"  {manifest}")
 PY
 

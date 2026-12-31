@@ -1532,8 +1532,10 @@ as separate arguments. Herdr terminals can start without `HERDR_APP_HOME`.
   object is empty and the manifest records `created: true` for that file. Older manifests without `created`
   leave those files in place. The manifest goes last: a stopped uninstall keeps it, with the `files` that remain
   (even none), so another `--uninstall` finishes. Each path is compared with its fingerprint again just before it goes, then moved to
-  `data/director/.removed-…` and compared there before it is deleted. One that changed goes back and is named. If its name was taken meanwhile, it stays in that folder, and the
-  uninstall says where. It keeps `config.json`, `state.json`, tickets, backups, changed files
+  `data/director/removed/<stamp>/<i>/` and compared there. One that changed goes back and is named. If its name was taken meanwhile, it stays in that folder, and the
+  uninstall says where on stderr. What did not change stays there too, because a program that had a file open can still write to it. `files.json`, written before the first move, is
+  `{path there: fingerprint}`. The next install or uninstall deletes the entries of a list older than a day that still have their fingerprint, and names the others. Links go at once.
+  A path on another disk than `data/director/` waits beside its folder instead, in `.director-<stamp>/<i>/`. It keeps `config.json`, `state.json`, tickets, backups, changed files
   and the gpui-shell cache from `herdr-app check`.
 
 ```json

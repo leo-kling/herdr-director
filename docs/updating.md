@@ -152,8 +152,9 @@ It removes the files it installed, the **New tab** entry, the shortcuts and what
   `acp/npm/`, with the Node.js and mise that Director installed for them, in `runtimes/`. They can be large.
 - n8n and the secrets of your connections, if you skipped step 2. n8n keeps running, with its workflows.
 - The clone, and Herdr. You can delete the clone.
-- Installed files that you edited, also while the uninstall runs. If a new file has taken the place of one, the edited one is in
-  `~/.config/herdr-app/data/director/`, in a `.removed-…` folder that the uninstall names.
+- Installed files that you edited, also while the uninstall runs. If a new file has taken the place of one, the uninstall says where the edited one is.
+- What it removed, for a day, in case an editor still had a file open. It is in `~/.config/herdr-app/data/director/removed/`, or in a `.director-…` folder that the
+  uninstall names if the file was on another disk. After that day, the next install or uninstall deletes it, except what was edited. You can delete it yourself.
 - A small cache, in `~/.cache/director/`.
 - In each project: the `.director/` folder, with its tickets and the devs' copies, and the `director/…` branches.
 

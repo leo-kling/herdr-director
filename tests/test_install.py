@@ -4,6 +4,7 @@ import os
 import shutil
 import signal
 import subprocess
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -871,19 +872,19 @@ def uninstall_while(c, point, body):
     patch_installer(c, point, "".join(f"{indent}{line}\n" for line in body.splitlines()) + point)
     result = c.install("--uninstall")
     c.git("restore", "install.sh")
-    return result.stdout
+    return result
 
 
 def test_uninstall_keeps_what_is_edited_while_it_runs(clone):
     c = clone
     c.install()
     tool, note = c.tools / "director-ticket", c.app / "mods/director/my-file.txt"
-    said = uninstall_while(c, "    publish()\n", f"Path({str(tool)!r}).write_text('mine')\nPath({str(note)!r}).write_text('mine')")
+    said = uninstall_while(c, "    publish()\n", f"Path({str(tool)!r}).write_text('mine')\nPath({str(note)!r}).write_text('mine')").stdout
     assert tool.read_text() == note.read_text() == "mine"
     for path in (tool, note.parent):
         assert f"{path} has your changes: left in place" in said
     assert [p.name for p in c.tools.iterdir()] == ["director-ticket"] and not (c.data / "lead").exists()
-    assert not list(c.data.glob(".removed-*"))
+    assert not list(c.data.glob("removed/*/*/director-ticket"))
 
 
 def test_uninstall_keeps_what_is_edited_during_the_last_look(clone):
@@ -895,7 +896,7 @@ def test_uninstall_keeps_what_is_edited_during_the_last_look(clone):
                     "if path.name == 'director-ticket': aside.write_text('mine')\n"
                     "if path.name == 'director' and path.parent.name == 'mods': (aside / 'my-file.txt').write_text('mine')")
     assert tool.read_text() == note.read_text() == "mine"
-    assert not list(c.data.glob(".removed-*"))
+    assert not list(c.data.glob("removed/*/*/director-ticket"))
 
 
 def test_uninstall_loses_neither_of_two_changes_at_once(clone):
@@ -903,9 +904,67 @@ def test_uninstall_loses_neither_of_two_changes_at_once(clone):
     c.install()
     tool = c.tools / "director-ticket"
     said = uninstall_while(c, "        ours = fingerprint(aside) == expected\n",
-                           "if path.name == 'director-ticket':\n    aside.write_text('first')\n    path.write_text('second')")
-    kept, = c.data.glob(".removed-*/director-ticket")
+                           "if path.name == 'director-ticket':\n    aside.write_text('first')\n    path.write_text('second')").stderr
+    kept, = c.data.glob("removed/*/*/director-ticket")
     assert tool.read_text() == "second" and kept.read_text() == "first" and f"kept in {kept}" in said
+
+
+def a_day_later(c):
+    for listed in c.data.glob("removed/*/files.json"):
+        os.utime(listed, (listed.stat().st_mtime - 90000,) * 2)
+
+
+@pytest.mark.parametrize("again", ["install", "--uninstall"])
+def test_what_an_uninstall_removed_can_still_be_saved_for_a_day(clone, again):
+    """An editor keeps the file open, and saves after the last look."""
+    c = clone
+    c.install()
+    names = {e["label"] for e in manifest(c)["files"] if e["fp"]["kind"] != "link"}
+    flags = [] if again == "install" else [again]
+    with (c.app / "mods/director/bin/director-accounts").open("r+b", buffering=0) as editor, \
+            (c.tools / "director-ticket").open("rb") as reader:
+        said = c.install("--uninstall")
+        folder, = c.data.glob("removed/*")
+        assert payload(c) == {} and str(folder) in said.stderr and str(folder) not in said.stdout
+        assert len(json.loads((folder / "files.json").read_text())) == len(names)
+        editor.write(b"edit saved")
+        c.install(*flags)  # the same day: all of it stays
+        assert os.fstat(reader.fileno()).st_nlink == 1
+        a_day_later(c)
+        said = c.install(*flags).stderr
+        edited, = folder.glob("*/director")
+        assert (edited / "bin/director-accounts").read_bytes().startswith(b"edit saved") and f"{edited} was edited" in said
+        assert os.fstat(reader.fileno()).st_nlink == 0
+        assert {p.name for p in folder.iterdir()} == {"files.json", edited.parent.name}
+    shutil.rmtree(edited)
+    c.install(*flags)
+    assert not (c.data / "removed").exists()
+
+
+def test_an_uninstall_of_links_leaves_nothing_to_delete_later(clone):
+    clone.install("--link")
+    assert clone.install("--uninstall").stderr == "" and not (clone.data / "removed").exists()
+
+
+@pytest.mark.skipif(not os.access("/dev/shm", os.W_OK), reason="needs a second disk")
+def test_an_uninstall_moves_nothing_to_another_disk(clone, tmp_path):
+    c = clone
+    if os.stat("/dev/shm").st_dev == tmp_path.stat().st_dev:
+        pytest.skip("the same disk")
+    with tempfile.TemporaryDirectory(dir="/dev/shm") as other:
+        c.tools, c.skills = Path(other) / "bin", Path(other) / "skills"
+
+        def install(*flags):
+            return c.run("./install.sh", *flags, HERDR_APP_HOME=str(c.app), DIRECTOR_BIN=str(c.tools), CLAUDE_SKILLS=str(c.skills))
+        install()
+        said = install("--uninstall").stderr
+        for folder in (c.tools, c.skills):
+            kept, = folder.iterdir()
+            assert kept.name.startswith(".director-") and str(kept) in said
+        a_day_later(c)
+        install()
+        assert not list(Path(other).glob("*/.director-*")) and not (c.data / "removed").exists()
+        assert {p.name for p in c.skills.iterdir()} == {"director", "director-issues"}
 
 
 @pytest.mark.parametrize("name", ["SIGKILL", "SIGTERM"])
@@ -915,11 +974,11 @@ def test_uninstall_stopped_while_it_removes_loses_nothing(clone, name):
     tool = c.tools / "director-ticket"
     before = tool.read_bytes()
     interrupt(c, name, "        ours = fingerprint(aside) == expected\n", "--uninstall")
-    kept = [p for p in c.data.glob(".removed-*/*")]
+    kept = list(c.data.glob("removed/*/*/*"))
     assert len(kept) == (name == "SIGKILL") and (tool.read_bytes() == before or kept[0].read_bytes() == before)
-    said = c.install("--uninstall").stdout
+    said = c.install("--uninstall").stderr
     assert payload(c) == {} and not (c.data / "install.json").exists()
-    assert all(p.exists() and f"{p.parent} was left by an uninstall that was cut" in said for p in kept)
+    assert all(p.exists() and str(p.parents[1]) in said for p in kept)
 
 
 def test_uninstall_keeps_a_changed_menu_entry(clone):
