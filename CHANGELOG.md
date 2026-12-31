@@ -2,6 +2,32 @@
 
 Every push to main bumps the patch version; entries come from commit subjects.
 
+## [0.1.93] - 2026-12-31
+
+One line for your agent installs Director from Herdr, the guides are easier to read, and the files of each release are signed.
+
+### Install
+
+- Give the line of Herdr's gallery to your agent, and it runs Director's installer: you get updates, uninstall and the commands (a02b198)
+- If only Director's files were copied, the install line now adds what is missing and keeps the copy (a02b198)
+
+### Guides
+
+- The README shows in one table what Director can do (e364a4a)
+- The guides are easier to read, name everything that uses the network, and say that only Discord was tried with a real account (99271bd, 18fd54d)
+- New pictures of **Settings** and **I'm away** (8545d3f)
+
+### Security
+
+- [SECURITY.md](SECURITY.md) says how to report a problem in private (b0ab0b2)
+- GitHub signs the files of each release. [How to check one](docs/updating.md#check-a-file-before-you-install-it) (e3a2e4e, 4780229)
+- Each push to the repository is checked for faults and secrets, and Claude can review it (e3a2e4e, f86a642)
+
+### Corrections
+
+- Director answers at once when an added agent asks to run a long Git command (6f3c046)
+- Names with several dots or addresses stay right in **Local model** and **Agents** (c4d4366)
+
 ## [0.1.92] - 2026-12-31
 
 Your Discord bot reads and sends pictures, reads forwards, and wakes your lead less often. Merges, pauses and answers hold in more cases.
