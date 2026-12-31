@@ -2160,8 +2160,8 @@ engine options of `start`. Repeat `--check` for each command.
    capitals on a disk that does not tell them apart. When all
    that changed there is the commit of a submodule, as after a merge that moved it, it names the `git submodule update` for the user to run.
 2. It runs the checks given to `give`, and those of `--check`, in the copy (30 minutes at most each). A failure is a refusal, whatever the report says.
-   A check of `--check` that passed stays required for this commit: in the call with `--reviewed`, after the merge and after an interruption, without typing it again. A new commit or a new
-   round of `give` forgets it. A lead on a short playbook replaces its test command instead, as said below.
+   A check of `--check` that passed stays required for this commit: in the call with `--reviewed`, after the merge, after an interruption and for the next lead, without typing it again. A new commit or a new
+   round of `give` forgets it. A lead on a short playbook has another rule: it keeps every check, also in the rounds that Director sends, until it names others with `--check`, as said below.
 3. Without the right `--reviewed`, it prints the task, what the dev says, the files outside the scope, the diff (250 lines, then the command that
    shows the rest) and a hash of what would be merged. Nothing is merged. Exit 0, or 2 when a wrong hash was given. The hash changes with the code.
 4. With it, it merges the commit that was shown into the current branch, without a merge commit when it can, and runs the checks there. If they fail, the merge is undone
@@ -2180,11 +2180,13 @@ engine options of `start`. Repeat `--check` for each command.
    step 1, with checks of its own. When the slug has both, from a landing that was interrupted, it refuses before it stops anything, with the command that takes the newer ticket off.
    A dev of `run` without a ticket is not stopped either: no open ticket belongs to it.
 
-**A lead on a short playbook merges only after the user's yes on the Board**, for each version of the code. The other leads merge at step 4 as above.
+**A lead on a short playbook merges only after the user's yes on the Board**, for each version of the code. The other leads merge at step 4 as above,
+except a version that the user already refused.
 
 - `--reviewed HASH` puts one question in Decisions, "Merge TITLE into BASE?", linked to the tickets, with what was tested, and ends there. Called again, there is still
   one question. Once the user chose **Yes, merge it** for this hash, `land <slug>` merges, with or without `--reviewed`.
-- Another answer is a no: exit 2, with the user's words, the `give` command for a correction and the command that asks again. New code, or a new round of `give`, drops an open
+- Another answer is a no: exit 2, with the user's words, the `give` command for a correction and the command that asks again. This no holds for that hash whatever the playbook of the next lead: `land` then asks
+  any lead for the user's yes, as here, also when a second question is open or was dropped. New code, or a new round of `give`, drops an open
   question and needs a new one. During an absence the question waits for the user. With `+branches` nothing merges, so nothing is asked.
 - **Who can say yes.** The question has `merge: {dev, hash}`. `decide answer` accepts it only when Herdr's page runs the command, read from the parents of the process, and then writes
   the answer in `ticket-queue.json`, under `merges`. `land` reads it there, not in `.director/tickets.json`, which the lead can write. `decide take` is refused.

@@ -5492,7 +5492,7 @@ def show_review(root: Path, name: str, found: SimpleNamespace, record: dict, che
              if asks else f"\nRight: director-dev land {name} --reviewed {seen}\nWrong: ") + correct_it(name))
 
 
-# A lead on a short playbook merges only after a click of the user on the Board, for that very code.
+# A lead on a short playbook merges only after a click of the user on the Board, for that very code. So does any lead once they said no to it.
 
 
 def merge_question(root: Path, name: str, record: dict, seen: str) -> tuple[str, dict]:
@@ -5514,6 +5514,12 @@ def merge_question(root: Path, name: str, record: dict, seen: str) -> tuple[str,
     return ("yes" if {key: clicked.get(key) for key in right} == right else ""), found
 
 
+def declined(root: Path, name: str, seen: str) -> bool:
+    """The user said no to this very code. It holds for the next lead too, whatever its playbook, until they say yes to it."""
+    return any(d.get("merge") == {"dev": name, "hash": seen} and d.get("status") == "answered" and d.get("answer") != ticket_api().MERGE_YES
+               for item in ticket_rows(str(root)) for d in item.get("decisions", []))
+
+
 def drop_question(root: Path, record: dict) -> None:
     """Another code is there now: a question about the old one must not stay on the Board."""
     asked = record.pop("asked", None)
@@ -5527,9 +5533,12 @@ def drop_question(root: Path, record: dict) -> None:
 
 def replace_checks(root: Path, record: dict, checks: list[str]) -> None:
     """A small model names a test command that cannot work, then finds the right one. The user reads both in the question."""
-    if checks and checks != record.get("checks"):
+    tested = record.get("tested") or ["", []]  # with those that a lead before this one added
+    before = list(dict.fromkeys([*(record.get("checks") or []), *tested[1]]))
+    if checks and checks != before:
         drop_question(root, record)  # it named the command from before
-        record.update(checks_before=record.get("checks_before") or record.get("checks") or [], checks=checks)
+        record.update(checks_before=record.get("checks_before") or before, checks=checks)
+        tested[1] = []
 
 
 def ask_to_merge(root: Path, name: str, found: SimpleNamespace, record: dict, checks: list[str], seen: str) -> str:
@@ -5711,9 +5720,11 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
         merged = bool(merge) and not git_run(root, "merge-base", "--is-ancestor", merge["tip"], "HEAD")[0]
         if merged:
             refuse_newer(name, record, mine)
-        # What this very code passed stays required: the command that land prints does not repeat it. A short lead replaces its command instead.
-        passed = tested[1] if not short and tested[0] == (merge["tip"] if merged else commit_of(root, copy_ref(root, name))) else []
+        # What this very code passed stays required, also for the next lead: the command that land prints does not repeat it.
+        passed = tested[1] if tested[0] == (merge["tip"] if merged else commit_of(root, copy_ref(root, name))) else []
         checks = list(dict.fromkeys([*record.get("checks", []), *passed, *a.check]))
+        if short:  # only its own --check replaces them, not the rounds that Director sends when they fail
+            record["checks"] = checks
         if not checks:
             raise NotReady(f"Which command runs the tests? director-dev land {name} --check \"TEST COMMAND\"")
         if _load_json(STATE) is None:
@@ -5734,11 +5745,12 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
             if short:
                 review_tickets(found.dev)
             seen = hashlib.sha256(f"{found.start} {found.tip}".encode()).hexdigest()[:10]
+            asks = not branches and (short or declined(root, name, seen))
             if a.reviewed and a.reviewed != seen:
                 log.error("%s is not the code to land now: it changed, or the hash is wrong.", a.reviewed)
-                show_review(root, name, found, record, checks, seen, short and not branches)
+                show_review(root, name, found, record, checks, seen, asks)
                 return 2
-            if short and not branches:
+            if asks:
                 if not user_agrees(root, name, found, record, save, checks, seen, bool(a.reviewed)):
                     return 0
             elif not a.reviewed:
