@@ -430,7 +430,10 @@ class Flows:
         return made
 
     def replace(self, workflow: dict, body: dict) -> dict:
-        return self.api.api("PUT", f"/workflows/{quote(str(workflow['id']), safe='')}", body)
+        """body was made from this workflow: another save since then would be lost. n8n cannot compare, so our own saves take turns."""
+        with self.store.alone():
+            self.fetch(str(workflow["id"]), workflow.get("versionId"))
+            return self.api.api("PUT", f"/workflows/{quote(str(workflow['id']), safe='')}", body)
 
     def fetch(self, workflow_id: str, revision: str | None = None) -> dict:
         try:

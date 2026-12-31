@@ -726,7 +726,7 @@ Credentials show by name only. `problem` is one sentence: an unknown node or a c
   and `/rest/mcp/api-key/rotate`. The `N8N_INSTANCE_OWNER_*` and `N8N_MCP_MANAGED_BY_ENV` variables are not used: they lock the same settings in the editor and still give no key.
 - A tag name has at most 24 characters (a longer one is refused as "already exists"). A project's tag is `director:<first 8 of the folder name>-<6 of key>`.
 - A run shows its finished steps while it runs only with `settings.saveExecutionProgress`, so `save` turns it on. Running ones are missing from `/executions` unless asked with `status=running`.
-- `versionId` is the revision. The API has no conditional write, so `--if-revision` reads it again just before writing. Saving a published workflow publishes the new version.
+- `versionId` is the revision. The API has no conditional write, so `save`, `edit` and `piece` read it again just before writing, one at a time on this machine, and exit 4 if it moved since they first read it. A save made in n8n itself in that instant can still be lost. Saving a published workflow publishes the new version.
 - An unknown node and a missing credential can be saved. n8n refuses them on publish, in a sentence that is shown as is.
 
 **The Director bridge** lets a workflow use the team. It is a small HTTP server on loopback, one per machine, started when Director opens a project (only once a workflow engine is set up), with the page, a run or a workflow turned on, and stopped when unused: no call for 30 minutes, nothing unfinished and no workflow that uses it turned on.

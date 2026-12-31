@@ -798,6 +798,56 @@ def test_a_piece_joins_a_saved_workflow(world):
     assert "no step" in world.run("piece", "ask-you", "--into", saved["id"], "--after", "Nope", code=2)
 
 
+@pytest.mark.parametrize("slow", ["piece", "save"])
+def test_two_leads_who_save_at_once_lose_nothing(world, monkeypatch, slow):
+    """The second one saves while the first still looks up the credentials."""
+    saved = world.save(SHOP)
+    first, second = (cli.Flows(world.data, str(world.root)) for _ in range(2))
+    find, moved = n8n.N8n.credentials, []
+
+    def credentials(api):
+        if not moved:
+            moved.append(None)
+            moved.append(second.edit(saved["id"], json.dumps([{"op": "move", "node": "read", "x": 123, "y": 456}]), saved["revision"]))
+        return find(api)
+
+    monkeypatch.setattr(n8n.N8n, "credentials", credentials)
+    with pytest.raises(graph.Refused, match="changed in n8n"):
+        if slow == "piece":
+            first.add_piece("ask-you", saved["id"], "Read", 0, saved["revision"])
+        else:
+            first.save(json.dumps(SHOP), saved["id"], saved["revision"])
+    kept = world.n8n.flows[saved["id"]]
+    assert kept["versionId"] == moved[1]["revision"] and [n["position"] for n in kept["nodes"] if n["name"] == "Read"] == [[123, 456]]
+    assert len(kept["nodes"]) == len(SHOP["nodes"])
+
+
+def test_edits_of_one_revision_at_the_same_moment_are_saved_once(world, monkeypatch):
+    saved = world.save(SHOP)
+    ready_, fetch = threading.Barrier(2), cli.Flows.fetch
+    seen = threading.local()
+
+    def together(self, *args):
+        found = fetch(self, *args)
+        if not getattr(seen, "once", False):  # both have read the workflow before either writes
+            seen.once = True
+            ready_.wait(5)
+        return found
+
+    monkeypatch.setattr(cli.Flows, "fetch", together)
+
+    def move(x):
+        try:
+            cli.Flows(world.data, str(world.root)).edit(saved["id"], json.dumps([{"op": "move", "node": "read", "x": x, "y": 0}]), saved["revision"])
+            return x
+        except graph.Refused:
+            return None
+
+    with ThreadPoolExecutor(2) as pool:
+        [done] = [x for x in pool.map(move, (11, 22)) if x]
+    assert [n["position"] for n in world.n8n.flows[saved["id"]]["nodes"] if n["name"] == "Read"] == [[done, 0]]
+
+
 def test_the_open_tickets_say_when_they_moved_and_what_they_ask(team):
     [first, _] = [team.ticket("add", title) for title in ("Price", "Colour")]
     team.ticket("decide", "add", "--by", "user", "--wait", "--why=x", "--recommend=Yes", "--option", "Yes", "a", "--option", "No", "b", first["id"], "Which one?")
