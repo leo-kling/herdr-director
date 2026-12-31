@@ -1481,7 +1481,9 @@ as separate arguments. Herdr terminals can start without `HERDR_APP_HOME`.
   manifest and this checkout's hooks. It deletes a regular `programs.json` or `keys.json` only if the resulting
   object is empty and the manifest records `created: true` for that file. Older manifests without `created`
   leave those files in place. The manifest goes last: a stopped uninstall keeps it, with the `files` that remain
-  (even none), so another `--uninstall` finishes. It keeps `config.json`, `state.json`, tickets, backups, changed files
+  (even none), so another `--uninstall` finishes. Each path is compared with its fingerprint again just before it goes, then moved to
+  `data/director/.removed-…` and compared there before it is deleted. One that changed goes back and is named. If its name was taken meanwhile, it stays in that folder, and the
+  uninstall says where. It keeps `config.json`, `state.json`, tickets, backups, changed files
   and the gpui-shell cache from `herdr-app check`.
 
 ```json
