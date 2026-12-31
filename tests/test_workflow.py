@@ -901,6 +901,31 @@ def test_run_follow_cancel_and_retry(world):
     assert "n8n does not answer" in world.run("list", code=5)
 
 
+@pytest.mark.parametrize(("answer", "starts", "expected"), [
+    ({"ok": False, "status": 400, "json": {"message": "Cannot retry this execution"}}, False, "Cannot retry"),
+    ({"ok": False, "status": None, "error": "no answer in time"}, False, "did not say"),
+    ({"ok": False, "status": None, "error": "no answer in time"}, True, None),
+    ({"ok": False, "status": 503, "json": None}, True, None),
+])
+def test_a_retry_never_shows_an_earlier_attempt_as_its_own(world, monkeypatch, answer, starts, expected):
+    flow_id = world.save(SHOP)["id"]
+    failed = world.n8n.run(flow_id, "error")
+    earlier, send = world.n8n.run(flow_id, "error", retryOf=failed), n8n.N8n.send
+
+    def retried(api, method, path, *args, **more):
+        if not path.endswith("/retry"):
+            return send(api, method, path, *args, **more)
+        if starts:
+            world.n8n.run(flow_id, "running", retryOf=failed)
+        return answer
+
+    monkeypatch.setattr(n8n.N8n, "send", retried)
+    if expected:
+        assert expected in world.run("retry", failed, code=4)
+    else:
+        assert int(world.run("retry", failed)["run"]) == int(earlier) + 1
+
+
 def test_a_webhook_workflow_gets_its_input(team):
     [row] = team.run("list")
     team.run("run", row["id"], "--input", '{"title": "Slow checkout"}')

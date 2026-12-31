@@ -687,7 +687,7 @@ one they already have. Say it in one line on the setup screen, with a link to th
 | `on ID` · `off ID` · `rm ID` · `copy ID` · `export ID` | `rm` archives |
 | `run ID [--input JSON]` | runs the saved version now, on or off, and prints `{run}` |
 | `runs [ID] [--limit N]` · `run-show RUN` | runs, and one run with the state, duration, output (first 64 KB) and error of each node |
-| `cancel RUN` · `retry RUN` | print `{run}`. A failed run is retried from its failed step with the saved version. A canceled one starts over |
+| `cancel RUN` · `retry RUN` | print `{run}`. A failed run is retried from its failed step with the saved version. A canceled one starts over. If n8n refuses, exit 4 with its reason. If it does not answer in time, `run` is the attempt that appeared since, else exit 4 |
 | `open [ID] [--print\|--password]` | opens the n8n editor in the browser. `--print` only prints `{url, account}`, `--password` copies the local copy's password |
 | `examples` · `example NAME [--save]` | ready-made workflows for Director, in n8n's format with a Director bridge call, filled in with what the project says about itself. `--save` uploads it like `save` and adds `{filled, needs, commands_off}` to what it prints |
 | `pieces` · `piece NAME [--into ID --after STEP [--out N] [--if-revision R]]` | ready chains of steps (`ask-dev`, `ask-lead`, `ask-you`, `run-command`, `ticket-once`). Alone it prints one in n8n's format. With `--into` it goes after a step of a saved workflow, on output N (0 is the first), and what followed that output now follows the first output of the chain. Prints like `save`, with `added`: the names of the new steps |
