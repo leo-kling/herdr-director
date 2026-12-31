@@ -1,6 +1,9 @@
 # Shown on "New issue", beside a blank issue.
 blank_issues_enabled: true
 contact_links:
+  - name: Report a security problem
+    url: https://github.com/leo-kling/herdr-director/security/advisories/new
+    about: In private. Only the maintainer reads it.
   - name: Ask a question
     url: https://discord.gg/QcUHYn6fSc
     about: Something you do not understand, or an idea to talk about first. The Discord server is the place.

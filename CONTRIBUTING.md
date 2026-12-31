@@ -14,6 +14,7 @@ If you need help on the way, ask in [the Discord server](https://discord.gg/QcUH
 - [Documentation](#documentation)
 - [Send a change](#send-a-change)
 - [A typo, or one wrong word](#a-typo-or-one-wrong-word)
+- [Security checks](#security-checks)
 - [Versioning](#versioning)
 
 ## Your first change
@@ -239,7 +240,8 @@ after each release, every six hours at most.
 
 ## Send a change
 
-1. For anything large, [open an issue](https://github.com/leo-kling/herdr-director/issues/new) first, to agree on what it should do.
+1. For anything large, [open an issue](https://github.com/leo-kling/herdr-director/issues/new/choose) first, to agree on what it should do.
+   A security problem goes [in private](SECURITY.md) instead.
 2. Work on a branch, with a test for each fault you fix.
 3. Run `mise run ready`, or the commands under [Test](#test).
 4. Open a pull request. Say what changes for the user and how you checked it.
@@ -255,6 +257,26 @@ You need no issue, no new test, no `--link` and no Herdr.
 3. If you changed code and no guide shows the word, end the commit message with `Docs: <reason>`.
 4. In the pull request, say what you did not run, and name the picture that still shows the old word, if there is one. GitHub runs the tests.
 
+## Security checks
+
+The [Security workflow](.github/workflows/security.yml) runs for each pull request, for each push to `main` and once a week. A release does not wait for it.
+CodeQL reads the Python, the JavaScript and the workflows too. It is on in the settings of the repository, and does not run for a pull request from a fork.
+
+| Part | What to do when it is red |
+| --- | --- |
+| New dependencies | A pull request adds an action with a known fault: take another version |
+| Workflows | [zizmor](https://docs.zizmor.sh) read `.github/`. To run it yourself: `uvx zizmor .github` |
+| Secrets in the commits | [gitleaks](https://github.com/gitleaks/gitleaks) read every commit. **A real key is lost, even if you remove the commit: revoke it first.** For a false alarm, add its fingerprint to `.github/.gitleaksignore` |
+
+When you change a workflow:
+
+- Call an action by its full commit, with its version after it: `actions/checkout@<SHA> # v5.1.0`. A tag can move. `git ls-remote --tags https://github.com/actions/checkout` gives the SHA.
+- Give each job only the permissions it uses, and add `persist-credentials: false` to each checkout.
+- Put values such as `${{ github.head_ref }}` in `env`, never in a command.
+
+Dependabot opens one pull request a week with the new versions of the actions. **Its tests do not run `release.yml`**, so read what changed in the actions that the release uses.
+Like any push to `main`, merging it makes a release.
+
 ## Versioning
 
 Each push to `main` makes a release. The [Release workflow](.github/workflows/release.yml) runs the tests, adds one to the last number of `VERSION`, writes
@@ -265,6 +287,7 @@ To look at the archive and the .deb yourself, run `scripts/package 0.1.83 OUT --
 
 - **If only the files failed,** the version is out and does not change. The run is red and says so. On GitHub, open **Actions → Release → Run workflow** and give the version.
   It takes the files from the tag and the scripts from `main`, so you can correct a script first. A release that has all its files is left as it is.
+- **The files are signed after they are out,** by the job `attest`. [SECURITY.md](SECURITY.md#check-a-file-you-downloaded) says how to check one. If only this job failed, use **Re-run failed jobs** within 7 days.
 - **The version is announced on Discord,** in one message that wakes nobody, once its files are published. `scripts/announce 0.1.86 --show` prints the message of a version and sends nothing.
   It goes to the webhook in the repository secret `DISCORD_WEBHOOK`. Without this secret, as in a fork, the job says so and passes. Its address is a password: never write it in a file or a ticket.
   If only this job failed, the version is out: correct the secret if the answer was 401 or 404, then **Re-run failed jobs**. A version repaired with **Run workflow** is not announced.

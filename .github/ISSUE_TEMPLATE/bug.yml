@@ -1,0 +1,41 @@
+name: Something is wrong
+description: Director does not do what its guide says, or stops.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everybody can read this page. Leave out real names, emails, companies, paths and keys, in the text and in the pictures.
+        A way to get around a protection of Director? [Report it in private](https://github.com/leo-kling/herdr-director/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to see it again
+      placeholder: |
+        1. Open the Board
+        2. …
+  - type: input
+    id: version
+    attributes:
+      label: Version of Director
+      description: It is in the project menu, and a click copies it.
+      placeholder: 0.1.92
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Your system, and the agent that leads
+      placeholder: Fedora 45, Claude Code
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What `herdr-director doctor` says
+      description: Read it before you paste it, it can show paths of your computer.
+      render: text
