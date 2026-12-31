@@ -241,6 +241,12 @@ def test_copies_end_with_the_draft(a2a, reason):
         a2a(*REPLY)
     elif reason == "expire":
         age(a2a)
+        assert old.exists(), "a draft waits for the user for a week"
+        with a2a.api.Store(a2a.data, str(a2a.root)).edit(quiet=True) as box:
+            for message in box.data["items"]["A-1"]["messages"]:
+                message["got"] -= 7 * 86400
+        with a2a.api.Store(a2a.data, str(a2a.root)).edit(quiet=True):
+            pass  # any change applies the dates
     elif reason == "forget":
         a2a("user", "forget", "A-1")
     else:
