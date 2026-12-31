@@ -246,17 +246,18 @@ def unproven(item):
     return "The checks of this project did not run on it" if item["project_checks"] else "It has no checks, and Director could not read whether this project has some"
 
 
+def unchecked(item):
+    """Why its checks do not prove that it works, else empty."""
+    return {"failed": "Its checks fail", "pending": "Its checks still run"}.get(item["checks"]) or unproven(item)
+
+
 def obstacles(item):
     """What forbids a merge, whoever decided it. Director never goes around one."""
     if item["state"] in ("merged", "closed"):
         return [f"It is {item['state']}"]
     found = ["It is a draft"] if item["state"] == "draft" else []
-    if item["checks"] == "failed":
-        found.append("Its checks fail")
-    elif item["checks"] == "pending":
-        found.append("Its checks still run")
-    elif unproven(item):
-        found.append(unproven(item))
+    if unchecked(item):
+        found.append(unchecked(item))
     if item["conflict"] or item["conflict"] is None:
         found.append("It has a conflict with its base" if item["conflict"] else "The site has not said yet whether it has a conflict")
     if item["review"] == "changes":
@@ -606,8 +607,9 @@ def review(args, project):
     if item["mine"] and event != "comment":
         raise Refused(f"It comes from this very account, and {host.title} lets nobody approve or refuse their own work. Use --comment.")
     if event == "approve":  # with it, a request can merge by itself
-        if unproven(item):
-            raise Refused(f"It cannot be approved now: {unproven(item)}. Nothing was done, and nobody goes around this. See director-forge show {item['number']}.")
+        if unchecked(item):
+            raise Refused(f"It cannot be approved now: {unchecked(item)}. Nothing was done, and nobody goes around this. "
+                          + (woken(project, item, "they are over") if item["checks"] == "pending" else f"See director-forge show {item['number']}."))
         may_decide(project, item, args, (ACCEPT, CORRECT), "approve")
         unmoved(project, item)
     if last_words(item, body):
