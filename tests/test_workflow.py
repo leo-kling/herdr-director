@@ -91,6 +91,7 @@ class FakeN8n:
                 self.refuse_resume -= 1
                 return 409, {"message": f"The execution \"{path.split('/')[2]}\" is running already."}, {}
             self.resumed.append((target, body))
+            self.went_on(path.split("/")[2], {"body": body})
             return 200, {}, {}
         if path == "/mcp-server/http":
             if headers.get("Authorization") != f"Bearer {self.keys['mcp']}":
@@ -99,6 +100,29 @@ class FakeN8n:
         if headers.get("X-N8N-API-KEY") != self.keys["api"]:
             return 401, {"message": "unauthorized"}, {}
         return (*self.api(method, path[len("/api/v1/"):].split("/"), query, body), {})
+
+    def reaches(self, run_id):
+        """The run a call comes from. It is still on its way to the Wait step."""
+        with self.lock:
+            run = self.runs.setdefault(run_id, {"id": run_id, "workflowId": "flow0", "status": "running"})
+            return run.update(workflowData=HELD) or run.setdefault("data", {}).setdefault("resultData", {}).setdefault("runData", {})
+
+    def waits(self, run_id, call_id):
+        """The bridge took the call, and the run now waits for its answer."""
+        with self.lock:
+            data = self.reaches(run_id)
+            for name, state in (("Call", "success"), ("Hold", "waiting")):
+                at = sum(map(len, data.values())) + 1
+                data.setdefault(name, []).append({"startTime": at, "executionIndex": at, "executionStatus": state,
+                                                  "data": {"main": [[{"json": {"id": call_id, "status": "accepted"}}]]}})
+            self.runs[run_id]["status"] = "waiting"
+
+    def went_on(self, run_id, given):
+        run = self.runs[run_id]
+        for turn in run["data"]["resultData"]["runData"].get("Hold", []):
+            if turn["executionStatus"] == "waiting":
+                turn.update(executionStatus="success", data={"main": [[{"json": given}]]})
+                run["status"] = "running"
 
     def setup(self, method, path, body, headers):
         assert headers.get("browser-id")
@@ -339,6 +363,16 @@ class World:
         return next(c["data"]["value"] for c in self.n8n.credentials.values())
 
     def call(self, name, body=None, method="POST", **headers):
+        """The answer of the bridge. The run that `resume` names then waits, as in n8n."""
+        run = re.search(r"/webhook-waiting/(\d+)\?", str(body.get("resume"))) if isinstance(body, dict) else None
+        if run:
+            self.n8n.reaches(run[1])
+        status, answer = self.ask_bridge(name, body, method, **headers)
+        if run and answer.get("status") == "accepted":
+            self.n8n.waits(run[1], answer["id"])
+        return status, answer
+
+    def ask_bridge(self, name, body, method, **headers):
         link = http.client.HTTPConnection("127.0.0.1", self.settings()["bridge"]["port"], timeout=15)
         try:
             link.request(method, f"/v1/{name}", None if body is None else json.dumps(body), {"Authorization": self.token(), **headers})
@@ -417,6 +451,7 @@ def flow(*nodes, links=(), **more):
     return {"name": "Shop", "nodes": list(nodes), "connections": connections, **more}
 
 
+HELD = flow(node("Call", "httpRequest", parameters={"url": "http://director.bridge/v1/ask"}), node("Hold", "wait", parameters={"resume": "webhook"}))
 SHOP = flow(node("Start", "manualTrigger"), node("Read", "httpRequest", 200, parameters={"url": "https://api.example.com/orders"}),
             node("Tell", "code", 400, parameters={"jsCode": "return $('Read').all()"}), links=[("Start", "Read"), ("Read", "Tell")])
 
@@ -980,9 +1015,7 @@ def test_the_user_answers_a_question(team):
     body = {"question": "Ship it?", "options": "Yes, No", "recommend": "No", "resume": team.resume()}
     assert team.call("ask", body)[0] == 202 and team.call("ask", body)[1]["status"] == "known"
     asked = team.until(lambda: next(iter(team.tickets().values()), {}).get("decisions"))[0]
-    team.n8n.runs["7"] = {"id": "7", "workflowId": "flow0", "status": "waiting", "workflowData": flow(node("Hold", "wait", parameters={"resume": "webhook"})),
-                          "data": {"resultData": {"runData": {"Hold": [{"executionStatus": "waiting", "startTime": 1796695200000}]}}}}
-    waiting = team.until(lambda: (w := team.run("run-show", "7")["nodes"][0]["waiting"])["decision"] and w)
+    waiting = team.until(lambda: (w := team.run("run-show", "7")["nodes"][1]["waiting"])["decision"] and w)
     assert (waiting["for"], waiting["ticket"], waiting["decision"]) == ("answer", "T-1", asked["id"])
     team.ticket("decide", "answer", asked["id"], "--option", "Yes", "--revision", asked["revision"])
     target, answer = team.answer()
@@ -1009,7 +1042,10 @@ def test_which_calls_a_run_no_longer_waits_for():
     a, b, yes = {"id": "a", "status": "accepted"}, {"id": "b", "status": "accepted"}, {"ok": True, "answer": "Yes"}
 
     def past(*rows, **results):
-        return graph.past_calls(steps(*rows), {"a": None, "b": None, **results}, None)
+        return graph.past_calls(steps(*rows), {"a": None, "b": None, **results}, None)[0]
+
+    def now(*rows, **results):
+        return graph.past_calls(steps(*rows), {"a": None, "b": None, **results}, None)[1]
 
     assert past(("Ask A", a), ("Wait A", None)) == set()
     assert past(("Ask A", a), ("Wait A", a), ("Ask B", b), ("Wait B", None)) == {"a"}  # its time limit passed
@@ -1017,7 +1053,11 @@ def test_which_calls_a_run_no_longer_waits_for():
     assert past(("Ask A", a), ("Ask B", b), ("Wait A", {"body": yes}), ("Wait B", None), b=yes) == {"b"}  # the second one ended first
     assert past(("Ask A", a), ("Wait A", a), ("Ask A", a), ("Wait A", None)) == set()  # a loop asks again
     assert past(("Ask A", [a, b]), ("Wait A", {"body": yes}), ("Ask B", {"id": "c"}), ("Wait B", None), a=yes) == {"a", "b"}  # one Wait for both
-    assert graph.past_calls({}, {"a": None}, None) == set()
+    assert graph.past_calls({}, {"a": None}, None) == (set(), None)
+    assert now(("Ask A", a), ("Wait A", None)) == {"a"} and now(("Ask A", a)) is None
+    assert now(("Ask A", a), ("Wait A", a), ("Ask B", b), ("Wait B", None)) == {"b"}
+    assert now(("Ask A", a), ("Ask B", b), ("Wait A", None)) == set()  # either of them
+    assert now(("Ask A", {"id": "c"}), ("Wait A", None)) == set()  # a call nobody knows here
 
 
 @pytest.mark.parametrize("late", [False, True])
@@ -1041,6 +1081,112 @@ def test_an_answer_never_reaches_another_step(team, late):
     assert late or ticket["comments"][-1]["text"] == "The workflow went on without this answer."
     team.ticket("decide", "answer", other["id"], "--option", "No", "--revision", other["revision"])
     assert team.answer()[1]["answer"] == "No" and len(team.n8n.resumed) == 1
+
+
+@pytest.fixture
+def held(tmp_path, monkeypatch):
+    """A bridge with two questions of run 7: A is answered, B is not. `n8n` gives what n8n says of the run, `sent` and `said` what left."""
+    carrier = bridge.Bridge(store.Store(tmp_path))
+    carrier.n8n, carrier.sent, carrier.said, carrier.pauses = None, [], [], []
+    with carrier.store.edit() as saved:
+        saved["connection"] = "shop"
+    for ident, result in (("a" * 24, {"ok": True, "answer": "Yes"}), ("b" * 24, None)):
+        carrier.store.save_call({"id": ident, "root": str(tmp_path), "kind": "ask", "at": 1, "run": "7", "connection": "shop", "state": "open",
+                                 "resume": "/webhook-waiting/7", "question": f"Question {ident[0]}?", "result": result})
+
+    def send(_, method, path, body=None, **__):
+        if method == "POST":
+            carrier.sent.append((path, body))
+            return {"ok": True, "status": 200}
+        return carrier.n8n(path.endswith("=true"))
+
+    def ticket(root, *args, words=()):
+        carrier.said.append((*args, *words))
+        return {"id": "T-9"}
+
+    monkeypatch.setattr(n8n.N8n, "send", send)
+    monkeypatch.setattr(carrier, "ticket", ticket)
+    monkeypatch.setattr(carrier.stop, "wait", lambda seconds: carrier.pauses.append(seconds))
+    return carrier
+
+
+ROW_A, ROW_B = {"id": "a" * 24, "status": "accepted"}, {"id": "b" * 24, "status": "accepted"}
+CUT = {"ok": True, "status": 200, "json": None, "text": '{"id":'}
+LARGE = {"ok": False, "status": 200, "json": None, "error": "the answer is larger than 10 MB"}
+
+
+def read(found):
+    return {"ok": True, "status": 200, "json": found}
+
+
+def test_an_answer_waits_until_the_run_says_whose_turn_it_is(held):
+    """One unreadable history used to send the answer of A to the step that waits for B."""
+    went_on = read(steps(("Ask A", ROW_A), ("Wait A", ROW_A), ("Ask B", ROW_B), ("Wait B", None)))
+    seen = iter([CUT, read({"status": "waiting"}), LARGE, read({"status": "waiting"}), {"ok": False, "status": None, "error": "refused"}, went_on])
+    held.n8n = lambda _: next(seen)
+    call = held.store.read_call("a" * 24)
+    held.answer(call)
+    assert not held.sent and not held.said and call["answered"] and call["state"] == "done" and len(held.pauses) == 3
+
+
+def test_an_answer_goes_to_the_only_step_that_waits_for_it(held):
+    seen = iter([read({**steps(("Ask A", ROW_A)), "status": "running"}), read(steps(("Ask A", ROW_A), ("Wait A", None)))])
+    held.n8n = lambda _: next(seen)
+    held.answer(held.store.read_call("a" * 24))
+    assert held.sent == [("/webhook-waiting/7", {"ok": True, "answer": "Yes"})] and not held.said
+
+
+@pytest.mark.parametrize(("says", "why"), [
+    (CUT, "could not read this run"), (LARGE, "larger than 10 MB"), ({"ok": False, "status": 401, "json": {}, "error": "unauthorized"}, "unauthorized"),
+    (read(steps(("Ask A", ROW_A), ("Ask B", ROW_B), ("Wait A", None))), "which step"), (read(steps(("Wait A", None))), "which step"),
+])
+def test_the_user_hears_once_that_an_answer_is_held(held, monkeypatch, says, why):
+    held.n8n = lambda full: says if full else read({"status": "waiting"})
+    clock = [time.time()]
+    monkeypatch.setattr(bridge.time, "time", lambda: clock[0])
+    monkeypatch.setattr(held.stop, "wait", lambda seconds: held.pauses.append(seconds) or clock.__setitem__(0, clock[0] + seconds * 60))
+    call = held.store.read_call("a" * 24)
+    held.answer(call)
+    [told] = held.said
+    assert not held.sent and not call.get("answered") and call["state"] == "done" and sum(held.pauses) * 60 > bridge.ANSWER_LIMIT
+    assert told[0] == "add" and why in told[1] and "“Question a?”" in told[1] and told[2:4] == ("--assignee", "user")
+
+
+def test_a_held_answer_leaves_when_the_run_can_be_read_again(held):
+    seen = [CUT, read({"status": "waiting"})] * bridge.UNSURE + [read(steps(("Ask A", ROW_A), ("Wait A", None)))]
+    held.n8n = lambda _: seen.pop(0)
+    held.answer(held.store.read_call("a" * 24))
+    assert len(held.sent) == 1 and [s[0] for s in held.said] == ["add", "set"] and held.said[1][1:4] == ("T-9", "--status", "done")
+
+
+@pytest.mark.parametrize(("full", "short", "told"), [
+    ({"ok": False, "status": 404, "json": {}}, None, 1), (LARGE, "success", 0), (read({**steps(("Ask A", ROW_A)), "status": "error"}), None, 0)])
+def test_nothing_is_sent_to_a_run_that_is_over(held, full, short, told):
+    held.n8n = lambda whole: full if whole else read({"status": short})
+    call = held.store.read_call("a" * 24)
+    held.answer(call)
+    assert not held.sent and not held.pauses and len(held.said) == told and call["state"] == "done"
+
+
+def test_a_history_too_large_to_read_is_no_silence(team, monkeypatch):
+    """n8n answers, so waiting for it to start would be waiting for ever."""
+    call_id = team.call("lead", {"title": "Look", "task": "x", "resume": team.resume()})[1]["id"]
+    carrier = bridge.Bridge(store.Store(team.data))
+    call, api = carrier.store.read_call(call_id), n8n.N8n(team.data, "n8n")
+    assert carrier.place(api, call) == ("here", "")
+    team.n8n.runs["7"]["padding"] = "x" * (10 * 1024 * 1024)
+    assert carrier.place(api, call)[0] == "unsure" and "larger than 10 MB" in carrier.place(api, call)[1]
+
+
+@pytest.mark.parametrize(("status", "gone"), [("success", "ended"), ("error", "ended"), ("crashed", "ended"), ("canceled", "canceled"),
+                                              ("waiting", ""), ("running", ""), ("unknown", ""), ("odd", ""), (None, "")])
+def test_a_question_ends_with_its_run(held, status, gone):
+    """The last question of a run used to stay on the Decisions page for ever."""
+    ask, dev = held.store.read_call("b" * 24), {**held.store.read_call("b" * 24), "id": "c" * 24, "kind": "dev"}
+    held.n8n = lambda _: read({**steps(("Ask B", ROW_B), ("Wait B", None)), "status": status})
+    held.withdraw("7", [ask, dev])
+    assert gone in held.store.canceled(ask["id"]) and bool(held.store.canceled(ask["id"])) == bool(gone)
+    assert bool(held.store.canceled(dev["id"])) == (status == "canceled")  # its work is left to the lead
 
 
 def test_a_run_canceled_in_n8n_withdraws_what_it_asked(team):
@@ -1130,7 +1276,7 @@ def test_an_answer_waits_for_n8n_as_long_as_it_takes(team, monkeypatch):
         return {"ok": len(sent) > 1, "status": 200 if len(sent) > 1 else None, "error": "refused"}
 
     monkeypatch.setattr(n8n.N8n, "send", send)
-    monkeypatch.setattr(carrier, "past", lambda *_: set())
+    monkeypatch.setattr(carrier, "place", lambda *_: ("here", ""))
     call = {"id": "a" * 24, "root": str(team.root), "kind": "ask", "at": clock[0], "run": "7", "resume": "/webhook-waiting/7", "result": {"ok": True}}
     carrier.answer(call)
     assert len(sent) == 2 and call["answered"] and call["state"] == "done"
@@ -1147,6 +1293,7 @@ def test_a_call_outlives_a_full_disk(team, monkeypatch):
 
     monkeypatch.setattr(store.Store, "save_call", refuse)
     call, _ = carrier.accept(str(team.root), "lead", {"title": "Look", "task": "x", "resume": team.resume()})
+    team.n8n.waits("7", call["id"])
     team.until(lambda: "T-1" in team.tickets())
     team.ticket("set", "T-1", "--status", "done")
     team.until(lambda: full and not carrier.threads)
@@ -1443,7 +1590,7 @@ def test_a_title_is_never_read_as_an_option(team, title):
     assert "cannot start with a dash" in team.call("ask", {"question": "x", "options": "-h, No", "resume": team.resume()})[1]["error"]
     asked = team.until(lambda: next((t["decisions"][0] for t in team.tickets().values() if t.get("decisions")), None))
     (team.home / "dev.json").write_text('["work"]')
-    team.call("dev", {"title": title, "task": "x", "resume": team.resume()})
+    team.call("dev", {"title": title, "task": "x", "resume": team.resume("8")})
     assert team.answer()[1]["ok"]
     assert [t["title"].strip() for t in team.tickets().values()] == [title] * 4 and asked["question"].strip() == title
     assert (team.tickets()["T-1"]["status"], team.tickets()["T-1"]["assignee"]) == ("backlog", "lead")

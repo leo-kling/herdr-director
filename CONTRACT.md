@@ -750,7 +750,10 @@ In a file, `http://director.bridge/v1/…` stands for its address and the creden
   If you switch connections, the bridge skips the reply and waits up to 7 days after a dev finishes for you to switch back. Then it stops following that call without announcing that the run ended.
 - A call has an id: its `id` field, else one made from its `resume` address and content. A repeated one does nothing twice, and unfinished ones are picked up again after a restart. Without an `id`, the same call made after the run received its answer is a new one: a loop asks again. A command that was running then is reported as interrupted, never run again.
 - Every Wait step of a run has the same address. So before it answers, the bridge reads in the run which Wait step belongs to which call: an answer that comes twice, or after the time limit of its own step, is dropped instead of
-  passing for the answer to the next one. A question the run no longer waits for is withdrawn, and so is all that a run canceled in n8n asked. A dev at work is left to the lead. An answer waits for a stopped n8n as long as it takes.
+  passing for the answer to the next one. An answer is sent only when the run waits on a webhook and this call is the only one it can be for. When the run cannot be read (an error, cut data, more than 10 MB), or when it waits
+  for several calls or for none that it names, nothing is sent: the bridge tries again for 2 days, and after 5 tries in a row adds one ticket for the user that says why. It closes that ticket if the answer leaves after all. A run
+  that n8n no longer shows gets the same ticket, without another try. An answer waits for a stopped n8n as long as it takes.
+- A question the run no longer waits for is withdrawn, also when the run ended (`success`, `error` or `crashed`), and so is all that a run canceled in n8n asked. A status that is unknown or cannot be read withdraws nothing. A dev at work is left to the lead.
 - Turning a workflow on, or running it, authorizes the steps it shows and nothing more. The lead leaves a workflow it wrote inactive unless the user asked for it to run by itself.
 
 Exit codes: 0 done, 1 error, 2 usage or invalid value, 3 unknown id, 4 changed since `--if-revision` or refused by its state, 5 n8n is not set up or not running.

@@ -647,8 +647,8 @@ def web(url: str, method: str, headers: dict, body: object, seconds: float = 30,
                     break
         else:
             raw = answer.read(MAX_BYTES + 1)
-            if len(raw) > MAX_BYTES:
-                raise ValueError("the answer is larger than 10 MB")
+            if len(raw) > MAX_BYTES:  # the service did answer: its status says so
+                return {"ok": False, "status": answer.status, "headers": {}, "text": "", "json": None, "error": "the answer is larger than 10 MB"}
             try:
                 parsed = json.loads(raw)
             except (ValueError, RecursionError):
