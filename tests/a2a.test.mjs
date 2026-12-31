@@ -41,7 +41,8 @@ class State {
 let jobs = [], timers = [];
 const cx = { notify() { cx.drawn = (cx.drawn ?? 0) + 1; }, focus_handle: () => ({ focus() {}, release() {} }), stop_propagation() {}, sleep: async () => {}, open_url(url) { cx.opened = url; },
   timer: { after(ms, run) { timers.push(run); } }, spawn(run) { jobs.push(Promise.resolve().then(() => run(cx))); } };
-const settle = async () => { while (jobs.length) { const now = jobs; jobs = []; await Promise.all(now); } };
+// A job that waits for a change of a folder never ends by itself, so nothing waits for it more than a moment.
+const settle = async () => { while (jobs.length) { const now = jobs; jobs = []; let late; await Promise.race([Promise.all(now), new Promise(done => { late = setTimeout(done, 30); })]); clearTimeout(late); } };
 
 const ROOT = "/work/acme-shop", PRIVATE = "/app/data/director/drafts/connection.x", TOKEN = "stand-in-token";
 const bot = (id, more = {}) => ({ id, provider: "discord", name: id, enabled: true, token_env: "DISCORD_BOT_TOKEN", token_in: "env_file", channels: [{ id: "100001", name: "general" }], listen: "mentions", people: "listed",
@@ -64,6 +65,7 @@ function host({ connections = [], items = {}, env = { path: ROOT + "/.env", stat
   const find = id => h.file.connections.find(entry => entry.id === id);
   h.exec = async (command, argv) => {
     if (command === "python3") { h.files[PRIVATE] = ""; return { code: 0, stdout: PRIVATE }; }
+    if (command === "test") return { code: h.gone?.has(argv[1]) ? 1 : 0 };
     if (command === "rm") { delete h.files[argv[1]]; return { code: 0 }; }
     assert.deepEqual(argv.slice(0, 5), ["HERDR_APP_HOME=/app", "python3", "/app/mods/director/bin/director-a2a", "--root", ROOT]);
     assert.ok(!argv.join(" ").includes(TOKEN), "a token never shows in the arguments");
@@ -75,6 +77,8 @@ function host({ connections = [], items = {}, env = { path: ROOT + "/.env", stat
     const value = name => args.find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3), out = answer => ({ code: 0, stdout: JSON.stringify(answer) });
     if (verb === "providers") return out([{ provider: "discord", label: "Discord", hint: "", icon: "discord", url: "https://leok.dev/director/docs/a2a/#discord", fields: [{ key: "token", kind: "secret" }], rights: [{ name: "Read Message History", why: "" }], create: { label: "Create the bot", url: CREATE } }]);
     if (verb === "env") return out(h.env);
+    if (verb === "images") return out({ id, revision: h.file.items[id].revision, images: h.pictures });
+    if (verb === "file") return out(h.sent[args[1]]);
     if (verb === "list") return out({ revision: h.file.revision, connections: h.file.connections.map(entry => ({ ...entry, next: step(entry) })) });
     if (verb === "channels") return out({ channels: h.channels, hidden: h.hidden ?? 0 });
     if (verb === "people") return out({ people: h.people });
@@ -107,7 +111,8 @@ function host({ connections = [], items = {}, env = { path: ROOT + "/.env", stat
     // As for the Workflows page: tests/ticket_changes.test.mjs covers the arguments of these three.
     ticketQueue: () => "/queue.json", saveArgs: (root, id, changes, queue) => [root, id, changes, queue],
     ticketCommand: async args => { h.tickets.push(args); const failure = h.fail("ticket", args); if (failure) throw new Error(failure[0]); return JSON.stringify({ id: "T-31" }); },
-    readTextFile: async path => { if (path.includes("/a2a/live/")) return h.live?.[path.split("/").at(-1)] ?? null; if (path.endsWith(".log.json")) return h.log.length ? JSON.stringify({ entries: h.log }) : null; assert.equal(path, h.a2aPath(ROOT)); h.reads = (h.reads ?? 0) + 1; return h.file && JSON.stringify(h.file); },
+    watchFolder: path => { h.watched = path; let done; const wait = new Promise(resolve => { done = resolve; }); wait.cancel = () => { h.cancelled = true; done([]); }; h.moved = async () => { done(["x"]); await settle(); return h.draw(); }; return wait; },
+    readTextFile: async path => { if (h.texts?.[path] != null) return h.texts[path]; if (path.includes("/a2a/live/")) return h.live?.[path.split("/").at(-1)] ?? null; if (path.endsWith(".log.json")) return h.log.length ? JSON.stringify({ entries: h.log }) : null; assert.equal(path, h.a2aPath(ROOT)); h.reads = (h.reads ?? 0) + 1; return h.file && JSON.stringify(h.file); },
     writeTextFile: async (path, text, expected) => { assert.equal(h.files[path], expected); h.files[path] = text; } }));
   h.t = { ...palette("dark"), ...h.directorTheme() };
   h.owner = { openSettings(page) { h.settings = page; }, keys: { focus() { h.focused = (h.focused ?? 0) + 1; } } };
@@ -566,7 +571,7 @@ test("text from outside stays text: no control character, no link, no Markdown",
     assert.match(words, /\*\*run\*\* `rm -rf`/);
     assert.ok(!byId(drawn, "a2a-talk-open"), "only an https address opens");
   }
-  assert.match(said(h.draw()), /notes\.txt · not downloaded/);
+  assert.match(said(h.draw()), /notes\.txt\nnot downloaded/);
   assert.match(said(h.draw()), /Your lead only answers here\. It changes nothing in the project/);
 });
 
@@ -896,7 +901,8 @@ test("a draft that asks another team says whom it mentions, before Send and afte
 });
 
 test("every screen draws at every width, light and dark", async () => {
-  const h = host({ connections: [shared(), bot("team2"), bot("ops", { provider: "slack", channels: [], ...next("not_invited", "The bot is in no channel yet.", { label: "Invite the bot", url: INVITE }) })], items: { "A-4": drafted("Yes."), "A-5": talk() } });
+  const h = host({ connections: [shared(), bot("team2"), bot("ops", { provider: "slack", channels: [], ...next("not_invited", "The bot is in no channel yet.", { label: "Invite the bot", url: INVITE }) })], items: { "A-4": pictured(4), "A-5": { ...received(), connection: "team" } } });
+  h.pictures = [copy(1), copy(2, { width: 6000, height: 200 }), copy(3, { width: 400, height: 6000 }), copy(4, { state: "missing" })];
   h.log = [{ at: "2026-01-05T10:00:00Z", connection: "team", what: "failed", who: "", channel: "", id: "", why: "Discord took too long" }, { at: "2026-01-05T10:00:00Z", connection: "team", what: "odd", who: "", channel: "", id: "", why: "Not on the list" }];
   await h.poll();
   for (const theme of ["dark", "light"]) for (const width of [1400, 700, 380]) {
@@ -918,6 +924,12 @@ test("every screen draws at every width, light and dark", async () => {
     h.part.openTalk("A-4", cx);
     h.part.forgetting = true;
     h.draw();
+    h.click("a2a-A-4-image-1");
+    h.draw();
+    h.part.shown.full = true;
+    h.draw();
+    h.part.openTalk("A-5", cx);
+    h.draw();
     h.part.openOne("ops", cx);
     h.draw();
     await h.press("a2a-pick-channels");
@@ -928,6 +940,279 @@ test("every screen draws at every width, light and dark", async () => {
     await settle();
     h.draw();
   }
+  h.part.close();
+});
+
+// ── Images, files, quiet time ──
+const HEX = "0123456789abcdef".repeat(2), copy = (n, more) => ({ name: `image-${n}.png`, size: 130048, width: 1440, height: 900, path: `/app/data/director/a2a/k.files/out/${HEX}-image-${n}.png`, state: "ok", ...more });
+const pictured = (n, more) => drafted("Here it is.", { draft: { text: "Here it is.", at: "2026-01-05T10:05:00Z", images: Array.from({ length: n }, (_, i) => ({ name: `image-${i + 1}.png`, size: 130048 })) }, ...more });
+const sendOf = h => byId(h.draw(), "a2a-A-4-send");
+
+test("a draft with images: each one is there before Send can work, and Send says how many leave", async () => {
+  const h = host({ connections: [bot("team")], items: { "A-4": pictured(2) } });
+  h.pictures = [copy(1), copy(2, { width: 400, height: 6000 })];
+  let screen = await h.poll();
+  assert.deepEqual(h.calls.filter(([verb]) => verb === "images"), [["images", "A-4"]], "looked at once");
+  for (const at of [0, 1]) assert.ok(byId(screen, `a2a-A-4-image-${at}`), "image " + at);
+  assert.match(said(screen), /image-1\.png · 1440 × 900 · 127 KB[\s\S]*image-2\.png · 400 × 6000 · 127 KB · Only its start shows here[\s\S]*Send with 2 images/);
+  const order = walk(screen);
+  assert.ok(order.indexOf(byId(screen, "a2a-A-4-image-1")) < order.indexOf(byId(screen, "a2a-A-4-send")), "above Send");
+  await h.poll();
+  assert.equal(h.calls.filter(([verb]) => verb === "images").length, 1, "the same draft is not looked at again");
+  screen = await h.press("a2a-A-4-send");
+  assert.ok(h.verbs().includes("send"));
+  h.part.close();
+  const one = host({ connections: [bot("team")], items: { "A-4": pictured(1) } });
+  one.pictures = [copy(1)];
+  assert.match(said(await one.poll()), /Send with 1 image(?!s)/);
+  one.part.close();
+});
+
+test("a draft whose images nobody could look at yet does not leave", async () => {
+  const h = host({ connections: [bot("team")], items: { "A-4": pictured(1) } });
+  h.fail = verb => verb === "images" && ["the file is locked"];
+  assert.match(said(await h.poll()), /the file is locked/);
+  assert.equal(sendOf(h).calls.on_click, undefined, "Send is off");
+  h.part.close();
+});
+
+test("an edit of the text keeps the images, and the words of the user leave with them", async () => {
+  const h = host({ connections: [bot("team")], items: { "A-4": pictured(2) } });
+  h.pictures = [copy(1), copy(2)];
+  await h.poll();
+  const screen = await h.press("a2a-A-4-edit");
+  assert.ok(byId(screen, "a2a-A-4-image-1"));
+  assert.match(said(screen), /The images stay with your version[\s\S]*Send my version with 2 images/);
+  h.field("reply-A-4").type("Look at these.");
+  await h.press("a2a-A-4-send");
+  assert.equal(h.given.at(-1), "Look at these.");
+  assert.ok(!h.calls.find(([verb]) => verb === "send").some(arg => /image/.test(arg)), "director-a2a keeps the images by itself");
+  h.part.close();
+});
+
+test("an image that goes away or changes while it shows takes Send with it, with one sentence", async () => {
+  const h = host({ connections: [bot("team")], items: { "A-4": pictured(2) } });
+  h.pictures = [copy(1), copy(2)];
+  await h.poll();
+  assert.ok(sendOf(h).calls.on_click);
+  assert.match(h.watched, /^\/app\/data\/director\/a2a\/[0-9a-f]{64}\.files$/);
+  h.pictures = [copy(1), copy(2, { state: "missing" })];
+  let screen = await h.moved();
+  assert.match(said(screen), /image-2\.png is not on this computer any more\. Discard this reply/);
+  assert.equal(sendOf(h).calls.on_click, undefined);
+  assert.ok(byId(screen, "a2a-A-4-image-0") && !byId(screen, "a2a-A-4-image-1"), "the other one still shows");
+  h.pictures = [copy(1, { state: "changed" }), copy(2)];
+  screen = await h.moved();
+  assert.match(said(screen), /image-1\.png changed since your lead wrote this/);
+  assert.equal(sendOf(h).calls.on_click, undefined);
+  h.part.close();
+  assert.equal(h.cancelled, true, "nothing is watched once the page is closed");
+});
+
+test("a click shows an image whole, Back returns to the page and to what was typed", async () => {
+  const h = host({ connections: [bot("team")], items: { "A-4": pictured(4) } });
+  h.pictures = [1, 2, 3, 4].map(n => copy(n, n === 2 ? { width: 6000, height: 200 } : {}));
+  await h.poll();
+  await h.press("a2a-A-4-edit");
+  h.field("reply-A-4").type("My words");
+  Object.assign(h.part, { width: 900, height: 700 });
+  let screen = await h.press("a2a-A-4-image-1");
+  assert.match(said(screen), /image-2\.png[\s\S]*2 of 4 · 6000 × 200/);
+  assert.equal(byId(screen, "a2a-A-4-send"), undefined, "nothing leaves from here");
+  const size = () => { const el = walk(byId(h.draw(), "a2a-picture-1")).find(item => item?.calls?.w); return [el.calls.w[0], el.calls.h[0]]; };
+  assert.deepEqual(size(), [868, 29], "the whole picture fits");
+  h.part.shown.full = true;
+  assert.deepEqual(size(), [6000, 200], "then its own size, which scrolls both ways");
+  screen = await h.press("a2a-picture-next");
+  assert.match(said(screen), /3 of 4/);
+  h.part.back(cx);
+  screen = h.draw();
+  assert.equal(h.field("reply-A-4").value(), "My words");
+  assert.match(said(screen), /Send my version with 4 images/);
+  h.part.close();
+});
+
+test("a draft that becomes out of date while its image is open: the image closes, and nothing leaves", async () => {
+  const h = host({ connections: [bot("team")], items: { "A-4": pictured(1) } });
+  h.pictures = [copy(1)];
+  await h.poll();
+  await h.press("a2a-A-4-image-0");
+  h.file = structuredClone(h.file);
+  Object.assign(h.file.items["A-4"], { state: "new", revision: 3 });
+  h.file.items["A-4"].draft.stale = "New messages came.";
+  h.file.items["A-4"].messages.push(message("m2", "And tomorrow?"));
+  const screen = await h.poll();
+  assert.equal(h.part.shown, null);
+  assert.match(said(screen), /New messages came\. Its image is deleted\./);
+  assert.equal(byId(screen, "a2a-A-4-send"), undefined);
+  h.part.close();
+});
+
+test("Read only, or Images off: the images still show, the page says what to choose, and there is no Send", async () => {
+  for (const [rights, words] of [[{ reply: "off" }, /is in Read only\. Choose You check to send this reply/], [{ reply: "ask", files: "off" }, /Images are off for team\. Choose I check each, under More/]]) {
+    const h = host({ connections: [bot("team", { rights: { react: true, post: false, work: [], ...rights } })], items: { "A-4": pictured(1) } });
+    h.pictures = [copy(1)];
+    const screen = await h.poll();
+    assert.match(said(screen), words);
+    assert.ok(byId(screen, "a2a-A-4-image-0"));
+    assert.equal(byId(screen, "a2a-A-4-send"), undefined);
+    h.part.close();
+  }
+});
+
+test("a path that is not a private copy of Director is never drawn", () => {
+  const h = host();
+  for (const path of ["/etc/passwd", "/app/data/director/a2a/k.files/../../x.png", "https://evil.example/a.png", "/x/out/a.png", "", null]) assert.equal(h.pictureAt(ROOT, path), null, String(path));
+  assert.match(h.pictureAt(ROOT, copy(1).path), /^data\/director\/a2a\/[0-9a-f]{64}\.files\/out\/[0-9a-f]{32}-image-1\.png$/);
+  assert.match(h.pictureAt(ROOT, "/app/k.files/A-4-1.2.jpg"), /\.files\/A-4-1\.2\.jpg$/);
+});
+
+test("a very long picture shows its start at a size that can be read, any other one shows whole", () => {
+  const h = host();
+  assert.deepEqual(h.fitted({ width: 1440, height: 900 }, 692, 440), { w: 692, h: 433, of: 692, part: false });
+  assert.deepEqual(h.fitted({ width: 320, height: 200 }, 692, 440), { w: 320, h: 200, of: 320, part: false }, "never larger than it is");
+  assert.deepEqual(h.fitted({ width: 400, height: 6000 }, 692, 440), { w: 400, h: 440, of: 400, part: true });
+  assert.deepEqual(h.fitted({ width: 6000, height: 200 }, 692, 440), { w: 692, h: 200, of: 6000, part: true });
+});
+
+const LONG = "a-very-long-name-".repeat(6).slice(0, 96) + ".png";
+const received = more => talk({ messages: [message("m1", "Look", { n: 1, files: [{ name: LONG, type: "image/png", size: 130048, width: 1440, height: 900 }, { name: "notes.txt", type: "text/plain", size: 200 }, { name: "tool.zip", type: "application/zip", size: 99 }],
+  forward: { text: "[click](https://evil.example) `rm -rf`", files: [{ name: "log.txt", type: "text/plain", size: 10 }] }, ...more })] });
+const FILES = "/app/data/director/a2a/k.files/";
+
+test("files of a message: one line each, and nothing is downloaded before the click", async () => {
+  const h = host({ connections: [bot("team")], items: { "A-4": received() } });
+  h.sent = { 1.1: { path: FILES + "A-4-1.1.png", width: 1440, height: 900, size: 130048 }, 1.2: { path: FILES + "A-4-1.2.txt", size: 200 } };
+  h.texts = { [FILES + "A-4-1.2.txt"]: "[click](https://evil.example)\u001b[31m\nsecond line" };
+  await h.poll();
+  let screen = await h.press("a2a-open-A-4");
+  assert.ok(!h.verbs().includes("file"));
+  assert.match(said(screen), /Picture · 1440 × 900 · 127 KB\nShow[\s\S]*notes\.txt\nText · 1 KB\nOpen[\s\S]*tool\.zip\n1 KB · Director does not open this kind/);
+  assert.ok(byId(screen, "a2a-file-A-4-1.1").calls.accessibility_label[0].includes("Show"));
+  assert.equal(byId(screen, "a2a-file-A-4-1.3"), undefined);
+  screen = await h.press("a2a-file-A-4-1.1");
+  assert.deepEqual(h.calls.at(-1), ["file", "A-4", "1.1"]);
+  assert.ok(byId(screen, "a2a-file-A-4-1.1-whole"));
+  screen = await h.press("a2a-file-A-4-1.2");
+  assert.match(said(screen), /\[click\]\(https:\/\/evil\.example\)[^\u001b]*\nsecond line/);
+  screen = await h.press("a2a-file-A-4-1.1");
+  assert.equal(byId(screen, "a2a-file-A-4-1.1-whole"), undefined, "hidden again");
+  await h.press("a2a-file-A-4-1.1");
+  assert.equal(h.calls.filter(([verb]) => verb === "file").length, 2, "and shown again without a second download");
+  h.gone = new Set([FILES + "A-4-1.1.png"]);
+  screen = await h.moved();
+  assert.match(said(screen), /This file is not on this computer any more\. You can download it again/);
+  assert.equal(byId(screen, "a2a-file-A-4-1.1-whole"), undefined);
+  h.part.close();
+});
+
+test("a file that director-a2a refuses: its reason is in the place of the file", async () => {
+  const h = host({ connections: [bot("team")], items: { "A-4": received() } });
+  h.fail = verb => verb === "file" && ["This is not the picture that it says it is."];
+  await h.poll();
+  await h.press("a2a-open-A-4");
+  const screen = await h.press("a2a-file-A-4-1.1"), all = texts(screen), at = all.indexOf("This is not the picture that it says it is.");
+  assert.ok(at > all.indexOf(LONG) && at < all.indexOf("notes.txt"), "under its own line");
+  assert.ok(byId(screen, "a2a-file-A-4-1.1").calls.on_click, "and it can be tried again");
+  h.part.close();
+});
+
+test("a forward is set apart and its author is not named, and its words stay words", async () => {
+  const h = host({ connections: [bot("team")], items: { "A-4": received({ text: "" }) } });
+  let screen = await h.poll();
+  assert.match(said(screen), /Forwarded: \[click\]\(https:\/\/evil\.example\) `rm -rf`/);
+  screen = await h.press("a2a-open-A-4");
+  assert.match(said(screen), /Forwarded, author unknown\n\[click\]\(https:\/\/evil\.example\) `rm -rf`\nlog\.txt/);
+  assert.doesNotMatch(said(screen), /This message has no text/);
+  assert.ok(byId(screen, "a2a-file-A-4-1.4"), "its files come after those of the message");
+  h.part.close();
+});
+
+test("a file on Slack or Telegram has its line and no button", async () => {
+  const h = host({ connections: [bot("team", { provider: "slack" })], items: { "A-4": { ...received(), provider: "slack" } } });
+  await h.poll();
+  const screen = await h.press("a2a-open-A-4");
+  assert.match(said(screen), /notes\.txt\nnot downloaded/);
+  assert.equal(byId(screen, "a2a-file-A-4-1.2"), undefined);
+  h.part.close();
+});
+
+test("Images and Quiet time: on Discord, under More, and saved at once", async () => {
+  const h = host({ connections: [bot("team"), bot("ops", { provider: "slack" }), bot("tel", { provider: "telegram" })] });
+  await h.poll();
+  h.part.openOne("team", cx);
+  h.part.more = true;
+  let screen = h.draw();
+  assert.match(said(screen), /Images\nYou see each image before it leaves[^\n]*Director cannot read what a picture shows\.\nOff\nI check each\nBy itself/);
+  assert.match(said(screen), /Quiet time\nYour lead waits until nothing new comes[^\n]*\n0 s\n15 s\n30 s\n60 s/);
+  screen = await h.press("a2a-images-0");
+  assert.equal(h.file.connections[0].rights.files, "off");
+  assert.ok(!h.verbs().includes("check"), "nothing to check for a no");
+  assert.match(said(screen), /Your lead cannot send one/);
+  await h.press("a2a-images-2");
+  assert.equal(h.file.connections[0].rights.files, "on");
+  assert.ok(h.verbs().includes("check"), "the bot may lack the permission");
+  await h.press("a2a-quiet-3");
+  assert.equal(h.file.connections[0].limits.quiet, 60);
+  for (const id of ["ops", "tel"]) {
+    h.part.openOne(id, cx);
+    h.part.more = true;
+    assert.doesNotMatch(said(h.draw()), /Quiet time|Director cannot read what a picture shows/, id);
+  }
+  h.part.close();
+});
+
+test("By itself says when nobody looks first, and a quiet time set elsewhere keeps its place", () => {
+  const h = host(), words = (files, reply) => h.imagesWords({ rights: { files, reply } });
+  assert.match(words("on", "on"), /nobody looks at them first/);
+  assert.match(words("on", "ask"), /you still send each one/);
+  assert.deepEqual(h.quietChoices(45).map(row => row.value), [0, 15, 30, 45, 60]);
+});
+
+test("Read only has no choice for images: nothing leaves there", async () => {
+  const h = host({ connections: [bot("team", { rights: { react: true, reply: "off", post: false, work: [] } })] });
+  await h.poll();
+  h.part.openOne("team", cx);
+  h.part.more = true;
+  const screen = h.draw();
+  assert.equal(byId(screen, "a2a-images"), undefined);
+  assert.ok(byId(screen, "a2a-quiet"));
+  h.part.close();
+});
+
+test("a bot without Attach Files: one sentence for all its channels, and Images can be turned off instead", async () => {
+  const h = host({ connections: [bot("team")] });
+  h.problems = ["#general: the bot lacks Attach Files. Give Attach Files to its role in the server or channel settings.", "#support: the bot lacks Send Messages, Attach Files. Give them.", "Something else."];
+  await h.poll();
+  h.part.openOne("team", cx);
+  h.part.more = true;
+  let screen = await h.press("a2a-check");
+  assert.match(said(screen), /To send images in #general and #support, give Attach Files to the role of the bot in Discord/);
+  assert.match(said(screen), /#support: the bot lacks Send Messages\.[\s\S]*Something else\./);
+  assert.equal(said(screen).match(/Attach Files/g).length, 1);
+  screen = await h.press("a2a-attach-off");
+  assert.equal(h.file.connections[0].rights.files, "off");
+  assert.equal(byId(screen, "a2a-attach"), undefined);
+  h.part.close();
+});
+
+test("what cost nothing is one quiet line, and only when there is something to say", async () => {
+  const h = host({ connections: [bot("team", { alone: { answered: 4, joined: 11 } }), bot("two", { alone: { answered: 0, joined: 1 } }), bot("three", { alone: { answered: 0, joined: 0 } })] });
+  h.log = [{ at: "2026-01-05T10:00:00Z", connection: "team", what: "code", who: "Sam", channel: "general", id: "", why: "help" }, { at: "2026-01-05T10:01:00Z", connection: "team", what: "code", who: "Ada", channel: "general", id: "", why: "status" }];
+  await h.poll();
+  const open = id => { h.part.openOne(id, cx); return said(h.draw()); };
+  assert.match(open("team"), /In the last 24 hours, without waking your lead: 4 help or status, 11 messages read with an earlier one\./);
+  assert.match(said(await h.poll()), /Answered without your lead[\s\S]*Ada asked where the requests stand\.[\s\S]*Sam asked what the bot can do\./);
+  assert.match(open("two"), /without waking your lead: 1 message read with an earlier one\./);
+  assert.doesNotMatch(open("three"), /without waking/);
+  h.part.close();
+});
+
+test("a bot that is not invited yet: the step names Attach Files", async () => {
+  const h = host({ connections: [bot("team", { channels: [], ...next("not_invited", "The bot is in no server yet.", { label: "Invite the bot", url: INVITE }) })] });
+  await h.poll();
+  h.part.openOne("team", cx);
+  assert.match(said(h.draw()), /Attach Files is the one for images/);
   h.part.close();
 });
 
@@ -1018,6 +1303,18 @@ test("Tab brings each control of the page into view: its row is a direct child o
   assert.ok(found.every((row, i) => row > (found[i - 1] ?? 0)), `one row each: ${found}`);
   for (const id of ids) area.kids[at(id)].calls.on_key_up[0]({ key: "tab" }, cx);
   assert.deepEqual(went, found);
+});
+
+test("Tab reaches Send under four images: each image and the buttons are rows of what scrolls", async () => {
+  const h = host({ connections: [bot("team")], items: { "A-4": pictured(4) } });
+  h.pictures = [1, 2, 3, 4].map(n => copy(n));
+  for (const open of [() => {}, () => h.part.openTalk("A-4", cx)]) {
+    await h.poll();
+    open();
+    const area = byId(h.draw(), "a2a-scroll"), at = ["a2a-A-4-image-0", "a2a-A-4-image-3", "a2a-A-4-send"].map(id => area.kids.findIndex(row => byId(row, id)));
+    assert.ok(at[0] >= 0 && at[1] === at[0] + 3 && at[2] === at[1] + 1, `one row each: ${at}`);
+  }
+  h.part.close();
 });
 
 test("untouched fields follow another window, including on Back", async () => {

@@ -382,6 +382,9 @@ class World:
     def control(self, path, body):
         if path == "/_say":
             return {"id": self.say(body.pop("provider"), body.pop("channel"), body.pop("text"), **body)}
+        if path == "/_file":  # what the file server of Discord then holds
+            self.files[body["path"]] = (200, {}, base64.b64decode(body["data"]))
+            return {"ok": True}
         if path == "/_room":
             return self.rooms["discord"].setdefault(body["channel"], {"name": body["name"], "messages": []}) and {"ok": True}
         if path == "/_pin":

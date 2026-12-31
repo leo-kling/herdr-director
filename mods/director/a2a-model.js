@@ -105,12 +105,55 @@ export async function readLive(data) {
   }))).join("\n");
 }
 function itemOf(item) {
-  const provider = service(item.provider)?.id ?? null, draft = item.draft && typeof item.draft.text === "string" ? { text: plain(item.draft.text), stale: named(item.draft.stale, 200), at: item.draft.at, revision: item.revision, ask: askOf(item.draft.ask?.name || item.draft.ask?.id) } : null;
+  const provider = service(item.provider)?.id ?? null, draft = item.draft && typeof item.draft.text === "string" ? { text: plain(item.draft.text), stale: named(item.draft.stale, 200), at: item.draft.at, revision: item.revision, ask: askOf(item.draft.ask?.name || item.draft.ask?.id),
+    images: list(item.draft.images).slice(0, 4).map(image => ({ name: named(image.name, 40), size: count(image.size) })) } : null;
   return { provider, connection: item.connection, place: item.channel, thread: provider === "discord" && Boolean(item.thread), channel: channelName(provider, item.channel_name ?? item.channel), state: item.state, draft,
     tickets: (Array.isArray(item.tickets) ? item.tickets : []).filter(id => /^T-\d+$/.test(id)), unsure: item.sending?.unknown === true, // the connection was cut while a reply left
-    messages: list(item.messages).map(m => ({ id: m.id, by: String(m.author?.id ?? ""), work: m.work === true, name: named(m.author?.name) || "Someone", bot: m.author?.bot === true, text: plain(m.text), at: m.at, url: safeUrl(m.url),
-      files: (Array.isArray(m.files) ? m.files : []).map(file => named(file?.name ?? file, 80)).filter(Boolean) })),
-    sent: list(item.sent).map(m => ({ id: m.id, text: plain(m.text), at: m.at, ask: askOf(m.ask) })) };
+    messages: list(item.messages).map(m => ({ id: m.id, by: String(m.author?.id ?? ""), work: m.work === true, name: named(m.author?.name) || "Someone", bot: m.author?.bot === true, text: plain(m.text), at: m.at, url: safeUrl(m.url), ...filesOf(m, provider) })),
+    sent: list(item.sent).map(m => ({ id: m.id, text: plain(m.text), at: m.at, ask: askOf(m.ask), images: (Array.isArray(m.images) ? m.images : []).length })) };
+}
+const count = value => Number.isSafeInteger(value) && value > 0 ? value : 0;
+/* What came with a message: { files, forward: { text, files } or null, quote: { name, text, files } or null }. The ref is the one of director-a2a file: its own files,
+ * then those of the forward, then those of the quote. Only Discord gives a file again: elsewhere there is no ref. */
+function filesOf(m, provider) {
+  let at = 0;
+  const rows = files => (Array.isArray(files) ? files : []).map(file => {
+    const name = named(file?.name ?? file, 100), kind = String(file?.type ?? ""), end = /\.([a-z\d]{1,5})$/i.exec(name)?.[1].toLowerCase();
+    at++;
+    const what = /^image\/(png|jpeg|gif|webp)$/.test(kind) || !kind && /^(png|jpe?g|gif|webp)$/.test(end) ? "picture" : /^(txt|md|log|json|csv)$/.test(end) || !kind && !end ? "text" : "other";
+    return { ref: provider === "discord" && Number.isSafeInteger(m.n) ? `${m.n}.${at}` : null, name: name || "No name", what, size: count(file?.size), width: count(file?.width), height: count(file?.height) };
+  });
+  const files = rows(m.files), { forward, quote } = m;
+  return { files, forward: forward && typeof forward === "object" ? { text: plain(forward.text), files: rows(forward.files) } : null,
+    quote: quote && typeof quote === "object" ? { name: named(quote.name) || "Someone", text: plain(quote.text), files: rows(quote.files) } : null };
+}
+// The words of a message in a list. One that is only a file or a forward says so.
+export function wordsOf(m) {
+  if (m.text.trim()) return m.text;
+  const all = [...m.files, ...m.forward?.files ?? []], pictures = all.filter(file => file.what === "picture").length, parts = [pictures && many(pictures, "picture"), all.length > pictures && many(all.length - pictures, "file")].filter(Boolean).join(", ");
+  return m.forward ? `Forwarded: ${m.forward.text.trim() || parts || "nothing to read"}` : parts;
+}
+export const sizeWords = bytes => !bytes ? "" : bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+// "1440 × 900 · 127 KB", with what is known.
+export const measures = ({ width, height, size }) => [width && height ? `${width} × ${height}` : "", sizeWords(size)].filter(Boolean).join(" · ");
+/* Where image() finds a private file that director-a2a gave: only a name of its own, in the folder of this project. Null for anything else. */
+export function pictureAt(root, path) {
+  const [, out, name] = /\/((?:out\/)?)((?:[0-9a-f]{32}-image-[1-4]|A-[1-9]\d*-[1-9]\d*\.[1-9]\d*)\.(?:png|jpg|gif|webp))$/.exec(String(path ?? "")) ?? [];
+  return name ? `data/director/a2a/${createHash("sha256").update(root).digest("hex")}.files/${out}${name}` : null;
+}
+export const filesFolder = root => a2aPath(root).replace(/json$/, "files");
+/* The size of a picture in a room of most × high: { w, h, part, of }. of: the width of the whole picture. Never larger than it is. A very long one would be
+ * a thread of dots: then only its start shows, at a size where a word can be read. */
+export function fitted({ width, height }, most, high) {
+  const whole = Math.min(1, most / width, high / height), start = Math.min(1, Math.max(most / width, high / height)), part = whole < 0.4 && start > whole * 1.5, by = part ? start : whole;
+  return { w: Math.max(1, Math.round(Math.min(most, width * by))), h: Math.max(1, Math.round(Math.min(high, height * by))), of: Math.max(1, Math.round(width * by)), part };
+}
+// Why the images of a draft cannot leave, or null. rows: what director-a2a images found.
+export function imagesWrong(rows) {
+  const bad = rows.filter(row => row.state !== "ok");
+  if (!bad.length) return null;
+  const gone = bad.every(row => row.state === "missing"), said = names(bad.map(row => row.name));
+  return `${said} ${gone ? bad.length > 1 ? "are not on this computer any more" : "is not on this computer any more" : "changed since your lead wrote this"}. Discard this reply: your lead then writes another one.`;
 }
 // The bot of another team that a reply mentions.
 const askOf = name => name ? named(name) : null;
@@ -139,7 +182,7 @@ export function standingOf(item) {
 
 // ── Activity of a connection ──
 const TROUBLE = { refused: ["shield", "muted", "Not taken"], held: ["clock", "attention", "Waits for the next hour"], failed: ["error", "danger", "Failed"], skipped: ["minus", "muted", "Left out"] };
-const OTHER = { post: ["comment", "secondary", "Your lead started a message"], returned: ["reply", "secondary", "Given back to the other teams"] };
+const OTHER = { post: ["comment", "secondary", "Your lead started a message"], returned: ["reply", "secondary", "Given back to the other teams"], code: ["bolt", "secondary", "Answered without your lead"] };
 export const FILTERS = [{ value: "all", label: "All" }, { value: "talks", label: "Conversations" }, { value: "problems", label: "Problems" }];
 const haystacks = new WeakMap(); // an item stays the same object until the file changes
 const lookIn = (row, make) => { if (!haystacks.has(row)) haystacks.set(row, make().join("\n").toLowerCase()); return haystacks.get(row); };
@@ -150,6 +193,7 @@ const REASONS = [[/^not in the list$/, who => `${who} is not in your list of peo
 // The reason of a line of the log, as a sentence. One that is not known keeps the words of director-a2a.
 export function reasonOf(entry) {
   const said = named(entry.why, 300), who = named(entry.who) || "Its author";
+  if (entry.what === "code") return { help: `${who} asked what the bot can do.`, status: `${who} asked where the requests stand.` }[said] ?? said;
   for (const [shape, words] of REASONS) { const found = shape.exec(said); if (found) return words(who, ...found.slice(1)); }
   return said && said[0].toUpperCase() + said.slice(1) + (/[.!?]$/.test(said) ? "" : ".");
 }
@@ -158,7 +202,7 @@ export function reasonOf(entry) {
 export function activityOf(connection, data, log, { filter = "all", query = "" } = {}) {
   const words = query.trim().toLowerCase();
   const talks = filter === "problems" ? [] : [...data?.items ?? []].filter(([, item]) => item.connection === connection.id).map(([id, item]) => ({ id, item, at: lastAt(item),
-    find: () => lookIn(item, () => [id, item.channel, ...item.tickets, ...talkOf(item).flatMap(m => [m.name ?? "", m.text])]) }));
+    find: () => lookIn(item, () => [id, item.channel, ...item.tickets, ...talkOf(item).flatMap(m => [m.name ?? "", m.text, ...[...m.files ?? [], ...m.forward?.files ?? []].map(file => file.name), m.forward?.text ?? ""])]) }));
   const lines = filter === "talks" ? [] : log.filter(entry => entry.connection === connection.id).map(entry => ({ entry, look: TROUBLE[entry.what] ?? (filter === "all" ? OTHER[entry.what] : null), at: time(entry.at),
     find: () => lookIn(entry, () => [entry.who, entry.channel, entry.why].map(value => named(value, 300))) })).filter(row => row.look);
   return [...talks, ...lines].filter(row => !words || row.find().includes(words)).sort((a, b) => b.at - a.at);
@@ -196,8 +240,8 @@ export function whole(entry) {
   const rights = entry.rights || {}, limits = entry.limits || {};
   return { ...entry, channels: list(entry.channels), allowed: list(entry.allowed), listen: entry.listen === "all" ? "all" : "mentions", people: entry.people === "anyone" ? "anyone" : "listed",
     shared: Array.isArray(entry.shared) ? entry.shared : [], instructions: typeof entry.instructions === "string" ? entry.instructions : "", pins: list(entry.pins),
-    rights: { react: rights.react !== false, reply: ["off", "on"].includes(rights.reply) ? rights.reply : "ask", post: rights.post === true, work: Array.isArray(rights.work) ? rights.work : [] },
-    limits: { messages_hour: 30, replies_hour: 20, requests_open: 1, ...limits }, every: entry.every ?? 10 };
+    rights: { react: rights.react !== false, reply: ["off", "on"].includes(rights.reply) ? rights.reply : "ask", post: rights.post === true, work: Array.isArray(rights.work) ? rights.work : [], files: ["off", "on"].includes(rights.files) ? rights.files : "check" },
+    limits: { messages_hour: 30, replies_hour: 20, requests_open: 1, quiet: 15, ...limits }, every: entry.every ?? 10 };
 }
 // The first thing that is missing, in the words of director-a2a: { step, text, link: { label, url } or null }. It alone works that out.
 // Its words are also for the lead and the terminal: a screen leaves out where the button is.
@@ -263,7 +307,30 @@ export function tryWords(entry) {
 // What Anyone there exposes, by whether replies leave by themselves.
 export const anyoneWords = entry => `Every member can use your plan and try to trick your lead.${mayPost(entry) ? " Its replies leave without you." : ""}`;
 // Why no reply leaves this connection, or null. The mode is the user's: a reply that waits stays there.
-export const heldWords = entry => entry?.rights.reply === "off" ? `${named(entry.name) || entry.id} is in Read only. Choose You check to send this reply.` : null;
+export const heldWords = (entry, images = 0) => entry?.rights.reply === "off" ? `${named(entry.name) || entry.id} is in Read only. Choose You check to send this reply.`
+  : images && entry?.rights.files === "off" ? `Images are off for ${named(entry.name) || entry.id}. Choose I check each, under More, to send this reply.` : null;
+// ── Images and quiet time, on Discord only ──
+export const IMAGES = [{ value: "off", label: "Off" }, { value: "check", label: "I check each" }, { value: "on", label: "By itself" }];
+export const imagesWords = ({ rights: { files, reply } }) => (files === "off" ? "Your lead cannot send one." : files === "check" ? "You see each image before it leaves, also when replies leave by themselves."
+  : reply === "on" ? "Images leave with a reply, and nobody looks at them first." : "Images follow the replies: here, you still send each one.") + " Director cannot read what a picture shows.";
+// A value that was set in another way is one more choice.
+export const quietChoices = now => [...new Set([0, 15, 30, 60, now])].sort((a, b) => a - b).map(seconds => ({ value: seconds, label: `${seconds} s` }));
+// What code did in the last 24 hours without waking the lead, or null.
+export function aloneWords({ alone }) {
+  const answered = count(alone?.answered), joined = count(alone?.joined);
+  return answered || joined ? `In the last 24 hours, without waking your lead: ${[answered && `${answered} help or status`, joined && `${many(joined, "message")} read with an earlier one`].filter(Boolean).join(", ")}.` : null;
+}
+// What the last check said, with Attach Files apart: { rooms: the channels where the bot lacks it, others: the other sentences }.
+export function attachOf(problems) {
+  const rooms = [], others = [];
+  for (const said of problems) {
+    const [, room, lacks] = /^(#.+): the bot lacks ([^.]+)\./.exec(said) ?? [], rest = lacks?.split(", ").filter(name => name !== "Attach Files");
+    if (!lacks?.split(", ").includes("Attach Files")) { others.push(said); continue; }
+    rooms.push(named(room));
+    if (rest.length) others.push(`${room}: the bot lacks ${rest.join(", ")}.`);
+  }
+  return { rooms, others };
+}
 // What a shared channel means, under its row.
 export const sharedWords = entry => entry.rights.reply === "off" ? "In Read only, your team takes no request here."
   : `Each request goes to one team only. Not for a discussion.${entry.rights.reply === "ask" ? " Your bot opens a thread to take a request, before you check the reply." : ""}`;

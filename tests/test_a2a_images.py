@@ -411,3 +411,45 @@ def test_a_link_in_the_private_folder_cannot_receive_or_remove_an_image(a2a):
     keep = picture(a2a, "a" * 32 + "-image-1.png")
     a2a(*REPLY, "--image", picture(a2a), code=2)
     assert keep.exists() and not a2a.world.sent
+
+
+def test_the_images_of_a_draft_say_their_size_and_whether_they_are_still_whole(a2a):
+    pinged(a2a)
+    two = ("--image", picture(a2a), "--image", picture(a2a, "photo", JPEG))
+    draft = a2a(*REPLY, *two)
+    asked = len(a2a.world.seen)
+    out = a2a("user", "images", "A-1")
+    assert out["revision"] == draft["revision"]
+    assert [(i["name"], i["width"], i["height"], i["state"]) for i in out["images"]] == [("image-1.png", 1, 1, "ok"), ("image-2.jpg", 1, 1, "ok")]
+    first, second = (Path(i["path"]) for i in out["images"])
+    assert out["images"][0]["size"] == first.stat().st_size and set(outgoing(a2a)) == {first, second}
+    first.unlink()
+    second.write_bytes(png())
+    assert [i["state"] for i in a2a("lead", "images", "A-1")["images"]] == ["missing", "changed"]
+    a2a("dev:topic", "images", "A-1", code=4)
+    a2a("user", "images", "A-9", code=3)
+    assert len(a2a.world.seen) == asked  # nothing was asked of Discord
+    a2a(*REPLY)
+    assert a2a("user", "images", "A-1")["images"] == []
+
+
+def test_a_turned_photo_has_the_size_it_shows(a2a):
+    photo = JPEG.replace(b"\x08\0\x01\0\x01", b"\x08\0\x02\0\x03")  # 3 wide, 2 high
+    for turn, size in ((3, (3, 2)), (6, (2, 3)), (9, (3, 2))):
+        exif = b"Exif\0\0II" + struct.pack("<HIHHHIHHI", 42, 8, 1, 274, 3, 1, turn, 0, 0)
+        raw = photo[:2] + b"\xff\xe1" + struct.pack(">H", len(exif) + 2) + exif + photo[2:]
+        seen = a2a.api.upright(raw, a2a.api.files.about(raw, "jpg"))
+        assert (seen["width"], seen["height"]) == size
+    broken = photo[:2] + b"\xff\xe1\0\x0aExif\0\0II" + photo[2:]
+    assert a2a.api.upright(broken, {"type": "image/jpeg", "width": 3, "height": 2})["width"] == 3
+
+
+def test_a_row_counts_what_woke_nobody_for_its_own_connection(a2a):
+    pinged(a2a)
+    store = a2a.api.Store(a2a.data, str(a2a.root))
+    now = a2a.api.stamp()
+    with store.edit(quiet=True) as box:
+        box.data["counts"]["team"].update(quick=[now, now - 90000], joined=[now, now])
+        box.data["counts"]["other"] = {"quick": [now]}
+    assert a2a("user", "show", "team")["alone"] == {"answered": 1, "joined": 2} == a2a("user", "log", "--connection", "team")["alone"]
+    assert a2a("user", "log")["alone"] == {"answered": 2, "joined": 2}

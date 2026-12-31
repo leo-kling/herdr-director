@@ -5,13 +5,13 @@
  * through here. See CONTRACT.md, "A2A". Keep one A2aPart per bar. Call poll(cx) every 500 ms while the page shows (it reads one file every
  * 2 s and runs the command only when it changed), render(t, cx) and close().
  */
-import { div } from "gpui-kit";
+import { div, image } from "gpui-kit";
 import { v_flex, ScrollHandle } from "gpui-base";
-import { settings } from "herdr";
+import { exec, settings, watchFolder } from "herdr";
 import { buttonSize, radius, size } from "./director.js";
-import { boxRows, button, checkbox, createInput, crumbs, emptyState, groupHeader, iconButton, initControls, input, line, modeIcon, modeInk, pressable, releaseControls, removeInput, scrollPage, segmented, select, settingRow, settingRows, showToast, smallButton, spaced, statusIcon, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
+import { boxRows, button, checkbox, createInput, crumbs, emptyState, groupHeader, iconButton, initControls, input, line, modeIcon, modeInk, pressable, releaseControls, removeInput, scrollPage, segmented, select, settingRow, settingRows, showToast, smallButton, statusIcon, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
 import { pageFrame, viewHeader } from "./shell.js";
-import { CHANGED, FILTERS, GUIDE, MODES, PIN_TEXT, SERVICES, a2aCommand, a2aMessage, activityOf, anyoneWords, askersOf, changed, channelName, heldWords, lastMessage, liveOf, mayPost, mayReact, modeOf, modeWords, named, names, nextOf, readA2a, readLive, readLog, reasonOf, requestsOf, rightsLine, rulesWait, rulesWords, safeUrl, service, setupTicket, sharedWords, standingOf, tryWords, waitingItems, whole } from "./a2a-model.js";
+import { CHANGED, FILTERS, GUIDE, IMAGES, MODES, PIN_TEXT, SERVICES, a2aCommand, a2aMessage, activityOf, aloneWords, anyoneWords, askersOf, attachOf, changed, channelName, heldWords, imagesWords, lastMessage, liveOf, mayPost, mayReact, measures, modeOf, modeWords, named, names, nextOf, filesFolder, quietChoices, readA2a, readLive, readLog, reasonOf, requestsOf, rightsLine, rulesWait, rulesWords, safeUrl, service, setupTicket, sharedWords, standingOf, tryWords, waitingItems, whole, wordsOf } from "./a2a-model.js";
 import { leaveReply, messageExcerpt, replyBox, replyBusy, replyTexts, talkRows } from "./a2a-talk.js";
 import { saveArgs, ticketCommand, ticketQueue } from "./ticket-model.js";
 import { ago, dateTime } from "./terms.js";
@@ -48,14 +48,17 @@ export class A2aPart {
     this.closed = true;
     if (!this.directorFocus) return;
     this.clearToken();
+    this.watching?.cancel?.();
     releaseControls(this);
     this.scroll.release();
     this.directorFocus = this.scroll = this.form = this.fields = this.pick = null;
   }
   act(item) {
-    return { root: this.root, gone: () => Boolean(this.closed), done: cx => this.closed ? null : this.read(cx), held: heldWords(this.entry(item.connection)),
+    return { root: this.root, gone: () => Boolean(this.closed), done: cx => this.closed ? null : this.read(cx), held: heldWords(this.entry(item.connection), item.draft?.images.length),
+      room: Math.max(160, Math.min(size.readMax, (this.width || 960) - 2 * this.edge) - 28), enlarge: (pictures, at, cx) => this.enlarge(pictures, at, cx), opened: cx => this.watch(cx),
       sent: (id, cx) => { if (!this.closed) showToast(this, cx, { text: `Sent to ${item.channel}`, ...(this.talkId !== id && { action: { label: "Open", run: cx => this.openTalk(id, cx) } }) }); } };
   }
+  get edge() { return (this.width || 960) < NARROW ? 16 : 32; } // what a page leaves at each side
   // A project switch waits for this.
   get busy() { return Boolean(this.writing || this.asked?.sending || this.form?.saving || this.form && this.typed || replyBusy(this)); }
   get typed() { return FIELDS.some(key => this.field(key)?.value() !== this.form.start[key]); }
@@ -71,6 +74,7 @@ export class A2aPart {
     return this.list && this.view === "list" ? SERVICES.map(({ id, label }) => ({ id: "a2a-add-" + id, label: `Connect ${label}`, icon: id, section: "A2A", keywords: "bot add connection", run: cx => this.startForm(id, cx) })) : [];
   }
   escape(cx) {
+    if (this.shown) return this.reduce(cx);
     if (leaveReply(this, this.owner.keys)) return;
     if (this.form?.saving) return;
     if (this.form && this.typed && !this.form.hold) { this.form.hold = true; cx.notify(); return; }
@@ -99,11 +103,18 @@ export class A2aPart {
     this.fields = null;
     this.clearToken();
     for (const key of [...FIELDS, "pick", "search", "instructions", ...Object.keys(NUMBERS)]) removeInput(this, "a2a-" + key);
-    Object.assign(this, { view, openId: id, talkId: null, form: null, pick: null, giving: null, askBot: null, removing: false, forgetting: false, adding: false, more: false, wrong: null, asked: this.asked?.sending ? this.asked : null });
+    Object.assign(this, { view, openId: id, talkId: null, shown: null, form: null, pick: null, giving: null, askBot: null, removing: false, forgetting: false, adding: false, more: false, wrong: null, asked: this.asked?.sending ? this.asked : null });
     this.scroll?.scroll_to_item(0);
     this.owner.keys?.focus();
     cx.notify();
   }
+  // One picture alone, as large as the window or at its own size. The page behind keeps its place and what was typed.
+  enlarge(pictures, at, cx) {
+    this.shown = { pictures, at, full: false };
+    this.owner.keys?.focus();
+    cx.notify();
+  }
+  reduce(cx) { this.shown = null; this.owner.keys?.focus(); cx.notify(); }
   clearToken() { this.field("token")?.set_value(""); }
 
   // ── Reading ──
@@ -136,7 +147,48 @@ export class A2aPart {
     this.data = found; // the same file gives the same answer: wait for a change or Try again
     if (["one", "talk"].includes(this.view) && this.list && (this.view === "talk" ? !this.talk : !this.entry())) this.entry() ? this.openOne(this.openId, cx, true) : this.show("list", cx); // removed or forgotten elsewhere
     if (this.wanted && this.list) this.openWanted(cx);
+    this.lookAtImages(cx);
     cx.notify();
+  }
+  /* The images of each draft that waits, once for each draft, then again when their folder changes: a file that goes away takes Send with it. */
+  lookAtImages(cx, again = false) {
+    const seen = this.a2aImages ??= new Map(), drafts = [...this.data?.items ?? []].filter(([, item]) => item.state === "draft" && item.draft?.images.length);
+    for (const id of seen.keys()) if (!drafts.some(([other]) => other === id)) seen.delete(id);
+    for (const [id, { draft }] of drafts) if (again || seen.get(id)?.revision !== draft.revision) this.lookAt(cx, id, draft.revision);
+    if (this.shown?.pictures[0].path && !drafts.some(([, item]) => item.draft.revision === this.shown.pictures[0].revision)) this.shown = null; // sent, dropped or out of date meanwhile
+    if (drafts.length) this.watch(cx);
+  }
+  lookAt(cx, id, revision) {
+    const seen = this.a2aImages, turn = { revision, rows: seen.get(id)?.revision === revision ? seen.get(id).rows : null };
+    seen.set(id, turn);
+    cx.spawn(async cx => {
+      let now;
+      try {
+        const out = await a2aCommand(this.root, ["images", id]);
+        now = out.revision === revision ? { revision, rows: rows(out.images).map(row => ({ ...row, revision })) } : null;
+      } catch (e) { now = { revision, rows: null, error: a2aMessage(e) }; }
+      if (this.closed || seen.get(id) !== turn) return; // a newer look has started
+      now ? seen.set(id, now) : seen.delete(id); // another draft came meanwhile: the next look at the state asks again
+      if (!now) this.lastAt = null;
+      cx.notify();
+    });
+  }
+  // The private files of this project, while the page shows one: the copies that a draft would send, and those that the user opened.
+  watch(cx) {
+    if (this.watching) return;
+    const folder = filesFolder(this.root), used = () => this.a2aImages?.size > 0 || [...this.a2aFiles?.values() ?? []].some(file => file.path);
+    this.watching = {};
+    cx.spawn(async cx => {
+      while (!this.closed && used()) {
+        let moved = false;
+        try { moved = (await (this.watching = watchFolder(folder))).length > 0; } catch { await cx.sleep(60000); moved = true; } // it cannot be watched
+        if (!moved || this.closed) continue;
+        this.lookAtImages(cx, true);
+        for (const [key, { path }] of [...this.a2aFiles ?? []]) if (path && (await exec("test", ["-f", path])).code !== 0 && !this.closed) this.a2aFiles.set(key, { error: "This file is not on this computer any more. You can download it again." });
+        cx.notify();
+      }
+      this.watching = null;
+    });
   }
   retry(cx) {
     this.error = null;
@@ -395,6 +447,11 @@ export class A2aPart {
       ...(key === "allowed" && entry.rights.work.includes(id) && { rights: { work: entry.rights.work.filter(other => other !== id) } }) }));
   }
   right(cx, key, value) { this.change(cx, this.openId, () => ({ rights: { [key]: value } })); }
+  // Images need one more permission of the bot, so a yes is checked at once.
+  setImages(cx, files) {
+    this.right(cx, "files", files);
+    if (files !== "off" && this.entry().enabled) this.check(cx, this.openId);
+  }
   // Talk and work names people first: nothing changes until they are picked.
   setMode(cx, mode) {
     this.askBot = null;
@@ -520,10 +577,10 @@ export class A2aPart {
     const narrow = (this.width || 960) < NARROW;
     const parts = !this.directorFocus || !this.list ? { header: viewHeader(t, this, {}), body: this.error ? emptyState(t, { icon: "a2a", title: "A2A cannot be read", text: this.error, action: this.again(t) })
       : text(t, "Loading…", "control", t.muted).p(24) }
-      : this.view === "form" ? this.connect(t, narrow) : this.view === "talk" && this.talk ? this.conversation(t, narrow) : this.view === "one" && this.entry() ? this.one(t, narrow) : this.list.length || this.data?.items.size ? this.main(t, narrow) : this.welcome(t, narrow);
-    const root = pageFrame(t, this, parts).id("a2a-page").on_size_change(({ width }, cx) => {
-      const logical = Math.round(width / (settings().zoom || 1));
-      if (this.width !== logical) { this.width = logical; cx.notify(); }
+      : this.shown ? this.whole(t) : this.view === "form" ? this.connect(t, narrow) : this.view === "talk" && this.talk ? this.conversation(t, narrow) : this.view === "one" && this.entry() ? this.one(t, narrow) : this.list.length || this.data?.items.size ? this.main(t, narrow) : this.welcome(t, narrow);
+    const root = pageFrame(t, this, parts).id("a2a-page").on_size_change(({ width, height }, cx) => {
+      const [wide, high] = [width, height].map(pixels => Math.round(pixels / (settings().zoom || 1)));
+      if (this.width !== wide || this.height !== high) { Object.assign(this, { width: wide, height: high }); cx.notify(); }
     });
     syncControls(this, cx);
     return root;
@@ -531,7 +588,7 @@ export class A2aPart {
   again(t) { return smallButton(t, this, "a2a-again", "Try again", (_, cx) => this.retry(cx)); }
   note(t, words, color = t.muted, step = "small") { return text(t, words, step, color).min_w(0).whitespace_normal(); }
   body(t, narrow, children) {
-    return scrollPage("a2a-scroll", this.scroll, children, { max: size.readMax, pad: narrow ? 16 : 32, top: narrow ? 16 : 24, gap: 28 });
+    return scrollPage("a2a-scroll", this.scroll, children, { max: size.readMax, pad: this.edge, top: narrow ? 16 : 24, gap: 28 });
   }
   // A list for body: the title, then its rows.
   section(t, title, hint, children, action) {
@@ -543,6 +600,17 @@ export class A2aPart {
     return smallButton(t, this, "a2a-guide" + (id ? "-" + id : ""), label, (_, cx) => cx.open_url(url), "ghost", uiIcon(t, "external", 12, t.muted), { tip: url });
   }
   failure(t) { return this.error && line(12).w_full().px(12).py(8).rounded(radius.card).bg(t.tile).role("alert").child(this.note(t, this.error, t.danger).flex_1()).child(this.again(t)); }
+
+  // ── One picture, whole ──
+  whole(t) {
+    const { shown } = this, { pictures, at } = shown, { name, src, width, height } = pictures[at], many = pictures.length > 1, back = cx => this.reduce(cx);
+    const wide = Math.max(1, (this.width || 960) - 32), high = Math.max(1, (this.height || 700) - size.viewHeader - 32), fit = Math.min(1, wide / width, high / height), by = shown.full ? 1 : fit, w = Math.max(1, Math.round(width * by)), h = Math.max(1, Math.round(height * by));
+    const turn = step => (_, cx) => { shown.at = (at + step + pictures.length) % pictures.length; cx.notify(); };
+    return { header: viewHeader(t, this, { title: name, count: [many && `${at + 1} of ${pictures.length}`, (this.width || 960) >= NARROW && measures(pictures[at])].filter(Boolean).join(" · "), back, right: [
+      many && iconButton(t, this, "a2a-picture-before", uiIcon(t, "chevron-left"), "Previous image", turn(-1)), many && iconButton(t, this, "a2a-picture-next", uiIcon(t, "chevron-right"), "Next image", turn(1)),
+      fit < 1 && segmented(t, this, "a2a-picture-size", { label: "Size", value: shown.full, options: [{ value: false, label: "Fit" }, { value: true, label: "Full size" }], onChange: full => { shown.full = full; } })] }),
+      body: v_flex().id("a2a-picture-" + at).size_full().min_h(0).min_w(0).p(16).overflow_scrollbar().when(w <= wide, el => el.items_center()).when(h <= high, el => el.justify_center()).child(image(src).flex_none().w(w).h(h)) };
+  }
 
   // ── Nothing connected yet ──
   welcome(t, narrow) {
@@ -563,7 +631,7 @@ export class A2aPart {
   main(t, narrow) {
     const { drafts, fresh } = waitingItems(this.data), { list } = this, adding = this.adding || !list.length;
     const parts = [this.failure(t), this.sleeping(t),
-      drafts.length > 0 && this.section(t, "Replies for you to send", "", drafts.map(({ id, item }, i) => this.draftRow(t, id, item, i === 0))),
+      drafts.length > 0 && this.section(t, "Replies for you to send", "", drafts.flatMap(({ id, item }, i) => this.draftRow(t, id, item, i === 0))),
       fresh.length > 0 && this.section(t, "Waiting for your lead", "", fresh.map(({ id, item }, i) => this.waitingRow(t, id, item, i === fresh.length - 1))),
       this.section(t, "Connections", "", [...list.map(entry => this.connection(t, entry)), this.addRow(t), ...adding ? this.serviceRows(t) : []])];
     if (this.toServices) { // they open under the last row, maybe out of the window
@@ -594,11 +662,11 @@ export class A2aPart {
       .when(more, el => el.child(more)), key, open, `${last?.name ?? "Someone"}, ${item.channel}. Open the conversation`);
   }
   draftRow(t, id, item, first) {
-    return v_flex().id("a2a-row-" + id).w_full().gap(4).pt(8).pb(4).child(this.from(t, id, item, messageExcerpt(t, item, true))).child(replyBox(t, this, id, item, this.act(item), { main: first }));
+    return [v_flex().id("a2a-row-" + id).w_full().pt(first ? 8 : 16).pb(4).child(this.from(t, id, item, messageExcerpt(t, item, true))), ...replyBox(t, this, id, item, this.act(item), { main: first })];
   }
   waitingRow(t, id, item, last) {
     return v_flex().id("a2a-row-" + id).w_full().gap(2).py(4).when(!last, el => el.border_b_1().border_color(t.divider)).child(this.from(t, id, item, messageExcerpt(t, item)))
-      .when(item.draft?.stale, el => el.child(replyBox(t, this, id, item, this.act(item))));
+      .when(item.draft?.stale, el => el.children(replyBox(t, this, id, item, this.act(item))));
   }
   // One connection in words. The color only repeats them. tip: what is as it should be.
   stateOf(entry) {
@@ -684,6 +752,7 @@ export class A2aPart {
     if (kind && this.pick) return null; // it is being done
     return v_flex().id("a2a-next").w_full().flex_none().gap(8).p(12).rounded(radius.card).bg(t.tile).child(line(6).child(statusIcon(t, "warning")).child(text(t, "Next step", "control", t.text).font_medium()))
       .child(this.note(t, next.text, t.text, "control"))
+      .when(next.step === "not_invited" && entry.provider === "discord", el => el.child(this.note(t, "The link gives it seven permissions. Attach Files is the one for images.")))
       .child(line(8).flex_wrap()
         .when(next.link, el => el.child(smallButton(t, this, "a2a-next-link", next.link.label, (_, cx) => cx.open_url(next.link.url), "secondary", uiIcon(t, "external", 12, t.muted), { tip: next.link.url })))
         .child(kind ? smallButton(t, this, "a2a-next-pick", words, (_, cx) => this.startPick(kind, cx), "primary")
@@ -731,16 +800,23 @@ export class A2aPart {
     const header = viewHeader(t, this, { title: crumbs(t, this, "a2a-back", "A2A", name, back), back, right: [!narrow && this.guideButton(t, entry.provider),
       toggle(t, "a2a-on", `${name}, on`, entry.enabled, (on, cx) => this.flip(cx, id, on), false, true)] });
     if (this.form) return { header, body: this.body(t, narrow, [this.section(t, "Another token", `For ${name}.`, this.tokenFields(t, narrow)), this.formEnd(t, "Replace the token")]) };
-    const card = this.nextCard(t, entry), checking = this.checking.has(id), problems = (this.reports.get(id) ?? []).filter(said => said !== entry.next?.text), stuck = this.fields.some(f => f.other != null) || Boolean(this.wrong);
+    const card = this.nextCard(t, entry), checking = this.checking.has(id), problems = (this.reports.get(id) ?? []).filter(said => said !== entry.next?.text), attach = entry.provider === "discord" && mayReact(entry) ? attachOf(problems) : { rooms: [], others: problems }, stuck = this.fields.some(f => f.other != null) || Boolean(this.wrong);
     const before = [this.failure(t), this.sleeping(t),
       v_flex().w_full().gap(8).child(line(8).child(uiIcon(t, at?.id ?? "a2a", 20, t.text)).child(text(t, name, "title", t.text).font_semibold().min_w(0).truncate())).when(!card || checking || this.problems.has(id) || !entry.enabled, el => el.child(this.status(t, entry)))
-        .children(problems.map(said => line(6).items_start().child(line(0).h(16).flex_none().child(statusIcon(t, "warning"))).child(this.note(t, named(said, 300), t.text).flex_1()))),
+        .children(attach.others.map(said => line(6).items_start().child(line(0).h(16).flex_none().child(statusIcon(t, "warning"))).child(this.note(t, named(said, 300), t.text).flex_1()))).when(attach.rooms.length > 0 && entry.rights.files !== "off", el => el.child(this.attachCard(t, narrow, entry, attach.rooms))),
       this.toSend(t, entry), card, this.modes(t, narrow, entry), this.channels(t, narrow, entry), this.people(t, narrow, entry)];
     if (this.toActivity) { // back from a conversation
       this.toActivity = false;
       this.scroll?.scroll_to_item(rowsOf(before));
     }
     return { header, body: this.body(t, narrow, [...before, this.activity(t, narrow, entry), this.others(t, narrow, entry, stuck)]) };
+  }
+  // The bot was invited before images existed, or somebody took the permission away: give it, or do without images.
+  attachCard(t, narrow, entry, rooms) {
+    const checking = this.checking.has(entry.id);
+    return (narrow ? v_flex().gap(8) : line(12)).id("a2a-attach").w_full().px(12).py(8).rounded(radius.card).bg(t.tile)
+      .child(line(6).items_start().flex_1().min_w(0).child(line(0).h(16).flex_none().child(statusIcon(t, "warning"))).child(this.note(t, `To send images in ${names(rooms)}, give Attach Files to the role of the bot in Discord, in the settings of the server or of the channel.`, t.text).flex_1()))
+      .child(line(8).flex_none().child(smallButton(t, this, "a2a-attach-off", "Turn Images off", (_, cx) => this.setImages(cx, "off"), "ghost")).child(smallButton(t, this, "a2a-attach-check", "Check again", checking ? null : (_, cx) => this.check(cx, entry.id), "secondary", null, { loading: checking })));
   }
   // The reply is in Activity, maybe under the edge of the window: the newest one opens from here.
   toSend(t, entry) {
@@ -833,7 +909,8 @@ export class A2aPart {
     const tools = some && (narrow ? v_flex().gap(8) : line(12)).w_full().py(8).child(segmented(t, this, "a2a-filter", { label: "Show", value: filter, options: FILTERS, onChange: value => { this.filter = value; this.most = ROWS; } }))
       .child(div().flex_1().min_w(0).when(narrow, el => el.w_full()).child(input(t, this, "a2a-search", { label: "Search the activity", icon: "search" })));
     const empty = query ? `Nothing here has “${named(query)}”.` : filter === "problems" ? "No problem. Everything that came was taken." : `Nothing yet. ${tryWords(entry) ?? "A conversation shows here once this connection works and somebody writes."}`;
-    return this.section(t, "Activity", "", [tools, ...shown.map((row, i) => row.item ? this.talkRow(t, row.id, row.item) : this.logRow(t, row, i)), !all.length && this.note(t, empty).py(12),
+    const alone = aloneWords(entry);
+    return this.section(t, "Activity", "", [alone && line(6).items_start().pt(8).child(line(0).h(16).flex_none().child(uiIcon(t, "bolt", 12, t.muted))).child(this.note(t, alone).flex_1()), tools, ...shown.map((row, i) => row.item ? this.talkRow(t, row.id, row.item) : this.logRow(t, row, i)), !all.length && this.note(t, empty).py(12),
       left > 0 && line(0).pt(8).child(smallButton(t, this, "a2a-more-rows", `Show ${Math.min(left, ROWS)} more`, (_, cx) => { this.most += ROWS; cx.notify(); }, "ghost").ml(-6))]);
   }
   // Who asked and what, then the last answer: enough to follow without a click.
@@ -843,7 +920,7 @@ export class A2aPart {
       .child(line(0).h(18).flex_none().child(markOf(t, icon, color)))
       .child(v_flex().flex_1().min_w(0).gap(2).child(line(8).w_full().child(text(t, last?.name ?? "Someone", "control", t.text).font_medium().min_w(0).truncate())
         .child(text(t, [item.channel, words, ...item.tickets].join(" · "), "small", t.muted).flex_1().min_w(0).truncate()).child(text(t, ago((answer && item.state !== "new" ? answer : last)?.at) || "", "small", t.muted).flex_none()))
-        .child(text(t, one(last?.text ?? "") || "This message has no text.", "small", t.secondary).truncate())
+        .child(text(t, one(last ? wordsOf(last) : "") || "This message has no text.", "small", t.secondary).truncate())
         .when(answer, el => el.child(line(4).w_full().child(uiIcon(t, "lead", 12, t.muted)).child(text(t, one(answer.text), "small", t.muted).min_w(0).truncate())))),
     key, (_, cx) => this.openTalk(id, cx), `${last?.name ?? "Someone"}, ${item.channel}, ${words}. Open the conversation`));
   }
@@ -867,17 +944,20 @@ export class A2aPart {
       this.forgetting && v_flex().w_full().gap(8).p(12).rounded(radius.card).bg(t.tile).child(this.note(t, `Forget ${id}? Its messages and answers leave this computer for good. What was sent stays ${item.provider ? `on ${service(item.provider).label}` : "there"}${item.tickets.length ? ", and its tickets stay on the Board" : ""}.`, t.text, "control"))
         .child(line(8).child(button(t, this, "a2a-forget-no", "Keep", (_, cx) => { this.forgetting = false; cx.notify(); }, "ghost")).child(button(t, this, "a2a-forget-yes", "Forget", saving ? null : (_, cx) => this.forget(cx), "danger-solid", null, { loading: saving }))),
       problem && this.note(t, problem, t.danger, "control").role("alert"),
-      spaced(8, talkRows(t, this, id, item, this.act(item), { whole: this.wholeTalk, earlier: cx => { this.wholeTalk = true; cx.notify(); } }))]) };
+      talkRows(t, this, id, item, this.act(item), { whole: this.wholeTalk, earlier: cx => { this.wholeTalk = true; cx.notify(); } })]) };
   }
 
   // ── More: what is set once ──
   others(t, narrow, entry, stuck) {
     const open = this.more || stuck, { id } = entry, checking = this.checking.has(id);
-    return [groupHeader(t, this, "a2a-more", { label: "More", open, onToggle: (_, cx) => { this.more = !open; cx.notify(); } }).child(text(t, "Instructions, limits, token", "small", t.muted).flex_none()), ...open ? [
+    return [groupHeader(t, this, "a2a-more", { label: "More", open, onToggle: (_, cx) => { this.more = !open; cx.notify(); } }).child(text(t, entry.provider === "discord" ? "Instructions, images, limits, token" : "Instructions, limits, token", "small", t.muted).flex_none()), ...open ? [
       div().h(12), ...this.told(t), ...this.fields.filter(f => f.other != null).map(f => this.conflict(t, f).mt(12)),
       ...settingRows(t, null, [
         mayPost(entry) && this.flag(t, narrow, "a2a-post", { label: "May start a message", hint: "In these channels, without being asked there.", on: entry.rights.post }, (on, cx) => this.right(cx, "post", on)),
         mayReact(entry) && this.flag(t, narrow, "a2a-react", { label: "Marks the messages it took", hint: "With a reaction, and another one once it has answered.", on: entry.rights.react }, (on, cx) => this.right(cx, "react", on)),
+        entry.provider === "discord" && mayReact(entry) && this.choice(t, narrow, "a2a-images", { label: "Images", hint: imagesWords(entry), value: entry.rights.files, options: IMAGES }, (files, cx) => this.setImages(cx, files)),
+        entry.provider === "discord" && this.choice(t, narrow, "a2a-quiet", { label: "Quiet time", hint: "Your lead waits until nothing new comes, one minute at most.", value: entry.limits.quiet, options: quietChoices(entry.limits.quiet) },
+          (quiet, cx) => this.change(cx, id, () => ({ limits: { quiet } }))),
         ...this.limits(t, narrow, entry),
         settingRow(t, { label: "What never leaves", hint: "Director stops an answer that holds a token, a password or a path of this computer. It is a net, not a guarantee: read what matters.", narrow }),
         settingRow(t, { label: "Check", hint: "Tries the token and each channel now.", narrow, control: smallButton(t, this, "a2a-check", "Check now", checking || !entry.enabled ? null : (_, cx) => this.check(cx, id), "secondary", null, { loading: checking }) }),

@@ -257,6 +257,8 @@ The rest is smaller:
   and `duration(minutes)` every length (`42 min`, `1 h 46 min`). A shortcut in a tooltip is in brackets: `Search (/)`.
 - `avatar(t, { id, name, avatar }, size)` draws a teammate's picture, a shipped character or their initials.
   `image()` cannot crop, so the Team page cuts a photo to a square in `data/director/team-drafts/` before saving it.
+- A picture of a conversation (`picture` in `a2a-talk.js`) keeps its proportions, is never larger than it is, and a click shows it whole. `fitted` gives its
+  size: a very long one shows only its start, large enough to read. A file that is not on this computer is one line, with a button that says what the click does.
 - A mode of Autonomy has one drawing everywhere: the bar, its menu, Settings, I'm away and the command menu. The icon and the word are in
   `INTEGRATIONS` and `DECISION_PRESETS` (`common.js`). Local is a laptop, Ask a question in a bubble, Auto push an arrow in a full circle.
   Cautious is a hand, Product a box, Free a lightning bolt, Custom a checklist. A mode that goes ahead without asking (`alone`) is `attention`, and its
