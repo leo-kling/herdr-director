@@ -149,7 +149,7 @@ export function host({ width = 1300, height = 690, platform } = {}) {
       if (args[1] === "decide" && h.refuseDecision && args.includes(h.refuseDecision)) return { code: 4, stderr: "changed" };
       if (args[1] !== "board" && h.saveError) return { code: 2, stderr: h.saveError };
       if (args[1] === "report") return { code: 0, stdout: JSON.stringify({
-        root: "/repo", report: "/repo/.director/runs/fix/audit.md", token: "snapshot"
+        root: "/repo", report: "/repo/.director/runs/fix/audit." + (h.reportFormat === "html" ? "html" : "md"), format: h.reportFormat ?? "markdown", token: "snapshot"
       }) };
       return { code: 0, stdout: JSON.stringify(args[1] === "board"
         ? { ...(h.files && { root: "/repo", path: boardFile, watch: h.watch, next_minute: h.minute }), tickets: h.items, omitted_dependencies: h.omitted } : args[1] === "add" ? { id: h.added } : args[1] === "set" ? { revision: "opaque-2" } : {}) };

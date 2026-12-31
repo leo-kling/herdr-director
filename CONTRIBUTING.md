@@ -89,6 +89,7 @@ The sandbox is a second Herdr window with a sample project. Use it to look at Di
 scripts/ui-sandbox start           # mise run sandbox
 scripts/ui-sandbox page board      # overview, decisions, board, chat, team or workflows
 scripts/ui-sandbox open settings   # a view that needs a click
+scripts/ui-sandbox open report     # a Markdown report, as a page to read
 scripts/ui-sandbox size narrow     # or: wide, demo
 scripts/ui-sandbox shot board.png
 scripts/ui-sandbox stop            # close the window and delete the sandbox

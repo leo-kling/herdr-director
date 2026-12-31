@@ -615,9 +615,9 @@ export function reportActions(t, host, root, ticket, onDone, disabled = "", view
           state.sent = true;
           onDone(cx);
         } else {
-          const result = JSON.parse(await ticketCommand(["report", id, "--root", root]));
-          if (cmd === "open") openEditor(result.report, { root: result.root, folder: root, space: props()?.space });
-          else state.token = result.token;
+          const result = JSON.parse(await ticketCommand(["report", id, "--root", root, ...(cmd === "open" ? ["--open"] : [])])); // --open: an HTML report, in the browser
+          if (cmd !== "open") state.token = result.token; // only Implement asks for the go
+          else if (result.format !== "html") openEditor(result.report, { root: result.root, folder: root, space: props()?.space, read: true });
         }
       } catch (e) { state.error = message(e); }
       finally { state.busy = false; cx.notify(); }
@@ -630,7 +630,9 @@ export function reportActions(t, host, root, ticket, onDone, disabled = "", view
     .child(div().text_color(t.ansi3).child(`Implement ${id} as a change?`))
     .child(button("confirm-implement", "Confirm", cx => request("confirm", cx), true))
     .child(button("cancel-implement", "Cancel", cx => { host.reportAction = null; cx.notify(); }));
-  return row.child(button("report", "Open report", cx => request("open", cx)))
+  const html = /\.html$/i.test(ticket.investigation_report ?? "");
+  return row.when(html, el => el.child(div().text_color(t.muted).child("HTML page")))
+    .child(button("report", html ? "Open in browser" : "Open report", cx => request("open", cx), false, html ? "Director shows only Markdown reports. This page opens in your browser, where its scripts can run." : undefined))
     .child(button("implement", "Implement", reason ? null : cx => request("prepare", cx), !reason, reason))
     .when(Boolean(action.error), el => el.child(div().text_color(t.ansi1).child(action.error)));
 }

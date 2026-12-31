@@ -9,7 +9,7 @@ const LANGUAGE = new Set(("as async await break case catch class const continue 
   + "import in instanceof let new null of return set static super switch this throw true try typeof undefined var void while yield").split(" "));
 // What Herdr gives without an import. A new one goes here.
 const GLOBALS = new Set(("Array Boolean Date Error Infinity JSON Map Math NaN Number Object Promise RegExp Set String Symbol WeakMap WeakSet "
-  + "encodeURIComponent globalThis localStorage parseInt window").split(" "));
+  + "URL decodeURIComponent encodeURIComponent globalThis localStorage parseInt window").split(" "));
 const isWord = token => /^[\p{L}$_]/u.test(token ?? "");
 
 // The code as words and signs. Comments go, a number or a regular expression is 0, a string starts with a quote.

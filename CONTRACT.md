@@ -2965,8 +2965,26 @@ and edited text. Herdr closing the window or reloading the mod leaves the draft 
 Recovering against a changed disk version requires Reload or explicit Overwrite. A failed save keeps the edits
 and shows the error until a successful retry. Saving, undoing all edits or explicitly discarding clears the draft.
 Checkpoints during typing and a best-effort final write on close cannot guarantee the last edits after a crash.
-The same folder has `tickets-<sha256 of the project>`: the new tickets the user typed and did not create, a JSON list, the newest first.
+The drafts folder also has `tickets-<sha256 of the project>`: the new tickets the user typed and did not create, a JSON list, the newest first.
 Every view of the project shares it, so change one entry of the list and never write back an older copy.
+
+### The Read view
+
+A `.md` file has two views in the editor: Edit, and Read, the page. A report opens on Read, a file from Files on Edit. Read shows the text of the
+editor, saved or not, and changing the view touches neither the text, the draft nor the undo history. `markdown.js` cuts the text into parts and `reader.js` draws them.
+Over 200,000 characters, 10,000 lines or 400 parts (a picture, a code block or the text between them), Read says that the file is too long and Edit shows it.
+
+The text can come from an agent, so it is only data:
+
+- HTML in it shows as text. No command and no script runs.
+- Nothing is loaded from the network. A picture of the web shows its description and its address.
+- A link shows its host and its full address, then **Open** opens it. Only `http` and `https` addresses open.
+- A picture is a file whose real path is in the project or in the checkout of the file. Its content decides that it is a PNG, JPEG, GIF, WebP or SVG, not its name.
+  An SVG with entities, scripts or other files in it is refused. Limits: the first 20 pictures of a page, 10 MB and 40 million pixels for one (each image of an animation counts), 40 MB
+  and 120 million pixels for all, 16,384 pixels a side, 2 MB for an SVG. A picture that is not shown says why in its place.
+
+Herdr draws pictures of its own folder only. So the editor copies them to `$HERDR_APP_HOME/data/director/reader/<window>/` (0700), under a name made
+from their content. A window deletes the copies it no longer shows, and its folder when it closes. A folder older than a day, left by a crash, is deleted by the next window that copies a picture.
 
 ## `director-ticket`
 
@@ -3254,20 +3272,24 @@ a decision. Its revision starts at 1 and increases on every change.
   run slug in `dev`, including for lead-owned research.
 - Start the dev and use `ask`. For an investigation in doing or review, `ask` and `run` expect
   `<root>/.director/runs/<slug>/report.json` by default. Its `report` is the absolute path of a
-  nonempty UTF-8 Markdown file directly in that directory (`.md`, at most 1,000,000 bytes for the editor).
+  nonempty UTF-8 file directly in that directory: Markdown (`.md`, at most 1,000,000 bytes for the editor) or HTML
+  (`.html`, at most 10,000,000 bytes).
   Reject links and non-regular files. Missing or invalid deliverables fail the expectation (exit 1).
   No commits or diff are required. Even a successful `run` keeps the investigation dev alive.
-- On review or conversion, save the validated absolute Markdown path in `investigation_report`.
+- On review or conversion, save the validated absolute path in `investigation_report`.
   Preserve it across dev changes. A missing or invalid report must still allow review for diagnosis.
   A new investigation round in doing uses its own run. Legacy investigations use the slug until
-  the path can be saved. Converted changes read the saved Markdown even after report.json is replaced.
-- `director-ticket report ID` validates the files on demand and returns `{root, report, token}`.
-  The token binds confirmation to that ticket and report snapshot. Open report uses the Director editor.
+  the path can be saved. Converted changes read the saved report even after report.json is replaced.
+- `director-ticket report ID [--open]` validates the files on demand and returns `{root, report, format, token}`.
+  `format` is `markdown` or `html`. The token binds confirmation to that ticket and report snapshot.
+- Open report shows Markdown in the [Read view](#the-read-view) of the editor. `--open` opens an HTML report with `xdg-open`
+  (Linux) or `open` (macOS), after the same checks, and does nothing more for Markdown. Only a click on **Open in browser** or
+  **Open report** passes it. If no browser opens, exit 1 with the path. Director never draws HTML.
   Review actions remain visible even with a live dev or no remaining worktree.
 - Only after the user's go, `implement ID --confirm TOKEN --queue FILE` rechecks the snapshot under
   the writer lock. Require an unpaused investigation in review with no unmet dependencies. Convert it
   in place to a `change` in `todo`, clear progress, keep its dev, history and dependencies, and save
-  the absolute Markdown path as `investigation_report` for the new brief
+  the absolute report path as `investigation_report` for the new brief
   (`.director/runs/<slug>/implement.md`) before replacing report.json.
   A user edit cannot substitute `set --kind change` for Implement in review.
   This command acts as the user and queues `implement` (before `comment`) through the private
@@ -3280,7 +3302,7 @@ a decision. Its revision starts at 1 and increases on every change.
 - For the new brief, `director-dev ask <slug> --if-clean <original-base-oid> ...` requires the idle
   dev in the original worktree, on its own branch, with a clean index and working tree, and both
   HEADs (worktree and main checkout) still at the original base. Otherwise send nothing and restart
-  from the Markdown report in a fresh worktree, preserving any experiments.
+  from the report in a fresh worktree, preserving any experiments.
 
 ### The user's notifications (Tickets view → lead)
 

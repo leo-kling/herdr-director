@@ -59,6 +59,12 @@ Under **⋯** you can set the **Kind**:
 - **Code change** ends with a change in the project.
 - **Investigation** ends with a report and changes no code. When it is ready, press **Open report**. If you want the change made, press **Implement**, then **Confirm**.
 
+A report written in Markdown opens as a page to read, with its tables, its code and its pictures. **Edit** at the top shows the source text, **Read** comes back to the page. Text you did not save stays when you change.
+
+- **Pictures:** Director shows PNG, JPEG, GIF, WebP and SVG files that are in your project. Click one to see it alone. If a picture is missing, too large or outside the project, the page says so in its place. Pictures from the web are not loaded: you see their address.
+- **Links:** a click shows the full address first. Press **Open** to go there in your browser.
+- **HTML:** Director does not draw a report written in HTML. The ticket says **HTML page**, and **Open in browser** opens it in your browser. Its scripts can run there, as for any page you open.
+
 ## Change your mind
 
 Open a ticket with a click, or press Space to look at it without leaving the Board. Drag a card to another column, or right-click it for every action below.

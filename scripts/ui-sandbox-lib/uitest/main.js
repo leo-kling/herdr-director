@@ -24,6 +24,7 @@ import { openFile } from "./a2a-talk.js";
 import { WorkflowsPart, cli, workflowCommand } from "./workflows.js";
 import { agentsCli } from "./agents.js";
 import { LOCAL, localCli } from "./local.js";
+import { webLink } from "./markdown.js";
 
 const updates = globalThis[Symbol.for("director.updates")] ??= {};
 
@@ -87,6 +88,9 @@ export default class UiTest extends Director {
             props: { ...base, part: "board" } });
         } else if (next.view === "workflows" && !next.real) {
           openOverlay({ mod: "director-uitest", kind: "dialog", width: next.width || 0.96, height: next.height || 0.94, props: { ...base, part: "workflows" } });
+        } else if (next.view === "report") {
+          openOverlay({ mod: "director-uitest", kind: "window", key: "director-editor", width: next.width || 1100, height: next.height || 760,
+            props: { ...base, part: "editor", root: next.folder, read: true, file: `${next.folder}/${next.file || ".director/runs/orders-slow/findings.md"}` } });
         } else if (next.view === "files") {
           openOverlay({ mod: "director-uitest", kind: "dialog", width: next.width || 352, height: next.height || 0.9,
             props: { ...base, part: "files" } });
@@ -264,6 +268,20 @@ export default class UiTest extends Director {
     });
   }
 
+  // open report --mode edit|picture|link, or --keys pagedown,end: what a click or a key does in the editor.
+  showReport(u, cx) {
+    this.readSet = true;
+    const part = this.sub, file = part.page.files?.findIndex(file => file.src) ?? -1;
+    cx.spawn(async cx => {
+      await cx.sleep(600);
+      if (u.mode === "edit") part.turn(false, cx);
+      else if (u.mode === "picture") part.whole = { asked: part.page.pictures[file], file: part.page.files[file], full: Boolean(u.full) };
+      else if (u.mode === "link") part.link = webLink("https://www.postgresql.org/docs/current/indexes-ordering.html");
+      cx.notify();
+      for (const keystroke of (u.keys || "").split(",").filter(Boolean)) { part.scrollBy({ keystroke }, cx); await cx.sleep(400); }
+    });
+  }
+
   drive(cx) {
     const u = this.uitest;
     // The real buttons: this quits the sandbox window, and "all" ends what runs in the sandbox's own core.
@@ -272,6 +290,7 @@ export default class UiTest extends Director {
       if (press === "cancel") closeOverlay(props().overlay);
       else (press === "all" ? endThenQuit : quitHerdr)(this, cx);
     }
+    if (this.part === "editor" && !this.readSet && (this.sub.page?.long || this.sub.page?.files || this.sub.page?.pictures?.length === 0)) this.showReport(u, cx);
     if (this.part === "away" && this.awayFields && !this.awaySet) this.showAway(u, cx);
     if (this.part === "settings") {
       if (u.accent != null && this.accentInput && !this.accentSet) {

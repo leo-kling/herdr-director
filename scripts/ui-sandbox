@@ -26,6 +26,7 @@ Usage: scripts/ui-sandbox start [--no-devs] [--empty] [--wide|--demo] [--up-to-d
        scripts/ui-sandbox open settings --addon on|off   Add-ons, then what a click on Power button does
        scripts/ui-sandbox open power [--press quit|all|cancel]   the dialog that quits Herdr. --press quits the sandbox window for real
        scripts/ui-sandbox open exit [--devs N] [--clean] [--details]
+       scripts/ui-sandbox open report [--file PATH] [--mode edit|picture|link] [--full] [--keys pagedown,end]   a report in the editor, on Read
        scripts/ui-sandbox open workflows [--n8n none|no-docker|starting|stopped|failed|ready] [--examples]
                               [--flow ID [--step ID] [--runs] [--run] [--edit JSON [--clash]] [--leave] [--drag]] [--real]
        scripts/ui-sandbox open decisions [--decision D-n|T-n] [--mode new|ask|later|drop|revert]
@@ -568,9 +569,9 @@ open_harness() { # settings [--agent KEY] [--changelog] | form T-n|new | tickets
   python3 - "$home/data/director-uitest/next.json" "$(cat "$sb/space.id")" "$project" "$lib/fake-workflow" "$lib/fake-agents" "$@" <<'PY'
 import json, sys
 path, space, folder, cli, agents, what, *rest = sys.argv[1:]
-if what not in ("settings", "form", "tickets", "board", "decisions", "team", "chat", "a2a", "workflows", "gallery", "away", "exit", "power"):
-    sys.exit("open: settings, form, tickets, board, decisions, team, chat, a2a, workflows, away, exit, power or gallery")
-spec = {"space": space, "folder": folder, "view": what if what in ("settings", "board", "decisions", "team", "chat", "a2a", "workflows", "gallery", "away", "exit", "power") else "files"}
+if what not in ("settings", "form", "tickets", "board", "decisions", "team", "chat", "a2a", "workflows", "gallery", "away", "exit", "power", "report"):
+    sys.exit("open: settings, form, tickets, board, decisions, team, chat, a2a, workflows, away, exit, power, report or gallery")
+spec = {"space": space, "folder": folder, "view": what if what in ("settings", "board", "decisions", "team", "chat", "a2a", "workflows", "gallery", "away", "exit", "power", "report") else "files"}
 if what == "workflows":
     spec["cli"] = cli
 if what == "settings":
@@ -603,6 +604,7 @@ while rest:
     elif flag == "--board": spec["board"] = True
     elif flag == "--list": spec["board"] = False
     elif flag == "--done": spec["showDone"] = True
+    elif flag in ("--file", "--keys"): spec[flag[2:]] = rest.pop(0)  # report: another file of the project. The keys to press on the page
     elif flag == "--decision": spec["decision"] = rest.pop(0)
     elif flag == "--form": spec["form"] = rest.pop(0)  # board: a ticket open in the editor
     elif flag == "--teammate": spec["teammate"] = rest.pop(0)

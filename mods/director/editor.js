@@ -6,12 +6,16 @@
 // the disk changed since the read (a dev or the lead may have edited the file): Reload / Overwrite banner. Without
 // local edits the file reloads silently. Ctrl+F finds (Enter / Shift+Enter, F3 / Shift+F3, Aa = match case), Ctrl+G
 // goes to a line ("42" or "42:7"), Esc closes the bar (the bar's on_key_down: the Editor keeps its own Esc).
+// A Markdown file has two views, Edit and Read. Read draws the text of the editor, unsaved words included, as a page (markdown.js,
+// reader.js). The editor stays alive behind it, so its text, selection and undo history are there on return. A report opens on Read.
 // Files over 1 MB and binary files are refused: readTextFile stops at 1 MiB and saving a cut file would lose data.
-import { button, data, iconButton, initControls, keyText, releaseControls, smallButton, text, uiIcon } from "./components.js";
-import { radius } from "./director.js";
+import { button, data, iconButton, initControls, keyText, line, own, releaseControls, scrollPage, segmented, smallButton, syncControls, text, uiIcon } from "./components.js";
+import { radius, size } from "./director.js";
+import { pageOf, webLink } from "./markdown.js";
+import { FOLDER, MAX_PARTS, READER, found, pageRows, readable, wanted, wholePicture } from "./reader.js";
 import { directorTheme } from "./theme.js";
 import { div } from "gpui-kit";
-import { v_flex, h_flex, Editor, EditorState, Input, InputState } from "gpui-base";
+import { v_flex, h_flex, Editor, EditorState, Input, InputState, ScrollHandle } from "gpui-base";
 import { exec, props, readTextFile, writeTextFile, watchFolder, settings, shared, setShared, terminals, home, appHome, nextCommand, openOverlay, closeOverlay, window } from "herdr";
 import { worktreeList, devWorktree } from "./gitstat.js";
 
@@ -43,10 +47,10 @@ const norm = (p) => (p ?? "").replace(/\/+$/, "");
 const cut = (s, n) => (s && s.length > n ? s.slice(0, n - 1) + "…" : s || "");
 const stateOf = (t) => (typeof t?.status === "string" ? t.status : t?.status?.state) || null;
 
-// Opens a file in the editor window, or hands it to the one already open. ctx: { space, folder, root }.
+// Opens a file in the editor window, or hands it to the one already open. ctx: { space, folder, root, read }. read: a Markdown file opens on Read.
 export function openEditor(file, ctx = {}) {
   const reg = globalThis[REG];
-  if (reg?.request) { reg.request(file, ctx.root); return; }
+  if (reg?.request) { reg.request(file, ctx.root, ctx); return; }
   // An overlay grows with the zoom, the window does not: wider than it, Close would be out of reach. A callback can lack GPUI's window.
   const zoom = settings().zoom || 1, fit = (size, most, share) => size / zoom * share < most ? share : most;
   let view;
@@ -160,8 +164,9 @@ else:
         print(json.dumps({n.decode(): get(n).hex() for n in kept}))
 `;
 
-async function python(script, ...args) {
-  const r = await exec("python3", ["-I", "-c", script, ...args], { timeout: 5000 });
+const python = (script, ...args) => pythonFor(5000, script, ...args);
+async function pythonFor(timeout, script, ...args) {
+  const r = await exec("python3", ["-I", "-c", script, ...args], { timeout });
   if (r.code !== 0) throw new Error(r.stderr?.trim().split("\n").pop() || `python3 exited with code ${r.code}`);
   return r.stdout;
 }
@@ -210,14 +215,16 @@ export class EditorPart {
 
   init(cx) {
     initControls(this, cx, ["save", "close", "recover", "discard", "reload", "force", "pend-save", "pend-drop", "pend-keep",
-      "case", "prev", "next", "find-close", "goto-close", "st-find", "st-goto", "st-wrap"].map(id => "director-editor-" + id));
+      "case", "prev", "next", "find-close", "goto-close", "st-find", "st-goto", "st-wrap", "page"].map(id => "director-editor-" + id), true);
+    this.scroll = own(this, ScrollHandle.new());
     const P = props() || {};
     const overlay = P.overlay; // props() belongs to the calling copy: capture the id here
     this.root = norm(P.root || P.folder || "");
+    this.folder = norm(P.folder || "");
     // request(file, root) / command(name, arg): queued, then run by this view's own timer (its own cx), so another
     // copy can call them. No cx is kept; at most 200 ms of delay.
     this.reg = globalThis[REG] = {
-      request: (file, root) => { this.queue.push(["request", { file, root }]); },
+      request: (file, root, { folder, read } = {}) => { this.queue.push(["request", { file, root, folder, read }]); },
       close: () => overlay && closeOverlay(overlay),
       command: (name, arg) => { this.queue.push([name, arg]); },
     };
@@ -227,7 +234,7 @@ export class EditorPart {
     this.findInput.on("submit", (e, cx) => { this.step(e?.shift ? -1 : 1, cx); cx.notify(); });
     this.gotoInput = InputState.new({ placeholder: "Line (or line:column)" });
     this.gotoInput.on("submit", (_e, cx) => { this.gotoLine(this.gotoInput.value(), cx); cx.notify(); });
-    this.open(P.file, cx);
+    this.open(P.file, cx, null, { read: P.read });
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
@@ -265,7 +272,8 @@ export class EditorPart {
 
   command(c, arg, cx) {
     if ((this.recovery || this.discarding) && c !== "close" && c !== "request") return;
-    if (c === "request") this.request(arg?.file, arg?.root, cx);
+    if (this.reading && ["find", "find-next", "find-prev", "goto"].includes(c)) this.turn(false, cx, false); // they look in the text
+    if (c === "request") this.request(arg?.file, arg?.root, cx, arg);
     else if (c === "save") this.save(cx);
     else if (c === "find") this.openFind(cx, arg);
     else if (c === "find-next") { if (!this.findOpen) this.openFind(cx); else this.step(1, cx); }
@@ -282,6 +290,7 @@ export class EditorPart {
     if (this.directorFocus) releaseControls(this);
     // Herdr gives close a short, separate cleanup window. Start a fresh write here.
     const draft = this.draft, text = this.content(), save = this.unfinished;
+    const cleared = this.copies && python(READER, ...this.copyTo(), "", "[]", "[]").catch(() => {});
     const final = draft && (this.dirty || draft.saved || draft.writing) && !this.recovery && !this.discarding
       ? checkpoint(draft, this.base, text, true) : null;
     if (this.reg && globalThis[REG] === this.reg) delete globalThis[REG];
@@ -291,6 +300,7 @@ export class EditorPart {
     this.findInput?.release(); this.gotoInput?.release(); this.findInput = this.gotoInput = null;
     if (save) await this.finish(save, draft, text, final).catch(() => {});
     await final;
+    await cleared; // Herdr stops what close() does not wait for
   }
 
   // Herdr answers nothing once the cleanup window ends (about 0.2 s), not even a task without owner. The write asked
@@ -307,19 +317,27 @@ export class EditorPart {
   }
 
   // A file asked for by the Files column (through the timer's queue, which redraws afterwards).
-  request(file, root, cx) {
+  request(file, root, cx, { folder, read } = {}) {
     if (!file) return;
-    if (file === this.file && !this.error) { if (root) this.root = norm(root); return; }
-    if ((this.dirty && !this.recovery) || this.discarding) this.pending = { file, root }; else this.open(file, cx, root);
+    if (file === this.file && !this.error) {
+      if (root) this.root = norm(root);
+      if (folder) this.folder = norm(folder);
+      if (read && this.canRead()) this.turn(true, cx); else if (read) this.reading = true; // still opening
+      return;
+    }
+    if ((this.dirty && !this.recovery) || this.discarding) this.pending = { file, root, folder, read }; else this.open(file, cx, root, { folder, read });
   }
 
   // ── File ──
-  open(file, cx, root) {
+  open(file, cx, root, { folder, read } = {}) {
+    const reading = Boolean(read ?? (file === this.file && this.reading)); // a reload keeps the view
+    if (this.copies && file !== this.file) this.dropCopies(cx);
     this.watch?.cancel(); this.watch = null;
     this.code?.release(); this.code = null;
     this.gen = (this.gen ?? 0) + 1; // ends the previous follow() loop, even when the same file is reopened (Reload)
     if (root) this.root = norm(root);
-    Object.assign(this, { file, real: null, outside: false, linked: false, readonly: false, crlf: false, base: null,
+    if (folder) this.folder = norm(folder);
+    Object.assign(this, { reading, page: null, whole: null, link: null, copied: null, file, real: null, outside: false, linked: false, readonly: false, crlf: false, base: null,
       dirty: false, conflict: false, missing: false, error: null, msg: null, pending: null, armed: 0, lang: null,
       draft: null, draftError: null, recovery: false, saving: false, discarding: false, saveError: null,
       unfinished: null, attributes: null, // a save not finished yet; the file's attributes when last read
@@ -354,6 +372,8 @@ export class EditorPart {
         this.lang = language(file, text);
         this.setText(text);
         this.applyPalette(directorTheme(cx));
+        if (this.lang !== "markdown") this.reading = false;
+        if (this.reading) { this.makePage(cx); this.focusPage(cx); }
         this.follow(file, cx);
       } catch (e) {
         if (this.gen === gen) this.error = /valid UTF-8/.test(String(e)) ? "Not UTF-8 text: not editable here" : `Could not read the file: ${String(e).slice(0, 160)}`;
@@ -451,7 +471,7 @@ except FileNotFoundError:
           await checkpoint(draft, this.base, this.base);
         }
         const to = this.pending ?? next;
-        if (to) this.open(to.file, cx, to.root);
+        if (to) this.open(to.file, cx, to.root, to);
         else if (this.overlay) closeOverlay(this.overlay);
       } catch (e) {
         this.discarding = false;
@@ -530,6 +550,7 @@ except FileNotFoundError:
           const r = this.code.selected_range();
           this.base = disk; this.crlf = onlyCRLF(disk); this.code.set_value(disk); this.setText(disk);
           try { this.code.set_selected_range(r); } catch {}
+          this.makePage(cx);
           if (this.findOpen) this.search(false);
           this.msg = "Reloaded: changed on disk"; this.conflict = false;
         } else this.conflict = true;
@@ -573,7 +594,7 @@ except FileNotFoundError:
           } catch (e) { this.draftError = `Draft failed: ${String(e).slice(0, 120)}`; }
         }
         const then = this.pending;
-        if (then && this.gen === gen && !this.dirty && !this.conflict && !(draft && this.draftError)) this.open(then.file, cx, then.root);
+        if (then && this.gen === gen && !this.dirty && !this.conflict && !(draft && this.draftError)) this.open(then.file, cx, then.root, then);
       } catch (e) {
         const disk = await readTextFile(file).catch(() => undefined);
         if (this.gen !== gen) return;
@@ -584,6 +605,106 @@ except FileNotFoundError:
         cx.notify();
       }
     });
+  }
+
+  // ── Read ──
+  canRead() { return this.lang === "markdown" && Boolean(this.code); }
+
+  // focus: false when a field takes the keyboard next.
+  turn(reading, cx, focus = true) {
+    if (this.reading === reading) return;
+    Object.assign(this, { reading, whole: null, link: null });
+    if (reading) { this.findOpen = this.gotoOpen = false; this.makePage(cx); this.focusPage(cx); }
+    else if (focus) this.focusLater(cx, this.code);
+  }
+
+  focusPage(cx) { cx.timer?.after(60, () => this.directorFocus?.get("director-editor-page")?.focus()); } // drawn at the next render
+
+  copyTo() { return [`${appHome()}/${FOLDER}`, this.copyId ??= Date.now().toString(36) + Math.random().toString(36).slice(2, 10).padEnd(8, "0")]; }
+
+  // One after the other: each one leaves only its own pictures in the folder.
+  copy(cx, file, roots, paths, done) {
+    const before = this.copying;
+    cx.spawn(cx => this.copying = (async () => {
+      await before;
+      if (this.closed || (paths.length && !done())) return;
+      let answer = null;
+      try { answer = JSON.parse(await pythonFor(20000, READER, ...this.copyTo(), file, JSON.stringify(roots), JSON.stringify(paths))); } catch {}
+      if (paths.length && done(answer)) cx.notify();
+    })());
+  }
+  dropCopies(cx) { this.copies = false; this.copy(cx, "", [], []); }
+
+  // The page of the text as it is now. Its pictures come a moment later. Herdr stops a script after half a second: the cutting has a turn of its own.
+  makePage(cx) {
+    if (!this.reading || !this.canRead() || this.recovery) return;
+    const asked = this.making = {}, { gen } = this;
+    cx.spawn(async cx => {
+      await cx.sleep?.(0);
+      if (this.making !== asked || this.gen !== gen || this.closed) return;
+      const { file, page: was } = this, page = this.page = readable(this.text, this.starts.length) ? pageOf(this.text) : { long: true };
+      page.id = gen;
+      this.stopAt = 0;
+      if (page.parts?.length > MAX_PARTS) page.long = true;
+      cx.notify();
+      const paths = page.long ? [] : wanted(page.pictures);
+      if (!paths.length) { if (this.copies) this.dropCopies(cx); return; }
+      if (JSON.stringify(was?.pictures?.map(asked => asked.path)) === JSON.stringify(page.pictures.map(asked => asked.path))) page.files = was.files; // no blink
+      this.copies = true;
+      // The project, and the checkout that the file is in.
+      const roots = [...new Set([this.root, this.folder])].filter(Boolean);
+      this.copy(cx, file, roots.length ? roots : [file.slice(0, file.lastIndexOf("/")) || "/"], paths, answer => {
+        if (this.page !== page) return false;
+        if (answer !== undefined) page.files = found(this.copyId, page.pictures, answer);
+        return true;
+      });
+    });
+  }
+
+  // Page Up and Down, Space, the arrows, Home and End. Herdr only knows how to bring a child into view: an empty one, put where the page must stop.
+  scrollBy(e, cx) {
+    const { scroll } = this, high = scroll?.viewport_size?.().height, now = scroll?.offset?.().y, end = scroll?.content_size?.().height - high;
+    const by = { pagedown: high - 40, space: high - 40, pageup: 40 - high, "shift-space": 40 - high, down: 40, up: -40, home: -Infinity, end: Infinity }[e.keystroke];
+    if (!by || !(end > 0)) return;
+    cx.stop_propagation();
+    const to = Math.min(Math.max(now + by, 0), end);
+    this.stopAt = by > 0 ? to + high - 1 : to;
+    scroll.scroll_to_item(this.rows);
+    cx.notify();
+  }
+
+  readView(t) {
+    const { page, box = { width: 1000, height: 700 } } = this, pad = box.width < 640 ? 16 : 32, width = Math.min(size.readMax, box.width - 2 * pad);
+    const el = v_flex().id("director-editor-page").flex_1().w_full().min_h(0).bg(t.panel).on_mouse_down("left", stop)
+      .on_size_change((now, cx) => {
+        const [width, height] = [now.width, now.height].map(pixels => Math.round(pixels / (settings().zoom || 1)));
+        if (this.box?.width !== width || this.box?.height !== height) { this.box = { width, height }; cx.notify(); }
+      });
+    const focus = this.directorFocus?.get("director-editor-page");
+    if (focus) el.track_focus(focus);
+    if (this.whole) return el.on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); this.whole = null; cx.notify(); } })
+      .child(wholePicture(t, this, this.whole, { width: box.width - 32, height: box.height - 32 - size.viewHeader },
+        { back: cx => { this.whole = null; this.focusPage(cx); cx.notify(); }, resize: cx => { this.whole.full = !this.whole.full; cx.notify(); } }));
+    const say = words => el.child(text(t, words, "body", t.muted).p(pad).whitespace_normal());
+    if (!page) return say("Loading…");
+    if (page.long) return say("This file is too long to read here. Edit shows all of it.");
+    if (!page.parts.length) return say("This file is empty.");
+    const rows = pageRows(t, this, page, width, { copied: this.copied, follow: (url, cx) => { this.link = webLink(url) ?? { wrong: String(url) }; cx.notify(); },
+      enlarge: (asked, file, cx) => { this.whole = { asked, file, full: false }; this.focusPage(cx); cx.notify(); },
+      copy: (id, words, cx) => { cx.write_to_clipboard(words); this.copied = id; cx.notify(); } });
+    this.rows = rows.length;
+    return el.on_key_down((e, cx) => this.scrollBy(e, cx)).child(scrollPage("director-editor-read", this.scroll, rows, { max: size.readMax, pad, gap: 12 }).relative()
+      .child(div().absolute().left(0).top(this.stopAt ?? 0).w(1).h(1)));
+  }
+
+  // Nothing opens before the user has seen the address.
+  linkBar(t) {
+    const { link } = this, close = cx => { this.link = null; cx.notify(); };
+    return line(12).flex_none().w_full().px(16).py(8).border_t_1().border_color(t.divider).bg(t.panel).child(uiIcon(t, link.wrong ? "link" : "external"))
+      .child(v_flex().flex_1().min_w(0).child(text(t, link.wrong ? "Only links to web pages open from here." : `Open a page of ${link.host} in your browser?`, "control", t.text).whitespace_normal())
+        .child(text(t, (link.wrong ?? link.href).slice(0, 2000), "small", t.secondary).font_family(t.type.data).min_w(0).max_w("100%").whitespace_normal()))
+      .when(!link.wrong, el => el.child(this.btn(t, "director-editor-link-open", "Open", cx => { cx.open_url(link.href); close(cx); }, true)))
+      .child(this.btn(t, "director-editor-link-close", link.wrong ? "Close" : "Cancel", close));
   }
 
   closeEditor(cx) {
@@ -745,17 +866,17 @@ except FileNotFoundError:
   statusBar(t) {
     const r = this.sel ?? { start: 0, end: 0 }, line = lineOf(this.starts, r.start);
     const sep = () => div().text_color(t.border).child("│");
-    const picked = r.end - r.start;
+    const picked = r.end - r.start, { reading } = this;
     return h_flex().id("director-editor-status").flex_none().flex_wrap().px(16).py(4).gap(8).items_center()
       .border_t_1().border_color(t.divider).bg(t.panel).text_size(12).text_color(t.secondary)
-      .child(data(t, `Ln ${line + 1}, Col ${r.start - this.starts[line] + 1}`, 12))
-      .when(picked > 0, el => el.child(data(t, `(${picked} selected)`, 12).text_color(t.muted)))
-      .child(sep()).child(div().child(label(this.file, this.lang)))
+      .when(!reading, el => el.child(data(t, `Ln ${line + 1}, Col ${r.start - this.starts[line] + 1}`, 12))
+        .when(picked > 0, el => el.child(data(t, `(${picked} selected)`, 12).text_color(t.muted))).child(sep()))
+      .child(div().child(label(this.file, this.lang)))
       .child(sep()).child(data(t, `${this.starts.length} line${this.starts.length === 1 ? "" : "s"}`, 12))
       .child(div().flex_1())
-      .child(this.chip(t, "director-editor-st-find", `Find  ${keyText("mod-f")}`, (cx) => this.openFind(cx), this.findOpen))
-      .child(this.chip(t, "director-editor-st-goto", `Line  ${keyText("mod-g")}`, (cx) => this.openGoto(cx), this.gotoOpen))
-      .child(this.chip(t, "director-editor-st-wrap", "Wrap", () => this.toggleWrap(), shared(WRAP) === true, "Wrap long lines at the window width"));
+      .child(this.chip(t, "director-editor-st-find", `Find  ${keyText("mod-f")}`, (cx) => this.command("find", null, cx), this.findOpen, reading ? "Finds in the text, in Edit" : ""))
+      .child(this.chip(t, "director-editor-st-goto", `Line  ${keyText("mod-g")}`, (cx) => this.command("goto", null, cx), this.gotoOpen, reading ? "Goes to a line of the text, in Edit" : ""))
+      .when(!reading, el => el.child(this.chip(t, "director-editor-st-wrap", "Wrap", () => this.toggleWrap(), shared(WRAP) === true, "Wrap long lines at the window width")));
   }
 
   // The file's folder: from the worktree root (prefixed with its name) when it is inside it, else from ~.
@@ -808,8 +929,13 @@ except FileNotFoundError:
     return say("Saved");
   }
 
-  render(t) {
-    t = t || directorTheme();
+  render(t, cx) {
+    const el = this.draw(t || directorTheme());
+    if (this.directorFocus) syncControls(this, cx);
+    return el;
+  }
+
+  draw(t) {
     this.nextPalette = t;
     const s = settings();
     const root = v_flex().id("director-editor").size_full().min_h(0).overflow_hidden().bg(t.backdrop).text_color(t.text)
@@ -827,6 +953,8 @@ except FileNotFoundError:
           .child(uiIcon(t, "file"))
           .child(data(t, path, t.type.control).min_w(80).truncate().text_ellipsis_middle().tooltip(this.file || ""))
           .children(tags))
+        .when(this.canRead() && !this.recovery, el => el.child(segmented(t, this, "director-editor-view", { label: "View", value: this.reading, onChange: (reading, cx) => this.turn(reading, cx),
+          options: [{ value: true, label: "Read", icon: "eye" }, { value: false, label: "Edit", icon: "code" }] }).on_mouse_down("left", stop)))
         .when(Boolean(this.code), el => el.child(this.saveState(t)))
         .when((this.dirty || this.missing) && !this.recovery, el => el.child(this.btn(t, "director-editor-save", this.saving ? "Saving…" : `Save  ${keyText("mod-s")}`, cx => this.save(cx), true)))
         .child(armed ? this.btn(t, "director-editor-close", "Close without saving?", cx => this.closeEditor(cx), true, true)
@@ -841,7 +969,7 @@ except FileNotFoundError:
       .when(Boolean(this.saveError), el => el.child(div().flex_none().px(16).py(8).text_size(13).text_color(t.danger).child(this.saveError)))
       .when(Boolean(this.draftError), (el) => el.child(div().flex_none().p(8).text_size(12).text_color(t.danger).child(this.draftError)))
       .when(this.recovery, (el) => el.child(banner(this.conflict ? "Unsaved draft. The file changed on disk." : "Unsaved draft for this file.",
-        this.btn(t, "director-editor-recover", "Recover draft", (cx) => { this.recovery = false; cx.notify(); }, true),
+        this.btn(t, "director-editor-recover", "Recover draft", (cx) => { this.recovery = false; this.makePage(cx); cx.notify(); }, true),
         this.btn(t, "director-editor-discard", "Discard draft", (cx) => this.discard(cx, { file: this.file })))))
       .when(this.conflict && !this.recovery, (el) => el.child(banner("The file changed on disk (a dev or the lead?) while you were editing it.",
         this.btn(t, "director-editor-reload", "Reload (discard my changes)", (cx) => this.discard(cx, { file: this.file })),
@@ -852,10 +980,11 @@ except FileNotFoundError:
         this.btn(t, "director-editor-pend-keep", "Stay here", (cx) => { this.pending = null; cx.notify(); }))))
       .when(Boolean(this.code && this.findOpen && this.findInput), (el) => el.child(this.findBar(t)))
       .when(Boolean(this.code && this.gotoOpen && this.gotoInput), (el) => el.child(this.gotoBar(t)))
-      .child(this.recovery || this.discarding ? div().flex_1() : this.code
+      .child(this.recovery || this.discarding ? div().flex_1() : this.reading && this.canRead() ? this.readView(t) : this.code
         ? div().flex_1().min_h(0).on_mouse_down("left", stop)
             .child(Editor.new(this.code).font_family(t.type.data).text_size(s.font_size).text_color(t.text).size_full())
         : div().flex_1().p(12).text_size(12.5).text_color(this.error ? t.danger : t.muted).child(this.error || "Loading…"))
+      .when(Boolean(this.reading && this.link), el => el.child(this.linkBar(t)))
       .when(Boolean(this.code && !this.recovery), (el) => el.child(this.statusBar(t)));
   }
 }

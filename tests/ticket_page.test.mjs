@@ -286,7 +286,7 @@ test("a report is read on the page and its go is a second click", async () => {
   const h = await start([ticket(1, "review", { kind: "investigation", dev: "fix" })], { layout: "panel" });
   await h.show("T-1");
   await h.click("T-1-report");
-  assert.deepEqual(h.editor, { path: "/repo/.director/runs/fix/audit.md", ctx: { root: "/repo", folder: "/repo", space: "s" } });
+  assert.deepEqual(h.editor, { path: "/repo/.director/runs/fix/audit.md", ctx: { root: "/repo", folder: "/repo", space: "s", read: true } });
   await h.click("T-1-implement");
   assert.deepEqual(sent(h, "implement"), []);
   await h.click("T-1-confirm-implement");
@@ -295,6 +295,19 @@ test("a report is read on the page and its go is a second click", async () => {
   await h.open("panel");
   await h.show("T-1");
   assert.ok(!h.clicks.has("director-tickets-T-1-implement"));
+});
+
+test("an HTML report says so, and opens in the browser instead of the editor", async () => {
+  const h = await start([ticket(1, "review", { kind: "investigation", dev: "fix", investigation_report: "/repo/.director/runs/fix/audit.html" })], { layout: "panel" });
+  h.reportFormat = "html";
+  await h.show("T-1");
+  assert.ok(h.has("HTML page", "Open in browser") && !h.has("Open report"));
+  await h.click("T-1-report");
+  assert.equal(h.editor, undefined);
+  assert.deepEqual(sent(h, "report"), [["T-1", "--root", "/repo", "--open"]]);
+  assert.ok(!h.clicks.has("director-tickets-T-1-confirm-implement"), "to read a report is not to approve it");
+  await h.click("T-1-implement");
+  assert.deepEqual(sent(h, "report").at(-1), ["T-1", "--root", "/repo"], "only the click on the report opens it");
 });
 
 test("a CI target can be set and replaced, and only GitHub's https checks open", async () => {

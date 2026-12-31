@@ -72,6 +72,53 @@ def link(tid: str, key: str) -> None:
         "url": f"https://linear.app/acme-shop/issue/{key}", "synced_at": None}))
 
 
+CHART = """<svg xmlns="http://www.w3.org/2000/svg" width="640" height="200" font-family="Helvetica, Arial, sans-serif" font-size="14">
+<rect width="640" height="200" fill="#FFFFFF"/>
+<g fill="#44464B"><text x="16" y="52">500 orders</text><text x="16" y="106">5,000 orders</text><text x="16" y="160">50,000 orders</text></g>
+<g fill="#2359A1"><rect x="130" y="34" width="24" height="26"/><rect x="130" y="88" width="96" height="26"/><rect x="130" y="142" width="420" height="26"/></g>
+<g fill="#1A1B1D"><text x="164" y="52">0.2 s</text><text x="236" y="106">0.8 s</text><text x="560" y="160">3.5 s</text></g>
+</svg>
+"""
+REPORT = """# Why the orders page is slow
+
+**The page reads every order, then shows 25.** One index and one limit in the query bring it back under 0.3 s for the largest shop.
+
+## What I measured
+
+Each row is the median of 20 loads, on a copy of the data of March.
+
+| Shop | Orders | Today | With the index |
+| --- | ---: | ---: | ---: |
+| Small | 500 | 0.2 s | 0.2 s |
+| Medium | 5,000 | 0.8 s | 0.2 s |
+| Large | 50,000 | **3.5 s** | 0.3 s |
+
+![Time to open the page, by number of orders](time.svg)
+
+## Where the time goes
+
+1. `listOrders` has no limit, so the database sends all the rows.
+2. The status filter runs in the browser, after the rows arrive:
+
+   ```js
+   // src/api/orders.js
+   const rows = await db.query("SELECT * FROM orders WHERE shop_id = $1 ORDER BY created_at DESC", [shop]);
+   return rows.filter(row => !status || row.status === status).slice(0, 25);
+   ```
+
+3. Nothing is missing on the page itself:
+
+   ![The orders page of the large shop](before.png)
+
+## What I recommend
+
+- Add an index on `(shop_id, created_at)`. PostgreSQL [reads it from the end](https://www.postgresql.org/docs/current/indexes-ordering.html) for the newest orders.
+- Move the filter and the limit into the query.
+
+> The change touches one file and one migration. It needs no new dependency.
+
+![The query plan after the change](plan-after.png)
+"""
 LONG = ("Finance came back with two quotes. Stripe charges 1.5% + 0.25 EUR per European card and has the "
         "invoicing API we want; Adyen is cheaper above 50k EUR a month but needs a 12-month contract and a "
         "separate onboarding for each country. I need you to pick one (or tell me to prototype both behind "
@@ -199,6 +246,17 @@ def outsides(tickets: dict[str, dict]) -> None:
     states = ({}, {"state": "draft"}, {"checks": "failed"}, {"review": "changes", "unread": 12}, {"conflict": True}, {"state": "merged"}, {"state": "closed"})
     for i, ticket in enumerate([ticket for ticket in tickets.values() if ticket["title"].endswith(")") and ticket["title"][-2].isdigit()][:20]):
         outside(ticket, 1000 + i, i, **states[i % 7])
+
+
+# A report to read: a table, a list, code, two pictures, and one that is missing.
+slow = add(6 * HOUR, "Why is the orders page slow for large shops?", "--assignee", "dev", "--estimate", "30", "--priority", "medium", *PERF, "--kind", "investigation")
+folder = Path(root).resolve() / ".director/runs/orders-slow"
+folder.mkdir(parents=True, exist_ok=True)
+(folder / "before.png").write_bytes((Path(__file__).parent / "pictures/orders.png").read_bytes())
+(folder / "time.svg").write_text(CHART)
+(folder / "findings.md").write_text(REPORT)
+(folder / "report.json").write_text(json.dumps({"status": "done", "report": str(folder / "findings.md")}))
+life(slow, 0, (5 * HOUR, ["--status", "doing", "--dev", "orders-slow"]), (4 * HOUR, ["--status", "review"]))
 
 
 # Filler, in every status, with long and short titles.

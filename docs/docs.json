@@ -20,7 +20,7 @@
     "overview": {
       "title": "Overview",
       "summary": "The screen with the lead, the devs and the files they change.",
-      "covers": ["mods/director/overview.js", "mods/director/shell.js", "mods/director/cover.js", "mods/director/commands.js", "mods/director/main.js", "mods/director/brief.*", "mods/director/pins.js", "mods/director/files.js", "mods/director/editor.js", "mods/director/notes.js", "mods/director/terms.js", "mods/director/activity.py", "mods/director/dev_screen.py", "mods/director/bin/director-status"]
+      "covers": ["mods/director/overview.js", "mods/director/shell.js", "mods/director/cover.js", "mods/director/commands.js", "mods/director/main.js", "mods/director/brief.*", "mods/director/pins.js", "mods/director/files.js", "mods/director/editor.js", "mods/director/markdown.js", "mods/director/reader.js", "mods/director/notes.js", "mods/director/terms.js", "mods/director/activity.py", "mods/director/dev_screen.py", "mods/director/bin/director-status"]
     },
     "tickets": {
       "title": "Tickets",

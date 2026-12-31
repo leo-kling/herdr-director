@@ -2362,6 +2362,66 @@ def test_report_rejects_bad_deliverables(tmp_path, bad):
     ticket(tmp_path, "report", "T-1", exit_code=1)
 
 
+@pytest.fixture
+def browser(tmp_path_factory, monkeypatch):
+    """Stands in for the program that opens a file. It says how it was called."""
+    folder = tmp_path_factory.mktemp("opener")
+    said = folder / "opened"
+    for name in ("open", "xdg-open"):
+        program = folder / name
+        program.write_text(f'#!/bin/sh\nprintf "%s\\n" "$#" "$@" >> "{said}"\nexit "${{OPENER_EXIT:-0}}"\n')
+        program.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{folder}:{os.environ['PATH']}")
+    return lambda: said.read_text().splitlines() if said.exists() else []
+
+
+def html_report(tmp_path, name="audit notes.html"):
+    path = investigation(tmp_path).parent / name
+    path.write_text("<h1>Evidence</h1>")
+    (path.parent / "report.json").write_text(json.dumps({"report": str(path)}))
+    return path
+
+
+def test_an_html_report_opens_in_the_browser_only_when_asked(tmp_path, browser):
+    path = html_report(tmp_path)
+    report = json.loads(ticket(tmp_path, "report", "T-1"))
+    assert (report["report"], report["format"]) == (str(path), "html") and browser() == []
+    assert json.loads(ticket(tmp_path, "report", "T-1", "--open"))["token"] == report["token"]
+    assert browser() == ["1", str(path)]
+    ticket(tmp_path, "set", "T-1", "--status", "doing")
+    ticket(tmp_path, "set", "T-1", "--status", "review")
+    assert json.loads((tmp_path / FILE).read_text())["tickets"][0]["investigation_report"] == str(path)
+
+
+def test_a_markdown_report_never_opens_the_browser(tmp_path, browser):
+    investigation(tmp_path)
+    assert json.loads(ticket(tmp_path, "report", "T-1", "--open"))["format"] == "markdown"
+    assert browser() == []
+
+
+@pytest.mark.parametrize("bad", ["linked", "outside", "hard_link", "empty"])
+def test_an_unsafe_html_report_is_not_opened(tmp_path, browser, bad):
+    path = html_report(tmp_path)
+    if bad == "linked":
+        path.symlink_to(path.rename(tmp_path / "moved.html"))
+    elif bad == "outside":
+        (tmp_path / "other.html").write_text("outside")
+        (path.parent / "report.json").write_text(json.dumps({"report": str(tmp_path / "other.html")}))
+    elif bad == "hard_link":
+        os.link(path, tmp_path / "copy")
+    else:
+        path.write_text(" ")
+    ticket(tmp_path, "report", "T-1", "--open", exit_code=1)
+    assert browser() == []
+
+
+def test_a_browser_that_does_not_open_gives_the_path(tmp_path, browser, monkeypatch):
+    path = html_report(tmp_path)
+    monkeypatch.setenv("OPENER_EXIT", "3")
+    result = run_cli([*RUN, "report", "T-1", "--open"], cwd=tmp_path)
+    assert result.returncode == 1 and str(path) in result.stderr
+
+
 def test_implement_confirms_current_report_and_queues_once(tmp_path):
     path = investigation(tmp_path)
     queue = tmp_path / "queue.json"

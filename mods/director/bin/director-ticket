@@ -12,6 +12,7 @@ import os
 import re
 import runpy
 import secrets
+import shutil
 import stat
 import subprocess
 import sys
@@ -1950,6 +1951,10 @@ def ack_decision(queue: Queue, root: str, data: dict, args: argparse.Namespace) 
 # ---------------------------------------------------------------- commands
 
 
+# An HTML report opens in the browser: Director draws Markdown only.
+REPORTS = {".md": "markdown", ".html": "html"}
+
+
 def investigation_report(meta: Folder, root: str, ticket: dict) -> dict:
     """Resolve the deliverable on demand, never opening an arbitrary path from a checkout."""
     investigation = ticket.get("kind") == "investigation"
@@ -1973,18 +1978,33 @@ def investigation_report(meta: Folder, root: str, ticket: dict) -> dict:
                 path = manifest.get("report") if isinstance(manifest, dict) else None
                 if saved is not None and path != saved:
                     raise ValueError("report.json no longer references the reviewed report")
-            if (not isinstance(path, str) or Path(path).suffix.lower() != ".md"
-                    or path != str(directory / Path(path).name)):
-                raise ValueError("Expected an absolute Markdown path in the run folder")
-            text = run.read(Path(path).name, limit=1_000_000)
+            kind = REPORTS.get(Path(path).suffix.lower()) if isinstance(path, str) else None
+            if not kind or path != str(directory / Path(path).name):
+                raise ValueError("Expected an absolute Markdown or HTML path in the run folder")
+            text = run.read(Path(path).name, limit=1_000_000 if kind == "markdown" else 10_000_000)
             if not text or not text.strip() or "\0" in text:
-                raise ValueError("Missing or empty Markdown report")
+                raise ValueError("Missing or empty report")
         finally:
             run.close()
     except (OSError, ValueError, RecursionError) as exc:
         raise ValueError(f"Cannot open investigation report: {exc}") from exc
     token = hashlib.sha256(json.dumps([ticket, manifest, text], sort_keys=True).encode()).hexdigest()
-    return {"root": root, "report": path, "token": token}
+    return {"root": root, "report": path, "format": kind, "token": token}
+
+
+def open_in_browser(path: str) -> None:
+    """With the program of the system. A browser that starts can stay in front of the command: it is not waited for."""
+    opener = shutil.which("open" if sys.platform == "darwin" else "xdg-open")
+    if not opener:
+        raise ValueError(f"No browser could be opened. The report is {path}")
+    process = subprocess.Popen([opener, path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               start_new_session=True)
+    try:
+        failed = process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        return
+    if failed:
+        raise ValueError(f"No browser could be opened. The report is {path}")
 
 
 def remember_report(meta: Folder, root: str, ticket: dict) -> bool:
@@ -2637,7 +2657,10 @@ def read_command(meta: Folder | None, root: str, args: argparse.Namespace) -> in
         log.error("unknown ticket: %s", args.id)
         return 3
     if args.cmd == "report":
-        print(json.dumps(investigation_report(meta, root, ticket)))
+        report = investigation_report(meta, root, ticket)
+        if args.open and report["format"] == "html":
+            open_in_browser(report["report"])
+        print(json.dumps(report))
         return 0
     ticket.setdefault("kind", "change")
     ticket.update(index.computed(ticket))
@@ -2781,6 +2804,8 @@ def parser() -> argparse.ArgumentParser:
         if cmd == "ci":
             p.add_argument("--revision", required=True, metavar="SHA")
             p.add_argument("--pr", metavar="URL")
+        if cmd == "report":
+            p.add_argument("--open", action="store_true", help="an HTML report also opens in the browser")
         if cmd == "implement":
             p.add_argument("--confirm", required=True, help="token from report ID after explicit user approval")
             p.set_defaults(by="user", kind="change", status="todo", comment=None, json=True)
