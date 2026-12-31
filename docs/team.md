@@ -59,11 +59,13 @@ You can also choose a teammate as the **Owner** of a [ticket](tickets.md).
 
 - The row of a teammate says when its dev is starting, disconnected, out of quota or in error.
 - **Remove…** takes a teammate off the team. Old tickets keep the name.
-- The team belongs to one project. **Import** copies teammates from your other projects.
+- The team belongs to one project. **Import** copies teammates from your other projects. If it skips anyone, it tells you why. A team holds up to 24 teammates.
 - The team is stored on your computer, outside the repository. Nobody who clones the project sees it.
 - The lead has a row too. You can change its name and picture there. Its agent and model are in **Settings → Tech lead**.
 
 ## If something goes wrong
+
+If Team cannot read the list, it tries again after 10 seconds, even if you dismiss the notice.
 
 - **"Nobody can take a ticket now."** Every teammate is off, or none of their agents can run here. The message says which.
 - **"Your team is waiting".** The page is set to **Lead decides**. Choose another way to assign work.

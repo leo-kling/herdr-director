@@ -9,7 +9,7 @@ It asks because the default level is **Cautious**. To be asked less, [choose wha
 | **Needs you** | Questions the lead asks you | Answer |
 | **Lead chose** | Choices it made alone. The work already follows them | Keep or revert, when you like |
 | **Later** | Questions you put off | Nothing until the day you chose |
-| **Done** | Everything settled | Nothing |
+| **Done** | Everything settled, including questions on closed tickets | Nothing |
 
 Only **Needs you** counts in the orange number of the bar.
 
@@ -23,6 +23,8 @@ Only **Needs you** counts in the orange number of the bar.
 [![A question on the Decisions page: its options, the recommended one, then the choice and Send answer](screenshots/decision.png)](https://leok.dev/director/media/decisions.mp4)
 
 *One question, from its options to the answer. [Watch the video](https://leok.dev/director/media/decisions.mp4), 9 seconds, no sound.*
+
+If you close the tab while sending, Director checks the saved answer or comment when it next reads the tickets. A message already sent leaves no draft.
 
 The lead gets your answer and the work goes on. The page reminds you of the limit: "Answers this question only. Nothing is merged or pushed." Only a question that asks for a merge says something else: your yes merges that version, and pushes nothing.
 

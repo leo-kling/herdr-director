@@ -713,6 +713,11 @@ def round_of(ticket: dict) -> tuple[int, str | None]:
     return len(starts) + 1, starts[-1] if starts else None
 
 
+def asked_before(d: dict) -> str | None:
+    """When a question that the lead took was asked, if work waited for it. Taking it sets its creation to that moment."""
+    return next((old["created_at"] for old in d.get("history", []) if isinstance(old, dict) and old.get("wait") and old.get("created_at")), None)
+
+
 class TicketIndex:
     """Compute output fields from all tickets before applying list or board filters."""
 
@@ -724,7 +729,7 @@ class TicketIndex:
         self.asked = {}
         self.sizes = None
         for d in decisions(tickets):
-            if d["wait"]:
+            if d["wait"] or asked_before(d):
                 for link in d["linked_tickets"]:
                     self.asked.setdefault(link, []).append(d)
             if d["wait"] and d["status"] in ("open", "deferred"):
@@ -742,7 +747,7 @@ class TicketIndex:
 
     def wait_spans(self, ticket: dict) -> list[tuple]:
         """When it waited for the user or for another ticket, as (from, to)."""
-        spans = [(d.get("created_at"), self.stamp if d["status"] in ("open", "deferred") else d.get("answered_at") or d.get("dropped_at"))
+        spans = [(asked_before(d) or d.get("created_at"), self.stamp if d["status"] in ("open", "deferred") else d.get("answered_at") or d.get("dropped_at"))
                  for d in self.asked.get(ticket["id"], [])]
         for dep, since, until in self.linked(ticket):
             other = self.by_id.get(dep, {})
@@ -1817,7 +1822,7 @@ def take_decision(root: str, d: dict, args: argparse.Namespace) -> None:
     if args.why is not None and not valid_text(args.why):
         raise ValueError("Supply a reason (1–4000 characters).")
     stamp = now()
-    d.setdefault("history", []).append({k: d.get(k) for k in ("revision", "status", "wait", "why", "defer_until")})
+    d.setdefault("history", []).append({k: d.get(k) for k in ("revision", "status", "wait", "why", "defer_until", "created_at")})
     d.update(status="decided_by_lead", revision=d["revision"] + 1, answer=d["recommended"],
              why=args.why or d["why"], wait=False, defer_until=None, created_at=stamp, answered_at=stamp,
              acknowledged_at=None)
@@ -2382,12 +2387,12 @@ def watch_status(directory: Path, root: str) -> dict:
 
 
 def board(meta: Folder | None, root: str, args: argparse.Namespace) -> int:
-    """What the Tickets view shows, bounded: no history and only the most recently updated closed tickets."""
+    """What the Tickets view shows, without history. Limit closed tickets unless asked for all."""
     where = f"{root}/.director/tickets.json"
     data = parse_tickets(meta.read("tickets.json") if meta else None, where)
     with_ids(data["tickets"], where)
     queued, selected = read_queue(args.queue, root) if args.queue else ([], set())
-    done = sorted((t for t in data["tickets"] if t.get("status") in CLOSED and not t.get("notify_lead")
+    done = [] if args.done is None else sorted((t for t in data["tickets"] if t.get("status") in CLOSED and not t.get("notify_lead")
                    and not any(d["status"] in ("open", "deferred", *LEAD_DECISIONS)
                                for d in t.get("decisions", []))),
                   key=lambda t: str(t.get("updated_at", "")), reverse=True)
@@ -2797,7 +2802,7 @@ def parser() -> argparse.ArgumentParser:
         if cmd == "enqueue":
             p.add_argument("--outcome", choices=OUTCOMES)
         if cmd == "board":
-            p.add_argument("--done", type=int, default=DONE_SHOWN, metavar="N")
+            p.add_argument("--done", type=lambda n: None if n == "all" else int(n), default=DONE_SHOWN, metavar="N|all")
         if cmd in ("list", "show"):
             p.add_argument("--with-revision", action="store_true", help="include a revision for conditional set in JSON")
         if cmd == "list":

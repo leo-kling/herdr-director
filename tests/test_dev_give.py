@@ -152,6 +152,46 @@ def test_the_limits_of_a_ticket_are_kept(w, change, said):
     assert not w.copy().exists() and len(w.terminals) == 1 and len(w.tickets()) == 2
 
 
+def team(w, *args):
+    subprocess.run([sys.executable, str(BIN / "director-team"), "--root", w.root, "--data", w.data, *args], cwd=w.root, check=True, capture_output=True, env=w.keeps())
+
+
+@pytest.mark.parametrize("how", ["--as", "--engine", "ticket"])
+def test_a_refused_launch_leaves_the_ticket_as_it_was(w, how):
+    more = {"--as": ("--as", "absent"), "--engine": ("--engine", "unknown")}.get(how, ())
+    w.ticket("add", "One", "--assignee", "dev")
+    if how == "ticket":  # its own teammate gets no work for now
+        team(w, "add", "Mia", "--role", "Developer")
+        w.ticket("set", "T-1", "--member", "mia")
+        team(w, "set", "mia", "--active", "no")
+    before = w.tickets()["T-1"]
+    code, said = w.give("cart", "--ticket", "T-1", *more)
+    assert code == 2 and w.tickets()["T-1"] == before and not before["dev"], said
+    assert how != "ticket" or "Mia gets no work for now" in said
+    assert not w.copy().exists() and len(w.terminals) == 1
+    if how == "ticket":
+        team(w, "set", "mia", "--active", "yes")
+    code, said = w.give("other", "--ticket", "T-1")  # nobody has it: another name can take it
+    assert code == 0 and w.tickets()["T-1"]["dev"] == "other", said
+    assert how != "ticket" or w.terminal("other")["labels"]["director.member"] == "mia"
+
+
+@pytest.mark.parametrize("change", [("--dev", "other"), ("--title", "Something else"), ("--assignee", "user")])
+def test_a_ticket_changed_while_the_agents_are_looked_at_is_left(w, monkeypatch, change):
+    w.ticket("add", "One", "--assignee", "dev")
+    seen = []
+
+    def hc(command, *args, **kwargs):
+        if command == "get" and "dr-cart" in args and not seen:
+            w.ticket("set", "T-1", *change, "--by", "user")
+            seen.append(w.tickets()["T-1"])
+        return w.hc(command, *args, **kwargs)
+    monkeypatch.setattr(dd, "hc_call", hc)
+    code, said = w.give("cart", "--ticket", "T-1")
+    assert code == 2 and "T-1 no longer matches the requested conditions" in said and "then try again" in said, said
+    assert w.tickets()["T-1"] == seen[0] and not w.sent and not w.copy().exists() and len(w.terminals) == 1
+
+
 def test_no_free_slot(w):
     w.settings(dev={"max_concurrent": 1})
     w.give("one")

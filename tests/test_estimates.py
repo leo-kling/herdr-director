@@ -96,6 +96,14 @@ def test_pace_counts_only_the_time_of_the_dev():
              "wait": True, "kind": "user_choice", "revision": 1, "answer": None, "answer_text": None, "answered_at": None, "defer_until": None, "created_at": at(9)}
     for state in ({"status": "open"}, {"status": "answered", "answer": "A", "answered_at": at(69)}, {"status": "dropped", "dropped_at": at(69)}):
         assert pace(dict(working, decisions=[{**asked, **state}]), 69) == seen, state
+    # The lead took the question at 69: the time before it stays a wait.
+    old = {"revision": 1, "status": "open", "wait": True, "why": "-", "defer_until": None}
+    taken = {**asked, "status": "decided_by_lead", "wait": False, "revision": 2, "answer": "A", "created_at": at(69), "answered_at": at(69)}
+    for state in ({"history": [{**old, "created_at": at(9)}]}, {"history": [{**old, "created_at": at(9)}], "status": "reverted"}):
+        assert pace(dict(working, decisions=[{**taken, **state}]), 69) == seen, state
+    # It waited for nobody, or it was taken before Director kept the time of the question.
+    for state in ({"history": [{**old, "wait": False, "created_at": at(9)}]}, {"history": [old]}):
+        assert pace(dict(working, decisions=[{**taken, **state}]), 69)["late"] == 3, state
     # It waited for T-2, which was done at 69, or still is not.
     waits = dict(working, depends_on=["T-2"], history=[*working["history"], {"at": at(9), "by": "lead", "field": "depends_on", "from": [], "to": ["T-2"]}])
     assert pace(waits, 69, item("T-2", (0, "doing"), (69, "done"))) == pace(waits, 500, item("T-2", (0, "doing"))) == seen

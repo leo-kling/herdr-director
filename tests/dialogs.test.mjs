@@ -56,9 +56,13 @@ test("Exit lists live work and changed worktrees, stops only this project once, 
   h.files[queue] = '{"events":[{"id":"T-1"}]}';
   h.git = (args, opts) => {
     assert.ok(args.includes("--no-optional-locks"));
+    if (args.includes("rev-parse")) return { code: 0, stdout: "/private/modules/shop\n/private/modules/shop\n/project\n" };
     if (args.includes("worktree")) return { code: 0, stdout: ["main", "one", "merged"].map((b, i) =>
-      `worktree /project/${b}\nHEAD ${i}\nbranch refs/heads/${b}\n`).join("\n") };
-    if (args.includes("status")) return { code: 0, stdout: opts.cwd.endsWith("one") ? " M a\n" : "" };
+      `worktree ${i ? "/project/" + b : "/private/modules/shop"}\nHEAD ${i}\nbranch refs/heads/${b}\n`).join("\n") };
+    if (args.includes("status")) {
+      assert.ok(["/project", "/project/one", "/project/merged"].includes(opts.cwd));
+      return { code: 0, stdout: opts.cwd.endsWith("one") ? " M a\n" : "" };
+    }
     assert.deepEqual([...args.slice(-4, -2)], ["merge-base", "--is-ancestor"]);
     return { code: args.at(-2) === "1" ? 1 : 0 };
   };
@@ -66,7 +70,7 @@ test("Exit lists live work and changed worktrees, stops only this project once, 
   const after = label => h.labels[h.labels.indexOf(label) + 1];
   assert.deepEqual(["Lead", "Dev #2 · one", "one"].map(after), ["working", "working", "uncommitted and unmerged"]);
   assert.ok(h.labels.includes("Stops the lead and 1 dev. Worktrees, tickets and settings stay.") && h.labels.includes("Uncommitted work in one. It stays on disk."));
-  assert.ok(!["other", "legacy", "remote", "merged"].some(label => h.labels.includes(label)));
+  assert.ok(!["other", "legacy", "remote", "merged", "could not check changes"].some(label => h.labels.includes(label)));
   assert.equal(h.controls["exit-confirm"].bg, ui.danger);
   assert.ok(h.labels.includes("Cancel") && h.labels.indexOf("Cancel") < h.labels.indexOf("Exit Director"));
   h.exec = (cmd, args, opts) => {

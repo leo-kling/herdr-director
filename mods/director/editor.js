@@ -13,7 +13,7 @@ import { directorTheme } from "./theme.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState } from "gpui-base";
 import { exec, props, readTextFile, writeTextFile, watchFolder, settings, shared, setShared, terminals, home, appHome, nextCommand, openOverlay, closeOverlay, window } from "herdr";
-import { READ, parseWorktrees, devWorktree } from "./gitstat.js";
+import { worktreeList, devWorktree } from "./gitstat.js";
 
 const REG = Symbol.for("director.editor");
 const WRAP = "director.editor.wrap"; // shared: soft wrap, kept across files and restarts
@@ -473,9 +473,9 @@ except FileNotFoundError:
     if (!root || this.whereFor === root) return;
     this.whereFor = root;
     cx.spawn(async (cx) => {
-      const r = await exec("git", [...READ, "worktree", "list", "--porcelain"], { cwd: root, timeout: 5000 }).catch(() => null);
+      const { list } = await worktreeList(exec, root, 5000).catch(() => ({ list: [] }));
       if (this.whereFor !== root) return;
-      this.worktrees = r?.code === 0 ? parseWorktrees(r.stdout).filter((w) => !w.bare) : [];
+      this.worktrees = list;
       cx.notify();
     });
   }

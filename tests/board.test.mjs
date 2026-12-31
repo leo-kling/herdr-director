@@ -310,6 +310,25 @@ test("several tickets change together, with one bar to do it by mouse", async ()
   assert.ok(h.labels.includes("5 selected"));
 });
 
+test("All, search and Decisions ask for even the oldest closed ticket", async () => {
+  for (const where of ["all", "search", "decisions"]) {
+    const h = await board([ticket(2, "todo")]);
+    h.part.omitted = 30;
+    h.items.push(ticket(1, "done", { decisions: [{ id: "D-1", status: "answered" }] }));
+    if (where === "search") h.part.directorInputs.get("tickets-search").set_value("T-1");
+    else h.part.setView(where === "all" ? { view: "all" } : { boardView: where }, h.cx);
+    h.part.poll(h.cx);
+    await h.render();
+    assert.deepEqual(h.commands.at(-1).slice(-2), ["--done", "all"]);
+    if (where === "decisions") assert.equal(h.part.decisions[0].id, "D-1");
+    else assert.ok(h.cards().includes("T-1"));
+    if (where === "search") {
+      await h.key("escape");
+      assert.deepEqual(h.cards(), ["T-2"]);
+    }
+  }
+});
+
 test("search narrows as one types, Esc clears it and the keys stay out of the field", async () => {
   const h = await board([ticket(1, "todo", { title: "Fix login" }), ticket(2, "todo", { title: "Ship invoices" })]);
   await h.key("/");

@@ -143,7 +143,7 @@ test("another tab on screen does not stop a restart that has interrupted the lea
   assert.equal(v.notice, null);
 });
 
-test("a queued restart waits 60 seconds, and never calls busy a lead that was out of sight", async (t) => {
+test("a queued restart waits 30 minutes, and never calls busy a lead that was out of sight", async (t) => {
   const f = fixture(t), v = f.view(), { pane, term, cx } = f;
   let shown = true;
   v.onScreen = () => shown;
@@ -151,13 +151,15 @@ test("a queued restart waits 60 seconds, and never calls busy a lead that was ou
   pane.program = { key: "claude" };
   term.status = "working";
   assert.ok(v.restartLead(cx, "test"));
-  await wait(61);
+  await cx.sleep(1799000);
+  await wait(1);
   assert.match(v.notice, /The lead did not become idle/);
   assert.ok(v.restartLead(cx, "test"));
   await wait(1);
   shown = false;
   term.status = "idle";
-  await wait(58);
+  await cx.sleep(1797000);
+  await wait(1);
   assert.ok(v.restartPending);
   await wait(3);
   assert.equal(v.restartPending, null);
@@ -166,7 +168,7 @@ test("a queued restart waits 60 seconds, and never calls busy a lead that was ou
   // Back in time, the lead is seen idle and restarts.
   assert.equal((shown = true, v.restartLead(cx, "test")), true);
   shown = false;
-  await wait(30);
+  await wait(90);
   shown = true;
   await wait(3);
   await cx.task;
@@ -181,7 +183,7 @@ test("a restart that starts over near its end still says that the tab was hidden
   pane.program = { key: "claude" };
   term.status = "working";
   assert.ok(v.restartLead(cx, "test"));
-  await wait(56);
+  await cx.sleep(1796000);
   v.loadSettings = () => new Promise(done => { loaded = done; });
   term.status = "idle";
   await wait(2.5);

@@ -649,7 +649,8 @@ test("the restart strip shows only for what the running lead really reports, and
   assert.equal(says({ engine: "claude", model: "claude-sonnet-5-6", effort: "high", mode: "safe" }), "The lead still runs with approvals on.");
   s.click("s-restart-lead");
   assert.equal(h.shared["director.restart"].folder, space.folder);
-  assert.ok(s.render().includes("The lead restarts as soon as it is idle."));
+  h.now += 90000;
+  assert.ok(s.render().includes("Waiting up to 30 minutes for the lead to be idle."));
   s.go("autonomy");
   assert.ok(!h.labels.some(label => /restart/.test(label)), "a grant applies to the running lead");
 });

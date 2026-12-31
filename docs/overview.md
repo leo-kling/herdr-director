@@ -13,6 +13,8 @@ The **lead** is the agent you talk to. The **devs** are the agents it gives the 
 3. **Look at Dev team**, in the middle. **Needs attention** comes first, then who is working and how far they are.
 4. **Talk to the lead.** Type in its terminal, as you would with any coding agent. Say what you want, not who should do it.
 
+A ticket link opens the ticket even if it has long been closed.
+
 You do not need to talk to the devs. The lead tells them what to do, answers them and checks their work.
 
 ## The lead
@@ -24,7 +26,7 @@ Two views share the same space:
 - **Terminal** is the lead's real session.
 - **Brief** is the short version: what needs you, the latest exchange, results, who is working and what waits. You can write to the lead from there. Press Enter or **Send**.
 
-The **⋯** menu has **Pin last exchange**, **Pin copied message**, **Lead settings** and **Restart lead**. The restart waits until the lead is idle, up to a minute: stay on this tab until then.
+The **⋯** menu has **Pin last exchange**, **Pin copied message**, **Lead settings** and **Restart lead**. Keep the tab visible. Director waits up to 30 minutes for the lead to be idle. To stop waiting, open **Restart queued** in the bar and choose **Cancel**.
 
 ### Pin an exchange
 
@@ -48,6 +50,8 @@ Click a pin to go back to the message in the lead's terminal. If Director cannot
 
 ## The dev team
 
+If a ticket read fails with the Inspector closed, the bar shows **!** and the devs keep their ticket details until the next check.
+
 Each row is one dev: the title of its ticket, its progress and its step, and who it is (a [teammate](team.md), or **Dev #3**). The groups are **Needs attention**, **Working**, **In review**, **Waiting to start** and **Idle**.
 
 - Click a row to see that dev's terminal. **All devs** brings the list back.
@@ -67,7 +71,7 @@ If you only see the dev's name, your Herdr cannot show its screen: open the dev 
 
 The Inspector, on the right, has three tabs.
 
-- **Files** shows what changed. The menu at the top picks whose files you see: yours or a dev's. **Changed** lists the changed files only, **All** lists every file. Click a file to read or edit it. In the editor, ⌘S saves, ⌘F finds and ⌘G goes to a line. **+** creates a file.
+- **Files** shows what changed. The menu at the top picks whose files you see: yours or a dev's. **Changed** lists the changed files only, **All** lists every file. Click a file to read or edit it. In the editor, ⌘S saves, ⌘F finds and ⌘G goes to a line. **+** creates a file in the selected worktree and trims spaces around the path. In a submodule, **All** lists the submodule’s files.
 - **Tickets** is a short list of the open tickets.
 - **Notes** holds the notes for the dev whose files you are looking at.
 

@@ -698,9 +698,10 @@ test("a lead at a prompt cannot keep a restart queued or interrupt a later idle 
     h.tick(200);
     await h.drain();
     assert.match(view.notice, /Restart queued/);
-    h.sample(120);
+    h.now += 30 * 60000;
+    h.sample();
     assert.equal(view.restartPending, null);
-    assert.match(view.notice, /Restart cancelled.*idle.*Start lead/);
+    assert.match(view.notice, /Restart cancelled.*idle.*30 minutes/);
     term.status = "idle";
     h.sample(5);
     h.tick(500, 1);
@@ -710,11 +711,34 @@ test("a lead at a prompt cannot keep a restart queued or interrupt a later idle 
   }
 });
 
+test("a restart still works after 90 seconds of work, unless cancelled from the bar", async () => {
+  for (const cancel of ["waiting", "lookup", null]) {
+    const h = host(), { view, term } = await h.main();
+    term.status = "working";
+    view.restartLead(h.cx, "test");
+    h.now += 90000;
+    h.sample();
+    const stop = () => {
+      assert.ok(drawBar(h, view).includes("Cancel"));
+      h.clicks["director-cancel-restart"]({}, h.cx);
+      assert.ok(!view.queuedRestart);
+    };
+    if (cancel === "waiting") stop();
+    if (cancel === "lookup") view.leadSession = async () => { stop(); return null; };
+    term.status = "idle";
+    h.sample(4);
+    await h.drain();
+    assert.equal(h.keys.some(a => a[0] === "keys"), !cancel);
+    assert.ok(!view.queuedRestart);
+    assert.ok(!view.notice?.includes("Could not restart"));
+  }
+});
+
 test("requeue after session lookup keeps the original deadline", async () => {
   const h = host(), { view, term } = await h.main();
   view.restartLead(h.cx, "test");
   view.leadSession = async () => { term.status = "working"; };
-  h.now += 57000;
+  h.now += 30 * 60000 - 3000;
   h.sample(4);
   await h.drain();
   assert.ok(view.restartPending);
@@ -909,6 +933,24 @@ test("the Team page gets every live dev of a teammate, by number, with its ticke
   assert.deepEqual([...work.keys()].sort(), ["mia", "sam"]);
   assert.deepEqual(Array.from(work.get("mia"), w => [w.number, w.ticket, w.slug]), [[2, "T-12", "cart"], [4, "T-15", "orders"]]);
   assert.deepEqual(Array.from(work.get("sam"), w => [w.number, w.ticket]), [[1, undefined]]);
+});
+
+test("a link reads a closed ticket on its own when the Board omits it", async () => {
+  const h = host(), { view } = await h.main();
+  h.git = () => noGit;
+  const old = { id: "T-5", title: "Export", status: "done", assignee: "dev", created_at: "2026-01-01", revision: "r1" };
+  const decision = { id: "D-1", question: "Format?", status: "answered", linked_tickets: [old.id], options: [] };
+  const full = { tickets: [{ ...old, decisions: [decision] }], omitted_done: 0 };
+  h.exec = (_, args) => args[1] === "board" ? { code: 0, stdout: JSON.stringify(args.includes("all") ? full : { tickets: [], omitted_done: 30 }) }
+    : args[1] === "show" ? { code: 0, stdout: JSON.stringify(old) } : undefined;
+  await openPage(h, view);
+  view.openItem({ id: old.id, folder: "/project" }, h.cx);
+  await h.drain();
+  assert.equal(view.board.current?.full?.title, old.title);
+  view.openItem({ id: decision.id, folder: "/project" }, h.cx);
+  await h.drain();
+  view.syncPage(h.cx);
+  assert.equal(view.decisions.decision?.id, decision.id);
 });
 
 test("a decision opens for reading while tickets cannot be read", async () => {

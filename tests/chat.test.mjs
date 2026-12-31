@@ -198,7 +198,23 @@ test("one file is compared per tick and a command only runs after a change", asy
   assert.ok(texts(h.draw()).includes("One more"));
 });
 
-test("a refused command shows its reason, keeps the page and waits for a change or a new try", async () => {
+test("a failed list retries after ten seconds even after Dismiss", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const h = host(talk());
+  await h.tick();
+  h.say("C-1", "two", "One more");
+  h.fail = verb => verb === "list" && "busy";
+  await h.tick();
+  await h.click("chat-error-close");
+  h.fail = () => null;
+  now += 9999;
+  assert.ok(!texts(await h.tick()).includes("One more"));
+  now++;
+  assert.ok(texts(await h.tick()).includes("One more"));
+});
+
+test("a refused command shows its reason and can be retried at once", async () => {
   const h = host(talk());
   h.fail = () => "invalid conversations file";
   let root = await h.tick();
@@ -629,6 +645,46 @@ test("what waits comes before what moves, and before what is settled", () => {
   const h = host(), chat = (id, extra) => ({ id, state: "open", people: [], held: null, asks: false, updated_at: T0, ...extra });
   const all = [chat("C-1"), chat("C-2", { state: "closed" }), chat("C-3", { status: waiting([two]) }), chat("C-4", { status: waiting([you]) }), chat("C-5", { status: waiting("anyone") })];
   assert.deepEqual(h.sections(all).map(s => [s.key, ...s.items.map(c => c.id)]), [["you", "C-4"], ["waiting", "C-3", "C-5"], ["open", "C-1"], ["closed", "C-2"]]);
+});
+
+test("only the open conversation waiting for an agent refreshes its status every 30 seconds", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const h = host(talk(), { "C-1": { status: waiting([{ ...two, paused: true }]) } });
+  await h.tick();
+  h.chats[0].status = waiting([two]);
+  now += 29999;
+  await h.tick();
+  assert.equal(h.ran("list").length, 1);
+  now++;
+  assert.ok(texts(await h.tick()).some(text => text.includes("Dev #2 is working")));
+  assert.equal(h.ran("list").length, 2);
+  h.chats[0].status = waiting([you]);
+  now += 30000;
+  await h.tick();
+  now += 30000;
+  await h.tick();
+  assert.equal(h.ran("list").length, 3, "waiting for the user");
+  h.chats[0].status = waiting([two]);
+  h.rev++;
+  await h.tick();
+  h.part.selected = null;
+  now += 30000;
+  await h.tick();
+  assert.equal(h.ran("list").length, 4, "nothing open");
+});
+
+test("New conversation follows agents that start while the form is open", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const h = host();
+  h.agents = [];
+  await h.tick();
+  await h.click("chat-new");
+  h.agents = AGENTS;
+  now += 10000;
+  assert.ok(texts(await h.tick()).includes("Mia"));
+  assert.equal(h.ran("agents").length, 2);
 });
 
 test("the band says who waits for whom, on what they work, and how it ended", async () => {

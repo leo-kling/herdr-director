@@ -217,7 +217,7 @@ export class ConnectionsPart {
   }
   dropVariable(row) {
     const { form } = this;
-    if (row.name && form.saved.has("env." + row.name)) form.forget.add("env." + row.name);
+    if (row.name) form.forget.add("env." + row.name);
     form.env = form.env.filter(other => other !== row);
     for (const key of [`env-name-${row.n}`, `env-value-${row.n}`]) { removeInput(this, "connections-field-" + key); delete form.input[key]; }
   }

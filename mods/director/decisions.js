@@ -10,7 +10,7 @@ import { settings } from "herdr";
 import { radius, size } from "./director.js";
 import { button, checkbox, closeMenu, createInput, createList, emptyState, focusKey, iconButton, initControls, input, keyText, line, menu, openMenu, own, releaseControls, removeInput, rowList, rowText, rowTitle, scrollPage, segmented, showToast, spaced, statusIcon, syncControls, text, textarea, toastLayer, typedSince, uiIcon } from "./components.js";
 import { LEAD_DECISIONS } from "./common.js";
-import { message, ticketCommand, ticketQueue } from "./ticket-model.js";
+import { message, ticketCommand, ticketQueue, writtenSince } from "./ticket-model.js";
 import { answerEffect, askedRequest, openOutside, outsideIcon, outsideTip, requestFacts } from "./ticket-request.js";
 import { TicketsPart } from "./tickets.js";
 import { viewHeader } from "./shell.js";
@@ -22,7 +22,7 @@ const LATER = "decision-later", MORE = "decision-more"; // the menus
 const answers = new Map(), asks = new Map(), questions = new Map(); // asks: words for the lead. questions: the one being written when its page closed, by project
 const toReview = d => d.status === "decided_by_lead" && !d.acknowledged_at;
 const worded = ({ question, why, options }) => [question, why, ...options.flat()].join("").trim();
-export const leftAnswers = () => [...[...answers].map(([key, { words }]) => [key, words]), ...asks, ...[...questions].map(([root, left]) => [root + "\nnew", worded(left)])];
+export const leftAnswers = () => [...[...answers].map(([key, { words }]) => [key, words]), ...[...asks].map(([key, { words }]) => [key, words]), ...[...questions].map(([root, left]) => [root + "\nnew", worded(left)])];
 const pending = d => d.status === "open" || d.status === "deferred";
 const number = d => Number(d.id.slice(2));
 
@@ -53,6 +53,7 @@ function laterDays() {
 
 export class DecisionsPart {
   constructor(board, owner) {
+    board.onDecisions = () => this.checkSent();
     Object.assign(this, { board, owner, selected: null, mode: null, searching: false, failed: null, width: null, folds: new Map([["done", true]]) });
   }
   // Handles and fields are made here, never in a render.
@@ -63,7 +64,7 @@ export class DecisionsPart {
     this.formScroll = own(this, ScrollHandle.new());
     this.query = createInput(this, "decision-search", { placeholder: "Search decisions" });
     this.note = createInput(this, "decision-note", { placeholder: "Add a note, or answer in your own words", rows: [2, 10], onChange: words => this.typed(words) });
-    this.ask = createInput(this, "decision-ask", { placeholder: "What do you want to know?", rows: [2, 10], onChange: words => { words.trim() ? asks.set(this.key(this.selected), words) : asks.delete(this.key(this.selected)); } });
+    this.ask = createInput(this, "decision-ask", { placeholder: "What do you want to know?", rows: [2, 10], onChange: words => { words.trim() ? asks.set(this.key(this.selected), { words }) : asks.delete(this.key(this.selected)); } });
     this.until = createInput(this, "decision-until", { placeholder: "YYYY-MM-DD", onSubmit: (_, cx) => this.submit(cx) });
   }
   close() {
@@ -98,12 +99,21 @@ export class DecisionsPart {
   }
 
   // ── Reading and moving ──
+  // A tab closed before the command replied. Check the file even when another page is open.
+  checkSent() {
+    for (const d of this.decisions) {
+      const key = this.key(d.id), answer = answers.get(key), ask = asks.get(key);
+      if (answer && !pending(d) && (!answer.words.trim() || d.status === "answered" && d.revision === answer.revision + 1
+          && d.answer === (answer.option ?? answer.words) && (d.answer_text ?? "") === (answer.option ? answer.words : ""))) answers.delete(key);
+      if (ask?.sent && this.board.byId.get(d.linked_tickets[0])?.comments?.some(c => c.by === "user"
+          && c.text === `About ${d.id}: ${ask.words.trim()}` && writtenSince(c.at, ask.sent))) asks.delete(key);
+    }
+  }
   poll(cx) {
     if (!this.directorFocus) this.init(cx);
     const { decisions } = this.board, minute = Math.floor(Date.now() / 60000);
     if (this.minute !== minute) { this.minute = minute; cx.notify(); } // "5 min ago"
     if (!decisions) return;
-    for (const d of decisions) if (!pending(d) && !answers.get(this.key(d.id))?.words.trim()) answers.delete(this.key(d.id)); // words stay: see unsent
     if (this.selected && !this.decision) this.selected = this.mode = null;
     if (!this.selected && !this.form && this.wide) {
       this.next(cx);
@@ -156,7 +166,7 @@ export class DecisionsPart {
     this.mode = { name, id: decision.id, revision: decision.revision };
     if (name === "later") { this.until.set_value(laterDays()[0].date); this.until.focus(); }
     if (name === "ask") {
-      this.ask.set_value(asks.get(this.key(decision.id)) ?? "");
+      this.ask.set_value(asks.get(this.key(decision.id))?.words ?? "");
       this.ask.focus();
     }
     cx.notify();
@@ -253,7 +263,7 @@ export class DecisionsPart {
       "--queue", ticketQueue(), ...args])), cx, done);
   }
   // Typed for a question that was settled meanwhile: it can only be copied or discarded.
-  unsent(d) { return pending(d) ? "" : [answers.get(this.key(d.id))?.words, asks.get(this.key(d.id))].filter(Boolean).join("\n\n"); }
+  unsent(d) { return pending(d) ? "" : [answers.get(this.key(d.id))?.words, asks.get(this.key(d.id))?.words].filter(Boolean).join("\n\n"); }
   discard(d) { answers.delete(this.key(d.id)); asks.delete(this.key(d.id)); }
   // The answer of the command is what is stored now. Show it without waiting for the next read.
   put(out) {
@@ -286,14 +296,15 @@ export class DecisionsPart {
     const typed = this.ask.value(), words = typed.trim(), key = this.key(d.id);
     if (!words) return false;
     const ticket = d.linked_tickets[0];
+    if (asks.get(key)?.words === typed) asks.get(key).sent = Date.now();
     let told;
     this.run(d.id, async () => {
       const out = await ticketCommand(["comment", ticket, "--root", this.board.root, "--by", "user", "--json", "--queue", ticketQueue(),
         "--", `About ${d.id}: ${words}`]);
       told = JSON.parse(out).notify !== null;
     }, cx, () => {
-      const rest = typedSince(asks.get(key) ?? "", typed);
-      rest.trim() ? asks.set(key, rest) : asks.delete(key);
+      const rest = typedSince(asks.get(key)?.words ?? "", typed);
+      rest.trim() ? asks.set(key, { words: rest }) : asks.delete(key);
       showToast(this, cx, { text: told ? "Sent to the lead" : `Comment saved. ${ticket} is in the backlog, so the lead is not told` });
     });
   }

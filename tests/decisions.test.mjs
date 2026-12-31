@@ -15,11 +15,14 @@ async function page(decisions, { width = 1300 } = {}) {
   const store = { decisions, refuse: new Set(), broken: false };
   h.exec = (_, args) => {
     if (args[1] === "board") return store.broken ? { code: 1, stderr: "busy" } : { code: 0, stdout: JSON.stringify({ tickets: [
-      { id: "T-1", title: "Export", status: "doing", assignee: "lead", created_at: "2026-01-01", decisions: store.decisions },
+      { id: "T-1", title: "Export", status: "doing", assignee: "lead", created_at: "2026-01-01", decisions: store.decisions, comments: store.comments },
       { id: "T-2", title: "Import", status: "todo", assignee: "user", created_at: "2026-01-01" }] }) };
     if (args[1] !== "decide" && args[1] !== "comment") return;
     commands.push(Array.from(args).slice(1).filter((arg, i, all) => !["--root", "--queue", "--json"].includes(arg) && !["--root", "--queue"].includes(all[i - 1])));
-    if (args[1] === "comment") return { code: 0, stdout: "{}" };
+    if (args[1] === "comment") {
+      store.comments = [{ by: "user", at: new Date(h.now).toISOString(), text: args.at(-1) }];
+      return { code: 0, stdout: "{}" };
+    }
     const action = args[2], id = args.find(arg => /^D-/.test(arg)), text = args.find(arg => arg.startsWith("--text="))?.slice(7), option = args.find(arg => arg.startsWith("--option="))?.slice(9);
     if (store.refuse.has(id)) return { code: 4, stderr: `${id} changed or was resolved. Review the latest decision before retrying.` };
     const until = args.find(arg => arg.startsWith("--defer-until="))?.slice(14), old = store.decisions.find(d => d.id === id);
@@ -483,6 +486,36 @@ test("words for the lead stay with their decision, over another one and a closed
   p.part.close();
   await p.settle();
   assert.equal(ask("D-1").value(), "What about dates?");
+});
+
+test("closing the tab while sending leaves no draft for a saved answer, note or question", async () => {
+  for (const kind of ["answer", "note", "ask"]) {
+    const p = await page([question(1)]);
+    if (kind === "ask") {
+      p.command("decision-ask").run(p.cx);
+      p.part.ask.type("Which dates?");
+    } else {
+      if (kind === "note") await p.click("decision-option-1");
+      p.part.note.type("Include dates");
+    }
+    p.tab.scoped(() => p.part.submit(p.cx));
+    p.tab.close();
+    p.tab.closed = true;
+    await p.drain();
+    const next = p.init(space);
+    await p.drain();
+    await openPage(p, next, "board");
+    assert.equal(next.unsavedTexts().length, 0, kind);
+    await openPage(p, next, "decisions");
+    const part = next.decisions;
+    part.open("D-1", p.cx);
+    assert.equal(part.unsent(part.decision), "");
+    if (kind === "ask") {
+      part.setMode("ask", p.cx);
+      assert.equal(part.ask.value(), "");
+    }
+    assert.equal(next.unsavedTexts().length, 0, kind);
+  }
 });
 
 test("words typed for a question that is settled meanwhile can be copied, then discarded", async () => {

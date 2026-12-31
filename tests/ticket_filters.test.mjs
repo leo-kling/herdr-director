@@ -173,6 +173,7 @@ test("groups by owner and priority say what a drop sets, labels and None are for
   assert.deepEqual(owners.map(g => g.patch)[4], { assignee: "dev", member: null });
   const levels = f.groupTickets(mixed, view({ group: "priority" }));
   assert.deepEqual(levels.map(g => [g.label, g.patch.priority]), [["Now", "now"], ["High", "high"], ["Medium", "medium"], ["Low", "low"], ["No priority", null]]);
+  assert.deepEqual(f.groupTickets(mixed, view({ layout: "list", group: "label" })).map(g => g.patch.labels), [[bug], []]);
   assert.deepEqual(outline(f.groupTickets(mixed, view({ layout: "list", group: "label" }))), [["label:bug", "T-2 T-4"], ["label:", "T-1 T-3 T-5"]]);
   assert.deepEqual(outline(f.groupTickets(mixed, view({ layout: "list", group: "none" }))), [["all", "T-1 T-2 T-3 T-4 T-5"]]);
   assert.equal(f.groupTickets(mixed, view({ group: "label" }))[0].key, "backlog", "the Board groups by status instead");

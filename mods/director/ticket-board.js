@@ -29,13 +29,13 @@ function boardGroups(view) {
   const context = contextOf(view), from = [view.file, view.view, view.search, view.pendingByTicket, view.changes, view.changes?.length, ...context.members], kept = view.grouped;
   if (kept?.from.length === from.length && from.every((part, i) => part === kept.from[i])) return kept.groups;
   const tickets = (view.file ?? []).map(ticket => shownTicket(view, ticket));
-  const groups = groupTickets(orderTickets(shownTickets(tickets, view.view, view.search, context), view.view.order), view.view, context);
+  const saved = view.ticketView, groups = groupTickets(orderTickets(shownTickets(tickets, saved, view.search, context), saved.order), saved, context);
   view.grouped = { from, groups };
   return groups;
 }
 export function boardShows(view, ticket) {
-  const { hiddenColumns, layout } = view.view, shown = shownTickets([ticket], view.view, view.search, contextOf(view));
-  return shown.length > 0 && !(layout === "board" && groupTickets(shown, view.view, contextOf(view)).some(group => group.tickets.length && hiddenColumns.includes(group.key)));
+  const saved = view.ticketView, { hiddenColumns, layout } = saved, shown = shownTickets([ticket], saved, view.search, contextOf(view));
+  return shown.length > 0 && !(layout === "board" && groupTickets(shown, saved, contextOf(view)).some(group => group.tickets.length && hiddenColumns.includes(group.key)));
 }
 function groupIcon(t, view, group) {
   if (group.status) return statusIcon(t, group.status);

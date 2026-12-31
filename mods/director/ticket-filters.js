@@ -211,8 +211,8 @@ export function groupTickets(tickets, view, { members = [] } = {}) {
   } else if (by === "label") {
     // A ticket shows once, under its first label: one row, one cursor, one check mark.
     const first = tickets.map(ticket => ({ labels: labelsOf(ticket).slice(0, 1) }));
-    for (const label of labelList(first)) add("label:" + labelKey(label.name), label.name, { color: label.color });
-    add("label:", "No label");
+    for (const label of labelList(first)) add("label:" + labelKey(label.name), label.name, { color: label.color, patch: { labels: [label] } });
+    add("label:", "No label", { patch: { labels: [] } });
     place = ticket => "label:" + labelKey(labelsOf(ticket)[0]?.name);
   } else {
     add("all", null);

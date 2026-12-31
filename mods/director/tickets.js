@@ -146,6 +146,10 @@ export class TicketsPart {
 
   // ── The Board page: its keys, and what an action is for ──
   get onTickets() { return this.layout === "board" && ["board", "list"].includes(this.view.boardView); }
+  get ticketView() { return this.search?.trim() ? { ...this.view, view: "all" } : this.view; }
+  get allDone() {
+    return this.layout === "board" ? this.view.boardView === "decisions" || this.onTickets && this.ticketView.view === "all" : this.view.showDone;
+  }
   // A question about a change, open on a ticket. See requestChange in ticket-actions.js.
   get prompt() { return askingNow(this); }
   pageKeys() {
@@ -235,7 +239,7 @@ export class TicketsPart {
       cx.notify();
     }
     if (this.layout === "board" && this.items && !this.error) takeChanges(this, cx);
-    if (!this.reading && !this.saving && (this.lastAt == null || now - this.lastAt >= POLL_MS)) this.refresh(cx);
+    if (!this.reading && !this.saving && (this.lastAt == null || this.allDone && this.omitted && !this.readAll || now - this.lastAt >= POLL_MS)) this.refresh(cx);
     else if (!this.saving && !this.reading && !this.loadingReason && now >= this.reasonRetryAt && this.onTickets) {
       // Resolve at most one ambiguous reason per tick, independent of layout callbacks.
       const ticket = this.open?.find(item => item.status === "blocked" && item.comments?.length > 1
@@ -247,11 +251,11 @@ export class TicketsPart {
   refresh(cx) {
     if (this.reading || this.saving) { this.lastAt = null; return; }
     this.reading = true; this.lastAt = Date.now();
+    this.readAll = this.allDone;
     const saved = savedChanges(this); // this read holds them
     cx.spawn(async (cx) => {
       try {
-        // Through the CLI: the whole store is read there, the view gets a bounded board.
-        const text = await readBoard(this.root, { queue: ticketQueue() }, this.owner, cx);
+        const text = await readBoard(this.root, { queue: ticketQueue(), done: this.readAll ? "all" : undefined }, this.owner, cx);
         if (this.lastAt == null || this.saving) return; // a save started while this read was in flight
         if (text !== this.text || this.error || saved.length) {
           const board = JSON.parse(text), items = board?.tickets;
@@ -280,6 +284,7 @@ export class TicketsPart {
           }
           this.byId = new Map(Object.entries(board.omitted_dependencies ?? {}));
           for (const ticket of items) this.byId.set(ticket.id, ticket);
+          this.onDecisions?.();
           if (this.layout === "board") for (const ticket of items) placeOf(this, ticket); // before the draw that needs it
           for (const [id, reason] of this.reasons) {
             const ticket = this.byId.get(id);
@@ -295,7 +300,7 @@ export class TicketsPart {
           const created = this.byId.get(this.created);
           if (created) {
             this.created = null;
-            this.tell({ text: this.shows(created) ? `${created.id} created` : `${created.id} created. The current filters hide it.`,
+            this.tell(this.layout === "dialog" ? { text: `${created.id} created` } : { text: this.shows(created) ? `${created.id} created` : `${created.id} created. The current filters hide it.`,
               action: { label: "Open", run: cx => this.openTicket(created.id, cx) } }, cx);
           }
           if (this.current) readCurrent(this, cx);
@@ -371,7 +376,7 @@ export class TicketsPart {
   // New ticket alone, in an overlay of Herdr. See initNewTicket in overview.js.
   dialog(t) {
     const root = v_flex().id("ticket-new").w_full().overflow_hidden().rounded(radius.dialog).bg(t.raised).text_color(t.text).font_family(t.type.ui);
-    return this.keys.root(this.draft ? root.child(draftForm(t, this, { project: this.project })) : root);
+    return this.keys.root(this.draft ? root.relative().child(draftForm(t, this, { project: this.project })).child(toastLayer(t, this)) : root);
   }
   // The ticket open in the side panel, or the one being written. The list is drawn in files.js.
   panel(t, live) {

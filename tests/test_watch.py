@@ -612,3 +612,25 @@ def test_the_settings_saved_under_a_link_count(project, tmp_path, beside):
     for lead, follows in (({"follow_ci": True}, True), ({}, False), ({"follow_ci": True, "watch": False}, False)):
         settings(**lead)
         assert api["ci_enabled"](data, str(root)) is follows
+
+
+def test_ten_thousand_ready_tickets_are_seen_at_once(project):
+    """The page stops a scan after 5 seconds, and then nothing would ever wake the lead."""
+    root, data, *_ = project
+    rows = [item(n, dev=None, assignee="lead", status="todo") for n in range(1, 10_001)]
+    (root / ".director/tickets.json").write_text(json.dumps({"version": 1, "next": 10_001, "tickets": rows}))
+    watch = runpy.run_path(str(BIN / "director-watch"))
+    state = {"root": str(root.resolve()), "watch": {"tickets": {}, "devs": {}}, "events": [], "next": 1}
+    for _ in range(2):
+        start = time.process_time()
+        watch["scan"](state, OLD_S + 1000, [], True, None, data)
+        assert time.process_time() - start < 2  # a tenth of it is enough. It was 4 and 11 when each ticket searched all the events
+        assert [event["id"] for event in state["events"]] == [f"T-{n}" for n in range(1, 10_001)]
+
+
+def test_an_event_that_comes_again_replaces_the_first_one():
+    watch = runpy.run_path(str(BIN / "director-watch"))
+    data, there = {"events": [], "next": 1}, set()
+    for at, id_ in enumerate(("T-1", "T-2", "T-1")):
+        watch["enqueue"](data, at, "ready", id_, there=there)
+    assert [(event["id"], event["at"], event["revision"]) for event in data["events"]] == [("T-2", 1, 2), ("T-1", 2, 3)]

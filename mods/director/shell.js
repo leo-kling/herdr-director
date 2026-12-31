@@ -6,7 +6,7 @@ import { focused, settings, theme, window } from "herdr";
 import { commandMenu, directorMark, hover, iconButton, keyText, line, menu, modeIcon, popover, popoverOpen, pressable, smallButton, statusIcon, text, toastLayer, transition, uiIcon } from "./components.js";
 import { AUTONOMY, appPages, awayState, commands, leadRoles, newTicket, openAway, openSearch, pageState, pickCommands, releaseNotes, updateQuestion, updateResult, byHandDetail } from "./commands.js";
 import { radius, size, type } from "./director.js";
-import { DECISION_PRESETS, INTEGRATIONS, autonomyTip, base, changedPlaybookCopy, decisionLevel, engineIn, integrationOf, outsideGit, redraw, toolPath, unverified, updates } from "./common.js";
+import { DECISION_PRESETS, INTEGRATIONS, autonomyTip, base, changedPlaybookCopy, decisionLevel, engineIn, integrationOf, outsideGit, redraw, restartQueued, toolPath, unverified, updates } from "./common.js";
 import { awayTime } from "./dialogs.js";
 import { autonomyFields, wrapTip } from "./settings.js";
 import { dateTime } from "./terms.js";
@@ -143,8 +143,10 @@ function barNotices(view, roles, lead) {
   // Asked before the layout was finished: see afterLayout.
   if (view.queued) add("queued", view.paged ? "The lead waits for Overview" : "The lead is next, once the layout is ready", { calm: true,
     actions: view.paged ? [["queued-overview", "Open Overview", cx => view.goTo("overview", cx)]] : [] });
+  const restart = view.queuedRestart;
+  if (restart) add("restart", restartQueued, { actions: [["cancel-restart", "Cancel", () => view.cancelRestart(restart)]] });
   if (lead?.program?.shell && view.needsConsent()) add("consent", outsideGit, { short: "No Git" });
-  else if (view.notice) add("notice", view.notice, { short: view.notice.startsWith("Folder not found") ? "No folder" : view.notice === view.watchNotice && "No sync", dismiss: () => { view.notice = null; },
+  else if (view.notice && !(restart && view.notice === restartQueued)) add("notice", view.notice, { short: view.notice.startsWith("Folder not found") ? "No folder" : view.notice === view.watchNotice && "No sync", dismiss: () => { view.notice = null; },
     actions: view.notice === unverified ? [["layout", "Reset the layout", cx => { view.goTo("overview", cx); view.ensure(true, cx); }]] : [] });
   if (mine && !updates.failed) add("updated", mine, { dismiss: dropUpdate, actions: engineIn(lead) ? [["update-restart", "Restart lead", cx => {
     if (view.restartLead(cx, "Director updated")) dropUpdate();

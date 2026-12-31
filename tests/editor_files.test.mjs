@@ -901,7 +901,7 @@ test("Files + creates in the selected checkout, reveals the file in All and open
     const input = begin();
     assert.equal(input.placeholder, "path/to/name.ext");
     assert.equal(input.focused, true);
-    input.type(rel);
+    input.type(" " + rel + " ");
     input.submit();
     await flush();
     assert.equal(input.released, true);
@@ -1215,6 +1215,26 @@ function repository(t, ...init) {
       return view.part.measure(root, view.part.worktrees[0]);
     } };
 }
+
+test("Files finds the working tree of a submodule, its linked checkout and a separate Git directory", async t => {
+  const { root, home, run, runIn } = repository(t);
+  writeFileSync(root + "/a.txt", "one");
+  run("add", "a.txt");
+  run("commit", "-qm", "Start");
+  const sub = root + "/sub", linked = home + "/linked", separate = home + "/separate";
+  run("submodule", "add", "-q", root, "sub");
+  runIn(sub, "worktree", "add", "-q", "-b", "topic", linked);
+  run("init", "-q", "--separate-git-dir=" + home + "/private", separate);
+  const exec = async (cmd, args, opts) => {
+    const r = spawnSync(cmd, args, { ...opts, encoding: "utf8" });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  };
+  for (const [folder, main] of [[root, root], [sub, sub], [linked, sub], [separate, separate]]) {
+    const { list } = await git.worktreeList(exec, folder);
+    assert.equal(list[0].path, realpathSync(main));
+    assert.equal(git.devWorktree(realpathSync(folder), list), realpathSync(folder));
+  }
+});
 
 test("new binary files count as binary, new symlinks as one line and new text as its lines", async t => {
   const { root, measure } = repository(t);

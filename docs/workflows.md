@@ -26,6 +26,8 @@ n8n is free for your own use and inside your company, with [limits](https://docs
 
 *One run of a similar workflow: a test fails, a dev fixes it, and you decide on the merge. [Watch the video](https://leok.dev/director/media/workflows.mp4), 8 seconds, no sound.*
 
+In a number field, type `1000` for one thousand. Director refuses a comma followed by three digits because `1,000` could also mean one. Use a point for decimals such as `1.005`.
+
 It runs only while your computer is awake, with Docker and n8n started. After a restart, open Director once: until then, it cannot run commands or ask your team. A dev started at night uses your plan.
 
 You can close Herdr: commands and devs go on, and a question waits for you in **Decisions**. A step that asks the lead needs Herdr and the Director tab open, and so does a dev that has a question for the lead.
@@ -64,7 +66,7 @@ A tool on the internet cannot reach the n8n that Director installs.
 
 - **Ask for it.** Finish the sentence **Create a workflow that** and press **Ask the lead**. It comes back turned off.
 - **Add a ready-made one from a terminal**, in your project. `director-workflow examples` lists them, and `director-workflow example pr-review --save` adds one, turned off.
-- **Upload** an n8n workflow file, or draw one with **Open in n8n**.
+- **Upload** one n8n workflow file at a time, or draw one with **Open in n8n**.
 - **Start from pieces.** A piece is a short chain of steps: ask a dev, the lead or you, run a command, or add a ticket only once. All but the last wait for the answer.
 
 In a terminal, `director-workflow pieces` lists them. This adds one after the step you name:

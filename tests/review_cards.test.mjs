@@ -87,10 +87,10 @@ function host() {
     },
   };
   const tickets = load("tickets", "({ TicketsPart, ticketCommand, ticketQueue, readBoard, listTickets })", imports);
-  const notes = load("notes", "({ NotesPart, notesDialog })", { ...imports, ...tickets, READ: git.READ, parseWorktrees: git.parseWorktrees });
+  const notes = load("notes", "({ NotesPart, notesDialog })", { ...imports, ...tickets, worktreeList: git.worktreeList });
   const FilesPart = load("files", "FilesPart", { ...imports, ...tickets, ...git, ...notes });
   const { Director, live, devCounts, ticketMessage, pageState } = load("main", "({ Director, live, devCounts, ticketMessage, pageState })",
-    { ...imports, ...tickets, READ: git.READ, parseWorktrees: git.parseWorktrees, FilesPart, WorkflowsPart: class { init() {} } });
+    { ...imports, ...tickets, worktreeList: git.worktreeList, FilesPart, WorkflowsPart: class { init() {} } });
   const newView = () => Object.assign(new Director(), { spaceId: "s", project: "/repo", settingsError: true });
   h.teamPath = imports.teamPath;
   h.ticketMessage = ticketMessage;
@@ -271,6 +271,9 @@ test("only review tickets with a checked-out dev branch survive refresh", async 
   await h.tick(2000);
   assert.ok(h.shows("In review"));
   h.error = true;
+  await h.tick(2000);
+  assert.equal(h.pageState("board").count, "!");
+  assert.ok(h.shows("In review"), "one failed read keeps the last cards");
   await h.tick(2000);
   assert.ok(h.render().includes("No dev running"));
 });

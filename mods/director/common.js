@@ -5,8 +5,10 @@ import { exec, home, appHome, readTextFile, shared, setShared } from "herdr";
 import { cachedPython, lostJob, validDevSlug } from "./director.js";
 import { TicketsPart } from "./tickets.js";
 import { acpDefaults } from "./agents.js";
-import { READ, parseWorktrees } from "./gitstat.js";
+import { worktreeList } from "./gitstat.js";
 
+export const restartQueued = "Restart queued. Waiting for the lead to be idle.";
+export const RESTART_IDLE_MS = 30 * 60 * 1000;
 export const MOD = "director";
 export const TAB_NAME = "Director";
 export const HEAD = { lead: "Tech lead", feed: "Dev team" };
@@ -36,9 +38,8 @@ export const openCount = tickets => tickets?.error ? "!" : tickets?.open?.length
 
 // Match Files' main checkout, including spaces opened inside a linked worktree.
 export async function projectWorktrees(folder) {
-  const wt = await exec("env", ["LC_ALL=C", "git", ...READ, "worktree", "list", "--porcelain"], { cwd: folder, timeout: 10000 });
+  const { wt, list } = await worktreeList(exec, folder);
   if (wt.code !== 0 && /not a git repository/i.test(wt.stderr)) return [];
-  const list = wt.code === 0 ? parseWorktrees(wt.stdout).filter(w => !w.bare && !w.prunable) : [];
   if (!list.length) throw new Error(wt.stderr?.trim() || "Cannot find the main checkout");
   return list;
 }

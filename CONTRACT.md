@@ -808,7 +808,7 @@ Private storage under `<data>/chat/<key>/` (0700, files 0600), never in the chec
 
 | File | Content |
 |---|---|
-| `index.json` | the conversations, their people, limits, marks, questions, votes and outcome, and the size of each log. Only `director-chat` reads it. The page compares its text, to run the command only after a change |
+| `index.json` | the conversations, their people, limits, marks, questions, votes and outcome, and the size of each log. Only `director-chat` reads it. The page compares its text and runs `list` after a change. While the open conversation waits for a named agent, it also checks their status every 30 s |
 | `C-n.jsonl` | messages, one per line. Only the first `size` bytes count, so a killed writer leaves no half message |
 | `wake.json` | `{version: 1, root, wakes: [{to: "dev:auth"\|"lead", chat, n, at, user?, anyone?, reminded?, attempts?}], waiting?: ["C-2"]}`, read by the mod and `director-watch`. No text. `waiting` lists the open conversations with something the user has not read that asks for them, a question or poll that waits for them, or that are `held`. The app reads it with the wakes for the dot of **Chat**, so it costs no other read |
 
@@ -864,7 +864,7 @@ In text, every line of a message starts with `  | ` under a notice that it has n
 - **A row**, from `show`, `add`, `set`, `on`, `off` and `check`: `{id, provider, name, enabled, config, secrets, state, checked_at, detail, error, missing, address}`. `secrets` are the names of those saved, a variable as `env.NAME`.
   `missing` are the names still to enter. `address` is one line to display. `list` gives `{connections: [row], revision}`, `rm` gives `{id, revision}`, and the others add `revision` to the row. A check does not move the revision.
 - `check` prints the row and exits 0 also when the service refuses: `state` is `failed` and `error` one sentence. It takes at most 20 s, or 60 s for a command, which may download itself first. Keep the page's own limit above that.
-- **Saving.** `--config` holds only the fields to change, null for the default. The secrets are JSON: `{"api_key": "…"}` or `{"env": {"NAME": "…"}}`. Those left out stay, null forgets one. When `url` or `host` moves to another
+- **Saving.** `--config` holds only the fields to change, null for the default. The secrets are JSON: `{"api_key": "…"}` or `{"env": {"NAME": "…"}}`. Those left out stay. A null value forgets one, including a variable copied without a value. When `url` or `host` moves to another
   server, `set` exits 2 unless the secrets are given again: a saved one never follows an address. Clear the old values and change the private key before writing the replacements.
   If saving the address fails, the old address has no access to the replacement values.
 - **Secrets** never appear in `connections.json`, output, logs, errors, arguments or exports: only their names do. An address or a command that holds one is refused. When checking an address, normalizing the scheme or dropping an empty query does not count as hiding a secret. On macOS they live in the login Keychain (service `director`),
@@ -2079,7 +2079,7 @@ engine options of `start`. Repeat `--check` for each command.
   `--check` are kept.
 - A dev that is already open outside the copy, as in the main folder, is refused: its commits would go to the user's branch.
 - It keeps every rule of `run`: assignment, waits, pauses, mandates, the rule of the team and the limit of devs. These refusals come before
-  anything is made. Steps that the ticket would refuse are refused there too. A pause that comes while the dev starts, or a ticket
+  anything is made, and before the ticket gets the slug: the teammate of the ticket counts too. A ticket that changed since `give` read it is left as it is, exit 2. Steps that the ticket would refuse are refused there too. A pause that comes while the dev starts, or a ticket
   that is closed or given to another dev meanwhile, is seen before each try to send the brief. With no free slot the ticket and its copy are made, the ticket stays in `todo` with one comment, and the same command starts
   it later.
 - Exit 0 given or already given, 1 failed, 2 refused, 3 the dev waits for an answer, 75 no free slot.
@@ -2092,15 +2092,25 @@ engine options of `start`. Repeat `--check` for each command.
    capitals on a disk that does not tell them apart. When all
    that changed there is the commit of a submodule, as after a merge that moved it, it names the `git submodule update` for the user to run.
 2. It runs the checks given to `give`, and those of `--check`, in the copy (30 minutes at most each). A failure is a refusal, whatever the report says.
+   A check of `--check` that passed stays required for this commit: in the call with `--reviewed`, after the merge and after an interruption, without typing it again. A new commit or a new
+   round of `give` forgets it. A lead on a short playbook replaces its test command instead, as said below.
 3. Without the right `--reviewed`, it prints the task, what the dev says, the files outside the scope, the diff (250 lines, then the command that
    shows the rest) and a hash of what would be merged. Nothing is merged. Exit 0, or 2 when a wrong hash was given. The hash changes with the code.
 4. With it, it merges the commit that was shown into the current branch, without a merge commit when it can, and runs the checks there. If they fail, the merge is undone
    (`git reset --keep`), but only when it is still the last thing on the branch and brings back no file where one outside Git is now. Otherwise it stays, and the lead is told
    why and to tell the user. A conflict
-   undoes the merge and follows **Merge conflicts** in Decisions.
-5. It closes the dev, the copy and the ticket. Called again after an interruption, it goes on from the last step done. A ticket that the user opened
+   undoes the merge and follows **Merge conflicts** in Decisions. These checks count only on the branch that has the merge, and for the commit they started on. When the main folder is on another
+   branch before or after them, also in a call that goes on after an interruption, or when the branch has a new commit after them, it refuses: the merge, the dev, the copy and the ticket stay as
+   they are, the other branch is not touched, and the same command goes on once the user is back.
+5. It closes the ticket, the dev and the copy. A ticket is closed only while it is as it was when the work was read: same dev, still a dev's, same status. One that the user or somebody else
+   changed since stays as it is, and the lead is told that the work is merged and who has the ticket now. When it still has this dev, or when the slug got a newer ticket meanwhile, the dev and
+   its copy stay. A ticket paused since stops the closing: exit 2, and the same command goes on after the pause. Called again after an interruption, it goes on from the last step done. A ticket that the user opened
    again after that is refused, and stays open: `give` with the same slug makes a new copy for it. A copy that changed after the merge stays, as with a new stash in a
-   submodule, and the lead is told to tell the user.
+   submodule, and the lead is told where it is and to tell the user. This is read last, once Herdr has said that no dev runs there. When Herdr cannot say it, the copy stays too. A commit
+   that comes while Git removes the copy stays on its branch.
+6. **A name that serves again.** When the open tickets of the slug are all newer than the ones that were merged, nothing of the old task counts: the work of the new dev is tested and shown from
+   step 1, with checks of its own. When the slug has both, from a landing that was interrupted, it refuses before it stops anything, with the command that takes the newer ticket off.
+   A dev of `run` without a ticket is not stopped either: no open ticket belongs to it.
 
 **A lead on a short playbook merges only after the user's yes on the Board**, for each version of the code. The other leads merge at step 4 as above.
 
@@ -2133,7 +2143,8 @@ the dev works, or in the same second as the end of its turn, counts as the dev's
 runs `git merge` itself is stopped only by the guard of `director-acp`, on a short playbook, and as far as that guard sees.
 
 **The record** of a task is `data/director/tasks/<sha256 of the root>/<slug>.json` (mode 0600, one command at a time): title, scope, checks, ticket,
-hashes of the goals, last send, where the dev left its branch, the commit that was tested, the question to the user, how often failing checks went back to the dev, and the merge. It is outside the project, but it is not a
+hashes of the goals, last send, where the dev left its branch, the commit that was tested, the question to the user, how often failing checks went back to the dev, and the merge with its tickets and
+their status. It is outside the project, but it is not a
 wall: a dev runs with the user's rights.
 
 ## CLI help
@@ -2856,7 +2867,8 @@ The Files column maps each dev to a worktree: its terminal cwd (`cwd`, else `for
 `git worktree list` path (the main checkout, or `.director/worktrees/<slug>`). A dev worktree's stats are measured from
 `merge-base(HEAD, <main checkout branch>)` (its commits plus its uncommitted work; "Uncommitted" switches to `HEAD`);
 the main checkout's against `HEAD` (the empty tree before the first commit). Untracked files count as all added.
-Files treats every path component literally, including `__proto__`. Changed and All draw only visible rows.
+If Git lists its private directory first, Files and the editor use the working tree from `git rev-parse --show-toplevel`, run in the common Git directory for a linked checkout of a submodule.
+Files trims spaces around a new path and treats every path component literally, including `__proto__`. Changed and All draw only visible rows.
 
 The editor checks file size with Python 3 and distinguishes missing files from read errors. It refuses binary
 files, text that is not UTF-8 and files over 1,000,000 bytes. Herdr saves by replacing the file, so Save sets the
@@ -3098,7 +3110,8 @@ a decision. Its revision starts at 1 and increases on every change.
   still deferred, user-created, external or user-limited questions. Keep the ID and
   links, save the previous revision, status, wait, reason and deferral in `history`,
   increase the revision and adopt the recommendation as below. Preserve the reason
-  unless replaced. Only this wait clears. OK and Revert remain available.
+  unless replaced. Only this wait clears. OK and Revert remain available. `history` keeps the question as it was: `revision`, `status`, `wait`, `why`, `defer_until` and its `created_at`,
+  so that the time it waited stays out of `spent_min`.
 - `decide add T-2 "What to do with pull request 12 into main?" --request HOST NUMBER SHA --recommend LABEL --why TEXT` asks about somebody else's pull or merge request, at the commit that
   was read. It stores `"request": {"host": "github", "number": 12, "head": "<sha>", "remote": "github.com/acme/shop"}` (`remote`: the one that `director-forge` used last) and adds the category `pull_requests`. The labels are fixed: `Accept as it is`,
   `Accept, then correct`, `Ask for changes`, `Comment and wait`, `Refuse`. Without `--option` it offers all five. Only a click on the Board answers it (exit 4 otherwise). The answer
@@ -3236,11 +3249,12 @@ a decision. Its revision starts at 1 and increases on every change.
 - `ack ID --kind K --revision N --queue FILE` (after delivery) clears `notify_lead` and stamps
   `notified_at` only if that exact event is queued and the ticket still holds that kind and revision; it
   removes the event either way and prints `{"acked": true|false}`. A newer notification stays pending.
-- `board [--queue FILE] [--done N]` is the view's read: `{root, path, tickets, omitted_done}`, tickets
+- `board [--queue FILE] [--done N|all]` is the view's read: `{root, path, tickets, omitted_done}`, tickets
   without `history`, closed tickets limited to the N (default 100) most recently updated (a closed ticket with a
   pending notification is always included), and `notify_queued` (bool) on tickets with a pending
   `notify_lead`. The view shows a pending notification that is not queued as **not sent** (it came with the
   project files) and never delivers it.
+  `--done all` includes every closed ticket. The Board uses it for **All**, search and Decisions, as does the Inspector when showing closed tickets.
   The view checks every 2 s but runs this command only when something may have changed. `readBoard`
   (ticket-model.js) compares the text of `tickets.json`, the delivery queue, `state.json` and the project's
   event queue, and shares one result between views that ask for the same root and options. If the
@@ -3390,6 +3404,7 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
   The optional dev field `started` is the terminal creation time in ms. A dev event may
   store the original `slug` to invalidate it on reassignment. Never interpolate it into a message.
   `watch` keeps the detector's ticket and instance observations across reloads.
+- The page stops a scan after 5 seconds. Its time grows with the number of tickets, never with tickets × events: 10,000 tickets that become ready together are one scan.
 - A scan at rest answers from `events/<key>.quiet` without reading anything else: `{args, at, until, paths, stamps, answer, leases}`.
   `stamps` are the inode, size and date of every file a scan reads (settings, queues, tickets, reports, the tools themselves),
   `until` the first grace, claim, mandate or CI date still to come, 60 s at most. A scan writes it only when it had nothing to deliver and
@@ -3774,7 +3789,8 @@ A request at an owned shell starts the lead with the saved settings and no inter
 the same **Start anyway** check outside Git. Returning to
 the shell while waiting cancels the request. Start lead supersedes any queued request.
 For a running lead, CLI and Settings restarts require 1.5 seconds of observed `idle` or `done`
-on the same live lead within 60 seconds of acceptance. A timeout cancels the restart with a notice.
+on the same live lead within 30 minutes of acceptance. A timeout cancels the restart with a notice.
+**Cancel** on **Restart queued** withdraws the request until the interrupt is sent.
 The lead is watched only while its tab is on screen. If the tab was hidden, the notice says so and does not say that the lead was busy.
 Once the interrupt is sent, the restart goes on whatever tab is on screen.
 A new turn, `working`, `blocked`, missing or unknown status resets the wait. An added agent in `error` or waiting for a sign-in

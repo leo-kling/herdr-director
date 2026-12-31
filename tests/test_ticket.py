@@ -1803,6 +1803,8 @@ def test_board_is_bounded(tmp_path):
     assert ack(project, queue, pending(project, queue))["acked"]
     view(project, queue, "set", "T-1", "--status", "done")  # pending close: always shown
     board = json.loads(ticket(project, "board", "--queue", str(queue), "--done", "1"))
+    full = json.loads(ticket(project, "board", "--done", "all"))
+    assert full["omitted_done"] == 0 and len(full["tickets"]) == 5
     assert board["root"] == str(project) and board["omitted_done"] == 1
     assert [t["id"] for t in board["tickets"]] in (["T-1", "T-3", "T-4", "T-5"], ["T-1", "T-2", "T-4", "T-5"])
     assert not any("history" in t for t in board["tickets"])
@@ -2078,6 +2080,25 @@ def test_take_legacy_and_protected_questions(tmp_path, decision_settings):
         ticket(tmp_path, "decide", "take", f"D-{n}", "--revision", "1", "--category", "product", exit_code=4)
     d = json.loads(ticket(tmp_path, "decide", "take", "D-1", "--revision", "1", "--category", "product", "--json"))
     assert d["why"] == "Ready" and d["categories"] == ["product"]
+
+
+def test_the_wait_before_a_question_was_taken_is_not_the_devs_time(tmp_path, decision_settings):
+    ticket(tmp_path, "set", "T-1", "--assignee", "dev", "--status", "doing", "--estimate", "20")
+    ask(tmp_path, "--wait", "--category", "product")
+    path = tmp_path / ".director/tickets.json"
+    data = json.loads(path.read_text())
+    ago = lambda minutes: (datetime.now(timezone.utc) - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    row = data["tickets"][0]
+    row["decisions"][0]["created_at"] = ago(60)
+    for change in row["history"]:
+        change["at"] = ago(65)
+    path.write_text(json.dumps(data))
+    decision_settings("ask", product=True)
+    ticket(tmp_path, "decide", "take", "D-1", "--revision", "1")
+    row = json.loads(ticket(tmp_path, "show", "T-1", "--json"))
+    assert row["waiting_on"] == [] and row["spent_min"] == 5 and row["pace"]["late"] == 0
+    d = row["decisions"][0]
+    assert d["created_at"] == d["answered_at"] and d["wait"] is False and d["history"][0]["wait"] is True
 
 
 def test_integration_wait_checks_required_level(tmp_path, decision_settings):

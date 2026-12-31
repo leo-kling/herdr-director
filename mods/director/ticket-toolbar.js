@@ -109,8 +109,11 @@ function displayOptions(t, view) {
 
 // The header of the page: what is shown at left, what changes it at right.
 export function boardHeader(view, t) {
-  const saved = view.view, narrow = view.pageWidth < NARROW, searching = view.searching || Boolean(view.search);
-  const show = (id, cx) => view.setView({ view: id }, cx);
+  const saved = view.ticketView, narrow = view.pageWidth < NARROW, searching = view.searching || Boolean(view.search);
+  const show = (id, cx) => {
+    if (view.search && id !== "all") closeSearch(view, cx);
+    view.setView({ view: id }, cx);
+  };
   const views = narrow ? select(t, view, "tickets-views", { label: "Show", value: saved.view, width: 108, items: Object.entries(VIEWS).map(([id, [label]]) => ({ id, label })), onPick: (item, cx) => show(item.id, cx) })
     : line(2).children(Object.entries(VIEWS).map(([id, [label]]) => smallButton(t, view, "tickets-view-" + id, label, (_, cx) => show(id, cx), "ghost")
       .text_color(id === saved.view ? t.text : t.muted).when(id === saved.view, el => el.bg(t.selected)).accessibility_label(`${label} tickets${id === saved.view ? ", shown" : ""}`)));

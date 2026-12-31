@@ -11,7 +11,7 @@ Director looks for a new version when it starts, then about once an hour.
 
 1. When **Update to v…** appears in the bar, click it. You see what changed.
 2. Click **Update**.
-3. When the bar says **Updated to v…**, click it, then **Restart lead**. The lead restarts once it is idle, and keeps its conversation when it can.
+3. When the bar says **Updated to v…**, click it, then **Restart lead**. Director waits up to 30 minutes for the lead to be idle, then restarts it and keeps its conversation when it can. Keep the tab visible. To cancel, open **Restart queued** and choose **Cancel**.
 
 Your agents keep running during the update. If you typed a text and did not save it, Director lists it and asks before it is lost.
 

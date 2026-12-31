@@ -16,7 +16,7 @@ import { directorTheme } from "./theme.js";
 import { div } from "gpui-kit";
 import { v_flex, Input, InputState } from "gpui-base";
 import { exec, props, run, settings, terminals, watchFolder } from "herdr";
-import { READ, EMPTY_TREE, EMPTY_TREE_SHA256, RANK, parseWorktrees, parseNumstatZ, parseNameStatusZ, parseStatusZ, parseSubmodulesZ, parseCounts, totals, devWorktree, stateOf as fileState } from "./gitstat.js";
+import { READ, EMPTY_TREE, EMPTY_TREE_SHA256, RANK, worktreeList, parseNumstatZ, parseNameStatusZ, parseStatusZ, parseSubmodulesZ, parseCounts, totals, devWorktree, stateOf as fileState } from "./gitstat.js";
 import { openEditor } from "./editor.js";
 import { TicketsPart } from "./tickets.js";
 import { listTickets } from "./ticket-model.js";
@@ -110,12 +110,6 @@ except FileExistsError:
 const GREP = 'flags=$1 mark=$2; shift 2; for f do shift; if [ -L "$f" ]; then printf "%s%s\\n" "$f" "$mark"; else set -- "$@" "./$f"; fi; done; '
   + '[ $# -eq 0 ] || LC_ALL=C exec find "$@" -prune ! -size +16777216c -exec grep "$flags" -s "" {} +';
 const listed = out => String(out ?? "").replace(/^\.\//gm, "");
-
-async function worktreeList(folder) {
-  const wt = await exec("env", ["LC_ALL=C", "git", ...READ, "worktree", "list", "--porcelain"], { cwd: folder, timeout: 10000 });
-  const list = wt.code === 0 ? parseWorktrees(wt.stdout).filter((w) => !w.bare && !w.prunable) : [];
-  return { wt, list };
-}
 
 export class FilesPart {
   // The progress and the reviews of the devs, from the tickets and worktrees Files (or pollDevCards) has read.
@@ -353,7 +347,7 @@ export class FilesPart {
     const folder = this.view.folder();
     cx.spawn(async (cx) => {
       try {
-        const { wt, list } = await worktreeList(folder);
+        const { wt, list } = await worktreeList(exec, folder);
         if (this.closed) return;
         // Git lists the main checkout first, even when the space itself is inside a linked worktree.
         const main = list[0];
@@ -596,8 +590,8 @@ export class FilesPart {
 
   submitFile(form, cx) {
     if (this.newFile !== form || form.root !== this.sel || form.busy) return;
-    const rel = form.input.value();
-    if (!rel.trim() || rel.includes("\0") || /^(?:[a-z]:[\\/]|\\\\)/i.test(rel)
+    const rel = form.input.value().trim();
+    if (!rel || rel.includes("\0") || /^(?:[a-z]:[\\/]|\\\\)/i.test(rel)
       || rel.split("/").some(part => !part || part === "." || part === ".." || part.toLowerCase() === ".git")) {
       form.error = "Enter a relative file path without .. or .git";
       cx.notify(); return;

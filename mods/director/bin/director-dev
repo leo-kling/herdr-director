@@ -2321,10 +2321,10 @@ def is_running(root: str, slug: str) -> bool:
         return False
 
 
-def pick_teammate(root: str, slug: str, wanted: str) -> Teammate:
+def pick_teammate(root: str, slug: str, wanted: str, given: str = "") -> Teammate:
     """--as, else the open dev ticket's teammate, within the project's rule. The rule never touches a running dev."""
     rule = assign_rule(root, slug)
-    named = [] if wanted else ticket_members(root, slug)
+    named = [] if wanted else ticket_members(root, slug, given)
     if rule == "lead" and (named or wanted not in ("", "none")) and not is_running(root, slug):
         if wanted:
             raise TeammateMismatch("Lead decides: new devs in this project run without a teammate. Omit --as. "
@@ -2338,8 +2338,8 @@ def pick_teammate(root: str, slug: str, wanted: str) -> Teammate:
     return choice
 
 
-def ticket_members(root: str, slug: str) -> list[tuple[str, str]]:
-    """(ticket, teammate id) for the open dev tickets of this slug that name one."""
+def ticket_members(root: str, slug: str, given: str = "") -> list[tuple[str, str]]:
+    """(ticket, teammate id) for the open dev tickets of this slug that name one. given: a ticket that is about to get this slug."""
     api = ticket_api()
     try:
         meta = api.Folder.metadata(Path(root), create=False)
@@ -2351,7 +2351,7 @@ def ticket_members(root: str, slug: str) -> list[tuple[str, str]]:
         finally:
             meta.close()
         return [(t["id"], api.member_of(t)) for t in ticket_rows(root)
-                if t.get("dev") == slug and t.get("assignee") == "dev" and api.member_of(t)]
+                if (t.get("dev") == slug or t["id"] == given) and t.get("assignee") == "dev" and api.member_of(t)]
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return []  # check_dispatch reports unreadable tickets
 
@@ -3233,7 +3233,8 @@ def refuse_lost_work(root: Path, work: Path, tips: list[str], refs: list[str]) -
                          "pass --force to lose it.")
 
 
-def worktree_remove(root: Path, name: str, into: str = "", force: bool = False) -> dict:
+def worktree_remove(root: Path, name: str, into: str = "", force: bool = False, landed: str = "") -> dict:
+    """landed: the commit that land read, tested and merged. Nothing else may go with the copy."""
     slug = ticket_api().validate_slug(name)
     work = root / ".director/worktrees" / slug
     refuse_running_dev(root, slug, force)  # slow, so what the copy holds is read after it
@@ -3250,7 +3251,13 @@ def worktree_remove(root: Path, name: str, into: str = "", force: bool = False) 
     if into and not target:
         raise ValueError(f"--into needs a branch: {into} is not one.")
     keep = target == ref or not tip
-    if not force:
+    leftovers = []
+    if landed:
+        nested = work.is_dir() and (unfinished_step(work) or submodule_commits(work))
+        leftovers = changed_files(work) if work.is_dir() else []  # last, just before Git removes the copy
+        if nested or real_changes(leftovers) or tip not in ("", landed) or (listed or {}).get("HEAD", landed) != landed:
+            raise ValueError("It changed after the merge.")
+    elif not force:
         tips = [] if keep else [tip]
         if listed and "detached" in listed:
             tips.append(listed["HEAD"])
@@ -3258,9 +3265,11 @@ def worktree_remove(root: Path, name: str, into: str = "", force: bool = False) 
         refuse_lost_work(root, work, tips, refs)
     if listed:
         # Git wants --force for a copy with submodules, even a clean one. Its work was checked above.
-        forced = force or (work / ".gitmodules").exists()
+        forced = force or bool(leftovers) or (work / ".gitmodules").exists()
         git_out(root, "worktree", "remove", *["--force"] * forced, str(work))
     if not keep:
+        if not force and commit_of(root, ref) != tip:
+            raise ValueError(f"The branch {record['branch']} stays: it had a new commit when its copy was removed.")
         git_out(root, "branch", "-q", "-D", "--", record["branch"])
     left = listed.get("branch", "") if listed else ""
     return {"slug": slug, "path": str(work), "removed": "" if keep else record["branch"],
@@ -4157,12 +4166,12 @@ def refuse_main_folder(name: str, cwd: str, root: Path) -> None:
 
 def start(name: str, cwd: str, task: str = "", effort: str | None = None, model: str | None = None,
           engine: str = "", mode: str = "", dry_run: bool = False, account: str | None = None,
-          mandate: str = "", teammate: str = "") -> DevTerminal | str:
-    """Return a verified terminal, or a redacted command preview for --dry-run."""
+          mandate: str = "", teammate: str = "", given: str = "") -> DevTerminal | str:
+    """Return a verified terminal, or a redacted command preview for --dry-run. given: the ticket that this dev is about to get."""
     cwd = str(Path(cwd).resolve())
     root = project_root(cwd)
     lead = lead_terminal(root)  # refused before anything starts
-    choice = pick_teammate(root, name, teammate)
+    choice = pick_teammate(root, name, teammate, given)
     agents = choice.runs_on(engine)
     crew = teammate_crew(choice, agents, root, cwd, mode, model, effort, account) if agents else None
     if crew:
@@ -5034,8 +5043,13 @@ def still_given(items: list[dict], ident: str) -> None:
     ready_ticket(item)
 
 
+def real_changes(changes: list[str]) -> list[str]:
+    """The files of these changes, without what tests leave behind."""
+    return [line[3:] for line in changes if not (line.startswith("??") and LEFTOVERS.search(line[3:].strip('"')))]
+
+
 def dirty(folder: Path) -> list[str]:
-    return [line[3:] for line in changed_files(folder) if not (line.startswith("??") and LEFTOVERS.search(line[3:].strip('"')))]
+    return real_changes(changed_files(folder))
 
 
 def moved_submodules(root: Path) -> list[str]:
@@ -5151,11 +5165,16 @@ def round_text(number: int, record: dict, goal: str, brief: Path, report: Path, 
             f"Checks: {', '.join(f'`{check}`' for check in record['checks'])}. Each must pass, run from the worktree.\n{report_text(report)}\n")
 
 
-def reopened(root: Path | str, record: dict, status: str) -> bool:
+def status_at_merge(record: dict, ident: str) -> str:
+    """review, except for a ticket that was still in todo when its work was read."""
+    return (record.get("statuses") or {}).get(ident, "review")
+
+
+def reopened(root: Path | str, record: dict, ident: str, status: str) -> bool:
     """The user opened this ticket again after its merge, by land or by them. A branch that still waits for them is not merged."""
     if record.get("branch"):
         return bool(record.get("told")) and status != "review" and not git_run(root, "merge-base", "--is-ancestor", (record.get("tested") or [""])[0], "HEAD")[0]
-    return bool(record.get("landed")) and (bool(record.get("closed")) or status != "review")
+    return bool(record.get("landed")) and (bool(record.get("closed")) or status != status_at_merge(record, ident))
 
 
 def give_ticket(root: Path, name: str, wanted: str, record: dict) -> dict | None:
@@ -5164,7 +5183,7 @@ def give_ticket(root: Path, name: str, wanted: str, record: dict) -> dict | None
     mine = [item for item in rows if item.get("dev") == name]
     if record.get("ticket") and record["ticket"] not in [item["id"] for item in mine]:
         record.clear()  # that task is over: its name can serve again
-    if any(item["id"] == record.get("ticket") and reopened(root, record, item["status"]) for item in mine):
+    if any(item["id"] == record.get("ticket") and reopened(root, record, item["id"], item["status"]) for item in mine):
         kept = {key: record[key] for key in ("ticket", "title", "scope", "checks") if key in record}
         record.clear()
         record.update(kept)
@@ -5247,12 +5266,12 @@ def give(a: argparse.Namespace) -> int:
             check_dispatch(dev, a.mandate, items=[item])
         if copy and not record and not (item and item.get("dev") == name) and (dirty(work) or commits_only_in(root, copy["HEAD"], [copy_record(root, name)["base"]])):
             raise NotReady(f"A copy named {name} already holds other work. Use another name.")
-        if item:
-            change_ticket(root, "set", item["id"], "--dev", name, *([] if item.get("estimate_min") and not (a.size or a.estimate) else announced),
-                          "--if-ready", "--if-assignee", "dev")
         options = (known["title"], a.effort, a.model, a.engine, a.mode)
         if info is None:
-            start(name, str(root), *options, True, a.account, a.mandate, a.teammate)
+            start(name, str(root), *options, True, a.account, a.mandate, a.teammate, item["id"] if item else "")
+        if item:  # only as it was read: somebody can give it to another dev while the agents are looked at
+            change_ticket(root, "set", item["id"], "--dev", name, *([] if item.get("estimate_min") and not (a.size or a.estimate) else announced),
+                          "--if-ready", "--if-assignee", "dev", "--if-revision", item["revision"])
 
         record.update(known)
         save()
@@ -5613,7 +5632,7 @@ def next_step_of(root: str, ident: str, name: str | None, status: str) -> str:
     record = _read_json(task_home(Path(root)) / f"{name}.json")
     if record.get("ticket") != ident:
         record = {}
-    if reopened(root, record, status):
+    if reopened(root, record, ident, status):
         return f"The user opened {ident} again after its merge. {correct_it(name)}"
     if record.get("branch"):
         return f"{ident} is ready on the branch {record.get('branch')} and waits for the user."
@@ -5643,25 +5662,51 @@ def land(a: argparse.Namespace) -> int:
         return send_back(root, ticket_api().validate_slug(a.name), failure, a.mandate)
 
 
+def serves_again(root: Path, name: str, record: dict, mine: set[str]) -> bool:
+    """Was this name given to another task since its merge, with run and not with give? mine: its open tickets."""
+    if not (record.get("landed") or record.get("merge")):
+        return False
+    if mine:
+        return mine.isdisjoint(record["tickets"])
+    dev = DevTerminal(name, str(root))  # run needs no ticket: the dev whose work was read is known
+    return bool(record.get("closed") and dev.poll() and record.get("left") and dev.instance != record["left"][0])
+
+
+def refuse_newer(name: str, record: dict, mine: set[str]) -> None:
+    """The end of a landing closes the dev and its copy: not while they also serve a newer ticket."""
+    if newer := sorted(mine - set(record["tickets"])):
+        raise NotReady(f"{name} is merged already, and {some(newer)} has the same dev since. Nothing was changed. Take it off this dev: "
+                       f"director-ticket set {newer[0]} --dev none\nThen run director-dev land {name} again, and give {newer[0]} another name.")
+
+
 def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
     """Test, show, merge, test again, then close the dev, its copy and its ticket. Stopped half-way, it goes on when called again."""
     name = ticket_api().validate_slug(a.name)
     with task_record(root, ".land", LAND_WAIT_S if short else 0), task_record(root, name) as (record, save):
+        mine = {row["id"] for row in ticket_rows(str(root)) if row.get("dev") == name}
+        if serves_again(root, name, record, mine):
+            record.clear()  # nothing of the old task counts: this work is tested and shown first
         if record.get("landed"):
-            again = [row["id"] for row in ticket_rows(str(root)) if row["id"] in record["tickets"] and reopened(root, record, row["status"])]
+            again = [row["id"] for row in ticket_rows(str(root)) if row["id"] in record["tickets"] and reopened(root, record, row["id"], row["status"])]
             if again:
                 raise NotReady(f"{name} is merged already, and the user opened {some(again)} again. Nothing was changed. {correct_it(name)}")
+            refuse_newer(name, record, mine)
             return close_task(root, name, record, save, short)
         if short:
             replace_checks(root, record, a.check)
-        checks = list(dict.fromkeys([*record.get("checks", []), *a.check]))
+        merge, tested = record.get("merge"), record.get("tested") or ["", []]
+        merged = bool(merge) and not git_run(root, "merge-base", "--is-ancestor", merge["tip"], "HEAD")[0]
+        if merged:
+            refuse_newer(name, record, mine)
+        # What this very code passed stays required: the command that land prints does not repeat it. A short lead replaces its command instead.
+        passed = tested[1] if not short and tested[0] == (merge["tip"] if merged else commit_of(root, copy_ref(root, name))) else []
+        checks = list(dict.fromkeys([*record.get("checks", []), *passed, *a.check]))
         if not checks:
             raise NotReady(f"Which command runs the tests? director-dev land {name} --check \"TEST COMMAND\"")
         if _load_json(STATE) is None:
             raise NotReady("Director cannot read its settings, so nothing is merged. Tell the user.")
         branches = integration(str(root))["branches"]
-        merge = record.get("merge")
-        if not merge or git_run(root, "merge-base", "--is-ancestor", merge["tip"], "HEAD")[0]:
+        if not merged:
             found = landable(root, name, record, branches, a.mandate)
             save()
             if not short:
@@ -5688,9 +5733,11 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
                 return 0
             if integration(str(root))["branches"] != branches:
                 raise NotReady(f"The settings changed in the meantime. Nothing was merged. Run director-dev land {name} again.")
-            if landable(root, name, record, branches, a.mandate).tip != found.tip:
+            latest = landable(root, name, record, branches, a.mandate)
+            if latest.tip != found.tip:
                 raise NotReady(f"The code changed in the meantime. Nothing was merged. Run director-dev land {name} again.")
             record["tickets"] = [item["id"] for item in found.items]
+            record["statuses"] = {item["id"]: item["status"] for item in latest.items}
             record.setdefault("ticket", record["tickets"][0])
             if branches:
                 record.update(branch=feature_branch(root, name, record["ticket"], found.tip), landed=True)
@@ -5699,10 +5746,14 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
             merge = record["merge"] = {"before": commit_of(root, "HEAD"), "tip": found.tip, "into": full_ref(root, "HEAD")}
             save()
             merge_task(root, name, record, save, found.ref)
-        if failure := failed_check(root, checks):
+        refuse_elsewhere(root, name, merge["into"])
+        head = commit_of(root, "HEAD")
+        failure = failed_check(root, checks)
+        refuse_elsewhere(root, name, merge["into"])
+        if failure:
             stays = undo_merge(root, merge)
             if not stays:
-                for old in ("merge", "tested"):
+                for old in ("merge", *(["tested"] if short else [])):  # the next look at the same code asks for the same checks
                     record.pop(old, None)
                 save()
             into = short_ref(merge["into"])
@@ -5713,9 +5764,20 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
                                 f"git merge {into}. Then correct the code, run the checks and commit.")
             raise NotReady(f"{failure}\nThis fails once {name} is merged. The merge stays, because {stays}. Merge nothing else, "
                            f"and tell the user. Once it is corrected, run director-dev land {name} again.")
+        if commit_of(root, "HEAD") != head:
+            raise NotReady(f"{short_ref(merge['into'])} changed while the tests of {name} ran there, so they say nothing of the code it has now. The merge stays, "
+                           f"and nothing was closed. Run director-dev land {name} again.")
         record["landed"] = True
         save()
         return close_task(root, name, record, save, short)
+
+
+def refuse_elsewhere(root: Path, name: str, into: str) -> None:
+    """What passes on another branch, or fails there, says nothing of the one that has the merge."""
+    here = full_ref(root, "HEAD")
+    if here != into:
+        raise NotReady(f"{name} is merged into {short_ref(into)}, and the main folder is on {short_ref(here) or 'no branch'} now. Nothing was closed. "
+                       f"Ask the user to go back to {short_ref(into)}, then run director-dev land {name} again.")
 
 
 def merge_task(root: Path, name: str, record: dict, save: Callable[[], None], ref: str) -> None:
@@ -5763,38 +5825,62 @@ def feature_branch(root: Path, name: str, ident: str, tip: str) -> str:
     return branch
 
 
+def close_tickets(root: Path, name: str, record: dict, done: str) -> list[str]:
+    """The tickets of this work that somebody changed since it was read stay as they are now. Returns them."""
+    branch, rows, taken = record.get("branch"), {item["id"]: item for item in ticket_rows(str(root))}, []
+    here = [ident for ident in record["tickets"] if ident in rows]
+    if paused := [ident for ident in here if rows[ident].get("paused_at") and rows[ident].get("dev") == name]:
+        raise NotReady(f"{done} The user paused {some(paused)} since, so nothing was closed. Leave it and its dev alone until they resume it, "
+                       f"then run director-dev land {name} again.")
+    for ident in here:
+        change = ("review", "--comment", f"Ready on the branch {branch}. Nothing is merged into the base.") if branch else ("done",)
+        try:
+            change_ticket(root, "set", ident, "--status", *change, "--if-status", status_at_merge(record, ident), "--if-dev", name, "--if-assignee", "dev")
+        except NotReady as exc:
+            if getattr(exc.__cause__, "returncode", 0) != 4:
+                raise
+            taken.append(ident)
+    return taken
+
+
 def close_task(root: Path, name: str, record: dict, save: Callable[[], None], short: bool = False) -> int:
+    """The tickets first: stopping a dev moves the ticket that it has in doing."""
     dev, branch, tip = DevTerminal(name, str(root)), record.get("branch", ""), (record.get("tested") or [""])[0]
-    if dev.poll():
-        keep_log(dev.address, str(root / ".director/runs" / name / "log.txt"))
-        stop(name)
-    left, copy = "", copies(root).get(name)
-    if copy:
-        work = Path(copy["worktree"])
-        if copy["HEAD"] != tip or work.is_dir() and (dirty(work) or submodule_commits(work)):
-            left = f"\nIts copy stays, because it changed after the merge: {copy['worktree']}. Tell the user."
-        else:
-            worktree_remove(root, name, branch, force=True)
-    rows = {item["id"]: item for item in ticket_rows(str(root))}
-    for ident in record["tickets"]:
-        if branch:
-            if ident in rows and not record.get("told"):
-                change_ticket(root, "set", ident, "--status", "review", "--comment", f"Ready on the branch {branch}. Nothing is merged into the base.")
-        elif ident in rows:
-            change_ticket(root, "set", ident, "--status", "done")
-    if not branch:
-        record["closed"] = True  # what the user does with the ticket from now on stays
+    into = "" if branch else short_ref(record["merge"]["into"])
+    done = f"{name} is ready on the branch {branch}. Nothing was merged." if branch else f"{name} is merged into {into}, and the tests pass there."
+    ended, taken = "told" if branch else "closed", []
+    if not record.get(ended):
+        taken = close_tickets(root, name, record, done)
+        record[ended] = True  # what the user does with the ticket from now on stays
         save()
+    rows = {item["id"]: item for item in ticket_rows(str(root))}
+    # Given back to this dev, or a newer ticket of the same name: the dev still has work there.
+    busy = [ident for ident, row in rows.items() if row.get("dev") == name and row.get("assignee") == "dev" and (ident in taken or ident not in record["tickets"])]
+    left, copy = "", copies(root).get(name)
+    if busy:
+        left = f"\nIts dev and its copy stay, for {some(busy)}."
+    else:
+        if dev.poll():
+            keep_log(dev.address, str(root / ".director/runs" / name / "log.txt"))
+            stop(name)
+        if copy:
+            try:
+                worktree_remove(root, name, branch, landed=tip)
+            except ValueError as exc:
+                left = (f"\nIts copy stays: {copy['worktree']}. " if os.path.lexists(copy["worktree"]) else "\n") + f"{exc} Tell the user."
+    for ident in taken:
+        row = rows.get(ident) or {}
+        left += (f"\n{ident} was changed since this work was read, so it stays as it is: "
+                 + (f"in {row.get('status')}, for {row.get('dev') if row.get('assignee') == 'dev' and row.get('dev') else row.get('assignee')}" if row else "closed")
+                 + ". Leave it, and tell the user that this work is " + ("ready." if branch else "merged."))
+    ours = [ident for ident in record["tickets"] if ident not in taken]
     said = integration(str(root))
     push = NO_PUSH if short and not branch and said["integration"] == "ask" else PUSH_SAID[said["integration"]]
     if branch:
-        record["told"] = True
-        save()
-        print(f"{name} is ready on the branch {branch}. Nothing was merged. {some(record['tickets'])} stays in review until the user's base has it.{left}")
+        print(done + (f" {some(ours)} stays in review until the user's base has it." if ours else "") + left)
         print(f"Nothing was pushed. {PUSH_SAID[said['integration']]} BRANCHES.md, beside LEAD.md, says how.")
         return 0
-    into = short_ref(record["merge"]["into"])
-    print(f"{name} is merged into {into}, and the tests pass there. {some(record['tickets'])} is done, its dev is closed.{left}")
+    print(done + (f" {some(ours)} is done{'' if busy else ', its dev is closed'}." if ours else "" if busy else " Its dev is closed.") + left)
     code, count, _ = git_run(root, "rev-list", "--count", "@{upstream}..HEAD")
     if not code and int(count):
         print(f"{int(count)} commit{'s' * (int(count) != 1)} of {into} not pushed. {push}")
