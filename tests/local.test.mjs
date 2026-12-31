@@ -112,6 +112,15 @@ test("before the download, the page says what the model is for, how big, how slo
   assert.deepEqual([h.calls, h.agents], [[], []]);
 });
 
+test("the list and the model row keep dots in names and end each test result with one period", async () => {
+  const tested = { date: "2026-12-26", computer: "Acme..Shop", passed: 2, tries: 3 };
+  const model = { ...big, title: "Big..9B", tested };
+  const h = host({ now: { ...ready, model }, models: [model, { ...little, tested }] });
+  const said = await h.open(true);
+  assert.match(said, /Little 4B.*Acme\.\.Shop: 2 of 3 small tasks\.(?!\.)/s);
+  assert.match(h.rows(), /Big\.\.9B\. Tested by us .*Acme\.\.Shop: 2 of 3 small tasks\.(?!\.)/);
+});
+
 test("one button sets it up, then adds the agent, and the project comes last", async () => {
   const h = host();
   await h.open();

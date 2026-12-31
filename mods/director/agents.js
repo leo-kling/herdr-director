@@ -20,7 +20,7 @@ let going = null;
 const message = e => String(e?.message ?? e).slice(0, 300);
 const texts = list => (Array.isArray(list) ? list : []).filter(item => item && typeof item === "object" && typeof item.id === "string");
 const host = url => /^https?:\/\/([^/?#]+)/.exec(url || "")?.[1] || "";
-const publisher = row => (row.authors || []).map(name => String(name).replace(/\s*<[^>]*>/, "")).filter(Boolean).join(", ");
+const publisher = row => (row.authors || []).map(name => String(name).split("<", 1)[0].trim()).filter(Boolean).join(", ");
 
 const agentsCommand = (args, timeout, run = exec) => toolCommand("director-agents", agentsCli.path, args, timeout, run);
 

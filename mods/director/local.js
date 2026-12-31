@@ -38,7 +38,7 @@ export function timeLeft({ done = 0, total, rate }) {
 }
 const weight = model => (model.files || []).reduce((all, file) => all + file.size, 0);
 const needed = (model, context = model?.context) => model?.memory?.[context] || Math.min(...Object.values(model?.memory || { none: 0 }));
-const tested = ({ tested: run }) => run ? `Tested by us on ${shortDate(Date.parse(run.date))}, on ${run.computer}: ${run.passed} of ${run.tries} small tasks.` : "Not tested by us";
+const tested = ({ tested: run }) => run ? `Tested by us on ${shortDate(Date.parse(run.date))}, on ${run.computer}: ${run.passed} of ${run.tries} small tasks.` : "Not tested by us.";
 const names = users => users.length > 1 ? `${users.slice(0, -1).join(", ")} and ${users.at(-1)} are` : `${users[0]} is`;
 
 export class LocalPart {
@@ -248,7 +248,7 @@ export class LocalPart {
     return this.fold(t, "others", "Other models", models.length, () => [
       ...offer.old ? [this.page.note(t, `We last checked this list on ${shortDate(Date.parse(offer.checked))}.`)] : [],
       ...settingRows(t, null, models.map(model => this.choice(t, "model-" + model.id, model.title, ["yes", "try"].includes(model.fit)
-        ? `${megabytes(weight(model))} to download, ${memoryOf(needed(model))} of memory. ${tested(model)}.`.replace("..", ".") : model.why, "Choose", ["yes", "try"].includes(model.fit) && { id: model.id })))]);
+        ? `${megabytes(weight(model))} to download, ${memoryOf(needed(model))} of memory. ${tested(model)}` : model.why, "Choose", ["yes", "try"].includes(model.fit) && { id: model.id })))]);
   }
   ownModels(t) {
     const found = (this.offer.found || []).flatMap(server => server.models.map(model => ({ ...model, url: server.url, title: server.title })));
@@ -323,7 +323,7 @@ export class LocalPart {
       stopped: ["Stopped", "It starts by itself when a dev needs it."], failed: ["Stopped", "Start it again at the top of this page."] }[state] || ["Not set up", ""];
     const own = now.mode === "yours", runs = ["ready", "asleep", "starting"].includes(state) && !own;
     return [
-      row("Model", model ? `${model.title}. ${model.source === "file" ? "Your own file" : tested(model)}.`.replace("..", ".") : `Your own server, at ${now.url}`, this.small(t, "change", "Change model", cx => this.open(cx, true))),
+      row("Model", model ? `${model.title}. ${model.source === "file" ? "Your own file." : tested(model)}` : `Your own server, at ${now.url}`, this.small(t, "change", "Change model", cx => this.open(cx, true))),
       setup && row(`${setup.model.title}: ${setup.state === "running" ? "setting up" : "not finished"}`, "The model above keeps working meanwhile.", this.small(t, "see", "See", cx => this.open(cx, true))),
       this.forcing ? row(`${names(users)} using it. Stop it anyway?`, "The dev cannot go on without it.", line(8).child(this.small(t, "stop-no", "Keep it", () => { this.forcing = false; }, "ghost"))
         .child(this.small(t, "stop-yes", "Stop anyway", cx => this.run(cx, "stop", ["stop", "--force"]), "danger")))

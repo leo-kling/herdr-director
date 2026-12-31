@@ -151,6 +151,13 @@ test("one confirmation shows the command, the publisher and what adding means, t
   assert.equal(h.part.added("acp:opencode").state, "ready");
 });
 
+test("publisher names stop before the contact details of each author", async () => {
+  const h = host([entry("opencode", { authors: ["Acme <you@example.com> <team@example.com>", "<you@example.com>", "Shop"] })]);
+  const shown = texts(await h.choose());
+  assert.ok(shown.includes("Acme, Shop"));
+  assert.ok(!shown.some(text => text.includes("@example.com")));
+});
+
 test("the copy on this machine is a choice, never the default", async () => {
   const h = host([entry("opencode", { name: "OpenCode", local: "/opt/tools/opencode" })]);
   await h.choose();
