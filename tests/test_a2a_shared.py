@@ -96,7 +96,7 @@ def test_all_look_at_the_same_moment(teams):
     """Discord alone decides: each request gets one conversation, in one team."""
     for team in teams.values():
         setting(team, limits={"requests_open": 20})
-    asked = [teams.say(f"request {n}") for n in range(12)]
+    asked = [teams.say(f"request {n}", who=("ada", "lin")[n % 2]) for n in range(12)]
     for _ in range(4):
         ready = threading.Barrier(len(teams))
         for team in teams.values():
@@ -176,7 +176,7 @@ def mandate(team, **more):
     (lambda t: (t.data / "ticket-queue.json").write_text("{"), lambda t: (t.data / "ticket-queue.json").unlink(), "cannot read whether you are away")])
 def test_a_team_that_is_not_free_leaves_it_until_it_is(teams, hold, free, why):
     hold(teams["red"])
-    first, _ = teams.say("first"), teams.say("second")
+    first, _ = teams.say("first"), teams.say("second", who="lin")
     teams.look("red")
     assert teams.took() == {} and teams.claims() == [] and waiting(teams["red"])["waiting"] == 2 and why in waiting(teams["red"])["why"]
     assert "first" not in json.dumps(teams["red"].saved()), "the text of a request that nobody took is not kept"
@@ -192,7 +192,7 @@ def test_a_lead_that_nobody_knows_is_not_there(teams):
 
 
 def test_one_request_at_a_time_then_the_next(teams):
-    asked = [teams.say(f"request {n}") for n in range(3)]
+    asked = [teams.say(f"request {n}", who=("ada", "lin")[n % 2]) for n in range(3)]
     teams.look("red")
     teams.look("red")
     assert teams.took() == {"red": ["A-1"]}
@@ -449,7 +449,7 @@ def test_only_the_team_that_finishes_a_request_checks_it(teams):
     teams["green"]("lead", "reply", "A-1", "--text", "Found it")
     teams.look()
     assert checked(teams) == [(CHANNEL, asked)], "on the words of the person, not on those of the bot"
-    other = teams.say("The parcel is lost")
+    other = teams.say("The parcel is lost", who="lin")
     teams.look("blue")
     age(teams["blue"])
     teams.look()

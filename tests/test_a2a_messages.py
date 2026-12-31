@@ -63,7 +63,7 @@ def test_a_ping_becomes_one_conversation_and_its_answer_goes_back(a2a, provider)
     ready(a2a, provider, rights={"reply": "on"})
     assert conversations(a2a) == [], "what was written before the connection is not handled"
     asked = a2a.world.say(provider, ROOM[provider], "What is the return delay?", ping=True)
-    a2a.world.say(provider, ROOM[provider], "nothing for the bot")
+    a2a.world.say(provider, ROOM[provider], "nothing for the bot", who="lin")
     out = look(a2a)
     assert (out["received"], out["conversations"]) == (1, ["A-1"]), out
     assert not (a2a.root / ".director/tickets.json").exists()

@@ -225,7 +225,13 @@ class World:
         if parts[-1] == "@me":
             if not any(m["id"] == parts[3] for m in room["messages"]):
                 raise Refusal(404, {"message": "Unknown Message", "code": 10008})
-            self.marks.append(("discord", parts[1], parts[3], unquote(parts[5])))
+            mark = ("discord", parts[1], parts[3], unquote(parts[5]))
+            if method == "DELETE":
+                if mark not in self.marks:
+                    raise Refusal(404, {"message": "Unknown Emoji", "code": 10014})
+                self.marks.remove(mark)
+            else:
+                self.marks.append(mark)
             return None
         if method == "POST":
             if len(body["content"]) > 2000:
@@ -437,7 +443,7 @@ def serve(world, port=0):
             except OSError:
                 pass
 
-        do_GET = do_POST = do_PUT = handle_one  # noqa: N815
+        do_GET = do_POST = do_PUT = do_DELETE = handle_one  # noqa: N815
 
         def log_message(self, *_):
             pass
