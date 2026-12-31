@@ -1246,7 +1246,7 @@ def work_source(root, ident, number):
         item = item_of(box.data, ident)
         conn = find(box.data, item["connection"])
         message = next((m for m in item["messages"] if m["n"] == number), None)
-        if not message or number > item["read"] or not can_request(conn, item, message) or not message["text"] or item.get("missed"):
+        if not message or number > item["read"] or not can_request(conn, item, message) or item.get("missed"):
             raise Refused("Choose a message the lead read from someone allowed to request work then and now.")
         author = message["author"]
         yield {"conversation": ident, "provider": conn["provider"], "channel_name": plain(item["channel_name"], item["channel"], 80),
@@ -1356,7 +1356,9 @@ def unlisted(conn: dict | None, ident: str) -> bool:
 def context(conn, about):
     if not about or not about.get("id") or not (about["text"].strip() or about.get("files")):
         return None
-    if unlisted(conn, about["id"]):
+    if conn and about["id"] == (conn.get("bot") or {}).get("id"):
+        about = {**about, "name": "your bot"}
+    elif unlisted(conn, about["id"]):
         return {"id": clean(about["id"], 40), "name": "", "text": "(quote of somebody who is not in the list)"}
     return {"id": clean(about["id"], 40), "name": clean(about["name"], 60), "text": tidy(about["text"], QUOTE), "files": files.entries(about.get("files"), clean)}
 
@@ -2023,6 +2025,12 @@ def newest(item: dict) -> dict:
     return max(item["messages"], key=lambda m: (m["at"], Decimal(m["id"])))
 
 
+def answered_to(conn: dict, item: dict) -> dict:
+    """The newest message that waits for this answer and whose author is still heard. When none waits, the newest of all of them."""
+    rows = [m for m in item["messages"] if m["n"] > item["answered"]] or item["messages"]
+    return newest({"messages": [m for m in rows if not refusal(conn, m["author"])] or rows})
+
+
 def latest(item: dict) -> str:
     return max(m["at"] for m in (*item["messages"], *item["sent"]))
 
@@ -2555,9 +2563,9 @@ def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "",
         if conn["rights"]["reply"] != "on" or refusal(conn, item["messages"][0]["author"]):
             raise Refused(f"{name} no longer answers this by itself.")
     else:
-        author = newest(item)["author"]
+        author = answered_to(conn, item)["author"]
         if what != "give-back" and refusal(conn, author):
-            raise Refused(f"{name} no longer hears {author['name'] or author['id']}.")
+            raise Refused(f"{name} no longer hears anybody who waits for this answer.")
         here = saved["items"].get(ident, item)
         if what != "give-back" and here.get("giving") or here.get("given"):
             raise Refused(f"{ident} was given back to the other teams.")
@@ -2796,7 +2804,7 @@ def answer(store: Store, args: argparse.Namespace) -> dict:
             if not item["draft"]:
                 raise Refused(f"{ident} has no draft.")
             given = item["draft"]["text"]
-        op, last = item.get("sending"), newest(item)
+        op, last = item.get("sending"), answered_to(conn, item)
         leaving(op, f"the last answer to {ident}", f"the conversation{': ' + last['url'] if last['url'] else ''}", args.again)
         ask = helper(conn, args.ask) if args.cmd == "reply" else (item["draft"] or {}).get("ask")
         if ask and args.cmd == "send":
@@ -2810,7 +2818,7 @@ def answer(store: Store, args: argparse.Namespace) -> dict:
         if op and op["unknown"] is False and not same:
             withdraw(box, op)
         if not same:
-            op = operation(args.cmd, conn, item, ident, text, parts, ask=ask, count=count(item), after=last["id"],
+            op = operation(args.cmd, conn, item, ident, text, parts, ask=ask, count=count(item), after=newest(item)["id"],
                            reply_to="" if in_thread(item) and last["thread"] != item["thread"] else last["id"])  # Discord cannot quote another thread
             if paths or copies:
                 op["images"] = copies or service("images").copies(store, paths, Invalid)
@@ -2838,7 +2846,9 @@ def most_of(saved: dict, item: dict) -> int:
 def edited(asked, conn: dict, item: dict, guild: str) -> list[dict]:
     """The messages that this answers whose words, forward or files changed since, as they are now. One request for each place where they are."""
     places, out = {}, []
-    for message in [m for m in item["messages"] if m["n"] > item["answered"]] or [newest(item)]:
+    for message in [m for m in item["messages"] if m["n"] > item["answered"]] or [answered_to(conn, item)]:
+        if message.get("edited") and refusal(conn, message["author"]):
+            continue  # told once
         places.setdefault(place_of(item, message), []).append(message)
     for place, messages in places.items():
         with readable(conn["name"]):
@@ -2879,22 +2889,23 @@ def check_conversation(store: Store, asked, conn: dict, item: dict, answers: boo
             raise Refused("Another look moved ahead. Read the conversation again before sending.")
         places = receive(store, box, now, cursors, found, totals())
         if changed:
-            correct(item_of(box.data, item["id"]), changed)
+            correct(now, item_of(box.data, item["id"]), changed)
         reflect(store, box)
         schedule(store, box)
     if changed:
-        raise Refused(f"{changed[0]['author']['name'] or 'Its author'} edited message {changed[0]['n']} of {item['id']}. Read it again first.")
+        raise Refused(f"Message {changed[0]['n']} of {item['id']} was edited by its author. Read it again first.")
     if any(seen.get("more") for _, seen in found):
         raise Refused("More messages are waiting. Try again after the next look.")
     return places.get(f"{channel}:{item['thread']}", {}).get("runs", 0)
 
 
-def correct(item: dict, changed: list[dict]) -> None:
-    """The new words take the place of the old ones, and the lead is told once: no answer to the old ones leaves."""
+def correct(conn: dict, item: dict, changed: list[dict]) -> None:
+    """The new words take the place of the old ones, and the lead is told once: no answer to the old ones leaves. Those of somebody who is no longer heard are not taken."""
     now = {m["n"]: m for m in changed}
     for message in item["messages"]:
         if message["n"] in now:
-            message.update({k: now[message["n"]].get(k) for k in ("text", "files", "forward")})
+            gone = bool(refusal(conn, message["author"]))
+            message.update({} if gone else {k: now[message["n"]].get(k) for k in ("text", "files", "forward")}, edited=gone)
     item.update(answered=min(item["answered"], min(now) - 1), revision=item["revision"] + 1)
     if item["draft"]:
         item["draft"]["stale"] = "The question was edited after this reply."
@@ -3229,7 +3240,7 @@ def open_ends(saved: dict, conn: dict) -> list[str]:
 def conversation(saved: dict, ident: str) -> dict:
     item = item_of(saved, ident)
     conn, op = next((c for c in saved["connections"] if c["id"] == item["connection"]), None), item.get("sending")
-    messages = [{**{k: m[k] for k in ("n", "id", "author", "text", "at", "url")}, "cut": m.get("cut", False), **attachments(conn, m),
+    messages = [{**{k: m[k] for k in ("n", "id", "author", "text", "at", "url")}, "cut": m.get("cut", False), **attachments(conn, m), "heard": bool(conn) and not refusal(conn, m["author"]),
                  "may": "work" if can_request(conn, item, m) else "answer"} for m in item["messages"]]
     return {"id": ident, **{k: item[k] for k in ("connection", "provider", "channel", "channel_name", "thread", "draft", "sent", "state", "revision", "tickets")},
             "may": "work" if any(m["may"] == "work" for m in messages) else "answer", "messages": messages,

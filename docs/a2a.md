@@ -28,7 +28,7 @@ So the people who can wake your lead are those you list, in the channels you lis
 
 A conversation is not a ticket, and is not on the Board. A ticket is made only when somebody you picked [asks for a change](#choose-a-mode).
 
-**Somebody writes again before you press Send?** Director looks at the conversation just before it sends. A new message makes the reply out of date: your lead reads it and writes another one. On Discord, so does an edit of the question. If you press **Discard**, the question goes back to your lead.
+**Somebody writes again before you press Send?** Director looks at the conversation just before it sends. A new message makes the reply out of date: your lead reads it and writes another one. On Discord, so does an edit of the question. If somebody left your list meanwhile, the reply still leaves for the others who asked, and your lead no longer reads what that person edits. If you press **Discard**, the question goes back to your lead.
 
 **Two words cost nothing on Discord.** In **Talk** and **Talk and work**, a mention of the bot and `help` or `status`, alone, are answered by Director itself: your lead is not told, and no conversation is made. `aide` and `statut` answer in French. `status` says if your team is online or away, and shows the last five requests of this channel that your team has, each with its state, its link and the first words of its author. It never shows the title of a ticket. They never hold up a reply. Director answers once every 30 seconds in a channel, and keeps half of the replies of the hour for your lead.
 
@@ -263,7 +263,7 @@ Open the connection. **Next step** says what is missing, with a button for it. T
 
 - **Nothing arrives.** Is Director open on this project, the connection on, and **Wake on events** on, in **Settings → Automation**? Then look at **Problems** in **Activity**. It gives the reason: the person or the bot is not in your list, the message had no text, the limit of the hour is reached.
   Nothing there either? The bot does not see the channel, or the mention was not a real one: choose the bot in the list that opens after `@`.
-- **A reply does not leave.** The message says why: the connection is off, the mode is **Read only**, the person is no longer in your list, somebody wrote again, or the limit of the hour is reached.
+- **A reply does not leave.** The message says why: the connection is off, the mode is **Read only**, nobody who waits for this reply is still in your list, somebody wrote again, or the limit of the hour is reached.
 - **Your lead does not follow the pinned message.** Look at the page of the connection: it says if the text waits for you, or why it does not count.
 
 | It says | Do this |
