@@ -299,7 +299,7 @@ class Publication:
                            ("data/director/migration", self.source / "migration")):
             self.put(self.app / label, source=src, link=link, label=label)
         if info["options"]["bin"]:
-            for tool in sorted((mod / "bin").glob("director-*")):
+            for tool in [*sorted((mod / "bin").glob("director-*")), mod / "bin/herdr-director"]:
                 path = Path(roots["bin"]) / tool.name
                 if path not in self.retired and os.path.lexists(path):
                     print(f"{path} already exists: command skipped", file=sys.stderr)
