@@ -468,16 +468,24 @@ def contains(source: str, commit: str, other: str) -> bool:
         return False
 
 
-def last_release(source: str, commit: str) -> str:
-    """Its tag, as get.sh looks for it."""
+def last_release(source: str, remote: str, tip: str) -> tuple[str, str]:
+    """The newest vX.Y.Z that the remote itself has on this branch, and its commit, as in get.sh. A tag made in the clone proves nothing."""
     try:
-        return git(source, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", commit)
+        rows = [ref.removesuffix("^{}").split("\t") for ref in git(source, "ls-remote", "--tags", "--", remote, "v*").splitlines()]
     except ValueError:
-        raise ValueError("No release found on the branch this clone follows.") from None
+        raise ValueError("Could not read the releases of the remote. Check the remote and connection.") from None
+    for version, sha in sorted(((m[1], sha) for sha, ref in rows if (m := TAG.fullmatch(ref))), key=lambda row: version_key(row[0]), reverse=True):
+        try:
+            commit = git(source, "rev-parse", "--verify", sha + "^{commit}")
+        except ValueError:
+            continue  # not fetched, so not on this branch
+        if contains(source, tip, commit):
+            return "v" + version, commit
+    raise ValueError("No release found on the branch this clone follows.")
 
 
-def target_commit(source: str, *, release: bool = False) -> str:
-    """Where the update leads: the tip of the upstream, or its last release, which HEAD may already be ahead of."""
+def target_commit(source: str, *, release: bool = False) -> tuple[str, str | None]:
+    """Where the update leads: the tip of the upstream, or its last release and its tag, which HEAD may already be ahead of."""
     branch = git(source, "branch", "--show-current")
     try:
         remote = git(source, "config", "--get", f"branch.{branch}.remote")
@@ -491,11 +499,12 @@ def target_commit(source: str, *, release: bool = False) -> str:
         target = git(source, "rev-parse", "--verify", "@{upstream}^{commit}")
     except ValueError:
         raise ValueError(diverged(source)) from None
+    tag = None
     if release:
-        target = git(source, "rev-parse", "--verify", last_release(source, target) + "^{commit}")
+        tag, target = last_release(source, remote, target)
     if not contains(source, target, "HEAD") and not (release and contains(source, "HEAD", target)):
         raise ValueError(diverged(source))
-    return target
+    return target, tag
 
 
 def require_newer(source: str, target: str, branch: str, current: str, latest: str | None) -> None:
@@ -540,7 +549,7 @@ def apply(path: Path, source: str, current: str, manifest: dict, gate_fd: int, l
         require_idle(path.parent)
     head = git(source, "rev-parse", "HEAD")
     branch = git(source, "branch", "--show-current")
-    target = target_commit(source, release=release)
+    target, tag = target_commit(source, release=release)
     if (branch != git(source, "branch", "--show-current") or head != git(source, "rev-parse", "HEAD")
             or git(source, "status", "--porcelain", "--untracked-files=no")):
         raise ValueError("Checkout changed while fetching")
@@ -552,7 +561,7 @@ def apply(path: Path, source: str, current: str, manifest: dict, gate_fd: int, l
     require_newer(source, head if ahead else target, branch, current, cached(path, source, current, install_base(manifest)).get("latest"))
     if ahead:
         return {"from": current, "to": current, "installer_changed": False, "restart_lead": False,
-                "ahead": last_release(source, target)}
+                "ahead": tag}
     if "--link" in flags:
         require_idle(path.parent)
     try:

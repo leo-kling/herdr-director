@@ -420,7 +420,7 @@ def unmoved(project, item):
     host, key = project.host, ("request", item["number"])
     if host.calls > host.read:
         now = host.batch([key]).get(key) or {}
-        if (now.get("head"), now.get("base")) != (item["head"], item["base"]):
+        if any(now.get(key) != item[key] for key in ("head", "base", "checks")):
             raise Refused(f"It changed while Director read it. Nothing was done. Read it again with director-forge show {item['number']}.")
 
 

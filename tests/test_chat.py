@@ -723,6 +723,25 @@ def test_a_mark_on_one_mention_leaves_the_earlier_one(world):
     assert not world.wakes() and scan(world)["pending"] == 0
 
 
+@pytest.mark.parametrize("last", ["user", "t2"])
+def test_a_reminder_is_the_users_only_while_they_wait(world, last):
+    """The lead marks the message of the user, before or after a dev also mentioned it. With Wake on events off, the dev waits."""
+    (world.data / "state.json").write_text(json.dumps({"projects": {str(world.root): {"lead": {"watch": False}}}}))
+    world.ok("t2", "open", "One", "--with", "lead")
+    world.ok("t1", "read", "C-1")
+    sent = {who: world.ok(who, "send", "C-1", "@lead please check tax")["message"]["metadata"]["n"]
+            for who in (("t2", "user") if last == "user" else ("user", "t2"))}
+    path = chat.chat_dir(world.data, str(world.root)) / "wake.json"
+    assert json.loads(path.read_text())["wakes"][0]["user"] is True
+    scan(world, {"claim": False})  # its event is in the queue, not sent yet
+    world.ok("t1", "react", "C-1", sent["user"], "seen")
+    [wake] = json.loads(path.read_text())["wakes"]
+    assert wake["n"] == sent["t2"] and "user" not in wake
+    assert world.ok("t1", "inbox", "--mine")[0]["why"] == ["mention"]
+    world.ok("user", "open", "Two", "--with", "lead", "--text", "Another thing")  # the queue is only read again for the user
+    assert [e["id"] for e in scan(world)["events"]] == ["C-2"]
+
+
 def test_an_ordinary_reply_never_becomes_a_reminder(world):
     world.ok("t2", "open", "One", "--with", "mia", "--text", "I rename the field.")
     all_read(world, "t3")

@@ -113,6 +113,7 @@ same line again. The file is not signed. Its checksum is in `SHA256SUMS`, on [th
 | `There is no terminal to ask you in` | Paste the line in a terminal. In a script, end it with `sh -s -- --yes`: it then asks nothing. With a package, end it with `herdr-director setup --yes`. |
 | `Herdr's installer did not download` | Check your connection, then paste the line again. |
 | `Herdr is not installed` or `Herdr is not there` | Read the lines above it, from Herdr's installer. Then paste the line again, or install Herdr from [herdr.dev](https://herdr.dev) first. |
+| `its last release could not be checked` | An earlier install was cut before its end. Nothing was installed. Check your connection, then paste the line again. |
 | `… has changes of its own` | Files were changed or added in the `herdr-director` folder. Move it elsewhere, then paste the line again. |
 | `… was already there and stays` | A folder beside `herdr-director`, which the installer never deletes. If a download that was cut left it, you can delete it. |
 | `… is ahead of the last release` | The folder holds changes that no release has yet. Nothing was changed. To get a release again, move the folder, then paste the line again. |

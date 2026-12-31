@@ -386,7 +386,8 @@ def lead_mentions(directory, root):
 def observe_chat(data, now, mentions):
     """One event per mention. Reading the conversation, or closing it, withdraws it."""
     seen = data["watch"].get("chat", {})
-    data["events"] = [e for e in data["events"] if e["kind"] != "chat" or e["id"] in mentions]
+    data["events"] = [{**e, "user": mentions[e["id"]][1]} if e["kind"] == "chat" else e
+                      for e in data["events"] if e["kind"] != "chat" or e["id"] in mentions]
     for id_, (n, user) in mentions.items():
         if seen.get(id_) != n:
             enqueue(data, now, "chat", id_, user=user)

@@ -688,7 +688,7 @@ one they already have. Say it in one line on the setup screen, with a link to th
 | `on ID` · `off ID` · `rm ID` · `copy ID` · `export ID` | `rm` archives |
 | `run ID [--input JSON]` | runs the saved version now, on or off, and prints `{run}` |
 | `runs [ID] [--limit N]` · `run-show RUN` | runs, and one run with the state, duration, output (first 64 KB) and error of each node |
-| `cancel RUN` · `retry RUN` | print `{run}`. A failed run is retried from its failed step with the saved version. A canceled one starts over. If n8n refuses, exit 4 with its reason. If it does not answer in time, `run` is the attempt that appeared since, else exit 4 |
+| `cancel RUN` · `retry RUN` | print `{run}`. A failed run is retried from its failed step with the saved version. A canceled one starts over. If n8n refuses, exit 4 with its reason. If it does not answer in time, `run` is the one attempt whose number is above all those seen before, else exit 4: look at the runs. A list of runs that cannot be read is exit 4 too |
 | `open [ID] [--print\|--password]` | opens the n8n editor in the browser. `--print` only prints `{url, account}`, `--password` copies the local copy's password |
 | `examples` · `example NAME [--save]` | ready-made workflows for Director, in n8n's format with a Director bridge call, filled in with what the project says about itself. `--save` uploads it like `save` and adds `{filled, needs, commands_off}` to what it prints |
 | `pieces` · `piece NAME [--into ID --after STEP [--out N] [--if-revision R]]` | ready chains of steps (`ask-dev`, `ask-lead`, `ask-you`, `run-command`, `ticket-once`). Alone it prints one in n8n's format. With `--into` it goes after a step of a saved workflow, on output N (0 is the first), and what followed that output now follows the first output of the chain. Prints like `save`, with `added`: the names of the new steps |
@@ -754,6 +754,8 @@ In a file, `http://director.bridge/v1/…` stands for its address and the creden
   passing for the answer to the next one. An answer is sent only when the run waits on a webhook and this call is the only one it can be for. When the run cannot be read (an error, cut data, more than 10 MB), or when it waits
   for several calls or for none that it names, nothing is sent: the bridge tries again for 2 days, and after 5 tries in a row adds one ticket for the user that says why. It closes that ticket if the answer leaves after all. A run
   that n8n no longer shows gets the same ticket, without another try. An answer waits for a stopped n8n as long as it takes.
+  A Wait step that is over belongs to the call whose answer, or whose `id`, it gave out, else to the only call that waited. When that leaves several, nothing is sent and no question is withdrawn. A step that
+  called once for each of its items, with one Wait step after it, is such a case.
 - A question the run no longer waits for is withdrawn, also when the run ended (`success`, `error` or `crashed`), and so is all that a run canceled in n8n asked. A status that is unknown or cannot be read withdraws nothing. A dev at work is left to the lead.
 - Turning a workflow on, or running it, authorizes the steps it shows and nothing more. The lead leaves a workflow it wrote inactive unless the user asked for it to run by itself.
 
@@ -789,7 +791,7 @@ else use the number. The lead and the user can step in anywhere. Naming someone 
 
 - **Waking.** A mention or an invitation wakes an idle dev or lead through the same turn guard as notes and events, with a fixed line starting with `Director: chat C-n` and never the text of the message. A busy one sees it at its next milestone.
   For a dev, `director-dev inbox SLUG --deliver` sends its notes first, else the chat line, with the same checks and three attempts at most. For the lead, `director-watch scan` turns an unread mention into a `chat` event, always in its own batch.
-  With **Wake on events** off, only the user's mentions wake the lead. One stays the user's until the lead reads it, whoever mentions the lead next. Reading or closing the conversation withdraws the reminder. A mark withdraws it for that message only: it goes back to the last mention still unread. An unread mention keeps a one-shot dev open, like an open note.
+  With **Wake on events** off, only the user's mentions wake the lead. One stays the user's until the lead reads or marks what the user wrote, whoever mentions the lead next. Reading or closing the conversation withdraws the reminder. A mark withdraws it for that message only: it goes back to the last mention still unread. An unread mention keeps a one-shot dev open, like an open note.
   The text output of `open`, `send` and `invite` says how the answer arrives, so nobody sleeps and polls.
   `director-dev inbox --mine` also names the conversations with something for the dev, so a busy one hears of them at its next milestone.
 - **Marks** wake nobody and count towards no limit. Two of them wake the author of the message, as a mention does: `disagree`, once per person and message, and the mark that answers a question.
@@ -1533,8 +1535,10 @@ as separate arguments. Herdr terminals can start without `HERDR_APP_HOME`.
   object is empty and the manifest records `created: true` for that file. Older manifests without `created`
   leave those files in place. The manifest goes last: a stopped uninstall keeps it, with the `files` that remain
   (even none), so another `--uninstall` finishes. Each path is compared with its fingerprint again just before it goes, then moved to
-  `data/director/.removed-…` and compared there before it is deleted. One that changed goes back and is named. If its name was taken meanwhile, it stays in that folder, and the
-  uninstall says where. It keeps `config.json`, `state.json`, tickets, backups, changed files
+  `data/director/removed/<stamp>/<i>/` and compared there. One that changed goes back and is named. If its name was taken meanwhile, it stays in that folder, and the
+  uninstall says where on stderr. What did not change stays there too, because a program that had a file open can still write to it. `files.json`, written before the first move, is
+  `{path there: fingerprint}`. The next install or uninstall deletes the entries of a list older than a day that still have their fingerprint, and names the others. Links go at once.
+  A path on another disk than `data/director/` waits beside its folder instead, in `.director-<stamp>/<i>/`. It keeps `config.json`, `state.json`, tickets, backups, changed files
   and the gpui-shell cache from `herdr-app check`.
 
 ```json
@@ -1668,14 +1672,15 @@ the first one, so a cut download runs nothing. Options: `--yes` (no question), `
    from `/dev/tty`. Anything but yes changes nothing.
 4. **Install** what is missing, in this order: Apple's Command Line Tools (Apple's own window), Herdr with its official installer
    (`https://releases.herdr.dev/app/install.sh`, never a copy of ours), Director.
-5. **Director** is cloned in `${XDG_DATA_HOME:-~/.local/share}/herdr-director`, on `main` at its last release tag, so `director-update` works there.
+5. **Director** is cloned in `${XDG_DATA_HOME:-~/.local/share}/herdr-director`, on `main` at its last release, so `director-update` works there.
+   A release is the newest `vX.Y.Z` that `git ls-remote --tags origin` lists on a commit of `origin/main`. A tag of the clone alone counts for nothing.
    The clone is made in a new folder beside it (`herdr-director.part.XXXXXX`) and moved when it is complete, only if the name is still free. A stop deletes that folder.
    Any other `herdr-director.part*` is named and never touched. Then `herdr-director setup --asked`.
-   A folder left by an earlier stop is first brought to the last release, fast-forward only: changes made there, or an ignored file in the way, end it. A release from before `herdr-director` is installed with its own `install.sh`.
+   A folder left by an earlier stop is first brought to the last release, fast-forward only: a changed tracked file, commits of its own, an ignored file in the way or no answer from `origin` end it. A release from before `herdr-director` is installed with its own `install.sh`.
    A folder already ahead of the last release is not installed: it stays as it is and the script says what to do.
 
 A Director already installed, wherever its folder is, is updated with `herdr-director update --release`: always to a release, never to what `main` has after it. One installed before that
-option existed is updated with the `director-update` of the last release. For a package, `herdr-director update` says what to type. There is never a second clone. The same line goes on after a stop at any step.
+option existed is updated with the `director-update` of the last release, and the script then says the same as `herdr-director update`. For a package, `herdr-director update` says what to type. There is never a second clone. The same line goes on after a stop at any step.
 
 ## `herdr-director`
 
@@ -1788,7 +1793,7 @@ need one reinstall to record the path. Commands print one JSON object on success
   On success it refreshes the cache and returns
   `{"from":"0.1.1","to":"0.1.3","installer_changed":true,"restart_lead":true}`.
   A clone with commits of its own is refused, also after a rebase: the message says to run `./install.sh` there.
-  `apply --release` stops at the last release tag of the upstream (`git describe`), with the same checks. When the clone is already ahead of it, nothing is merged or installed and the
+  `apply --release` stops at the last release of the upstream, the newest `vX.Y.Z` that `git ls-remote --tags` lists on a commit of that branch, with the same checks. When the clone is already ahead of it, nothing is merged or installed and the
   answer has `"ahead":"v0.1.3"`, the same `from` and `to`, and `restart_lead: false`. Without a release on the upstream it is refused.
   `installer_changed` covers `install.sh` and `hooks/` since the recorded install commit (pre-pull HEAD
   if absent). A refusal or failure exits 1 with a message on stderr.
@@ -2368,7 +2373,7 @@ director-forge skip    <number|url> [--issue] [--dry-run]
 - Each text that is sent ends with Director's mark, and each merge commit has its trailer. A rebase makes no merge commit: a comment says who merged. `--dry-run` checks everything and sends nothing.
 - `open` needs a pushed branch and never pushes. It writes `request` on the ticket, and a second run finds the open request of that branch into that base, from the project it was pushed to. `ready` is for Director's own requests.
 - On GitLab, `ready`, `review`, `merge` and `close` refuse the address of an issue: a merge request can have the same number. On GitHub it is the same item.
-- `merge` names the SHA to the site, which refuses it when the head moved. If reading the request took several calls, `merge` and `review --approve` read its head and base once more, and are refused when one changed. It is refused for a draft, a head other than `--head`, checks that fail or still run, checks of the project that did not run on it (except on
+- `merge` names the SHA to the site, which refuses it when the head moved. If reading the request took several calls, `merge` and `review --approve` read its head, its base and its checks once more, and are refused when one changed. It is refused for a draft, a head other than `--head`, checks that fail or still run, checks of the project that did not run on it (except on
   Director's own request), a conflict, a review that asks for changes or is still awaited, or a rule of the branch. No option goes around them.
 - A project has checks when the last commit of the base has some, or when a workflow of the repository is active (GitHub), or when it ever had a pipeline (GitLab). If that cannot be read, or if they did not run on the request, `merge` and `review --approve` are refused, whatever the user answered.
   So are they while the checks fail or still run: an approval can start the merge. `review --comment` and `--changes` stay possible.

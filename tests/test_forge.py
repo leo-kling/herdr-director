@@ -838,7 +838,7 @@ def test_a_click_counts_for_its_repository(site):
 
 
 @pytest.mark.parametrize("args", [("merge",), ("review", "--approve")])
-@pytest.mark.parametrize("change", [dict(base="production"), dict(head=NEXT)])
+@pytest.mark.parametrize("change", [dict(base="production"), dict(head=NEXT), dict(checks="failed"), dict(checks="pending")])
 def test_a_request_that_moves_while_it_is_read_is_left_alone(site, args, change):
     site.settings(decisions={"pull_requests": True})
     site.put(site.request(renames={"cart.py": "basket.py"}), during=f"""if 'files?' in path or 'diffs?' in path:

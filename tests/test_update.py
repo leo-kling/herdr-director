@@ -594,14 +594,27 @@ def test_apply_release_stops_at_the_last_release(clone):
     assert git(c.repo, "rev-parse", "HEAD") == head and c.calls.read_text() == calls + "\n"
 
 
+@pytest.mark.parametrize("tag", ["v1.0.11", "v1.0.10", "v1.0.11-test"])
+def test_apply_release_believes_the_tags_of_the_remote_only(clone, tag):
+    """A tag made in the clone, on a commit of main that no release has."""
+    c = clone
+    release(c)
+    tagged = git(c.seed, "rev-parse", "HEAD")
+    git(c.seed, "commit", "--allow-empty", "-m", "not released")
+    git(c.origin, "fetch", "-q", str(c.seed), "main:main")
+    git(c.repo, "fetch", "-q", "origin")
+    git(c.repo, "tag", "-f", tag, "origin/main")
+    assert update("apply", "--release")["to"] == "1.0.10" and git(c.repo, "rev-parse", "HEAD") == tagged
+
+
 def test_apply_release_keeps_the_other_checks(clone):
     c = clone
     git(c.repo, "commit", "--allow-empty", "-m", "local")
     release(c)
     assert "Cannot fast-forward" in update("apply", "--release", exit_code=1)
     git(c.repo, "reset", "-q", "--hard", "HEAD~1")
-    git(c.repo, "tag", "-d", "v1.0.9", "v1.0.10")
-    git(c.repo, "config", "remote.origin.tagOpt", "--no-tags")
+    git(c.origin, "tag", "-d", "v1.0.9", "v1.0.10")
+    git(c.repo, "tag", "-f", "v1.0.10", "origin/main")
     assert "No release found" in update("apply", "--release", exit_code=1)
     assert not c.calls.exists()
 
@@ -774,7 +787,7 @@ def test_only_apply_has_more_time_to_fetch(clone, monkeypatch):
         run=slow, DEVNULL=subprocess.DEVNULL, TimeoutExpired=subprocess.TimeoutExpired))
     with pytest.raises(tool["TimedOut"]):
         tool["git"](str(clone.repo), "fetch", "--quiet", "origin", "main", "--tags")
-    assert tool["target_commit"](str(clone.repo)) == git(clone.repo, "rev-parse", "@{upstream}")
+    assert tool["target_commit"](str(clone.repo))[0] == git(clone.repo, "rev-parse", "@{upstream}")
 
 
 def test_a_git_timeout_never_shows_the_command(clone, monkeypatch):

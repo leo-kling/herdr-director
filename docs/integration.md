@@ -105,7 +105,7 @@ Two kinds of requests come to you even then:
 - **Your project has no checks at all.** Nothing proves that the request works, so only your answer accepts it. The question says **This project has no checks**.
 - **It changes the project's CI or dependencies, or a file that holds keys.** Each has its own switch in [the decisions](decisions.md#choose-what-the-lead-decides-alone): **Files, CI, migrations and dependencies**, and **Secrets and credentials**.
 
-The lead asks you before it approves such a request too, because an approval can start the merge. It never approves one on which the project's checks fail, still run or did not start.
+The lead asks you before it approves such a request too, because an approval can start the merge. It never approves one on which the project's checks fail, still run or did not start. If a check starts again or fails while Director reads the request, it approves and merges nothing.
 
 Renaming a file counts too.
 

@@ -93,7 +93,9 @@ class N8n:
         rows, cursor = [], None
         while len(rows) < limit:
             page = self.api("GET", path, limit=min(250, limit - len(rows)), cursor=cursor, **query)
-            rows += page.get("data") or []
+            if not isinstance(page.get("data"), list):  # cut on its way: not an empty list
+                raise Refused("n8n sent a list that cannot be read. Try again.")
+            rows += page["data"]
             cursor = page.get("nextCursor")
             if not cursor:
                 break

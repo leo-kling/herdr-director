@@ -236,8 +236,9 @@ def test_the_line_never_installs_what_no_release_has(computer, older):
     before = c.manifest()
     if older:
         older_director(c)
+    c.run("git", "-C", str(c.folder), "tag", "v1.0.2", "origin/main").check_returncode()  # made here: GitHub does not have it
     done = c.get("y")
-    assert done.returncode == 0 and "up to date" in done.said, done.said
+    assert done.returncode == 0 and "Director is up to date: 1.0.1." in done.said, done.said
     assert c.manifest()["commit"] == before["commit"] and c.manifest()["files"] == before["files"]  # the release, whole
     assert not (c.folder / "not-released").exists()
 
@@ -259,6 +260,39 @@ def test_a_clone_ahead_of_the_last_release_is_left_as_it_is(computer, older):
     done = c.get("y")
     assert done.returncode == 1 and "is ahead of the last release, v1.0.1, and was left as it is" in done.said, done.said
     assert not c.app.exists() and (c.folder / "not-released").exists()
+
+
+def test_an_older_director_says_what_the_line_changed(computer, published):
+    c = computer
+    c.get("y")
+    c.run("git", "-C", str(c.folder), "reset", "-q", "--hard", "v1.0.0").check_returncode()
+    c.run("bash", str(c.folder / "install.sh"), PATH=f"{c.home}/.local/bin:{c.tools}:/usr/bin:/bin").check_returncode()
+    older_director(c)
+    done = c.get("y")
+    assert done.returncode == 0 and "Director is updated from 1.0.0 to 1.0.1.\nIn each open project" in done.said and "Restart lead" in done.said, done.said
+    assert "Director is up to date: 1.0.1." in c.get("y").said
+
+
+@pytest.mark.parametrize("state, words", [("offline", "last release could not be checked"), ("edited", "has changes of its own"),
+                                          ("tagged here", "is ahead of the last release, v1.0.1,")])
+def test_a_folder_never_installed_needs_a_release_that_github_has(computer, published, state, words):
+    """The line was cut before the install: nothing says what the folder holds."""
+    c = computer
+    c.give_herdr()
+    c.folder.parent.mkdir(parents=True)
+    c.run("git", "clone", "-q", str(published), str(c.folder)).check_returncode()
+    if state == "tagged here":
+        c.run("git", "-C", str(c.folder), "tag", "v1.0.2").check_returncode()
+    else:
+        c.run("git", "-C", str(c.folder), "reset", "-q", "--hard", "v1.0.1").check_returncode()
+    if state == "offline":
+        c.run("git", "-C", str(c.folder), "remote", "set-url", "origin", str(c.tmp / "nowhere")).check_returncode()
+    if state == "edited":
+        (c.folder / "mods/director/main.js").write_text("mine")
+    before = tree(c.folder / "mods")
+    done = c.get("y")
+    assert done.returncode == 1 and words in done.said, done.said
+    assert not c.app.exists() and tree(c.folder / "mods") == before
 
 
 def test_a_director_whose_folder_is_gone_is_installed_again(computer):
@@ -752,6 +786,20 @@ def test_the_installed_command_updates_checks_and_removes_the_clone(computer):
     done = c.run(command, "uninstall", "--yes")
     assert done.returncode == 0 and str(c.folder) in done.stdout and "director-workflow remove" in done.stdout, done.stderr
     assert not (c.app / "mods/director").exists() and c.folder.is_dir()
+
+
+def test_the_command_says_where_an_uninstall_kept_what_you_edited(computer):
+    c = computer
+    c.get("y")
+    installer, tool = c.folder / "install.sh", c.home / ".local/bin/director-ticket"
+    point = "        ours = fingerprint(aside) == expected\n"
+    body = "        if path.name == 'director-ticket':\n            aside.write_text('first')\n            path.write_text('second')\n"
+    assert point in installer.read_text()
+    installer.write_text(installer.read_text().replace(point, body + point))
+    done = c.run(str(c.home / ".local/bin/herdr-director"), "uninstall", "--yes")
+    kept, = (c.app / "data/director").glob("removed/*/*/director-ticket")
+    assert done.returncode == 0 and kept.read_text() == "first" and tool.read_text() == "second"
+    assert f"kept in {kept}" in done.stderr and "is kept for a day" in done.stderr and "director-accounts" not in done.stdout
 
 
 def test_the_n8n_of_director_is_removed_as_the_uninstall_says(computer):

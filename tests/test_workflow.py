@@ -926,6 +926,30 @@ def test_a_retry_never_shows_an_earlier_attempt_as_its_own(world, monkeypatch, a
         assert int(world.run("retry", failed)["run"]) == int(earlier) + 1
 
 
+@pytest.mark.parametrize("fault", ["cut before", "cut after", "older page"])
+def test_a_retry_without_an_answer_is_not_guessed(world, monkeypatch, fault):
+    """Nothing started. An earlier attempt that the first list did not show is not the new one."""
+    flow_id = world.save(SHOP)["id"]
+    failed = world.n8n.run(flow_id, "error")
+    earlier, send, posted = world.n8n.run(flow_id, "error", retryOf=failed), n8n.N8n.send, []
+
+    def lossy(api, method, path, *args, **more):
+        if path.endswith("/retry"):
+            posted.append(path)
+            return {"ok": False, "status": None, "error": "no answer in time"}
+        answer = send(api, method, path, *args, **more)
+        if "/executions?" in path:
+            if fault == ("cut after" if posted else "cut before"):
+                return {**answer, "json": None}
+            if fault == "older page" and not posted:  # newer runs fill it
+                answer["json"]["data"] = [{**row, "id": str(int(earlier) + 1), "retryOf": None} for row in answer["json"]["data"][:1]]
+        return answer
+
+    monkeypatch.setattr(n8n.N8n, "send", lossy)
+    said = world.run("retry", failed, code=4)
+    assert ("cannot be read" in said and not posted) if fault == "cut before" else ("Look at the runs" in said and len(posted) == 1)
+
+
 def test_a_webhook_workflow_gets_its_input(team):
     [row] = team.run("list")
     team.run("run", row["id"], "--input", '{"title": "Slow checkout"}')
@@ -1133,6 +1157,11 @@ def test_which_calls_a_run_no_longer_waits_for():
     assert now(("Ask A", a), ("Wait A", a), ("Ask B", b), ("Wait B", None)) == {"b"}
     assert now(("Ask A", a), ("Ask B", b), ("Wait A", None)) == set()  # either of them
     assert now(("Ask A", {"id": "c"}), ("Wait A", None)) == set()  # a call nobody knows here
+    assert now(("Ask A", [a, b]), ("Wait A", None)) == set()  # one step asked twice, one step waits
+    late = ("Ask B", b), ("Ask A", a), ("Wait A", a), ("Wait B", None)  # the time limit of A passed, and B asked before it
+    assert past(*late) == {"a"} and now(*late) == {"b"}
+    lost = ("Ask A", a), ("Ask B", b), ("Wait A", {"other": 1}), ("Wait B", None)  # nothing says whose time limit passed
+    assert past(*lost) == now(*lost) == set()
 
 
 @pytest.mark.parametrize("late", [False, True])
@@ -1202,6 +1231,22 @@ def test_an_answer_waits_until_the_run_says_whose_turn_it_is(held):
     call = held.store.read_call("a" * 24)
     held.answer(call)
     assert not held.sent and not held.said and call["answered"] and call["state"] == "done" and len(held.pauses) == 3
+
+
+@pytest.mark.parametrize("rows", [
+    (("Ask B", ROW_B), ("Ask A", ROW_A), ("Wait A", ROW_A), ("Wait B", None)),
+    (("Ask A", [ROW_A, ROW_B]), ("Wait A", None)),
+    (("Ask A", ROW_A), ("Ask B", ROW_B), ("Wait A", {"other": 1}), ("Wait B", None)),
+])
+def test_two_questions_at_once_never_share_an_answer(held, monkeypatch, rows):
+    """Only the first history says whose turn it is: B's. The others say nothing, so nothing is sent and nothing withdrawn."""
+    held.n8n = lambda _: read(steps(*rows))
+    other = held.store.read_call("b" * 24)
+    held.withdraw("7", [other])
+    assert not held.store.canceled(other["id"])
+    monkeypatch.setattr(held.stop, "wait", lambda _: True)  # one look
+    held.answer(held.store.read_call("a" * 24))
+    assert not held.sent
 
 
 def test_an_answer_goes_to_the_only_step_that_waits_for_it(held):
