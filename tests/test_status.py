@@ -618,6 +618,20 @@ def test_claude_limits_remember_a_window_its_only_snapshot_dropped(env):
     assert "5h" not in json.loads(memory.read_text())[str(config.resolve())]["windows"]
 
 
+def test_claude_limits_recover_after_a_clock_correction(env, monkeypatch):
+    config, now = env["home"] / ".claude", time.time()
+    _claude_term(env)
+    with monkeypatch.context() as clock:
+        clock.setattr(time, "time", lambda: now + 3600)
+        _limits_snapshot(env, "t1", config, age_s=5, response_s=5, seven_day=(20, RESET_WEEK))
+        assert _week(env) == [20]
+    assert _run_status("t1")["t1"]["limits"] is None
+    _limits_snapshot(env, "t2", config, response_s=-3600, seven_day=(30, RESET_WEEK))
+    assert _profile("claude")[1] is None
+    _limits_snapshot(env, "t3", config, response_s=60, seven_day=(97, RESET_WEEK))
+    assert _week(env) == [97]
+
+
 def test_claude_limits_ignore_old_snapshots(env):
     config = env["home"] / ".claude"
     _limits_snapshot(env, "t1", config, age_s=cs.LIMITS_MAX_AGE_S + 60, five_hour=(70, int(time.time()) + 3600))
@@ -1117,6 +1131,19 @@ def test_statusline_user_command_fails_or_prints_nothing(tmp_path):
     assert res.stdout.decode().strip() == "Opus 5.5 · ctx 9% · $1.60"
 
 
+def test_statusline_ends_the_group_only_on_timeout(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sl, "USER_TIMEOUT_S", 0.4)
+    assert sl.run_user("(touch started; sleep 0.8; touch late) | cat", b"") == ""
+    assert (tmp_path / "started").exists()
+    assert sl.run_user("(sleep 0.6; touch done) & echo mine", b"").strip() == "mine"
+    end = time.monotonic() + 5
+    while not (tmp_path / "done").exists():
+        assert time.monotonic() < end
+        time.sleep(0.05)
+    assert not (tmp_path / "late").exists()
+
+
 def test_statusline_does_not_wait_for_what_the_command_leaves_in_the_background(tmp_path):
     res, elapsed, _ = _statusline(tmp_path, json.dumps(STATUS_JSON).encode(), DIRECTOR_USER_STATUSLINE="(sleep 6 &); echo mine")
     assert res.stdout.decode().strip() == "mine" and elapsed < 5
@@ -1612,7 +1639,7 @@ def test_profile_codex_global_mtime_and_cached_limits(env, monkeypatch):
 
 
 def test_profile_codex_takes_the_last_reading_not_the_last_file(env, monkeypatch):
-    now, read, tail = time.time(), [], cs.read_rollout_tail
+    now, read, tail = time.time() - 5, [], cs.read_rollout_tail
     monkeypatch.setattr(cs, "read_rollout_tail", lambda p, c=None: read.append(Path(p).name) or tail(p, c))
     said = lambda percent, ago: {**_token_count(1, 0, 1, 1, primary={"used_percent": percent}), "timestamp": _iso(now - ago)}
     paths = {percent: _rollout(env["home"], f"rollout-{percent}.jsonl", "/work", _iso(now - 9000), [said(percent, ago)], mtime=now - ago)
@@ -1639,7 +1666,7 @@ def test_profile_codex_takes_the_last_reading_not_the_last_file(env, monkeypatch
 
 def test_profile_codex_reads_rollouts_without_limits_once(env, monkeypatch):
     """With an API key no rollout has limits: more of them than the cache remembers must not be read at every call."""
-    now, read, tail = time.time(), [], cs.read_rollout_tail
+    now, read, tail = time.time() - 5, [], cs.read_rollout_tail
     monkeypatch.setattr(cs, "read_rollout_tail", lambda p, c=None: read.append(Path(p).name) or tail(p, c))
     paths = [_rollout(env["home"], f"rollout-{i}.jsonl", "/work", _iso(now), [_turn()], mtime=now - 1000 + i)
              for i in range(cs.CACHE_MAX_OTHER + 40)]
@@ -2123,6 +2150,19 @@ def test_agy_limits_refresh_in_the_background(env, monkeypatch):
     assert _run_status("--profile", "agy")["limits"][1]["percent"] == 25.0
 
 
+def test_agy_discards_future_usage_even_if_the_refresh_fails(env, monkeypatch):
+    started = []
+    _fake_agy(env, monkeypatch, {})
+    monkeypatch.setattr(cs.subprocess, "Popen", lambda *a, **k: started.append(1))
+    ahead = time.time() + 3600
+    cs._write_cache("agy-usage.json", {"at": ahead, "refresh_at": ahead, "limits": cs.parse_agy_usage(AGY_USAGE)})
+    assert _profile("agy") == (None, None) and len(started) == 1
+    cs.refresh_agy_usage()
+    assert _profile("agy") == (None, None) and len(started) == 1
+    cs._write_cache("agy-usage.json", {"refresh_at": ahead})
+    assert _profile("agy") == (None, None) and len(started) == 2
+
+
 def test_agy_limits_without_agy_never_spawn(env, monkeypatch):
     monkeypatch.setattr(cs, "agy_command", lambda: None)
     monkeypatch.setattr(cs.subprocess, "Popen", lambda *a, **k: pytest.fail("agy is not installed"))
@@ -2260,7 +2300,7 @@ def test_codex_catalog_scope_levels_and_rollout(env, monkeypatch):
     folder.mkdir()
     other.mkdir()
     monkeypatch.setenv("CODEX_HOME", str(other))
-    monkeypatch.setattr(cs, "_codex_email", lambda *_: pytest.fail("unexpected identity lookup"))
+    monkeypatch.setattr(cs, "_codex_identity", lambda *_: pytest.fail("unexpected identity lookup"))
     (other / "models_cache.json").write_text('{"models":[{"slug":"other","visibility":"list"}]}')
     cache = folder / "models_cache.json"
     cache.write_text(json.dumps({"models": [None, {"visibility": "hide", "slug": "hidden"},
@@ -2391,6 +2431,52 @@ def _codex_end(at, error=None):
 def _codex_answer(at, percent=40):
     return {**_token_count(1, 0, 1, 1, primary={"used_percent": percent, "window_minutes": 300, "resets_at": RESET_5H}),
             "timestamp": _iso(at)}
+
+
+@pytest.mark.parametrize("second", [("second@example.com", "first"), ("you@example.com", "other")])
+def test_codex_forgets_another_account_even_if_it_answers_late(env, second):
+    home, now = env["home"], time.time()
+    auth = home / ".codex/auth.json"
+
+    def sign_in(email, account, age):
+        auth.write_text(json.dumps({"tokens": {"id_token": _jwt({"email": email}), "account_id": account}}))
+        os.utime(auth, (now - age,) * 2)
+
+    old = _rollout(home, "rollout-old.jsonl", "/work/wt", _iso(now - 300), [_codex_answer(now - 200, 100)], mtime=now - 200)
+    _codex_term(env)
+    sign_in("you@example.com", "first", 600)
+    assert _profile("codex")[1][0]["percent"] == 100
+    sign_in(*second, 120)
+    assert _run_status("t2")["t2"]["limits"] is None
+    assert _profile("codex") == (None, None)
+    _rollout(home, "rollout-new.jsonl", "/else", _iso(now - 90), [_codex_answer(now - 60, 2)], mtime=now - 60)
+    assert _profile("codex")[1][0]["percent"] == 2
+    with old.open("a") as out:
+        out.write(json.dumps(_codex_answer(now - 10, 99)) + "\n")
+    assert _profile("codex")[1][0]["percent"] == 2
+    assert _run_status("t2")["t2"]["limits"] is None
+
+
+def test_codex_ignores_a_rollout_saved_in_the_future(env):
+    now = time.time()
+    _codex_term(env)
+    _rollout(env["home"], "rollout-fast.jsonl", "/work/wt", _iso(now - 300), [_codex_answer(now - 10)], mtime=now + 3600)
+    assert _run_status("t2")["t2"]["limits"] is None
+    assert _profile("codex")[1] is None
+
+
+def test_codex_limits_recover_after_a_clock_correction(env, monkeypatch):
+    home, now = env["home"], time.time()
+    _codex_term(env)
+    _rollout(home, "rollout-fast.jsonl", "/work/wt", _iso(now - 300), [_codex_answer(now + 1700, 20)], mtime=now + 1700)
+    with monkeypatch.context() as clock:
+        clock.setattr(time, "time", lambda: now + 1800)
+        assert _profile("codex")[1][0]["percent"] == 20
+    assert _run_status("t2")["t2"]["limits"] is None
+    _rollout(home, "rollout-other.jsonl", "/else", _iso(now - 120), [_codex_answer(now + 1600, 30)], mtime=now - 60)
+    assert _profile("codex")[1] is None
+    _rollout(home, "rollout-now.jsonl", "/else", _iso(now - 90), [_codex_answer(now - 5, 97)], mtime=now - 5)
+    assert _profile("codex")[1][0]["percent"] == 97
 
 
 def test_codex_without_its_sign_in_file_is_signed_out(env, monkeypatch):

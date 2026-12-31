@@ -147,8 +147,13 @@ def begin(data: Path, model: dict, fit: dict, accepted: str) -> None:
         if lock is None:
             raise local.Refused("A local model is already being set up.")
         (local.home(data) / "setup.stop").unlink(missing_ok=True)
+        previous = local.read_note(data, "setup.json") or {}
+        if previous.get("model") != model:
+            previous = {}
+        new = model["source"] == "list" and not local.model_folder(data, model).exists()
         local.write_note(data, "setup.json", {"state": "running", "step": None, "done": 0, "total": 0, "rate": None, "problem": None,
-                                              "model": model, "context": fit["context"], "accepted": accepted})
+                                              "model": model, "context": fit["context"], "accepted": accepted,
+                                              "new": previous.get("new", new), "before": previous.get("before")})
         with open(local.home(data) / "setup.log", "ab", opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW, 0o600)) as out:
             subprocess.Popen(itself(data, "work"), stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True,  # pylint: disable=consider-using-with
                              cwd="/", pass_fds=(lock,))
@@ -206,13 +211,20 @@ def work(data: Path) -> None:
             download.fetch(data, model, show)
         refuse_users(data)  # A dev may have started during the download.
         server.stop(data)
+        saved = local.read(data)
+        if not note.get("before") or saved["model"] != model:
+            note["before"] = {k: saved[k] for k in ("mode", "model", "context", "yours", "trial")}
+            local.write_note(data, "setup.json", note)
         with local.edit(data) as saved:
-            before = saved["model"]
             saved.update(mode="managed", model=model, context=context, yours=None, trial=None)
         step("try")
-        if attempt(data, show)["ok"]:  # else the model before stays on the disk, to go back to it
+        result = attempt(data, show)
+        if (local.home(data) / "setup.stop").exists():  # Cancel may have arrived with the last answer.
+            raise local.Stopped("Paused.")
+        if result["ok"]:  # else the model before stays on the disk, to go back to it
             download.remove(data, [model] if model["source"] == "list" else [])
         else:
+            before = note["before"]["model"]
             log.warning("the small task failed, %s stays", before["id"] if before else "nothing before")
         (local.home(data) / "setup.json").unlink(missing_ok=True)
     except local.Stopped:
@@ -237,6 +249,30 @@ def halt(data: Path) -> bool:
                 return True
         time.sleep(0.1)
     raise local.Refused("The setup is still ending. Try again in a moment.")
+
+
+def cancel(data: Path) -> None:
+    if (local.read_note(data, "setup.json") or {}).get("before"):
+        refuse_users(data)
+    halt(data)
+    with local.alone(data, "setup.lock", 1) as free:
+        if free is None:
+            raise local.Refused("A local model is being set up. Try again in a moment.")
+        note = local.read_note(data, "setup.json")
+        if not note:
+            return
+        if note.get("before") and local.read(data)["model"] == note["model"]:
+            with local.alone(data, server.LOCK, 30) as lock:
+                if lock is None:
+                    raise local.Refused("The local model is still starting or stopping. Try again in a moment.")
+                refuse_users(data)
+                server.finish(data)
+                with local.edit(data) as saved:
+                    saved.update(note["before"])
+        if note.get("new"):
+            model = local.read(data)["model"]
+            download.remove(data, [model] if model else [], only=note["model"])
+        (local.home(data) / "setup.json").unlink(missing_ok=True)
 
 
 def follow(data: Path) -> None:
@@ -363,10 +399,7 @@ def change(data: Path, args: argparse.Namespace) -> None:
     elif args.cmd == "pause":
         halt(data)
     elif args.cmd == "cancel":
-        halt(data)
-        model = local.read(data)["model"]
-        download.remove(data, [model] if model and model["source"] == "list" else [])
-        (local.home(data) / "setup.json").unlink(missing_ok=True)
+        cancel(data)
     elif args.cmd == "use":
         refuse_users(data)
         with local.alone(data, "setup.lock", 1) as free:

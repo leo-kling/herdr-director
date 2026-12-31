@@ -637,6 +637,7 @@ for the user.
 - **The same action five times.** After five identical actions in a row, the turn of such a lead is stopped, the state is `error`, and one line says what it repeated and that
   the user can write to it to go on. The other limit of the [local dev](#in-director-dev), few different actions, is not for a lead.
 - **Errors.** Hide recognizable passwords, tokens and API keys in the probe, version rollback and model or effort fallback messages.
+  This includes long `sk-` keys, `--api-key` values, Basic credentials and passwords in URLs.
 - **Sign-in.** When the agent asks for it, list its methods and stay `blocked`. Run the chosen one in this terminal. Never store or print a secret.
   `director-acp sign-in ID` is the same terminal, only for that: it writes no `live/` file and ends with 0 once the agent is ready. **Sign in** in
   Settings opens it in a tab.
@@ -1221,7 +1222,7 @@ Private folder `<appHome>/data/director/local/` (0700, files 0600). Writers hold
 | File | Content | Written by |
 |---|---|---|
 | `local.json` | `{version: 1, revision, mode, model, context, yours, trial}`. `mode` is null, `managed` or `yours`. `model` is a copy of the row chosen, so a new list changes nothing here. `yours` is what `look` gave | `director-local` |
-| `setup.json` | the setup going on or not finished: `{state, step, done, total, rate, problem, model, context, accepted}` | `director-local` |
+| `setup.json` | the setup going on or not finished: `{state, step, done, total, rate, problem, model, context, accepted, new, before}`. `new` says this setup started a new download. `before` is null until the switch, then holds the previous `mode`, `model`, `context`, `yours` and `trial`. Both survive a resume | `director-local` |
 | `setup.lock` | locked while a setup runs. The kernel releases it if the setup is killed | `director-local` |
 | `setup.stop` | its presence asks the setup to end | `director-local` |
 | `setup.log` | what the setup wrote when it failed | `director-local` |
@@ -1259,7 +1260,7 @@ A change of `revision` or `files` empties `tested`. `local.listed()` refuses the
 | `models` | `{computer, models, recommended, reason, checked, old, found}`: what `computer`, `choose` and `found` answer |
 | `plan [MODEL \| --file F]` | `{hash, model, items, download, disk, free}`, sizes in bytes. No change, no request. Without MODEL, the recommended one, or exit 5 with the reason. `model` is its row with `fit`, `context` and `why`. `items` is what is missing, each as `{name, title, version, source, url, download, disk}`: `mise`, `llama.cpp`, `model` |
 | `setup [MODEL \| --file F] [--accept HASH] [--wait]` | does that plan in the background and answers with `status`. Exit 6 when something must be downloaded and there is no hash, 4 when the plan is another one now, when a setup runs or when a dev uses the model |
-| `pause` · `resume [--wait]` · `cancel` | end it and keep what came · go on · end it and delete the model it was bringing. A finished llama.cpp stays. `resume` exits 4 while a dev uses the current model. If a dev starts during the download, setup reports who is using the model and leaves it running |
+| `pause` · `resume [--wait]` · `cancel` | end it and keep what came · go on · restore the previous choice and delete only the new download. A finished llama.cpp stays. `resume` exits 4 while a dev uses the current model. So does `cancel` while a dev uses the new one. If a dev starts during the download, setup reports who is using the model and leaves it running |
 | `use URL --model M` | a server that the user runs on this computer |
 | `try` | the small task: `{ok, seconds, read, write, problem, at}`, also kept in `status` |
 | `ensure [--for NAME --pid N]` | starts the server if needed, waits until it answers and gives `{url, model, context, key_file}`. `key_file` is null for a server of the user. The process N counts as using it until it ends |
@@ -1330,7 +1331,7 @@ Errors: `Invalid` (exit 2), `Unknown` (3), `Refused` (4), `CannotRun` (5), `NotA
 |---|---|
 | `download.have(data, model)` | the bytes here, finished or not. It counts what exists and does not read the files again |
 | `download.fetch(data, model, show)` | brings what is missing. `show({done, total, rate})` for the whole model, in bytes and bytes a second |
-| `download.remove(data, keep)` | deletes all but the models of the list `keep`, and returns the bytes |
+| `download.remove(data, keep, only)` | deletes all but the models of the list `keep`, and returns the bytes. With `only`, considers just that model |
 
 - HTTPS with `net.py`, from `local.address()`. A redirect is followed to HTTPS only.
 - Each file goes to `<name>.part`, and goes on from its size with a `Range` request. An answer 200 in place of 206 starts it again. More bytes than `size` is an error.
@@ -3732,6 +3733,10 @@ Codex uses the limits received last (the time of their `token_count` event, else
 folders in `<home>/sessions`. It keeps them with their file, and reads again only the files written since. Claude's are DIR's plan limits (below). A window
 whose `resets_at` has passed reads 0 % with `resets_at` null. Unknown engine: every field null.
 
+A usage reading saved or received in the future is unknown. A reset time can still be in the future.
+For Codex, the `limits:` cache entry keeps a hash of the email and account ID when known. A change clears the entry's readings.
+Only sessions started since the new sign-in (the write time of `auth.json`) count, in both profiles and terminals. This excludes late replies from older sessions.
+
 ### Signed out
 
 `account.signed_out`, in a Status and in a profile, is there only when the account is surely signed out. Its value is the command
@@ -3868,4 +3873,4 @@ statusline command with the same stdin and prints its output. Use `DIRECTOR_USER
 (empty disables delegation), otherwise `statusLine.command` in the account's absolute
 `$CLAUDE_CONFIG_DIR/settings.json` (default `~/.claude/settings.json`). Ignore project and project-local
 settings, relative config directories and self-references. With no delegated output, print a compact line.
-The command has 10 seconds. What it leaves in the background is not waited for.
+At 10 seconds Director ends the whole process group if the command is still running. If the command finishes in time, anything it left in the background keeps running.

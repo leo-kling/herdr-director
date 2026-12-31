@@ -248,6 +248,12 @@ test("the page of the agent says what runs, and asks before it stops a model a d
   assert.match(h.rows(), /Stopped \| It starts by itself when a dev needs it\./);
 });
 
+test("a server of your own leaves the previous download on disk", async () => {
+  const h = host({ now: { ...ready, mode: "yours", model: null, url: "http://127.0.0.1:1234/v1" } });
+  await h.look();
+  assert.match(h.rows(), /kept the previous model \(5\.8 GB\).*Remove deletes it and forgets your server/);
+});
+
 test("Change model shows the others, never the one in use", async () => {
   const h = host({ now: ready, added: [{ id: "local-model", engine: "acp:local-model", state: "ready" }] }), said = await h.open(true);
   assert.match(said, /You use Big 9B, the one we recommend for this computer\. It keeps working until another one is downloaded\./);

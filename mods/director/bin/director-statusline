@@ -94,11 +94,18 @@ def user_command() -> str | None:
 
 def run_user(cmd: str, raw: bytes) -> str:
     """The user's command's stdout ('' on failure or timeout)."""
+    import signal
     import subprocess  # slow to load, and most users have no command
     import tempfile
     try:
         with tempfile.TemporaryFile() as out:  # not a pipe: what the command leaves in the background would hold it open
-            subprocess.run(cmd, shell=True, input=raw, stdout=out, stderr=subprocess.DEVNULL, timeout=USER_TIMEOUT_S, check=False)
+            with subprocess.Popen(cmd, shell=True, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.DEVNULL,
+                                  start_new_session=True) as process:
+                try:
+                    process.communicate(raw, timeout=USER_TIMEOUT_S)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    return ""
             out.seek(0)
             return out.read().decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):

@@ -159,6 +159,12 @@ def _num(value: object) -> float | None:
     return None
 
 
+def _past(value: object, now: float) -> float:
+    """A time from before a clock correction cannot outrank today's readings."""
+    at = _num(value) or 0
+    return at if 0 <= at <= now else 0
+
+
 def _int(value: object) -> int | None:
     n = _num(value)
     return int(n) if n is not None else None
@@ -1280,20 +1286,21 @@ def _claude_identity(path: Path) -> tuple[str | None, str | None]:
     return email, hashlib.sha256(who.encode("utf-8", "replace")).hexdigest()[:16] if who else None
 
 
-def _codex_email(path: Path) -> str | None:
-    """The email claim of auth.json's id_token payload (the token itself is never kept)."""
-    token = _dict(_read_json(path).get("tokens")).get("id_token")
-    if not isinstance(token, str) or token.count(".") < 2:
-        return None
-    import base64
-    try:
-        part = token.split(".")[1]
-        claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
-    except (ValueError, TypeError, RecursionError):
-        return None
-    claims = _dict(claims)
+def _codex_identity(path: Path) -> tuple[str | None, str | None]:
+    """The email and a hash of the account, never the token."""
+    tokens = _dict(_read_json(path).get("tokens"))
+    token, claims = tokens.get("id_token"), {}
+    if isinstance(token, str) and token.count(".") >= 2:
+        import base64
+        try:
+            part = token.split(".")[1]
+            claims = _dict(json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))))
+        except (ValueError, TypeError, RecursionError):
+            pass
     email = claims.get("email") or _dict(claims.get("https://api.openai.com/profile")).get("email")
-    return email.strip() if isinstance(email, str) and email.strip() else None
+    email = email.strip() if isinstance(email, str) and email.strip() else None
+    who = "\n".join(v for v in (email, tokens.get("account_id")) if isinstance(v, str) and v)
+    return email, hashlib.sha256(who.encode("utf-8", "replace")).hexdigest()[:16] if who else None
 
 
 def _cached_identity(path: Path, read, cache: Cache | None) -> tuple[str | None, str | None]:
@@ -1314,9 +1321,9 @@ def _cached_identity(path: Path, read, cache: Cache | None) -> tuple[str | None,
 
 
 def _identity(engine: str, real: str, cache: Cache | None) -> tuple[str | None, str | None]:
-    """(email, account id) of the config folder `real`; the id is Claude's only."""
+    """(email, account id) of the config folder `real`."""
     if engine != "claude":
-        return _cached_identity(Path(real) / "auth.json", lambda p: (_codex_email(p), None), cache)
+        return _cached_identity(Path(real) / "auth.json", _codex_identity, cache)
     home = Path.home()
     default_dir = home / ".claude"
     files = ([home / ".claude.json", default_dir / ".claude.json"] if real == os.path.realpath(default_dir)
@@ -1333,7 +1340,16 @@ def account_of(engine: str, directory: Path, cache: Cache | None) -> dict:
     default_dir = Path.home() / (".claude" if engine == "claude" else ".codex")
     real = os.path.realpath(directory)
     is_default = real == os.path.realpath(default_dir)
-    email = _identity(engine, real, cache)[0]
+    email, who = _identity(engine, real, cache)
+    if engine == "codex" and who and cache:
+        # A terminal may notice the switch before the profile. A late reply still belongs to the old session.
+        key = f"limits:{real}"
+        last = cache.get(key)
+        if who != last.get("id"):
+            if last.get("id"):
+                now = time.time()
+                last = {"since": _past(_mtime(Path(real) / "auth.json"), now) or now}
+            cache.put(key, {**last, "id": who})
     name = Path(real).name.lstrip(".")
     label = email or ("default" if is_default or not name else name)
     return {"dir": real, "label": label, "default": is_default}
@@ -1421,7 +1437,8 @@ def _codex_signed_out(real: str, cache: Cache | None, own: dict | None) -> bool:
         return False
     if since:
         known = [_codex_history(home, cache)] if own is None else [own, cache.get(f"limits:{home}") if cache else {}]
-        refused, answered = (max(_num(turns.get(name)) or 0 for turns in known) for name in ("refused", "answered"))
+        now = time.time()
+        refused, answered = (max(_past(turns.get(name), now) for turns in known) for name in ("refused", "answered"))
         return refused > max(since, answered)
     if home.is_dir() and config.get("cli_auth_credentials_store", "file") == "file":
         return True
@@ -1435,7 +1452,8 @@ def _note_answers(config: Path, tr: dict, cache: Cache | None) -> None:
         return
     key = f"answers:{os.path.realpath(config)}"
     known = cache.get(key)
-    now = {name: max(_num(known.get(name)) or 0, _iso_ts(tr.get(f"{name}_ts")) or 0) for name in ("answered", "refused")}
+    clock = time.time()
+    now = {name: max(_past(known.get(name), clock), _past(_iso_ts(tr.get(f"{name}_ts")), clock)) for name in ("answered", "refused")}
     if any(now[name] != (_num(known.get(name)) or 0) for name in now):
         cache.put(key, now)
 
@@ -1451,13 +1469,13 @@ def _claude_signed_out(real: str, cache: Cache | None, _own: dict | None) -> boo
     over = stored and ends is not None and ends / 1000 <= now and (
         not oauth.get("refreshToken") or renews is not None and renews / 1000 <= now)
     turns = cache.get(f"answers:{real}") if cache else {}
-    refused = _num(turns.get("refused")) or 0
-    bad = over or stored and refused > max(since, _num(turns.get("answered")) or 0)
+    refused = _past(turns.get("refused"), now)
+    bad = over or stored and refused > max(since, _past(turns.get("answered"), now))
     if stored and not bad:
         return False
     # No file: the keychain of a Mac, a key or a cloud provider may do instead. Claude Code knows, and answers without network.
     key = f"signed-in:{real}"
-    if not bad and cache and (_num(cache.get(key).get("at")) or 0) > now - SIGNED_IN_S:
+    if not bad and cache and _past(cache.get(key).get("at"), now) > now - SIGNED_IN_S:
         return False
     said = _answer("claude", real, "auth", "status")
     try:
@@ -1764,8 +1782,16 @@ def codex_status(info: dict, procs: list[tuple[int, list[str]]], cache: Cache) -
         st["tokens"] = {"input": inp, "output": out, "cached": _int(total.get("cached_input_tokens")) or 0,
                         "total": _int(total.get("total_tokens")) or inp + out}
     limits = _codex_limits(_dict(tail.get("rate_limits")))
-    st["limits"] = _fresh(limits, _now()) if limits else None
     if home:
+        now = time.time()
+        since = _past(cache.get(f"limits:{os.path.realpath(home)}").get("since"), now)
+        if hit and since and not since <= hit[1]["start"] <= now:
+            tail, limits = {}, None  # a session of the previous account
+        if limits:
+            saved = _mtime(Path(hit[0])) or 0
+            received = tail.get("limits_at") or saved
+            if since <= saved <= now and since <= received <= now:
+                st["limits"] = _fresh(limits, now)
         refused = tail.get("refused_at")
         refused = refused if refused and _openai_session(hit[0]) else None
         _mark_signed_out(st, home, cache, procs, found, {"answered": tail.get("answered_at"), "refused": refused})
@@ -1934,7 +1960,7 @@ def agy_auth() -> dict:
 def agy_account() -> dict:
     """The one Antigravity account: the CLI keeps its sign-in in the OS keyring, not in a folder. `agy usage` says
     when it is gone, so only the last refresh knows."""
-    out = _read_json(cache_root() / "agy-usage.json").get("signed_out") is True
+    out = _agy_usage().get("signed_out") is True
     return {"dir": str(agy_home()), "label": agy_auth()["email"] or "default", "default": True,
             **({"signed_out": AGY_SIGN_IN} if out else {})}
 
@@ -1970,7 +1996,8 @@ def _agy_catalog(refresh=False, details=False, cached_only=False):
     data = _catalog_json(cache_root() / "agy-models.json")
     models = [{"id": m["id"], "label": _catalog_text(m.get("label")) or m["id"]}
               for m in _items(data.get("models")) if _catalog_id(_dict(m).get("id"))]
-    fresh = (_num(data.get("at")) or 0) > time.time() - AGY_MODELS_TTL
+    now = time.time()
+    fresh = _past(data.get("at"), now) > now - AGY_MODELS_TTL
     source = "cached" if models else "fallback"
     efforts = _levels(data.get("efforts"))
     if not cached_only and (refresh or not fresh or not models):
@@ -2066,9 +2093,14 @@ def parse_agy_usage_text(text: str) -> list[dict] | None:
     return sorted(limits, key=lambda l: -l["percent"]) or None
 
 
+def _agy_usage() -> dict:
+    data = _read_json(cache_root() / "agy-usage.json")
+    return {} if (_num(data.get("at")) or 0) > time.time() else data
+
+
 def refresh_agy_usage() -> list[dict] | None:
     """Run `agy usage --json` once and cache its limits; keep the previous limits on failure."""
-    old = _read_json(cache_root() / "agy-usage.json")
+    old = _agy_usage()
     said = _agy_call("usage", "--json")
     out = said.stdout if said and said.returncode == 0 else None
     signed_out = bool(said and said.returncode and "Please sign in" in said.stdout + said.stderr)
@@ -2085,11 +2117,10 @@ def refresh_agy_usage() -> list[dict] | None:
 
 def agy_limits() -> list[dict] | None:
     """Antigravity's limits from the cache; a stale cache starts one background `agy usage` (never waits on it)."""
-    path = cache_root() / "agy-usage.json"
-    data = _read_json(path)
+    data = _agy_usage()
     now = time.time()
     ttl = AGY_SIGNED_OUT_TTL if data.get("signed_out") is True else AGY_USAGE_TTL
-    if (_num(data.get("at")) or 0) < now - ttl and (_num(data.get("refresh_at")) or 0) < now - AGY_REFRESH_S:
+    if (_num(data.get("at")) or 0) < now - ttl and _past(data.get("refresh_at"), now) < now - AGY_REFRESH_S:
         # Saved first: looking for a missing agy can start mise, so not at every call either.
         _write_cache("agy-usage.json", {**data, "refresh_at": _now()})
         try:
@@ -2468,30 +2499,45 @@ def _codex_history(home: Path, cache: Cache | None = None) -> dict:
     has any with an API key), and those are too many to read or remember one by one."""
     key = f"limits:{home}"
     last = cache.get(key) if cache else {}
-    files = [[mtime, str(path), inode, size] for mtime, path, inode, size in _rollouts(home)]
-    if "at" not in last or "refused" not in last or last["source"] and last["source"][1] not in [path for _, path, *_ in files]:
-        last = {}  # saved by an earlier release, or the file is gone
-    newest, source, at, limits = last.get("newest"), last.get("source"), last.get("at") or 0, last.get("limits")
+    now = time.time()
+    since = _past(last.get("since"), now)
+    files = [[mtime, str(path), inode, size] for mtime, path, inode, size in _rollouts(home) if since <= mtime / 1e9 <= now]
+    source, newest = last.get("source"), last.get("newest")
+    at, limits = last.get("at") or 0, last.get("limits")
     answered, refused = last.get("answered") or 0, last.get("refused") or 0
+    if ("refused" not in last or max(at, answered, refused) > now or newest and newest[0] / 1e9 > now
+            or source and source[1] not in [path for _, path, *_ in files]):
+        source, newest, limits, at, answered, refused = None, None, None, 0, 0, 0
     for stamp in files:
         if stamp[0] / 1e9 <= at:
             break
         if newest and (stamp == newest or stamp[0] < newest[0]):
             continue
+        if since and not since <= _rollout_meta(stamp[1], 0, cache).get("start", 0) <= now:
+            continue  # a session of the previous account can still be writing
         tail = read_rollout_tail(stamp[1], cache)
         found, received = _codex_limits(_dict(tail.get("rate_limits"))), tail.get("limits_at") or stamp[0] / 1e9
-        if found and received > at:
+        if found and at < received <= now and received >= since:
             source, at, limits = stamp, received, found
-        answered = max(answered, tail.get("answered_at") or 0)
-        if (tail.get("refused_at") or 0) > refused and _openai_session(stamp[1]):
+        answered = max(answered, _past(tail.get("answered_at"), now))
+        if _past(tail.get("refused_at"), now) > refused and _openai_session(stamp[1]):
             refused = tail["refused_at"]
-    history = {"newest": files[0] if files else None, "source": source, "at": at, "limits": limits, "answered": answered, "refused": refused}
-    if cache and files and files[0] != newest:
+    history = {"newest": files[0] if files else None, "source": source, "at": at, "limits": limits, "answered": answered, "refused": refused,
+               "id": last.get("id"), "since": since}
+    if cache and any(last.get(k) != v for k, v in history.items()):
         cache.put(key, history)
     return history
 
 
+def _prompt_response(snap: dict) -> float:
+    cached = _dict(snap.get("prompt_cache"))
+    expires, ttl = _num(cached.get("expires_at")), PROMPT_CACHE_TTL_S.get(str(cached.get("ttl")))
+    return expires - ttl if expires and ttl else 0
+
+
 def _claude_limits(snap):
+    if max(_num(snap.get("saved_at")) or 0, _prompt_response(snap)) > time.time():
+        return None
     limits = []
     for key, value in _dict(snap.get("rate_limits")).items():
         bucket = _dict(value)
@@ -2541,9 +2587,7 @@ def _limits_at(snap: dict, limits: list[dict], seen: float) -> float:
     Subagents' responses update the limits too but not the prompt cache: the last one in their transcripts counts."""
     if all(l["resets_at"] and l["resets_at"] <= time.time() for l in limits):
         return 0  # every window reads 0 % by now
-    cached = _dict(snap.get("prompt_cache"))
-    expires, ttl = _num(cached.get("expires_at")), PROMPT_CACHE_TTL_S.get(str(cached.get("ttl")))
-    at = expires - ttl if expires and ttl else 0
+    at = _prompt_response(snap)
     path = snap.get("transcript_path")
     if isinstance(path, str) and path.endswith(".jsonl") and "\0" not in path:
         transcript = Path(os.path.expanduser(path))
@@ -2611,7 +2655,7 @@ def account_limits(config: Path, cache: Cache | None = None, own: dict | None = 
                                [{"label": label, "percent": percent, "resets_at": _int(entry.get("resets_at"))}]))
 
     who = _identity("claude", account, cache)[1]  # None (unreadable) changes nothing
-    since = _num(record.get("since")) or 0
+    since = _past(record.get("since"), now)
     stale = record.get("stale") if since > now - LIMITS_MAX_AGE_S else None
     stale = stale if isinstance(stale, list) else []
     if who and record.get("id") and who != record["id"]:
@@ -2623,7 +2667,7 @@ def account_limits(config: Path, cache: Cache | None = None, own: dict | None = 
 
     found: dict[str, list[tuple]] = {}
     for seen, at, limits in readings + remembered:
-        if seen < max(since, now - LIMITS_MAX_AGE_S):
+        if seen < max(since, now - LIMITS_MAX_AGE_S) or max(at, seen) > now:
             continue
         for limit in limits:
             if [limit["label"], limit["resets_at"], limit["percent"]] not in stale:

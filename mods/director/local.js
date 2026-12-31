@@ -331,7 +331,7 @@ export class LocalPart {
           runs && this.small(t, "stop", this.busy === "stop" ? "Stopping…" : "Stop now", cx => { if (users.length) this.forcing = true; else this.run(cx, "stop", ["stop"]); })),
       trial && row(trial.ok ? "Speed" : "It did not pass the small task", trial.ok ? [`Fixed the small example in ${Math.round(trial.seconds)} s`, trial.read && `reads ${Math.round(trial.read)} and writes ${Math.round(trial.write)} tokens a second`].filter(Boolean).join(", ") + "."
         : trial.problem, this.small(t, "try", this.busy === "try" ? "Trying…" : "Try again", cx => this.wake(cx, "try", ["try"]))),
-      now.disk > 0 && row("Disk", `${megabytes(now.disk)} for the model.`),
+      now.disk > 0 && row("Disk", own ? `Director kept the previous model (${megabytes(now.disk)}), and Remove deletes it and forgets your server.` : `${megabytes(now.disk)} for the model.`),
       this.error && page.strip(t, t.danger, "", this.error.text).role("alert"),
     ];
   }

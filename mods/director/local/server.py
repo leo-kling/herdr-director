@@ -125,6 +125,8 @@ def ensure(data: Path, watcher: list[str], user: dict | None = None, wait: float
     with local.alone(data, LOCK, wait) as lock:
         if lock is None:
             raise ValueError("The local model is still starting or stopping. Try again in a moment.")
+        if local.read(data)["model"] != saved["model"]:
+            raise local.Refused("The local model changed. Try again.")
         joined(data, user)
         note = local.read_note(data, NOTE) or {}
         # Without its watcher a server never stops by itself: replace it, unless somebody else works with it.

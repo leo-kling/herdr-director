@@ -126,6 +126,9 @@ Every agent uses your own plan, and several devs use it faster than one. The las
 - **Settings → Dev team → Max concurrent devs** limits how many run at once. Empty means no limit. An idle dev counts until it is closed. The lead closes the devs it no longer needs. To free a place now, tell it: "Stop the idle devs."
 - **Spread load across providers**, on by default, sends the next dev to the allowed agent with the most plan left. It never chooses an agent that is signed out.
 
+If you sign in to a different Codex account in the same folder, usage stays blank until a new session reports it. An old session can keep answering without changing that number.
+If the clock moves back, Director ignores usage dated in the future.
+
 If a dev stops because its agent reached its limit, its work stays in its copy of the project. Tell the lead whether to wait or to use another agent.
 
 ### Accounts
