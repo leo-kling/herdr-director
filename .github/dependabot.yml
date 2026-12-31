@@ -1,0 +1,14 @@
+# New versions of the actions, in one pull request a week. Nothing else here comes from a package registry: Director uses Python's standard
+# library, and scripts/pinned follows the programs whose version is in its files.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # A bad version is often found and removed within days.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']

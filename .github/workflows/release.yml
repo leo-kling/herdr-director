@@ -16,7 +16,7 @@ permissions:
 jobs:
   tests:
     if: "${{ github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'release: v') }}"
-    uses: ./.github/workflows/tests.yml
+    uses: ./.github/workflows/tests.yml # zizmor: ignore[self-repository] a whole workflow always comes from the same commit
 
   release:
     needs: tests
@@ -30,11 +30,12 @@ jobs:
     outputs:
       version: ${{ steps.publish.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           fetch-tags: true
+          persist-credentials: false
 
       # scripts/release requires a local main branch at the tested commit.
       - run: git switch -C main "$GITHUB_SHA"
@@ -57,9 +58,11 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ steps.release.outputs.version }}
+          # The only step that can write: checkout keeps no token.
+          TOKEN: ${{ github.token }}
         run: |
           # Keep the tag off the remote if the branch update is rejected.
-          if git push origin main --follow-tags --atomic; then
+          if git push "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" main --follow-tags --atomic; then
             echo "version=$VERSION" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -84,7 +87,7 @@ jobs:
       - name: Install Git, Python and rpmbuild
         run: dnf install -y git python3 rpm-build
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -101,7 +104,7 @@ jobs:
           herdr-director --help
           dnf remove -y herdr-director
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: files
           path: dist/
@@ -112,11 +115,12 @@ jobs:
   apt:
     needs: files
     if: "${{ !cancelled() && needs.files.result == 'success' }}"
+    permissions: {}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     container: debian:trixie-slim
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: files
           path: dist
@@ -140,26 +144,55 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      VERSION: ${{ inputs.version || needs.release.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: files
           path: dist
 
+      # These two have the same bytes wherever they are made, so nothing in the containers above can change them unseen.
+      - name: Make the archive and the .deb again, and compare
+        run: |
+          scripts/package "$VERSION" again --no-rpm
+          cd dist
+          sha256sum --check --strict ../again/SHA256SUMS
+
       - name: Publish the files on GitHub
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version || needs.release.outputs.version }}
         run: scripts/publish "$VERSION" dist
+
+  # Signs that this workflow made the files. SECURITY.md says how to check it. The files are out before it: if this fails, only the signature
+  # is missing, and "Re-run failed jobs" adds it.
+  attest:
+    needs: publish
+    if: "${{ !cancelled() && needs.publish.result == 'success' }}"
+    permissions:
+      id-token: write # proves to Sigstore which workflow asks
+      attestations: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files
+          path: dist
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*
 
   missing:
     needs: [release, files, apt, publish]
     if: "${{ always() && (inputs.version || needs.release.outputs.version) && needs.publish.result != 'success' }}"
+    permissions: {}
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ inputs.version || needs.release.outputs.version }}
@@ -180,7 +213,7 @@ jobs:
       VERSION: ${{ needs.release.outputs.version }}
     steps:
       # The tag, because its CHANGELOG.md has the section of this version.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: v${{ needs.release.outputs.version }}
           persist-credentials: false

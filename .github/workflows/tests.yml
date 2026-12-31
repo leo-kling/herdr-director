@@ -56,19 +56,19 @@ jobs:
               scripts/check-release &&
               scripts/check-docs --since "${BASE:-$(git describe --tags --match 'v*' --abbrev=0)}"
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           # Migration tests install earlier revisions from the local history.
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.14'
           python-version: ${{ matrix.python || '3.12' }}
           enable-cache: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           package-manager-cache: false

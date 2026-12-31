@@ -399,7 +399,8 @@ def test_the_workflow_adds_the_files_after_the_version_and_only_one_job_can_writ
     jobs = flow["jobs"]
     assert flow["permissions"] == {"contents": "read"} and list(flow["on"]) == ["push", "workflow_dispatch"]
     assert {name: job["permissions"] for name, job in jobs.items() if "permissions" in job} == {
-        "release": {"contents": "write"}, "publish": {"contents": "write"}}
+        "release": {"contents": "write"}, "publish": {"contents": "write"}, "attest": {"id-token": "write", "attestations": "write"},
+        "apt": {}, "missing": {}}
     # By hand, a version that is out gets its files: no test, no new version.
     assert all("github.event_name == 'push'" in jobs[name]["if"] for name in ("tests", "release"))
     assert jobs["files"]["needs"] == "release" and {"files", "apt"} <= set(jobs["publish"]["needs"]) and "!= 'success'" in jobs["missing"]["if"]
@@ -412,7 +413,32 @@ def test_the_workflow_adds_the_files_after_the_version_and_only_one_job_can_writ
     for name in ("files", "publish"):
         (checkout,) = [step["with"] for step in jobs[name]["steps"] if step.get("uses", "").startswith("actions/checkout@")]
         assert checkout == {"fetch-depth": 0, "persist-credentials": False}
-    assert all(re.fullmatch(r"\S+@v\d+(\.\d+)*", use) for use in re.findall(r"uses: (\S+@\S+)", text))
+    # What the containers made is compared with the tag before anybody can download it.
+    names = [step.get("name") for step in jobs["publish"]["steps"]]
+    assert names[-2:] == ["Make the archive and the .deb again, and compare", "Publish the files on GitHub"]
+    # The signature comes after: without it, the files are out all the same.
+    assert jobs["attest"]["needs"] == "publish" and not any("attest" in job.get("needs", []) for job in jobs.values())
+
+
+def test_files_that_differ_from_the_tag_are_not_published(clone, made, tmp_path):
+    """The step of the workflow itself, which makes them again from the tag."""
+    jobs = yaml_of(".github/workflows/release.yml")["jobs"]
+    (step,) = [step["run"] for step in jobs["publish"]["steps"] if step.get("name", "").startswith("Make the archive")]
+    shutil.copytree(made, tmp_path / "dist")
+    (tmp_path / "scripts").mkdir()
+    package = tmp_path / "scripts/package"
+    package.write_text(f'#!/bin/sh\nexec "{clone}/scripts/package" "$1" "$PWD/$2" "$3"\n')
+    package.chmod(0o755)
+
+    def compare():
+        shutil.rmtree(tmp_path / "again", ignore_errors=True)
+        return subprocess.run(["bash", "-e", "-c", step], cwd=tmp_path, env={**CLEAN, "VERSION": VERSION}, capture_output=True, text=True, check=False)
+
+    done = compare()
+    assert done.returncode == 0, done.stderr
+    with (tmp_path / "dist" / DEB).open("ab") as out:
+        out.write(b"more")
+    assert compare().returncode != 0
 
 
 def test_the_tap_tests_a_formula_before_it_pushes_and_only_that_step_has_the_token():

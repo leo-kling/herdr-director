@@ -265,6 +265,70 @@ def test_a_release_and_a_pull_request_need_their_guides():
     assert checkout["fetch-depth"] == 0 and checkout["persist-credentials"] is False
 
 
+def every_workflow():
+    folder = RELEASE.parents[1] / ".github/workflows"
+    return {path.name: (path.read_text(), workflow(path.name)) for path in sorted(folder.glob("*.y*ml"))}
+
+
+def test_every_workflow_calls_fixed_actions_and_keeps_no_token():
+    found = every_workflow()
+    assert {"release.yml", "security.yml", "tests.yml"} <= set(found)
+    for name, (text, flow) in found.items():
+        for use in re.findall(r"uses: (.+)", text):
+            # A tag can move to other code. The comment is what Dependabot and people read.
+            assert use.startswith("./.github/") or re.fullmatch(r"[\w.-]+(/[\w.-]+)+@[0-9a-f]{40} # v\d+\.\d+\.\d+", use), (name, use)
+        assert flow["permissions"] == {"contents": "read"}, name
+        assert not {"pull_request_target", "workflow_run", "issue_comment"} & set(flow["on"]), name
+        for job in flow["jobs"].values():
+            for step in job.get("steps", []):
+                if step.get("uses", "").startswith("actions/checkout@"):
+                    assert step["with"]["persist-credentials"] is False, name
+
+
+def test_the_security_checks_hold_back_no_release_and_have_no_secret():
+    text, flow = every_workflow()["security.yml"]
+    assert "security" not in json.dumps(workflow("release.yml")["jobs"]["release"]["needs"])
+    assert set(flow["on"]) == {"push", "pull_request", "schedule", "workflow_dispatch"} and "secrets." not in text
+    assert not any("permissions" in job for job in flow["jobs"].values())  # read only, from the top of the file
+    # Another group than the tests: a check never stops a run of the release.
+    assert flow["concurrency"]["group"].startswith("security-")
+    # Everybody can read the log of a public repository.
+    (scan,) = [step["run"] for step in flow["jobs"]["secrets"]["steps"] if "run" in step]
+    assert "--redact" in scan and "sha256sum --check" in scan
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_the_workflow_publishes_the_branch_and_the_tag_together_or_nothing(repo, moved):
+    """The step of release.yml itself. Only GitHub's address is replaced, by a repository on disk."""
+    (step,) = [step for step in workflow("release.yml")["jobs"]["release"]["steps"] if step.get("id") == "publish"]
+    assert step["env"]["TOKEN"] == "${{ github.token }}"
+    remote, output = repo.parent / "remote.git", repo.parent / "output"
+    git(repo.parent, "init", "-q", "--bare", "-b", "main", remote)
+    git(repo, "remote", "add", "origin", remote)
+    commit(repo, "a change")
+    git(repo, "push", "-q", "origin", "main", "--follow-tags")
+    before = git(repo, "rev-parse", "HEAD")
+    if moved:
+        commit(repo, "somebody was faster")
+        git(repo, "push", "-q", "origin", "main")
+        git(repo, "reset", "-q", "--hard", before)
+        before = git(remote, "rev-parse", "main")
+    release(repo)
+    output.touch()
+    env = {**os.environ, "TOKEN": "t0ken", "GITHUB_REPOSITORY": "acme/shop", "GITHUB_OUTPUT": str(output), "VERSION": "0.1.1",
+           "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{remote}.insteadOf", "GIT_CONFIG_VALUE_0": "https://x-access-token:t0ken@github.com/acme/shop"}
+    done = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]], cwd=repo, env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    tags = git(remote, "tag").split()
+    if moved:
+        assert "main moved during release" in done.stdout and not output.read_text()
+        assert git(remote, "rev-parse", "main") == before and tags == ["v0.1.0"]
+    else:
+        assert output.read_text() == "version=0.1.1\n" and tags == ["v0.1.0", "v0.1.1"]
+        assert git(remote, "rev-parse", "main") == git(repo, "rev-parse", "v0.1.1^{}") != before
+    assert "t0ken" not in (repo / ".git/config").read_text()
+
+
 def test_github_mise_and_the_contributing_guide_use_the_same_tools_and_commands():
     tomllib = pytest.importorskip("tomllib", reason="needs Python 3.11")
     root = RELEASE.parents[1]
