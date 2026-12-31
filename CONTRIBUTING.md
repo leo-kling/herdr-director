@@ -268,12 +268,6 @@ CodeQL reads the Python, the JavaScript and the workflows too. It is on in the s
 | Workflows | [zizmor](https://docs.zizmor.sh) read `.github/`. To run it yourself: `uvx zizmor .github` |
 | Secrets in the commits | [gitleaks](https://github.com/gitleaks/gitleaks) read every commit. **A real key is lost, even if you remove the commit: revoke it first.** For a false alarm, add its fingerprint to `.github/.gitleaksignore` |
 
-**The [AI review](.github/workflows/ai-review.yml)** is apart. Claude reads each push to `main` by the maintainer, and each pull request from a branch of this repository, never one from a fork.
-It can only read. What it finds is in the summary of the run. It can be wrong, and it blocks nothing.
-Everybody can read that summary. So **for a serious finding it gives only the file and the line**, and an issue or a comment says the same. Ask your own agent to look there. The minor findings are written whole.
-Debug logging would show the rest in the log, so a run with it does no review.
-It uses the plan behind the repository secret `CLAUDE_CODE_OAUTH_TOKEN`, which `claude setup-token` makes and which lasts a year. Without this secret, the run says so and stays green.
-
 When you change a workflow:
 
 - Call an action by its full commit, with its version after it: `actions/checkout@<SHA> # v5.1.0`. A tag can move. `git ls-remote --tags https://github.com/actions/checkout` gives the SHA.
