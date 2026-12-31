@@ -324,3 +324,11 @@ test("in Director itself, the window draws nothing and starts none of the rest",
   view.render(h.cx);
   assert.deepEqual([h.timers.length, h.labels.length, h.reads.length], [before, 0, 0]);
 });
+
+test("an away mandate that ended stays over when the clock is set back", () => {
+  const line = moduleSource("common").match(/^(?:export )?const awayActive = (.*);$/m)[1], active = Function(`return ${line}`)();
+  const m = { until: Date.now() / 1000 + 3600, stopped_at: null };
+  assert.equal(active(m), true);
+  for (const over of [{ ended_at: 1 }, { summary: "Done" }, { returned_at: 1 }, { stopped_at: 1 }, { until: 1 }]) assert.equal(active({ ...m, ...over }), false, JSON.stringify(over));
+  assert.equal(active(null), false);
+});
