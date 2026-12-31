@@ -204,6 +204,35 @@ def test_the_other_services_keep_what_they_do(a2a, provider):
     assert a2a.world.sent == [] and sum(len(row["messages"]) for row in conversations(a2a)) == 2
 
 
+def test_a_picture_waits_for_the_hour_with_the_mention_before_it(a2a):
+    """Ada called the bot, then sent a picture without calling it again. Neither fits in this hour."""
+    ready(a2a, allowed=LISTED, limits={"messages_hour": 1, "quiet": 0})
+    say(a2a, "hello", ping=True, who="lin")
+    look(a2a)
+    say(a2a, "the lamp is broken", ping=True)
+    say(a2a, "", files=["screen.png"])
+    assert look(a2a)["held"] == 2
+    say(a2a, "did you see?")
+    say(a2a, "me too", who="lin")
+    say(a2a, "not for the bot")
+    assert look(a2a)["held"] == 1
+    for _ in range(3):
+        look(a2a, seconds=3700)
+    assert texts(a2a) == ["@acme-helper hello", "@acme-helper the lamp is broken", "", "did you see?"] and "team" not in a2a.saved()["held"]
+    assert entries(a2a, "refused") == []
+
+
+def test_what_waits_for_the_hour_outlives_its_conversation(a2a):
+    ready(a2a, limits={"messages_hour": 1, "quiet": 0})
+    say(a2a, "the lamp is broken", ping=True)
+    look(a2a)
+    say(a2a, "", files=["screen.png"])
+    look(a2a)
+    a2a("user", "forget", "A-1")
+    look(a2a, seconds=3700)
+    assert [m["files"][0]["name"] for m in a2a("user", "read", "A-2")["messages"]] == ["screen.png"]
+
+
 # ---------------------------------------------------------------- the same, in a channel that several teams share
 
 
@@ -281,6 +310,103 @@ def test_a_request_given_back_takes_what_follows_with_it(teams):
     teams.look()
     assert teams.took() == {"red": ["A-1"], "green": ["A-1"]}
     assert len(teams.claims()) == 2 and texts(teams["green"]) == ["my computer is dying", "did you see?"] and first
+
+
+@pytest.mark.parametrize("first_look", [True, False])
+def test_what_follows_a_request_that_the_named_team_gave_back(teams, first_look):
+    """Blue saw the first message as one for Red. The handoff changes that, also for what was written next to it."""
+    red, blue = teams["red"], teams["blue"]
+    teams.say("my computer is dying", ping=True)
+    teams.look()
+    red("lead", "read", "A-1")
+    red("lead", "give-back", "A-1")
+    if first_look:
+        blue.runs = teams["green"].runs = False
+        teams.look()  # the handoff waits: nobody is free
+        blue.runs = True
+    teams.say("did you see?", files=["screen.png"])
+    for _ in range(3):
+        teams.look("red", "blue", "green")
+    assert teams.took() == {"red": ["A-1"], "blue": ["A-1"]} and len(teams.claims()) == 2
+    row = conversations(blue)[0]
+    assert [m["text"] for m in row["messages"]] == ["@acme-helper my computer is dying", "did you see?"] and row["messages"][1]["files"][0]["name"] == "screen.png"
+    assert all(not team.saved()["open"].get("team") for team in teams.values())
+
+
+def test_what_the_named_team_keeps_is_not_for_the_others(teams):
+    first = teams.say("my computer is dying", ping=True)
+    teams.look()
+    teams.say("did you see?")
+    for _ in range(2):
+        teams.look("blue", "green", "red")
+    assert teams.took() == {"red": ["A-1"]} and list(teams.world.opened) == [first] and len(texts(teams["red"])) == 2
+
+
+@pytest.mark.parametrize("end", ["close", "forget"])
+def test_after_a_close_or_a_forget_the_next_message_is_a_request(teams, monkeypatch, end):
+    red = teams["red"]
+    first = teams.say("my computer is dying")
+    teams.look("red", "blue", "green")
+    red("lead", "read", "A-1")
+    red("lead", "skip", "A-1")
+    teams.world.permissions |= 1 << 34
+    real, archived = red.api.Call.exchange, (200, {}, json.dumps({"id": first, "thread_metadata": {"archived": True}}).encode())
+    monkeypatch.setattr(red.api.Call, "exchange", staticmethod(lambda url, method, *more: archived if method == "PATCH" else real(url, method, *more)))
+    red("lead" if end == "close" else "user", end, "A-1")
+    second = teams.say("now the lamp", files=["screen.png"])
+    teams.say("it is broken")
+    for _ in range(3):
+        teams.look("blue", "green", "red")
+    assert list(teams.world.opened) == [first, second] and "blue" not in teams.took() and "green" not in teams.took()
+    assert texts(red, "A-2") == ["now the lamp", "it is broken"] and red("user", "read", "A-2")["messages"][0]["files"]
+    if end == "close":
+        assert len(texts(red)) == 1, "the first one stays closed"
+
+
+def test_a_forget_after_a_handoff_opens_no_second_request(teams):
+    first = teams.say("my computer is dying")
+    teams.look("red", "blue", "green")
+    teams["red"]("lead", "read", "A-1")
+    teams["red"]("lead", "give-back", "A-1")
+    teams.look("blue")
+    teams["red"]("user", "forget", "A-1")
+    teams.say("did you see?")
+    for _ in range(2):
+        teams.look("red", "blue", "green")
+    assert teams.took() == {"blue": ["A-1"]} and len(texts(teams["blue"])) == 2 and len(teams.claims()) == 2 and first
+
+
+def test_the_same_bot_called_twice_before_it_looks(teams):
+    first = teams.say("my computer is dying", ping=True)
+    teams.say("did you see?", ping=True)
+    teams.say("it smells")
+    teams.say("hello?", ping=True)
+    for _ in range(2):
+        teams.look("red", "blue", "green")
+    assert teams.took() == {"red": ["A-1"]} and list(teams.world.opened) == [first] and len(texts(teams["red"])) == 4
+    assert wakes(teams["red"]) == {} and len(teams.claims()) == 1
+
+
+def test_the_same_bot_called_twice_after_a_request_for_anybody(teams):
+    first, second = teams.say("my computer is dying"), teams.say("can you look?", ping=True)
+    teams.say("it is urgent", ping=True)
+    for _ in range(3):
+        teams.look("blue", "red", "green")
+    assert teams.took() == {"blue": ["A-1"], "red": ["A-1"]} and set(teams.world.opened) == {first, second} and len(texts(teams["red"])) == 2
+
+
+@pytest.mark.parametrize("asked", ["", "<@900000000000000002> and you: "])
+def test_a_bot_called_after_others_could_take_it_gets_its_own_thread(teams, asked):
+    """Another team may take the first message: the second one names Red, which must have it."""
+    mentions = [FAKE.World.user(BOT[n], n, True) for n in ("red", "blue")] if asked else []
+    first = teams.say(asked + "my computer is dying", mentions=mentions)
+    second = teams.say("did you see?", ping=True)
+    free, teams["red"].globals["busy"] = teams["red"].globals["busy"], lambda *_: "not now"
+    teams.look("red", "blue")
+    teams["red"].globals["busy"] = free
+    for _ in range(2):
+        teams.look("blue", "red", "green")
+    assert teams.took() == {"blue": ["A-1"], "red": ["A-1"]} and set(teams.world.opened) == {first, second}
 
 
 def test_a_mandate_or_a_limit_does_not_stop_what_goes_on(teams):

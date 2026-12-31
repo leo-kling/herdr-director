@@ -41,7 +41,7 @@ def told_at(item: dict, quiet: int) -> int:
 def line(lines: dict, message: dict, at: int, edit: str, shared: bool) -> dict:
     """What this person was writing in the channel when this message goes on with it, {} when it starts something else. `lines` then ends with this message.
 
-    ids: its first messages. item: the conversation that has it. theirs: another team was asked.
+    ids: its first messages. item: the conversation that has it. theirs: another team was asked. ours: this bot alone was.
     In a shared channel the messages of bots count for nothing: each team would read those of its own bot in another way.
     Elsewhere, a message that calls somebody else is not for this bot."""
     channel, author = message["channel"], message["author"]
@@ -53,7 +53,7 @@ def line(lines: dict, message: dict, at: int, edit: str, shared: bool) -> dict:
     goes_on = (bool(was) and not author["bot"] and was["by"] == author["id"] and 0 <= at - was["at"] <= THOUGHT
                and (not message["reply_to"] or bool(message.get("forward"))) and not message["others"]
                and (shared or message["ping"] or not CALLS.search(message["text"])))
-    new = was if goes_on else {"by": author["id"], "ids": [], "item": "", "theirs": shared and (message["others"] and not message["ping"] or message["follows"])}
+    new = was if goes_on else {"by": author["id"], "ids": [], "item": "", "ours": message["ping"] and not message["others"], "theirs": shared and (message["others"] and not message["ping"] or message["follows"])}
     lines[channel] = {**new, "ids": [*new["ids"], message["id"]][:FIRST], "id": message["id"], "at": at, "edit": edit}
     return was if goes_on else {}
 
