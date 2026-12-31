@@ -3026,10 +3026,10 @@ def copy_local_files(root: Path, work: Path) -> tuple[list[str], list[dict]]:
         # Read the names after the file. director-a2a saves a new name before writing its token.
         try:
             a2a = sibling("director-a2a")
-            names = a2a.token_names(ticket_api().data_dir(), str(root))
+            names, tokens = a2a.tokens_for_copy(ticket_api().data_dir(), str(root))
         except (OSError, ValueError) as exc:
             raise ValueError(f"it may hold an A2A token: {exc}") from exc
-        return a2a.leave_out(raw.decode("utf-8", "surrogateescape"), names).encode("utf-8", "surrogateescape") if names else raw
+        return a2a.leave_out(raw.decode("utf-8", "surrogateescape"), names, tokens).encode("utf-8", "surrogateescape") if names else raw
 
     for path in sorted(waiting, key=lambda path: (root / path).is_symlink()):  # links last: they need their target
         if path not in ignored:

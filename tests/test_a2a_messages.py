@@ -245,6 +245,7 @@ def test_rights_removed_between_the_draft_and_send(a2a, change, words):
 
 def test_a_closed_conversation_sends_nothing(a2a):
     pinged(a2a, rights={"reply": "on"})
+    a2a("lead", "read", "A-1")
     age(a2a)
     assert "closed" in a2a("lead", "reply", "A-1", "--text", "x", code=4)
     assert a2a.world.sent == []

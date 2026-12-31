@@ -7,6 +7,11 @@ from pathlib import Path
 KEY_SHAPE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY|\b[MNO][\w-]{23,25}\.[\w-]{6}\.[\w-]{27,}|\b\d{6,12}:[\w-]{30,}")
 
 
+# Common local settings that also appear in ordinary sentences.
+ORDINARY = {"root", "admin", "test", "postgres", "user", "guest", "password", "secret", "default",
+            "development", "example", "enabled", "disabled", "localhost"}
+
+
 def sensitive(store, saved, text, connect, env_value):
     """Describe the kind of private data, never its value."""
     if re.search(r"[a-zA-Z][\w+.-]*://[^/\s@:]*:[^/\s@]+@", text):
@@ -22,10 +27,12 @@ def sensitive(store, saved, text, connect, env_value):
         raise connect.Refused("Director cannot check the project's secrets. Check .env and the bot tokens.") from exc
     for name, value in re.findall(r"(?m)^[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)[ \t]*=[ \t]*(.*?)[ \t\r]*$", env):
         value = env_value(f"{name}={value}", name)
-        if re.search(rf"(?:^|_){connect.SECRET_NAME}(?:$|_)", name, re.I) or connect.SECRET_SHAPE.search(value):
-            if 4 <= len(value) < 8 and re.search(r"(?<!\w)" + re.escape(value) + r"(?!\w)", text):
-                return "a secret from .env"
-            known.append(value)
+        protected = name in names or name.upper().endswith(("TOKEN", "KEY", "SECRET"))
+        if value in ORDINARY and not protected:
+            continue
+        if protected or re.search(rf"(?:^|_){connect.SECRET_NAME}(?:$|_)", name, re.I) or connect.SECRET_SHAPE.search(value):
+            if len(value) >= 8 and value in text or 4 <= len(value) < 8 and re.search(r"(?<!\w)" + re.escape(value) + r"(?!\w)", text):
+                return f"a secret from .env (the value of {name})"
     if any(len(value) >= 8 and value in text for value in known) or any(shape.search(text) for shape in (connect.SECRET_SHAPE, KEY_SHAPE)):
         return "a secret of the project or what looks like one"
     return ""

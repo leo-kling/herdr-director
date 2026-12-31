@@ -451,6 +451,7 @@ def test_only_the_team_that_finishes_a_request_checks_it(teams):
     assert checked(teams) == [(CHANNEL, asked)], "on the words of the person, not on those of the bot"
     other = teams.say("The parcel is lost")
     teams.look("blue")
+    teams["blue"]("lead", "read", "A-1")
     age(teams["blue"])
     teams.look()
     assert teams["blue"].saved()["items"]["A-1"]["state"] == "closed" and (CHANNEL, other) not in checked(teams)

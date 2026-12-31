@@ -18,7 +18,7 @@ You make a bot, give its token to Director, then choose which channels it reads,
 
 ## What happens, and what it costs
 
-1. While Director is open on the project, a small program looks for new messages, every 10 seconds at first. **Looking costs nothing:** no model runs.
+1. While Director is open on the project, a small program looks for new messages, every 10 seconds at first. If one service is slow, Director checks the connections that have waited longest first. **Looking costs nothing:** no model runs.
 2. It drops each message that your rules do not accept: another channel, somebody who is not in your list, no mention of the bot.
 3. A message that passes makes a **conversation**, `A-1`, `A-2` and so on, or joins the one of the same place while that one is open. **This wakes your lead, and uses your plan.** Your lead is told once, then again only after it has read.
 4. Your lead reads and writes a reply. At first, the reply waits for you: nothing leaves before you press **Send**. A dot on **A2A** in the bar says that a reply, or pinned rules, wait for you. In a narrow window, the dot is on **More**.
@@ -64,6 +64,7 @@ Nothing came? See [If something goes wrong](#if-something-goes-wrong).
 
 - **Permissions.** The link of Director asks for these and no other: View Channels, Read Message History, Send Messages, Send Messages in Threads, Create Public Threads, Add Reactions. **Check** complains only of those that your mode needs.
 - **Private messages to the bot are not read.** There is no setting for it.
+- **Two answers from one bot?** On Discord and Slack, **Check** warns if another connection on this computer uses the same bot in the same channel. It cannot see connections on other computers.
 - **You already have a bot?** Do step 2 for it too. It stays in its servers and keeps working.
 - **Mentions.** Discord also makes a role with the name of the bot. A mention of that role counts. `@everyone` and other roles do not.
 - **Threads.** A thread is a channel of its own: Director reads it only if you list it. The threads of a [shared channel](#a-channel-with-several-teams) are read with it.
@@ -93,7 +94,7 @@ Two other choices say who wakes your lead:
 - **It reads**: **Mentions of the bot** at first. With **Every message**, each one of an accepted person uses your plan.
 - **People**: **People I choose** at first, by account and not by name. A bot is never answered unless you add it.
 
-**Anyone there is a risk in a public channel.** Every member can then wake your lead, use your plan and try to trick it, those who join later too. Somebody who is not in your list can send 5 messages an hour and have 5 more waiting. Further messages from that person appear only as refusals in Activity. Everyone shares the limit of the connection. Keep it for a channel where you trust everybody. For a public one, stay on **You check**. Use **Talk** there only if everything in the project may be public.
+**Anyone there is a risk in a public channel.** Every member can then wake your lead, use your plan and try to trick it, those who join later too. Somebody who is not in your list can send 5 messages an hour and have 5 more waiting. Messages waiting only because of that person’s limit leave your lead free to answer. Further messages from that person appear only as refusals in Activity. Everyone shares the limit of the connection. Keep it for a channel where you trust everybody. For a public one, stay on **You check**. Use **Talk** there only if everything in the project may be public.
 
 Under **More** are the limits of the hour (30 messages and 20 replies at first), your [instructions](#pin-the-rules-of-a-channel), the reactions and the token. In **Talk** and **Talk and work**, a switch there lets your lead start a message when nobody asked.
 
@@ -141,7 +142,9 @@ In both, Director stops after 6 replies in a row without a person. The first cho
 
 Open a connection, then look at **Activity**: its conversations, newest first, and what was refused, held or failed, with the reason. Click a conversation to read all of it, with the last answers of your lead. The filter shows **All**, **Conversations** or **Problems**, and the search looks for a person or for words.
 
-A conversation closes 24 hours after the last message or reply. It stays open while any of its tickets is open, so your lead can answer there when the work is done. The 24 hours start again when the last ticket is done or canceled, or when somebody writes again.
+A conversation usually closes 24 hours after the last message or reply. It stays open while any of its tickets is open, so your lead can answer there when the work is done. The 24 hours start again when the last ticket is done or canceled, or when somebody writes again.
+
+**A draft or an unread message still waiting?** Director keeps the conversation open for seven days from when it received the last message. If a question arrives on Monday that somebody wrote on Friday, the seven days start on Monday. After that, a draft in a closed conversation can no longer be sent.
 
 Director keeps the last 500 closed conversations, on this computer. **Forget** deletes one from Director for good. When you remove a connection, all of its conversations are deleted too, and the tickets stay. What was sent stays in Discord, Slack or Telegram.
 
@@ -178,6 +181,8 @@ For seven days after a conversation closes, a new mention in its thread starts a
 
 Use one bot for one connection of one project, and list all its groups there: Telegram gives each message to a single reader, and keeps it for 24 hours only. A bot that already has a webhook cannot be used. For two bots that talk to each other, turn on [Bot-to-Bot Communication Mode](https://core.telegram.org/bots/features#bot-to-bot-communication) for both.
 
+If Telegram tells Director that a group has a new ID, the A2A page shows a warning. Write in the group, add it again under **Channels** and remove the old ID. Director keeps reading the other groups.
+
 **To revoke the token,** send `/revoke` to @BotFather. `/deletebot` removes the bot for good.
 
 *Read on Dec 30, 2026:* Telegram's pages on [bots](https://core.telegram.org/bots/features) and on [links that add one to a group](https://core.telegram.org/api/links#group-channel-bot-links). They do not give the word **Disable**.
@@ -191,9 +196,9 @@ Who has the token can read and write as your bot. You choose one of two places:
 - **In .env** (the choice at first): the `.env` file at the root of the project, on a line such as `DISCORD_BOT_TOKEN=…`. Director refuses a `.env` that is in Git. If Git does not ignore the file, tick **Ignore .env**: it works on this computer only. If the page says that other accounts of this computer can read the file, run `chmod 600 .env`.
 - **In Director**: in your login Keychain on macOS, in a private file on other systems. It is never in the project.
 
-**Your agents can read it.** They run as you: without a sandbox, one can open `.env`, and so can any program you start. Director tells them not to, leaves the token out when it copies `.env` for a dev, and never writes it in a ticket, a log or an error. See [what agents may do](safety.md#what-agents-may-do).
+**Your agents can read it.** They run as you: without a sandbox, one can open `.env`, and so can any program you start. Director tells them not to and never writes a token in a ticket, a log or an error. When copying `.env` or `.env.*` for a dev, it omits every line containing a current bot token, even in a comment or under another name. If it cannot read a token, it skips the file. See [what agents may do](safety.md#what-agents-may-do).
 
-Director refuses to send a reply that contains the token, a password of the project's `.env`, an address with a password in it, what looks like a key, or a path of your home folder or of the project. **It is a net, not a guarantee:** a secret in another form, private code or a plan can pass. For a private project, stay on **You check**.
+Director refuses to send a reply that contains the token, a password it recognizes in the project's `.env`, an address with a password in it, what looks like a key, or a path of your home folder or of the project. A refusal can name the setting in `.env` without showing its value. Common words such as `root`, `admin` and `test` can pass even as passwords. Director still checks them for names ending in `TOKEN`, `KEY` or `SECRET`. Other secrets, private code or a plan can also pass. For a private project, stay on **You check**.
 
 ### What the rights do not protect against
 

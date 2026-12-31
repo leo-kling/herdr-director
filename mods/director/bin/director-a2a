@@ -64,6 +64,7 @@ ROOM = 24  # characters kept for the mention of a bot
 CLOSED_KEPT, LOG = 500, 300
 RIGHTS = {"react": True, "reply": "ask", "post": False, "work": []}
 LIMITS = {"messages_hour": 30, "replies_hour": 20, "requests_open": 1}
+WEEK = 7 * 24 * 3600  # time to read a message or send a draft, from receipt
 OLDEST = 24 * 3600  # seconds after which nobody takes a request of a shared channel any more
 CLAIMS, GIVEN, THREADS_KEPT = 5, 300, 200  # requests taken in one look, those given back that are remembered, threads followed
 AGAIN = 600  # seconds before the next try when Discord refused to open a thread
@@ -197,9 +198,10 @@ def env_value(text: str, name: str) -> str:
     return found
 
 
-def leave_out(text: str, names: set[str]) -> str:
-    """The same file without these names. director-dev copies it so to a dev."""
-    return "".join(line for line in text.splitlines(keepends=True) if not any(env_line(n).fullmatch(line.rstrip("\r\n")) for n in names))
+def leave_out(text: str, names: set[str], tokens: tuple[str, ...] = ()) -> str:
+    """Omit assignments to these names and any line that contains a bot token."""
+    return "".join(line for line in text.splitlines(keepends=True) if not any(t in line for t in tokens)
+                   and not any(env_line(n).fullmatch(line.rstrip("\r\n")) for n in names))
 
 
 class Env:
@@ -625,9 +627,18 @@ def same_reader(saved: dict, conn: dict, bot: dict) -> None:
             raise Trouble("token", f"{other['name']} already uses this bot. Telegram gives each message to one reader: list both groups there")
 
 
-def other_readers(store: Store, conn: dict, bot: dict) -> bool:
-    """Whether another project of this computer reads with this Telegram bot."""
-    folder = store.folder() if conn["provider"] == "telegram" else None
+def other_readers(store: Store, saved: dict, conn: dict, bot: dict) -> bool:
+    """Telegram shares one queue across groups. Elsewhere only a shared channel can get two answers."""
+    telegram = conn["provider"] == "telegram"
+    channels = {c["id"] for c in conn["channels"]}
+
+    def overlaps(other):
+        return (other["provider"] == conn["provider"] and other.get("enabled") and (other.get("bot") or {}).get("id") == bot["id"]
+                and (telegram or any(room["id"] in channels for room in other["channels"])))
+
+    if not telegram and any(overlaps(c) for c in saved["connections"] if c["id"] != conn["id"]):
+        return True
+    folder = store.folder()
     if not folder:
         return False
     try:
@@ -635,12 +646,12 @@ def other_readers(store: Store, conn: dict, bot: dict) -> bool:
             if not re.fullmatch(r"[0-9a-f]{64}\.json", name) or name == f"{store.name}.json":
                 continue
             try:
-                saved = json.loads(folder.read(name) or "{}")
-            except (OSError, ValueError):
+                other = json.loads(folder.read(name) or "{}")
+                if (isinstance(other, dict) and isinstance(other.get("root"), str) and usable(other, other["root"])
+                        and os.path.isdir(other["root"]) and any(overlaps(c) for c in other["connections"])):
+                    return True
+            except (OSError, ValueError, LookupError, TypeError, AttributeError):
                 continue  # that project says so itself
-            if (usable(saved, saved.get("root")) and os.path.isdir(saved["root"])
-                    and any(c["provider"] == "telegram" and c.get("enabled") and (c.get("bot") or {}).get("id") == bot["id"] for c in saved["connections"])):
-                return True
     finally:
         folder.close()
     return False
@@ -756,16 +767,41 @@ def left_behind(saved: dict, conn: dict) -> None:
         saved["names"].append(conn["token_env"])
 
 
-def token_names(data: Path, root: str) -> set[str]:
-    """The names in .env that hold, or held, a token of this project's connections. ValueError if nobody can tell."""
-    saved = Store(data, root).load()
-    if saved is None:
-        return set()
+def token_names(saved: dict, root: str) -> set[str]:
+    """The names in .env that hold, or held, a token of this project's connections."""
     names = saved.get("names", []) if isinstance(saved, dict) else []
     if (not usable(saved, root) or not isinstance(names, list)
             or not all(isinstance(n, str) and n for n in names + [c.get("token_env") for c in saved["connections"]])):
         raise ValueError("the A2A connections cannot be read")
     return {c["token_env"] for c in saved["connections"]} | set(names)
+
+
+def tokens_for_copy(data: Path, root: str) -> tuple[set[str], tuple[str, ...]]:
+    """One snapshot for the names and current values. If a token cannot be read, skip the file."""
+    store = Store(data, root)
+    saved = store.load()
+    if saved is None:
+        return set(), ()
+    names = token_names(saved, root)
+    env, values = None, []
+    for conn in saved["connections"]:
+        if conn.get("token_in") == "private":
+            value = store.secrets.read(store.entry(conn), "token")
+        elif conn.get("token_in") == "env_file":
+            if env is None:
+                with store.env.folder() as folder:
+                    try:
+                        env = folder.read(".env") or ""
+                    except UnicodeDecodeError as exc:
+                        # Keep non-UTF-8 bytes intact, just as director-dev does for the copy.
+                        env = exc.object.decode("utf-8", "surrogateescape")
+            value = env_value(env, conn["token_env"])
+        else:
+            raise ValueError("the A2A connections cannot be read")
+        if not isinstance(value, str) or not value:
+            raise ValueError("an A2A token cannot be read")
+        values.append(value)
+    return names, tuple(values)
 
 
 def remove(store: Store, args: argparse.Namespace) -> dict:
@@ -836,7 +872,8 @@ def shown(store: Store, saved: dict, conn: dict, private: bool | None = None) ->
     look = ((store.load(".wake") or {}).get("looks") or {}).get(conn["id"], {})
     items = [i for i in saved["items"].values() if i["connection"] == conn["id"]]
     bot, (held, token) = conn.get("bot"), store.held(conn)
-    return {**{k: conn.get(k) for k in SHOWN}, "mode": mode(conn), "error": " ".join(filter(None, (conn.get("error"), conn.get("dropped"), *open_ends(saved, conn)))) or None, "bot": {k: bot[k] for k in ("id", "name")} if bot else None,
+    migration = service("telegram").migration(saved, conn) if conn["provider"] == "telegram" else ""
+    return {**{k: conn.get(k) for k in SHOWN}, "mode": mode(conn), "error": " ".join(filter(None, (conn.get("error"), conn.get("dropped"), migration, *open_ends(saved, conn)))) or None, "bot": {k: bot[k] for k in ("id", "name")} if bot else None,
             **({"instructions": conn["instructions"]} if private else {"has_instructions": bool(conn["instructions"])}),
             "token": "missing" if held == "missing" else "saved", "next": missing_step(store, conn, held, token),
             "waiting": sum(i["state"] == "new" for i in items), "drafts": sum(i["state"] == "draft" for i in items),
@@ -980,9 +1017,13 @@ def inspect(store: Store, conn: dict) -> dict:
         out["mark"] = asked.proof
         with readable(api.LABEL):
             out["bot"] = asked.bot = bot_of(asked)
-            same_reader(store.read(), conn, asked.bot)
-            if other_readers(store, conn, asked.bot):
-                out["problems"].append("Another project on this computer uses this bot. Telegram gives each message to one of them only: make a bot for each project.")
+            saved = store.read()
+            same_reader(saved, conn, asked.bot)
+            if other_readers(store, saved, conn, asked.bot):
+                if conn["provider"] == "telegram":
+                    out["problems"].append("Another project on this computer uses this bot. Telegram gives each message to one of them only: make a bot for each project.")
+                else:
+                    out["problems"].append("Another connection on this computer uses this bot in the same channel, so people may get two answers.")
             lacks = asked.problems(not conn["channels"])
             out["problems"] += [text for _, text in lacks]
             for channel in conn["channels"]:
@@ -1369,9 +1410,10 @@ def take(box: SimpleNamespace, conn: dict, fresh: list[dict], out: dict) -> None
             if guest and sum(m["author"]["id"] == message["author"]["id"] for m in held) >= 5:
                 why = "5 messages already waiting from someone outside the list"
             elif len(held) < HELD:
-                held.append({**message, "bot": conn["bot"]["id"]})
+                guest_only = bool(guest) and not full(saved, conn, "")
+                held.append({**message, "bot": conn["bot"]["id"], "guest_only": guest_only})
                 if not old:
-                    if item and not item["draft"] and item["read"] == count(item):
+                    if not guest_only and item and not item["draft"] and item["read"] == count(item):
                         ask_again(item)
                     note(box, conn, "held", message, why=reason)
                     out["held"] += 1
@@ -1895,7 +1937,8 @@ def ticket_ends(root: str) -> dict:
 
 
 def expire(saved: dict) -> None:
-    cutoff, ends = iso(stamp() - OLDEST), None
+    now = stamp()
+    cutoff, ends = iso(now - OLDEST), None
     closed = []
     for key, item in saved["items"].items():
         if item.get("sending") or item.get("giving"):
@@ -1904,6 +1947,14 @@ def expire(saved: dict) -> None:
             last = latest(item)
             if last > cutoff:
                 continue
+            # A late question must still be answerable between read and reply.
+            if item["read"] < count(item):
+                item["late"] = count(item)
+            until = 0
+            if item["draft"] or item.get("late", 0) > item["answered"]:
+                until = max(m["got"] for m in item["messages"]) + WEEK
+                if now < until:
+                    continue
             if item["tickets"]:
                 if ends is None:
                     ends = ticket_ends(saved["root"])
@@ -1911,14 +1962,14 @@ def expire(saved: dict) -> None:
                 if None in dates or max(dates) > cutoff:
                     continue
                 last = max(last, *dates)
-            item.update(state="closed", closed_at=moment(last) + OLDEST, may="answer", revision=item["revision"] + 1)
+            item.update(state="closed", closed_at=max(moment(last) + OLDEST, until), may="answer", revision=item["revision"] + 1)
         closed.append((item.get("closed_at") or moment(latest(item)), int(key[2:]), key))
     for _, _, key in sorted(closed)[:-CLOSED_KEPT]:
         del saved["items"][key]
 
 
 def waiting(saved: dict, conn: dict, item: dict) -> bool:
-    return item.get("missed") or any(linked(saved, conn, m) is item for m in saved["held"].get(conn["id"], []))
+    return item.get("missed") or any(not m.get("guest_only") and linked(saved, conn, m) is item for m in saved["held"].get(conn["id"], []))
 
 
 def stale(conn: dict, item: dict, held: bool = False) -> str:
@@ -1999,7 +2050,8 @@ def poll(store: Store) -> dict:
                     op["unknown"] = True
             reflect(store, box, out)
             looks, saved = schedule(store, box)["looks"], json.loads(json.dumps(box.data))
-        for conn in saved["connections"]:
+        # A slow service can take the whole look. Even a failed attempt gives the others their turn.
+        for conn in sorted(saved["connections"], key=lambda c: looks.get(c["id"], {}).get("attempted", 0)):
             if conn["id"] in looks and due(looks[conn["id"]], stamp()) and time.monotonic() < until - 5:
                 look_at(store, saved, conn, looks[conn["id"]], until, out)
         return out
@@ -2141,7 +2193,7 @@ def next_look(conn: dict, look: dict, trouble: Trouble | None, asked, looked: li
         delay = -int(-asked.call.pause // 1)
     delay = max(delay, 0 if more else every)
     turn = [k for k in look.get("turn", []) if k not in looked] + looked
-    return {"at": now + delay, "delay": delay, "fails": fails, "turn": turn[-200:], "looked_at": look.get("looked_at") if trouble else iso(now)}
+    return {"at": now + delay, "delay": delay, "attempted": time.time_ns(), "fails": fails, "turn": turn[-200:], "looked_at": look.get("looked_at") if trouble else iso(now)}
 
 
 def name_people(asked, conn: dict, saved: dict, messages: list[dict]) -> None:
