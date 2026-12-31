@@ -530,6 +530,44 @@ def test_a_clock_set_back_does_not_hold_the_lead(a2a, clock):
     assert wakes(a2a) == {"A-1": ["team", 0]}
 
 
+@pytest.mark.parametrize("change", ["poll", "set"])
+def test_a_reminder_is_never_taken_back_by_a_clock_or_a_setting(a2a, clock, change):
+    ready(a2a)
+    clock.set(a2a)
+    say(a2a, ping=True)
+    look(a2a)
+    clock.ahead = 16
+    look(a2a)
+    shown = wakes(a2a)
+    clock.ahead = 5
+    look(a2a) if change == "poll" else a2a("user", "set", "team", "--config", '{"limits": {"quiet": 60}}')
+    assert wakes(a2a) == shown == {"A-1": ["team", 0]}
+    a2a("lead", "read", "A-1")
+    say(a2a, "one more thing")
+    look(a2a)
+    assert wakes(a2a) == {}, "another message waits for quiet"
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_an_upgrade_takes_no_reminder_back(a2a, provider):
+    """Version 0.1.91 told the lead at once."""
+    ready(a2a, provider)
+    a2a.world.say(provider, ROOM[provider], "hello", ping=True)
+    a2a.globals["QUIET"], quiet = 0, a2a.globals["QUIET"]
+    look(a2a)
+    a2a.globals["QUIET"] = quiet
+    look(a2a)
+    assert quiet == 15 and wakes(a2a) == {"A-1": ["team", 0]}
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_every_service_waits_for_quiet(a2a, provider):
+    ready(a2a, provider)
+    a2a.world.say(provider, ROOM[provider], "hello", ping=True)
+    look(a2a)
+    assert wakes(a2a) == {} and a2a.saved(".wake")["looks"]["*"]["at"] == a2a.saved()["items"]["A-1"]["messages"][0]["got"] + 15
+
+
 def test_a_draft_that_is_out_of_date_waits_for_quiet_too(a2a, clock):
     ready(a2a)
     clock.set(a2a)

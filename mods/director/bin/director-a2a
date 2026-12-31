@@ -397,7 +397,7 @@ class Store:
             if expected is not None and expected != saved["revision"]:
                 raise Refused(f"The connections changed (now revision {saved['revision']}). Read them again before saving.")
             box = SimpleNamespace(data=saved, folder=folder, text=json.dumps(saved, ensure_ascii=False), moved=quiet,
-                                  log=(self.load(".log") or {}).get("entries", []), logged=False)
+                                  log=(self.load(".log") or {}).get("entries", []), logged=False, wake=self.load(".wake") or {})
 
             def save() -> None:
                 for conn in saved["connections"]:
@@ -852,21 +852,23 @@ def following(conn: dict) -> bool:
 
 
 def schedule(store: Store, box: SimpleNamespace, looks: dict | None = None) -> dict:
-    """Write <key>.wake.json from the connections and the items, with what a look changed. Under the lock."""
+    """Write <key>.wake.json from the connections and the items, with what a look changed. Under the lock.
+    What the lead was told stays until it reads, whatever the clock, the settings or an earlier version said of the quiet time."""
     old = store.load(".wake") or {}
     known = old.get("looks") if old.get("root") == store.root and isinstance(old.get("looks"), dict) else {}
     new = {"version": 1, "root": store.root, "looks": {}, "wakes": {}}
     for conn in box.data["connections"]:
         if following(conn):
             new["looks"][conn["id"]] = {**{"at": 0, "delay": 0, "looked_at": None}, **known.get(conn["id"], {}), **(looks or {}).get(conn["id"], {})}
+    told = box.wake.get("wakes") if box.wake.get("root") == store.root and isinstance(box.wake.get("wakes"), dict) else {}
     quiet, now, soon = {c["id"]: c["limits"].get("quiet", QUIET) for c in box.data["connections"]}, stamp(), []
     for key, i in box.data["items"].items():
         if i["state"] == "new" and i["read"] < count(i) and not i.get("giving") and i["connection"] in new["looks"]:
-            at = quick.told_at(i, quiet[i["connection"]])
-            if now < at <= now + quick.LONGEST:
+            at, wake = quick.told_at(i, quiet[i["connection"]]), [i["connection"], i.get("again", 0)]
+            if now < at <= now + quick.LONGEST and told.get(key) != wake:
                 soon.append(at)
             else:
-                new["wakes"][key] = [i["connection"], i.get("again", 0)]
+                new["wakes"][key] = wake
     if soon:  # no connection has this name: director-watch only sees a date when it must run a look, which writes this file again
         new["looks"]["*"] = {"at": min(soon), "delay": quick.LONGEST}
     if new != old:
