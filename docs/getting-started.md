@@ -113,7 +113,9 @@ same line again. The file is not signed. Its checksum is in `SHA256SUMS`, on [th
 | `There is no terminal to ask you in` | Paste the line in a terminal. In a script, end it with `sh -s -- --yes`: it then asks nothing. With a package, end it with `herdr-director setup --yes`. |
 | `Herdr's installer did not download` | Check your connection, then paste the line again. |
 | `Herdr is not installed` or `Herdr is not there` | Read the lines above it, from Herdr's installer. Then paste the line again, or install Herdr from [herdr.dev](https://herdr.dev) first. |
-| `… has changes of its own` | Files were changed in the `herdr-director` folder. Move it elsewhere, then paste the line again. |
+| `… has changes of its own` | Files were changed or added in the `herdr-director` folder. Move it elsewhere, then paste the line again. |
+| `… was already there and stays` | A folder beside `herdr-director`, which the installer never deletes. If a download that was cut left it, you can delete it. |
+| `… appeared during the download` | Something else made the `herdr-director` folder meanwhile, such as a second install. Wait for its end, then paste the line again. |
 | `Nothing was changed. Missing:` | Install or update the tools it lists, then run `./install.sh` again. |
 | `these paths exist and were not installed by Director` | Look at the files it names. To move them to a backup folder and go on, run `./install.sh --backup` in the `herdr-director` folder. |
 | `Optional: add … to your PATH` | Nothing to do. You need it only to run Director's commands in your own terminal. |

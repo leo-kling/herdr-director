@@ -176,7 +176,7 @@ get_director() {
   tool=$folder/mods/director/bin/herdr-director
   if is_ours; then # downloaded before a stop, maybe long ago. Never over changes made there.
     if git -C "$folder" fetch --quiet --tags origin main; then
-      git -C "$folder" merge --quiet --ff-only "$(last_release "$folder")" >/dev/null 2>&1 ||
+      git -C "$folder" merge --quiet --ff-only --no-overwrite-ignore "$(last_release "$folder")" >/dev/null 2>&1 ||
         stop "$folder has changes of its own, so it cannot be updated. Move that folder, then run the same line again."
     elif [ ! -f "$tool" ]; then
       stop "Director did not download. Check your connection, then run the same line again."
@@ -184,11 +184,16 @@ get_director() {
   else
     say "Downloading Director (about 30 MB)..."
     mkdir -p "$(dirname "$folder")"
-    rm -rf "${folder:?}.part"
-    git clone --quiet --branch main "$repository" "$folder.part" || stop "Director did not download. Check your connection, then run the same line again."
+    for left in "$folder".part*; do # maybe an earlier download that was cut, maybe not: never ours to delete
+      [ ! -e "$left" ] || say "$left was already there and stays. If a download that was cut left it, you can delete it."
+    done
+    part=$(mktemp -d "$folder.part.XXXXXX")
+    git clone --quiet --branch main "$repository" "$part/herdr-director" || stop "Director did not download. Check your connection, then run the same line again."
     # The last release, on main: what main has after it is not tested yet.
-    git -C "$folder.part" reset --quiet --hard "$(last_release "$folder.part")"
-    mv "$folder.part" "$folder"
+    git -C "$part/herdr-director" reset --quiet --hard "$(last_release "$part/herdr-director")"
+    # Under the same name in the folder above: it fails when something took that name meanwhile, and never goes inside it.
+    mv "$part/herdr-director" "$(dirname "$folder")/" 2>/dev/null ||
+      stop "$folder appeared during the download and was left as it is. If another install is running, wait for its end. Then run the same line again."
   fi
   if [ ! -f "$tool" ]; then # a release from before herdr-director
     bash "$folder/install.sh" > "$temporary/install.txt" || { cat "$temporary/install.txt"; stop "Director is not installed. The lines above say why."; }
@@ -231,8 +236,8 @@ Then run this line again. Nothing was changed."
   screen
   ask "Go on?" || stop "Nothing was changed."
   unchanged=''
-  temporary=$(mktemp -d)
-  trap 'rm -rf "$temporary"' EXIT
+  temporary=$(mktemp -d) part=''
+  trap 'rm -rf "$temporary" ${part:+"$part"}' EXIT
   trap 'say ""; stop "Stopped. To go on, run the same line again."' INT TERM HUP
   [ -z "$wanted" ] || apple_tools
   [ -n "$herdr" ] || get_herdr

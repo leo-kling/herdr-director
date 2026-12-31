@@ -34,6 +34,13 @@ def tree(folder):
     return {str(p.relative_to(folder)): None if p.is_dir() else p.read_bytes() for p in folder.rglob("*")}
 
 
+def during_the_download(c, body):
+    """Git, which runs `body` first when it clones."""
+    (c.tools / "git").unlink()  # a link to the real one: never write through it
+    script(c.tools / "git", f"""if [ "$1" = clone ]; then {body}; fi
+exec "{shutil.which("git")}" "$@" """)
+
+
 @pytest.fixture(scope="session")
 def published(tmp_path_factory):
     """The repository on GitHub: v0.9.0, from before herdr-director, v1.0.0, v1.0.1, then a commit that no release has yet."""
@@ -224,8 +231,12 @@ def test_the_same_line_goes_on_after_a_stop(computer):
     assert done.returncode == 1 and "Herdr is not installed" in done.said and not c.folder.exists()
     (c.home / "herdr-fails").unlink()
     # Stopped during the download of Director, then once it was complete.
-    (c.folder.parent / "herdr-director.part/.git").mkdir(parents=True)
-    assert c.get("y").returncode == 0 and not (c.folder.parent / "herdr-director.part").exists()
+    during_the_download(c, "kill -TERM $PPID")
+    done = c.get("y")
+    assert done.returncode == 1 and "Stopped. To go on" in done.said and not list(c.folder.parent.iterdir()), done.said
+    (c.tools / "git").unlink()
+    (c.tools / "git").symlink_to(shutil.which("git"))
+    assert c.get("y").returncode == 0 and [p.name for p in c.folder.parent.iterdir()] == ["herdr-director"]
     shutil.rmtree(c.app)
     done = c.get("y")
     assert done.returncode == 0 and "Downloading" not in done.said and c.manifest()["version"] == "1.0.1", done.said
@@ -261,6 +272,41 @@ def test_changes_made_in_that_folder_are_never_lost(computer, published):
     done = c.get("y")
     assert done.returncode == 1 and "has changes of its own" in done.said, done.said
     assert (c.folder / "install.sh").read_text() == "mine" and not c.app.exists()
+
+
+def test_an_ignored_file_in_that_folder_is_never_overwritten(computer, published):
+    c = computer
+    c.give_herdr()
+    old_clone(c, published)
+    with (c.folder / ".git/info/exclude").open("a") as file:
+        file.write("/mods/director/main.js\n")
+    mine = c.folder / "mods/director/main.js"
+    mine.write_text("mine")
+    done = c.get("y")
+    assert done.returncode == 1 and "has changes of its own" in done.said, done.said
+    assert mine.read_text() == "mine" and not c.app.exists()
+
+
+def test_a_folder_beside_the_download_is_never_deleted(computer):
+    c = computer
+    c.give_herdr()
+    notes = c.folder.parent / "herdr-director.part/notes"
+    notes.parent.mkdir(parents=True)
+    notes.write_text("mine")
+    done = c.get("y")
+    assert done.returncode == 0 and f"{notes.parent} was already there and stays" in done.said, done.said
+    assert notes.read_text() == "mine" and c.manifest()["version"] == "1.0.1"
+    assert {p.name for p in c.folder.parent.iterdir()} == {"herdr-director", "herdr-director.part"}
+
+
+def test_a_folder_that_appears_during_the_download_is_left_alone(computer):
+    c = computer
+    c.give_herdr()
+    during_the_download(c, f'mkdir "{c.folder}"; echo mine > "{c.folder}/notes"')
+    done = c.get("y")
+    assert done.returncode == 1 and "appeared during the download and was left as it is" in done.said, done.said
+    assert tree(c.folder) == {"notes": b"mine\n"} and not c.app.exists()
+    assert [p.name for p in c.folder.parent.iterdir()] == ["herdr-director"]
 
 
 def test_a_last_release_without_herdr_director_runs_its_own_installer(computer, published):
