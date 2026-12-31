@@ -96,6 +96,14 @@ def test_acp_error_secrets(where, capsys):
     assert "DB_PASSWORD=<hidden>" in notes[0] and "sample-only" not in notes[0]
 
 
+def test_keys_and_passwords_in_agent_errors():
+    hide = runpy.run_path(str(REPO / "mods/director/bin/director-acp"))["hide"]
+    sample = "sample-only-0123456789"
+    for text in (f"Incorrect API key provided: sk-proj-{sample}", f"invalid sk-ant-api03-{sample}",
+                 f"Authorization: Basic {sample}", f"--api-key {sample}", f"https://user:{sample}@example.com"):
+        assert sample not in hide(text) and "<hidden>" in hide(text)
+
+
 def test_input_line(tmp):
     with Acp(tmp) as acp:
         ready(acp).type("helo\x1b[Dl\x1b[F!\x7f?")

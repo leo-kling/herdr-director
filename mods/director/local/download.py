@@ -227,14 +227,15 @@ def check(part: Path, sha256: str, tell: Callable[[], None]) -> None:
 # ---------------------------------------------------------------- removal
 
 
-def remove(data: Path, keep: list[dict]) -> int:
-    """Delete every model in Director's folder except these, finished or not. Returns the bytes that came back."""
+def remove(data: Path, keep: list[dict], only: dict | None = None) -> int:
+    """Delete all but `keep`, or just `only` unless kept. Returns the bytes that came back."""
     folder, freed = local.home(data) / "models", 0
     if folder.is_symlink() or not folder.is_dir():
         return 0
     names = {local.model_folder(data, m).name for m in keep if m["source"] == "list"}
+    target = local.model_folder(data, only) if only else None
     for path in sorted(folder.iterdir()):
-        if path.name in names:
+        if path.name in names or (target and path != target):
             continue
         if path.is_symlink() or not path.is_dir():
             freed += there(path)

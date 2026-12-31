@@ -14,7 +14,7 @@ An agent normally uses a model on somebody else's computers, with a plan or a ke
 
 1. Go to **Settings → Agents**, press **Add agent**, then choose **Local model**, above the list. Or tell your lead "I want a model on my computer", and press **See it** in the notice it shows.
 2. Read the page. Director proposes one model for your computer and says how big it is, how much memory it uses and what will be installed.
-3. Press **Download and set up**. You can close Settings: the download goes on. **Pause** keeps what is downloaded. **Cancel** deletes it.
+3. Press **Download and set up**. You can close Settings: the download goes on. **Pause** keeps what is downloaded. **Cancel** deletes the new download and brings back your previous choice, even during the small task.
 4. Director then gives the model a small task, for 5 minutes at most. The page says **Works on this computer**, or why it did not work.
 5. If you closed Settings, come back to this page for the last step. Director adds the agent that uses the model. When it says **Ready**, press **Use in this project**.
 
@@ -58,14 +58,14 @@ The agent cannot run `git push`: that is for your lead. It does not read your ow
 Open **Local model** in **Settings → Agents**:
 
 - **Running** shows the memory it uses. After 5 minutes without work it gives most of it back, and it wakes by itself. It then reads the conversation again: in our try, the next answer took a little more than a minute. Director stops the server after 15 minutes without a user. **Stop now** gives back everything.
-- **Change model** shows the others. The one you have keeps working until the new one is downloaded. If Director says a dev is using the model, wait for the dev to finish before you resume.
+- **Change model** shows the others. The one you have keeps working until the new one is downloaded. If Director says a dev is using the model, wait for the dev to finish before you resume or cancel.
 - **Remove** deletes the model and the program that ran it, and says how much disk comes back. If a dev is using it, stop the dev first.
 
 ## Use a model you already have
 
 On the same page, open **I already have a model**:
 
-- **Ollama, LM Studio or the Llama app:** start it first, then choose a model that runs on this computer. Director leaves out Ollama models with names ending in `-cloud` or `:cloud`. Director never starts, stops or changes your app.
+- **Ollama, LM Studio or the Llama app:** start it first, then choose a model that runs on this computer. Director leaves out Ollama models with names ending in `-cloud` or `:cloud`. Director never starts, stops or changes your app. It keeps any model it downloaded before. **Remove** frees that space and forgets your server.
 - **A `.gguf` file:** Director uses it where it is. It never copies, changes or deletes it.
 
 ## If something goes wrong

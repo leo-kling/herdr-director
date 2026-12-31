@@ -102,6 +102,9 @@ def one_line(text: object, limit: int = 400) -> str:
 
 
 def hide(text: str) -> str:
+    text = re.sub(r"(://)[^/\s:@]+:[^/\s]*@", r"\1<hidden>@", text)
+    text = re.sub(r"(?i)(\bbasic\s+|--api[-_]key\s+|\bapi key provided:\s*)\S+", r"\1<hidden>", text)
+    text = re.sub(r"\bsk-[A-Za-z0-9_-]{16,}", "<hidden>", text)
     return SECRET.sub(r"\1<hidden>", text)
 
 

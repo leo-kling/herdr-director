@@ -61,22 +61,27 @@ def fetch(data, model, show):
         (BASE / "fake.json").write_text(json.dumps({"users": ["Dev #2"]}))
     local.model_folder(data, model).mkdir(parents=True, exist_ok=True)
     (local.model_folder(data, model) / "done").write_text("x")
-def remove(data, keep):
+def remove(data, keep, only=None):
     note("remove, keep", *(m["id"] for m in keep))
     return 5
 ''',
     "local/server.py": '''
 def ensure(data, watcher, user=None, wait=180):
     note("ensure", user, watcher[-1])
+    if fake("dies"): raise RuntimeError("The local model stopped.")
     return {"url": "http://127.0.0.1:5/v1", "model": "local", "context": local.read(data)["context"], "key_file": str(local.home(data) / "key")}
 def watch(data, program): note("watch", program)
 def status(data): return {"state": "ready", "memory": 7, "url": "http://127.0.0.1:5/v1", "problem": None}
 def users(data): return fake("users", [])
 def stop(data): note("stop")
+LOCK, finish = "server.lock", stop
 ''',
     "local/trial.py": '''
 def run(data, connection, show):
     note("trial", connection["model"])
+    for n in range(fake("turns", 0)):
+        show({"done": n, "total": 200})
+        time.sleep(0.05)
     return {"ok": fake("passes", True), "seconds": 42.0, "read": 150, "write": 11, "problem": None if fake("passes", True) else "It was too slow."}
 ''',
     "runtimes.py": '''
@@ -320,6 +325,48 @@ def test_pause_go_on_and_cancel(box):
     now = box.run("cancel")
     assert now["setup"] is None and now["model"]["id"] == FIRST and box.calls()[-1] == f"remove, keep {FIRST}"
     box.run("resume", code=4)
+
+
+@pytest.mark.parametrize("prior", ["first setup", "model", "file", "server"])
+def test_cancel_during_the_trial_restores_the_choice_and_only_deletes_the_new_download(box, tmp_path, prior):
+    shutil.copy(MOD / "local/download.py", box.mod / "local/real_download.py")
+    shutil.copy(MOD / "net.py", box.mod / "net.py")
+    with (box.mod / "local/download.py").open("a") as out:
+        out.write("from local.real_download import remove\n")
+    mine = tmp_path / "mine.gguf"
+    mine.write_text("GGUF")
+    if prior in ("model", "server"):
+        box.setup()
+    if prior == "server":
+        box.run("use", "http://127.0.0.1:11434/v1", "--model", "qwen")
+    if prior == "file":
+        box.setup("--file", str(mine))
+    before = local.read(box.data)
+    disk = box.run("status")["disk"]
+    box.fake(turns=200)
+    box.run("setup", OTHER, "--accept", box.run("plan", OTHER)["hash"])
+    wait(lambda: (box.run("status")["setup"] or {}).get("step") == "try")
+    assert box.run("status")["disk"] > disk
+    now = box.run("cancel")
+    assert now["setup"] is None and now["disk"] == disk and box.calls()[-1] == "stop"
+    assert now["revision"] > before["revision"]
+    assert local.read(box.data) == {**before, "revision": now["revision"]}
+    assert mine.read_text() == "GGUF"
+
+
+def test_cancel_after_failed_start_and_resume_waits_for_the_dev(box):
+    before = box.setup()
+    box.fake(dies=True)
+    box.setup(OTHER, code=1)
+    box.run("resume", "--wait", code=1)
+    box.fake(users=["Dev #2"])
+    calls = box.calls()
+    assert "Dev #2" in box.run("cancel", code=4)
+    assert box.calls() == calls and box.run("status")["model"]["id"] == OTHER
+    box.fake()
+    now = box.run("cancel")
+    assert now["model"] == before["model"] and now["trial"] == before["trial"]
+    assert box.calls()[-1] == f"remove, keep {FIRST}"
 
 
 def test_a_cut_download_says_so_and_goes_on(box):
