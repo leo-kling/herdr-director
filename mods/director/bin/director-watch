@@ -126,6 +126,10 @@ def observe_devs(data, now, meta, tickets, devs, full, directory):
     for instance, dev in devs.items():
         slug, state = dev["slug"], dev["state"]
         old = seen.get(instance, {})
+        if state == "stopped" and not full:
+            seen.pop(instance, None)
+            data["events"] = [e for e in data["events"] if e["instance"] != instance or e["kind"] != "dev-gone"]
+            continue
         if not state or state == "starting":
             state = old.get("state", "starting")
         turn = dev.get("turn", old.get("turn"))
@@ -138,6 +142,8 @@ def observe_devs(data, now, meta, tickets, devs, full, directory):
         ended = old.get("ended", False)
         if state in ("working", "blocked") and (old.get("state") != state or changed):
             ended = False
+            if type(turn) is int and type(old.get("turn")) is int and turn > old["turn"]:
+                data["events"] = [e for e in data["events"] if e["instance"] != instance or e["kind"] != "dev-ended"]
         if changed and old.get("state") in ("idle", "done", "error"):
             ended = False
         # A dev that is only open has nothing to say: its first brief is still to come.
@@ -359,19 +365,23 @@ def mandates(directory, root):
     try:
         private = json.loads((directory / "ticket-queue.json").read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return [], []
-    ended, deadlines = [], []
+        return {}, []
+    ended, deadlines = {}, []
     for m in private.get("away", {}).get(root, []):
-        active = ticket.away_status(m) == "active"
-        (deadlines if active else ended).append(m["until"] if active else m["id"])
+        if ticket.away_status(m) == "active":
+            deadlines.append(m["until"])
+        else:
+            ended[m["id"]] = bool(m.get("summary"))
     return ended, deadlines
 
 
 def observe_away(data, now, ended):
     seen = data["watch"].get("away", 0)
-    for id_ in ended:
+    if ended:
+        data["events"] = [e for e in data["events"] if e["kind"] != "away-ended" or not ended.get(e["id"])]
+    for id_, summarized in ended.items():
         number = int(id_[2:])
-        if number > seen:
+        if number > seen and not summarized:
             enqueue(data, now, "away-ended", id_)
             data["watch"]["away"] = number
 
@@ -944,9 +954,9 @@ def update(args):
     if args.cmd in ("scan", "observe"):
         settings = ticket.watch_settings(args.data, root)
         enabled = settings.get("watch", True) is True
-        ended, deadlines, mentions, news, a2a, live = [], [], {}, None, None, None
+        ended, deadlines, mentions, news, a2a, live = {}, [], {}, None, None, None
         if args.cmd == "scan":
-            ended, deadlines = source("ticket-queue.json", lambda: mandates(args.data, root)) or ([], [])
+            ended, deadlines = source("ticket-queue.json", lambda: mandates(args.data, root)) or ({}, [])
             mentions = source("chat reminders", lambda: lead_mentions(args.data, root))
             news = source("workflow news", lambda: workflow_news(args.data, root)) if enabled else None
             a2a = source("outside messages", lambda: a2a_news(args.data, root)) if enabled else None

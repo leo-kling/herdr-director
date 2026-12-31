@@ -1253,6 +1253,17 @@ def test_a_missing_folder_is_named(fake, settings, tmp_path, caplog, extra):
     assert not hc.sent("run") and not (tmp_path / "gone").exists()
 
 
+def test_short_wait_keeps_only_the_last_report_of_a_run(tmp_path):
+    run = tmp_path / ".director/runs/cart"
+    run.mkdir(parents=True)
+    report = run / "report.json"
+    for n in range(5):
+        report.write_text(str(n))
+        assert cd.dispatch_turn(str(report), lambda: None, lambda: 2) == 2
+        assert not report.exists()
+        assert [p.read_text() for p in run.glob(".director-previous-*")] == [str(n)]
+
+
 def test_ask_missing_output_is_1(fake, tmp_path):
     """The turn ended but the expected file is missing: 1 (a stale file was removed first)."""
     fake([("idle", 0), ("idle", 1)])
@@ -1289,6 +1300,9 @@ def test_missing_report_on_paused_ticket_keeps_dev(fake, settings, tmp_path, cap
     if cmd != "run":
         monkeypatch.chdir(work)
         hc.launched(cd.run_args(name, str(work), _spec("codex"), "Task", str(repo)))
+    if cmd in ("ask", "run", "reply"):
+        assert cd.main(args) == 2 and not hc.sent("send")
+        return
     assert cd.main(args) == 5
     assert json.loads((repo / ".director/tickets.json").read_text())["tickets"] == [paused]
     assert capsys.readouterr().err == f"director-dev: (Dev #1 · {name}) paused by the user (T-7); the dev is kept\n"
@@ -2431,7 +2445,7 @@ def test_run_startup_exit_codes(fake, settings, tmp_path, startup, code):
 
 @pytest.mark.parametrize("keep", [False, True])
 @pytest.mark.parametrize("outcome, code", [
-    ("done", 0), ("reused", 0), ("paused", 0), ("working", 2), ("blocked", 3), ("error", 3),
+    ("done", 0), ("reused", 0), ("paused", 2), ("working", 2), ("blocked", 3), ("error", 3),
     ("gone", 4), ("missing", 1), ("send_failed", 1), ("busy_again", 0),
 ])
 def test_run_cleanup(fake, settings, tmp_path, outcome, code, keep):
@@ -2445,9 +2459,7 @@ def test_run_cleanup(fake, settings, tmp_path, outcome, code, keep):
     if outcome == "send_failed":
         hc.fail_send = ["rejected"]
     if outcome == "paused":
-        (tmp_path / ".director").mkdir()
-        (tmp_path / ".director/tickets.json").write_text(json.dumps({
-            "tickets": [{"id": "T-1", "dev": "x", "status": "doing", "paused_at": "today"}]}))
+        bound_tickets(tmp_path, dict(paused_at="today"))
     args = ["run", "x", "--cwd", str(tmp_path), "--file", _brief(tmp_path), "--timeout", "1"]
     if keep:
         args.append("--keep")
@@ -2508,6 +2520,17 @@ def bound_tickets(root, *overrides):
             for i, fields in enumerate(overrides, 1)]
     store.write_text(json.dumps(dict(version=1, next=len(rows) + 1, tickets=rows)))
     return store
+
+
+@pytest.mark.parametrize("cmd", ["ask", "reply"])
+@pytest.mark.parametrize("status", ["paused", "backlog", "canceled", "blocked"])
+def test_dispatch_needs_one_active_ticket(fake, tmp_path, cmd, status):
+    item = dict(paused_at="today") if status == "paused" else dict(status=status)
+    bound_tickets(tmp_path, item, dict(status="done"))
+    hc = fake([("idle" if cmd == "ask" else "blocked", 0), ("done", 1)])
+    allowed = status == "blocked"
+    assert cd.main([cmd, "x", "--file", _brief(tmp_path)]) == (0 if allowed else 2)
+    assert bool(hc.sent("send")) == allowed
 
 
 @pytest.mark.parametrize("cmd", ["start", "run", "ask", "reply"])
@@ -2673,8 +2696,8 @@ def test_review_does_not_overwrite_intervening_user_edit(fake, tmp_path, monkeyp
     rows = cd.ticket_rows
     saved = []
 
-    def interleave(root):
-        result = rows(root)
+    def interleave(root, **kwargs):
+        result = rows(root, **kwargs)
         if not saved:
             cd.ticket(root, "set", "T-1", "--by", "user", *edit)
             saved.append(store.read_bytes())
@@ -3058,6 +3081,23 @@ def test_implementation_ask_reuses_only_clean_original_base(fake, tmp_path, case
     assert bool(hc.sent("send")) == (case == "clean")
     if case in ("untracked", "staged"):
         assert (work / "experiment").read_text() == "keep this"
+
+
+def test_stop_forgets_only_the_dev_it_killed(fake, tmp_path):
+    bound_tickets(tmp_path, dict(status="review"))
+    hc = fake([("working", 1)])
+    hc.labels["director.instance"] = "launch"
+
+    def scan(*instances):
+        devs = [dict(slug="x", instance=i, turn=1, state="working") for i in instances]
+        return json.loads(subprocess.check_output([*cd.beside("director-watch"), "scan", "--data", str(cd.SETTINGS_DIR),
+                                                   "--root", str(tmp_path), "--devs", json.dumps(devs)]))
+
+    assert scan("launch")["pending"] == 0
+    assert cd.main(["stop", "x"]) == 0
+    assert scan()["pending"] == 0
+    assert scan("next")["pending"] == 0
+    assert scan()["pending"] == 1
 
 
 def test_short_dev_turn_is_recorded_before_cleanup(fake, tmp_path, monkeypatch):

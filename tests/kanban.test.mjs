@@ -422,6 +422,20 @@ test("a write is followed by a full read even when the files look unchanged", as
   assert.equal(h.part.byId.get("T-1").status, "todo");
 });
 
+test("above 1 MiB the Board follows size, modification time and running minutes", async () => {
+  const h = await idleBoard();
+  let size = 1070426, date = 1800000000000000000n;
+  h.files[boardFile] = new Error("too large");
+  h.stat = args => args.at(-1) === boardFile ? { code: 0, stdout: "[" + size + ", " + date + "]" } : { code: 1 };
+  assert.equal(await h.during(30000), 1);
+  size++;
+  assert.equal(await h.during(2000), 1);
+  date++;
+  h.minute = h.now + 6000;
+  assert.equal(await h.during(4000), 1);
+  assert.equal(await h.during(2000), 1);
+});
+
 test("a file that cannot be read whole sends every poll back to the CLI", async () => {
   for (const file of [boardFile, `${privateDir}/ticket-queue.json`, `${privateDir}/state.json`, eventsFile])
     for (const bad of [new Error("denied"), '{"tickets": [{"id": "T-1", "ti']) {

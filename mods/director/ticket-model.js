@@ -104,10 +104,23 @@ function boardUntil(board, files, now) {
     const [store] = files.map(text => text === null ? null : JSON.parse(text));
     // No ticket file yet is as stable as an unchanged one. With tickets on the board, it appeared since.
     if (!store) return board.tickets.length ? 0 : now + FULL_READ_MS;
+    const minute = Array.isArray(store) ? board.next_minute ?? Infinity
+      : Math.min(...store.tickets.filter(t => t.status === "doing" && !t.paused_at).map(t => nextMinute(t, now)));
     const deferred = board.tickets.some(t => t.decisions?.some(d => d.status === "deferred"));
-    return Math.min(now + FULL_READ_MS, deferred ? new Date(now).setHours(24, 0, 0, 0) : Infinity,
-      ...store.tickets.filter(t => t.status === "doing" && !t.paused_at).map(t => nextMinute(t, now)));
+    return Math.min(now + FULL_READ_MS, minute, deferred ? new Date(now).setHours(24, 0, 0, 0) : Infinity);
   } catch { return 0; }
+}
+
+// Above the host's read limit compare a regular file's size and modification time, at full precision.
+async function boardFileText(file) {
+  try { return await readTextFile(file); }
+  catch (error) {
+    const r = await exec("python3", ["-IS", "-c", `import os, stat, sys
+s = os.lstat(sys.argv[1])
+if stat.S_ISREG(s.st_mode) and s.st_size > 1048576: print([s.st_size, s.st_mtime_ns])`, file], { timeout: 2000 });
+    if (r?.code === 0 && r.stdout?.trim()) return r.stdout;
+    throw error;
+  }
 }
 
 // Every file the CLI's board command reads. null when one of them cannot be read.
@@ -115,7 +128,7 @@ async function boardFiles({ root, path }, queue) {
   try {
     const dir = queue ? queue.slice(0, queue.lastIndexOf("/")) : `${appHome()}/data/director`;
     const events = () => `${dir}/events/${createHash("sha256").update(root).digest("hex")}.json`;
-    return await Promise.all([path, `${dir}/state.json`, ...(queue ? [queue, events()] : [])].map(file => readTextFile(file)));
+    return await Promise.all([path, `${dir}/state.json`, ...(queue ? [queue, events()] : [])].map(boardFileText));
   } catch { return null; }
 }
 

@@ -855,12 +855,16 @@ export default class Director extends View {
         try {
           for (const name of [`restart-${lead.terminal}.json`, "restart.json"]) try {
             const path = `${settingsDir()}/${name}`, text = await readTextFile(path), req = JSON.parse(text ?? "null");
-            if (req?.terminal !== lead.terminal || req.done || !Number.isFinite(req.at)
-              || Date.now() - req.at >= 600000 || target !== this.owned.lead || !this.currentLead(target)) continue;
-            // If the expected-text write failed, retry just the acknowledgement for that request.
+            if (req?.terminal !== lead.terminal || req.done || !Number.isFinite(req.at) || target.created > req.at) continue;
+            const registered = JSON.parse(await readTextFile(settingsDir() + "/leads.json") ?? "{}")?.[lead.terminal];
+            if (target !== this.owned.lead || !this.currentLead(target)) continue;
+            // Leave it on disk through a long turn or a reload. A newer launch already did the work.
             const accepted = this.accepted?.[name];
-            if (accepted?.target !== target || accepted.at !== req.at) {
-              if (!this.restartLead(cx, "Restart requested")) continue;
+            if (!(registered?.started_at > req.at) && (accepted?.target !== target || accepted.at !== req.at)) {
+              const term = once(terminals).find(t => t.address === lead.terminal);
+              if (this.needsConsent() || stateOf(term) === "working"
+                  || !this.restartLead(cx, "Restart requested")) continue;
+              if (this.restartPending) this.restartPending.deadline = Infinity;
               this.accepted = { ...this.accepted, [name]: { target, at: req.at } };
             }
             await writeTextFile(path, JSON.stringify({ ...req, done: Date.now() }) + "\n", text);

@@ -514,6 +514,30 @@ test("file listener acknowledges only accepted requests, retries conflicts and r
   assert.match(h.files[sent.match(/source (\/tmp\/director\.\w+\/lead)/)[1]], /new-wrapper/);
 });
 
+for (const delay of ["hidden", "working", "restarted"]) test("a file restart waits for the same lead after an hour " + delay, async () => {
+  const h = host(), { view, pane, term } = await h.main();
+  const file = "/app/data/director/restart-" + pane.terminal + ".json";
+  h.files[file] = JSON.stringify({ terminal: pane.terminal, at: ++h.now });
+  if (delay === "working") term.status = "working";
+  else h.spaces[0].active = false;
+  h.tick(1000);
+  await h.drain();
+  h.now += 3600000;
+  h.sample();
+  assert.equal(h.keys.length, 0);
+  if (delay === "restarted") await h.readLeads({ [pane.terminal]: { started_at: h.now } });
+  h.spaces[0].active = true;
+  term.status = "idle";
+  h.hc = () => { pane.program = shell; };
+  h.tick(1000);
+  await h.drain();
+  h.sample(4);
+  await h.drain();
+  assert.equal(h.keys.filter(a => a[0] === "keys").length, delay === "restarted" ? 0 : 1);
+  assert.ok(JSON.parse(h.files[file]).done);
+  assert.ok(!view.queuedRestart);
+});
+
 test("a request read across a terminal change is left untouched", async () => {
   const h = host(), { view, pane } = await h.main();
   h.files[path] = JSON.stringify({ terminal: pane.terminal, at: h.now });

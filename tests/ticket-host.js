@@ -127,6 +127,7 @@ export function host({ width = 1300, height = 690, platform } = {}) {
     localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
     async exec(cmd, args) {
       if (cmd === "mkdir") return { code: 0 };
+      if (args[0] === "-IS") return h.stat?.(args) ?? { code: 1 };
       if (args[1] === "show") {
         h.reads.push(args);
         const item = h.items.find(t => t.id === args[2]);
@@ -151,7 +152,7 @@ export function host({ width = 1300, height = 690, platform } = {}) {
         root: "/repo", report: "/repo/.director/runs/fix/audit.md", token: "snapshot"
       }) };
       return { code: 0, stdout: JSON.stringify(args[1] === "board"
-        ? { ...(h.files && { root: "/repo", path: boardFile, watch: h.watch }), tickets: h.items, omitted_dependencies: h.omitted } : args[1] === "add" ? { id: h.added } : args[1] === "set" ? { revision: "opaque-2" } : {}) };
+        ? { ...(h.files && { root: "/repo", path: boardFile, watch: h.watch, next_minute: h.minute }), tickets: h.items, omitted_dependencies: h.omitted } : args[1] === "add" ? { id: h.added } : args[1] === "set" ? { revision: "opaque-2" } : {}) };
     },
   };
   const { TicketsPart, layBoard } = load("tickets", "{ TicketsPart, layBoard }", imports), { openMenu } = imports;
