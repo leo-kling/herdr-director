@@ -17,6 +17,7 @@ import subprocess
 import sys
 import time
 import unicodedata
+from collections.abc import Callable
 from contextlib import nullcontext, suppress
 from datetime import date, datetime, timezone
 from functools import lru_cache
@@ -177,8 +178,8 @@ class Folder:
                 raise ValueError(f"{name} exceeds {limit} bytes")
             return data.decode("utf-8")
 
-    def write(self, name: str, text: str | bytes, *, durable: bool = False) -> None:
-        """Replace the whole file so readers always see a complete snapshot."""
+    def write(self, name: str, text: str | bytes, *, durable: bool = False, ready: Callable[[], None] | None = None) -> None:
+        """Replace the whole file so readers always see a complete snapshot. ready: called when only the replacement is left."""
         tmp = f".{name}.{secrets.token_hex(6)}.tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=self.fd)
         try:
@@ -191,6 +192,8 @@ class Folder:
                     except OSError as exc:
                         if exc.errno not in (errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP):  # a disk without fsync
                             raise
+            if ready:
+                ready()
             os.replace(tmp, name, src_dir_fd=self.fd, dst_dir_fd=self.fd)
         finally:
             try:

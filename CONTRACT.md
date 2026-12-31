@@ -818,7 +818,7 @@ Private storage under `<data>/chat/<key>/` (0700, files 0600), never in the chec
 | `C-n.jsonl` | messages, one per line. Only the first `size` bytes count, so a killed writer leaves no half message |
 | `wake.json` | `{version: 1, root, wakes: [{to: "dev:auth"\|"lead", chat, n, at, user?, anyone?, reminded?, attempts?}], waiting?: ["C-2"]}`, read by the mod and `director-watch`. No text. `waiting` lists the open conversations with something the user has not read that asks for them, a question or poll that waits for them, or that are `held`. The app reads it with the wakes for the dot of **Chat**, so it costs no other read |
 
-Writers hold a lock on the folder. Text at most 8000 characters. Exit codes: 0 done, 1 error, 2 usage or invalid value, 3 unknown id, 4 refused by its state or by who is asking, 75 nothing new yet.
+`index.json` and `wake.json` are saved together: when the disk has no room for one, neither changes. Writers hold a lock on the folder. Text at most 8000 characters. Exit codes: 0 done, 1 error, 2 usage or invalid value, 3 unknown id, 4 refused by its state or by who is asking, 75 nothing new yet.
 
 **JSON.** `show`, `read` and `wait` print `{chat, notice, messages}`, `list` an array of `chat`, and a write `{chat, message, woken, asleep}`.
 `chat` is `{id, contextId, title, ticket, state, by, opened_at, updated_at, closed_at, closed_by, messages, people: [{id, name, label, number, member, left, unread}], held: {reason: "conversation"|"agents", limit, ids}|null, unread, asks}`.
@@ -2144,7 +2144,8 @@ engine options of `start`. Repeat `--check` for each command.
   sends the brief and returns: the lead ends its turn, and Director wakes it.
 - `--size` is medium when nothing says it and the ticket has no estimate. Repeat `--step` for the 3 to 7 steps of the brief. Without it, the brief asks the dev to write them. A later round
   has steps only when `--step` gives them.
-- **Called again, nothing is made or sent twice.** It goes on where it stopped. With the same goal it says where the dev is. With another goal, once
+- **Called again, nothing is made or sent twice.** It goes on where it stopped. With the same goal it says where the dev is. When the terminal of
+  this dev took the brief and its turn has not started yet, it refuses, exit 2: `director-dev stop <slug>`, then `give`, sends it to a new dev. With another goal, once
   the dev has finished, it sends the next round (`round-N.md`) to the same dev, or to a new one if that dev is closed. `--title`, `--scope` and
   `--check` are kept.
 - A dev that is already open outside the copy, as in the main folder, is refused: its commits would go to the user's branch.

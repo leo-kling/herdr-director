@@ -645,3 +645,27 @@ def test_no_dev_starts_in_a_copy_that_is_being_removed(w, monkeypatch, command):
     late.join(20)
     assert code == 0 and not w.copy().exists() and not w.terminal(), text
     assert said == [f"{w.copy()} was removed. Nothing was started."]
+
+
+@pytest.mark.parametrize("next_lead", ["codex", "acp:opencode"])
+def test_a_dev_that_has_not_started_its_turn_gets_the_brief_once(w, monkeypatch, next_lead):
+    w.led_by("claude")
+    monkeypatch.setattr(w, "turn", lambda slug, text: None)  # the terminal has the line, and still says idle
+    assert w.give()[0] == 0
+    w.led_by(next_lead)
+    for first in (True, False):
+        code, said = w.give(first=first)
+        assert code == 2 and "Dev #1 (cart) already got this" in said and "Nothing was sent again" in said and "director-dev stop cart" in said
+    assert len(w.sent) == 1
+    # What the message says: another dev gets it.
+    assert w.dev("stop", "cart")[0] == 0 and w.give()[0] == 0 and len(w.sent) == 2
+
+
+def test_a_brief_that_did_not_leave_is_sent_again(w, monkeypatch):
+    def fails(*args, **kwargs):
+        raise RuntimeError("Herdr does not answer")
+    with monkeypatch.context() as patch:
+        patch.setattr(dd, "send_line", fails)
+        assert w.give()[0] == 1
+    assert not w.sent and w.terminal()
+    assert w.give()[0] == 0 and len(w.sent) == 1
