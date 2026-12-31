@@ -20,7 +20,7 @@ You make a bot, give its token to Director, then choose which channels it reads,
 
 1. While Director is open on the project, a small program looks for new messages, every 10 seconds at first. **Looking costs nothing:** no model runs.
 2. It drops each message that your rules do not accept: another channel, somebody who is not in your list, no mention of the bot.
-3. A message that passes makes a **conversation**, `A-1`, `A-2` and so on, or joins the one of the same place while that one is open. **This wakes your lead, and uses your plan.** Your lead is told once, then again only after it has read.
+3. A message that passes makes a **conversation**, `A-1`, `A-2` and so on, or joins the one of the same place while that one is open. On Discord, what the same person writes in the next 10 minutes joins it too, with no mention, unless somebody else writes in between. **This wakes your lead, and uses your plan.** Director first waits until nothing new came for 15 seconds, one minute at most, so that your lead reads the whole thought at once. Your lead is told once, then again only after it has read.
 4. Your lead reads and writes a reply. At first, the reply waits for you: nothing leaves before you press **Send**. A dot on **A2A** in the bar says that a reply, or pinned rules, wait for you. In a narrow window, the dot is on **More**.
 
 So the people who can wake your lead are those you list, in the channels you list. At first, 30 messages an hour pass, all of them together. Up to 100 more wait for the next hour. If the waiting list fills up, Director tells your lead when it reads the conversation that a message was lost. An earlier draft can no longer be sent.
@@ -28,6 +28,8 @@ So the people who can wake your lead are those you list, in the channels you lis
 A conversation is not a ticket, and is not on the Board. A ticket is made only when somebody you picked [asks for a change](#choose-a-mode).
 
 **Somebody writes again before you press Send?** Director looks at the conversation just before it sends. A new message makes the reply out of date: your lead reads it and writes another one. If you press **Discard**, the question goes back to your lead.
+
+**Two words cost nothing on Discord.** In **Talk** and **Talk and work**, a mention of the bot and `help` or `status`, alone, are answered by Director itself: your lead is not told, and no conversation is made. `aide` and `statut` answer in French. `status` says if your team is online or away, and shows the last five requests of this channel that your team has, each with its state, its link and the first words of its author. It never shows the title of a ticket. Director answers once every 30 seconds in a channel, and keeps half of the replies of the hour for your lead.
 
 **When Director is closed, nobody looks.** The same if you turn off **Wake on events** in [Settings](settings.md#automation). When you open it again, it reads what came in the meantime, up to 100 messages for each channel, and says how many it skipped. What was written before you added a channel, or while its connection was off, is never read.
 
@@ -63,6 +65,7 @@ Nothing came? See [If something goes wrong](#if-something-goes-wrong).
 ### Good to know
 
 - **Permissions.** The link of Director asks for these and no other: View Channels, Read Message History, Send Messages, Send Messages in Threads, Create Public Threads, Add Reactions. **Check** complains only of those that your mode needs.
+- **The marks tell the progress.** Eyes: the message was taken. A tool: a ticket made from this message is open. A check mark: your lead answered, skipped it, or its last ticket is done. The bot takes away only its own marks. Slack and Telegram have no tool.
 - **Private messages to the bot are not read.** There is no setting for it.
 - **You already have a bot?** Do step 2 for it too. It stays in its servers and keeps working.
 - **Mentions.** Discord also makes a role with the name of the bot. A mention of that role counts. `@everyone` and other roles do not.
@@ -132,6 +135,7 @@ In both, Director stops after 6 replies in a row without a person. The first cho
 - **Every new message of a listed person can become work for your lead**, with or without a mention, within your limits of the hour.
 - **Your team is free** when your lead is running, its mode is not **Read only**, the limits of the hour are not reached and you are not [away](away.md). It also needs fewer open requests of this channel than **Open requests**, under **More**: 1 at first.
 - **Discord decides, not a model.** A bot takes a message when it opens its thread, and Discord opens only one for each message. If the bot lacks **Create Public Threads**, the page says so.
+- **What the same person writes next goes to the same team,** for 10 minutes and until another person writes in the channel. It opens no second thread. To ask another team something else, mention its bot. Every team needs this version of Director for that.
 - **Nobody is free?** The request waits 24 hours for a team. After that, write it again.
 - **To ask one team,** mention its bot. In the thread, write without a mention: the team that took the request reads it. Another team hears only mentions of its bot and direct replies to it. Your lead can ask that team for help too.
 - **Your lead can give a request back.** The bot then writes "Free again. Another team can take this request.", and your team does not take it again. The new team also reads the original thread and answers in a new one.

@@ -18,7 +18,7 @@ RIGHTS = [("View Channels", "Read the channels you list."), ("Read Message Histo
           ("Send Messages", "Answer."), ("Send Messages in Threads", "Answer in a thread."),
           ("Create Public Threads", "Take a request in a channel that several teams share."), ("Add Reactions", "Mark a message it took."),
           ("Message Content Intent", "Read messages that do not mention the bot.")]
-MARKS = {"seen": "%F0%9F%91%80", "done": "%E2%9C%85"}
+MARKS = {"seen": "%F0%9F%91%80", "work": "%F0%9F%94%A7", "done": "%E2%9C%85"}  # eyes, a tool, a check mark
 VIEW, SEND, HISTORY, REACT, IN_THREADS, ADMIN, MANAGE_THREADS, OPEN = 1 << 10, 1 << 11, 1 << 16, 1 << 6, 1 << 38, 1 << 3, 1 << 34, 1 << 35
 THREADS, PRIVATE = (10, 11, 12), 12
 SPOKEN = (0, 19, 20, 23)  # what somebody wrote. The other types say that somebody joined, pinned a message or opened a thread
@@ -216,6 +216,11 @@ class Service:
     def mark(self, channel: str, message: str, mark: str) -> None:
         self.room(channel)
         self.call("PUT", f"/channels/{channel}/messages/{message}/reactions/{MARKS[mark]}/@me")
+
+    def unmark(self, channel: str, message: str, mark: str) -> None:
+        """Its own mark only: @me. Discord refuses it when there is none, which is fine."""
+        self.room(channel)
+        self.call("DELETE", f"/channels/{channel}/messages/{message}/reactions/{MARKS[mark]}/@me")
 
     # -------- a shared channel: a request belongs to the team whose bot opened its thread
 
