@@ -14,13 +14,21 @@
 - **One conversation, several devs at work.** The lead answers their technical questions and brings you the choices that are yours.
 - **Your files stay apart.** Each dev works in its own copy of the project, on its own Git branch.
 - **A review before each merge.** The lead reads the changes and runs the checks again itself.
-- **[Work that comes back by itself](https://leok.dev/director/docs/workflows/).** Ready-made workflows run in your own n8n, a tool for automation. Tests
-  fail at night: a dev looks for the cause. A GitHub issue arrives: the lead gives its opinion.
-- **[One toolbox per project](https://leok.dev/director/docs/mise/).** With mise, which is optional, each project has its own tools and commands. Agents do not need to install them
-  for the whole computer.
-- **[Questions from outside](https://leok.dev/director/docs/a2a/).** Connect Discord, Slack or Telegram: the lead drafts a reply, and you choose who it answers.
-- **Its work is signed.** Commits, pull requests and comments of your team [say that they were automated](https://leok.dev/director/docs/integration/#what-your-team-signs).
-- **You set the limits.** Choose [what the lead decides alone](https://leok.dev/director/docs/decisions/) and [when it may push](https://leok.dev/director/docs/integration/).
+- **You set the limits.** Choose [what the lead decides alone](https://leok.dev/director/docs/decisions/#choose-what-the-lead-decides-alone) and [when it pushes](https://leok.dev/director/docs/integration/).
+
+## What it can do
+
+| You want to | Director has |
+| --- | --- |
+| Answer questions on Discord, Slack or Telegram | **[A2A](https://leok.dev/director/docs/a2a/)**: the lead writes a reply and, at first, you send it |
+| Have work start by itself | **[Workflows](https://leok.dev/director/docs/workflows/)**, in your own n8n: tests fail at night, and a dev looks for the cause |
+| Let agents read a database or Linear | **[Connections](https://leok.dev/director/docs/connections/)**: the password stays out of the chat |
+| Let work go on while you are out | **[I'm away](https://leok.dev/director/docs/away/)**: the tickets you pick, until the time you set |
+| Work with pull requests | **[On GitHub or GitLab](https://leok.dev/director/docs/integration/#work-with-pull-requests)**. This is new: read its first answers yourself |
+| Choose who does the work | **[A team](https://leok.dev/director/docs/team/)** with names and roles, [other agents](https://leok.dev/director/docs/choosing-agents/), or [a model on your computer](https://leok.dev/director/docs/local-models/) for small tasks |
+| Keep the tools of each project apart | **[mise](https://leok.dev/director/docs/mise/)**, which is optional |
+
+Commits, pull requests and comments of your team [say that they were automated](https://leok.dev/director/docs/integration/#what-your-team-signs).
 
 ## Install
 
@@ -65,7 +73,7 @@ If you installed Director under its earlier name, read [the upgrade guide](docs/
 
 ## Go further
 
-- **Guides:** <https://leok.dev/director/docs/>. To read them offline, they are also in [docs/](docs/README.md).
+- **Guides:** <https://leok.dev/director/docs/>, or offline in [docs/](docs/README.md).
 - **Update:** click **Update to v…** when the bar shows it. [Updating](https://leok.dev/director/docs/updating/)
 - **Uninstall:** stop the agents, then run `~/.local/bin/herdr-director uninstall`. [Do these steps first](https://leok.dev/director/docs/updating/#uninstall)
 - **Ask, compare or show what you made:** [the Discord server](https://discord.gg/QcUHYn6fSc).
