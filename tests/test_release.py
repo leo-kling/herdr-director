@@ -297,6 +297,69 @@ def test_the_security_checks_hold_back_no_release_and_have_no_secret():
     assert "--redact" in scan and "sha256sum --check" in scan
 
 
+def ai_review():
+    text, flow = every_workflow()["ai-review.yml"]
+    return text, flow["jobs"], {step.get("id"): step for step in flow["jobs"]["review"]["steps"]}
+
+
+def test_the_ai_review_only_reads_and_never_runs_for_a_fork():
+    text, jobs, steps = ai_review()
+    assert set(every_workflow()["ai-review.yml"][1]["on"]) == {"push", "pull_request"}
+    condition = " ".join(jobs["review"]["if"].split())
+    assert "github.event.pull_request.head.repo.full_name == github.repository" in condition
+    assert "github.actor == github.repository_owner" in condition and "'release: v'" in condition
+    # The token of the plan: to see that it is there, and in the step that needs it.
+    assert text.count("secrets.") == 2 and steps["look"]["env"] == {"THERE": "${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}"}
+    # The whole action refuses a push, and this part of it reads the settings of the folder where it starts: the code is one folder below.
+    (checkout,) = [step["with"] for step in jobs["review"]["steps"] if step.get("uses", "").startswith("actions/checkout@")]
+    assert "/base-action@" in steps["claude"]["uses"] and checkout["path"] == steps["change"]["working-directory"] == "code"
+    given, args = steps["claude"]["with"], shlex.split(steps["claude"]["with"]["claude_args"])
+    assert args[args.index("--tools") + 1] == args[args.index("--allowedTools") + 1] == "Read,Grep,Glob"
+    assert {"--restricted", "--strict-mcp-config", "--max-turns"} <= set(args) and args[args.index("--permission-mode") + 1] == "dontAsk"
+    assert not {"github_token", "settings", "plugins", "show_full_output"} & set(given)
+    assert "${{" not in given["prompt"], "a value of the event would become part of the prompt"
+    json.loads(args[args.index("--json-schema") + 1])
+    # The job that Claude runs in cannot write. The one that can gets a number.
+    assert "permissions" not in jobs["review"] and jobs["tell"]["permissions"] == {"issues": "write"}
+    assert jobs["review"]["outputs"] == {"serious": "${{ steps.write.outputs.serious }}"} and "uses:" not in json.dumps(jobs["tell"])
+    # A release never waits for it, and a limit of the plan is not a red run.
+    assert "ai-review" not in (RELEASE.parents[1] / ".github/workflows/release.yml").read_text() and steps["claude"]["continue-on-error"] is True
+
+
+@pytest.mark.parametrize("before, some", [("v0.1.0", True), ("HEAD", False), ("0" * 40, True)])
+def test_the_ai_review_gets_what_was_pushed(repo, before, some):
+    (repo / "VERSION").write_text("0.1.1\n")
+    commit(repo, "only the version")
+    if some:
+        (repo / "get.sh").write_text("echo new\n")
+        git(repo, "add", "get.sh")
+        commit(repo, "a change")
+    output = repo.parent / "output"
+    output.touch()
+    env = {**os.environ, "BASE": "", "BEFORE": before if set(before) == {"0"} else git(repo, "rev-parse", f"{before}^{{commit}}"), "GITHUB_OUTPUT": str(output)}
+    subprocess.run(["bash", "-eo", "pipefail", "-c", ai_review()[2]["change"]["run"]], cwd=repo, env=env, check=True)
+    assert output.read_text() == ("some=true\n" if some else "")
+    change = (repo.parent / "change/change.diff").read_text()
+    assert ("+echo new" in change) is some and "0.1.1" not in change
+
+
+@pytest.mark.parametrize("answer, count, words", [
+    ({"summary": "Two things.", "findings": [
+        {"severity": "minor", "title": "Small", "file": "a.py", "line": 1, "why": "w", "fix": "f"},
+        {"severity": "serious", "title": "Big", "file": "code/get.sh", "line": 7, "why": "w", "fix": "f"}]}, "1", ["Serious: Big", "`get.sh:7`", "Minor: Small"]),
+    ({"summary": "Fine.", "findings": []}, "0", ["Fine.", "Nothing found."]),
+    ("", None, ["No review"]),
+])
+def test_the_ai_review_writes_its_summary(tmp_path, answer, count, words):
+    summary, output = tmp_path / "summary", tmp_path / "output"
+    output.touch()
+    env = {**os.environ, "ANSWER": json.dumps(answer) if answer else "", "GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": str(output)}
+    subprocess.run(["python3", "-c", ai_review()[2]["write"]["run"]], env=env, check=True)
+    text = summary.read_text()
+    assert [text.index(word) for word in words] == sorted(text.index(word) for word in words)
+    assert output.read_text() == (f"serious={count}\n" if count else "")
+
+
 @pytest.mark.parametrize("moved", [False, True])
 def test_the_workflow_publishes_the_branch_and_the_tag_together_or_nothing(repo, moved):
     """The step of release.yml itself. Only GitHub's address is replaced, by a repository on disk."""
