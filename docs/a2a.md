@@ -24,6 +24,10 @@ You make a bot, give its token to Director, then choose which channels it reads,
 3. **Your lead wakes.** A message that passes makes a **conversation**, `A-1`, `A-2` and so on, or joins the open one of the same place. Your lead reads it, and **this uses your plan.**
 4. **You send.** At first, the reply of your lead waits for you: nothing leaves before you press **Send**. A dot on **A2A** in the bar says that a reply, or pinned rules, wait for you. In a narrow window, the dot is on **More**.
 
+[![A reply of the lead with a picture, not sent yet, above the button Send with 1 image. In the video, Lin asks a question in #support, the lead drafts this reply, and it leaves when you press Send](screenshots/clip-a2a.png)](https://leok.dev/director/media/a2a.mp4)
+
+*One question on Discord, from the message to the reply you send. [Watch the video](https://leok.dev/director/media/a2a.mp4), 11 seconds, no sound.*
+
 A conversation is not a ticket, and is not on the Board. A ticket is made only when somebody you picked [asks for a change](#choose-a-mode).
 
 ### What wakes your lead

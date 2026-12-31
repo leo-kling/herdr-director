@@ -126,6 +126,7 @@
     "docs/screenshots/autonomy.png": ["mods/director/settings.js"],
     "docs/screenshots/power.png": ["mods/director/power.js"],
     "docs/screenshots/sidebar-groups.png": ["mods/director/side.js"],
+    "docs/screenshots/clip-a2a.png": ["mods/director/a2a.js", "mods/director/a2a-talk.js"],
     "docs/screenshots/clip-how-it-works.png": ["mods/director/overview.js", "mods/director/shell.js"],
     "docs/screenshots/clip-tickets.png": ["mods/director/ticket-board.js", "mods/director/ticket-actions.js"],
     "docs/screenshots/clip-away.png": ["mods/director/dialogs.js"]

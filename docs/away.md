@@ -43,7 +43,7 @@ From the end time on, no new dev starts and no new merge begins. A merge that al
 
 [![Two devs work through the night, then the return summary lists what is done, what was merged, what failed and what waits for you](screenshots/clip-away.png)](https://leok.dev/director/media/away.mp4)
 
-*A night of work, then the summary. [Watch the video](https://leok.dev/director/media/away.mp4), 7 seconds, no sound.*
+*A night of work, then the summary. [Watch the video](https://leok.dev/director/media/away.mp4), 9 seconds, no sound.*
 
 Then choose:
 

@@ -79,7 +79,7 @@ Click the branch name to copy it, including the `director/` prefix.
 
 [![On the Board, a ticket gets a higher priority, then Force now puts it first. Another one is paused, then resumed](screenshots/clip-tickets.png)](https://leok.dev/director/media/tickets.mp4)
 
-*Priority, Force now, Pause and Resume on the Board. The menu is shortened here. [Watch the video](https://leok.dev/director/media/tickets.mp4), 10 seconds, no sound.*
+*Priority, Force now, Pause and Resume on the Board. The menu is shortened here. [Watch the video](https://leok.dev/director/media/tickets.mp4), 11 seconds, no sound.*
 
 The lead hears about changes when it is idle and the Director tab is on screen. If you add a comment while a request is waiting, the request keeps its place on the ticket with your latest comment.
 The lead can still answer a blocked dev. It cannot send work or a reply to a dev whose remaining tickets are all paused, canceled or in the backlog.

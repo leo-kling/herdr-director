@@ -18,9 +18,9 @@ n8n is free for your own use and inside your company, with [limits](https://docs
 5. Press **Run** to try it now. If the tests fail, a ticket appears on the [Board](tickets.md) and a dev starts.
 6. If you like the result, turn on the switch at the top right. It then runs every night at 02:00. To change the hour, click **Every night**.
 
-[![A workflow open in Director, its steps linked from left to right. In a run, a test fails, a dev fixes it, and the last question waits for you](screenshots/workflows.png)](https://leok.dev/director/media/workflows.mp4)
+[![A workflow open in Director, its steps linked from left to right. In the video, a test fails, a dev fixes it, and the question about the merge waits for you](screenshots/workflows.png)](https://leok.dev/director/media/workflows.mp4)
 
-*One run of a similar workflow: a test fails, a dev fixes it, and you decide on the merge. [Watch the video](https://leok.dev/director/media/workflows.mp4), 8 seconds, no sound.*
+*One run of a similar workflow: a test fails, a dev fixes it, and you decide on the merge. [Watch the video](https://leok.dev/director/media/workflows.mp4), 9 seconds, no sound.*
 
 It runs only while your computer is awake, with Docker and n8n started. After a restart, open Director once: until then, it cannot run commands or ask your team. A dev started at night uses your plan.
 

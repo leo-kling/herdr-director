@@ -15,7 +15,7 @@ You do not need a team. Without one, the lead starts numbered devs (**Dev #1**, 
 
 The page then shows the role of each teammate, the agent they run on and what they do now.
 
-[![The Team page: the lead and the teammates, with their role and agent. A frontend ticket goes to Mia, who does the screens](screenshots/team.png)](https://leok.dev/director/media/team.mp4)
+[![The Team page: the lead and the teammates, with their role, their agent and what they do now. In the video, a frontend ticket goes to Mia, whose role is Frontend](screenshots/team.png)](https://leok.dev/director/media/team.mp4)
 
 *A new ticket goes to the teammate who fits. [Watch the video](https://leok.dev/director/media/team.mp4), 9 seconds, no sound.*
 
