@@ -150,4 +150,8 @@ To stop, turn it off. The reports not sent yet for this project are deleted. The
 
 If **Settings** shows a problem beside it, run `gh auth login` in a terminal. Reports wait until GitHub can be reached, 20 at most.
 
+## If you find a security problem
+
+Write in private, not in an issue: [SECURITY.md](../SECURITY.md) says how, and what counts.
+
 Next: [Updating](updating.md)

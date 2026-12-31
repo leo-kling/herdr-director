@@ -3,6 +3,7 @@ name: AI review
 # Claude reads what was pushed to main, or a pull request from a branch of this repository, and writes what it finds in the summary of the run.
 # It uses the maintainer's own Claude plan. Without the secret CLAUDE_CODE_OAUTH_TOKEN, as in a fork, it does nothing and stays green.
 # release.yml does not wait for it. A finding is an opinion: read it, nothing is blocked.
+# Everybody can read the summary and the log. So a serious finding gives its place and nothing else, until it is corrected.
 'on':
   push:
     branches: [main]
@@ -29,14 +30,21 @@ jobs:
       queue: max
     outputs:
       serious: ${{ steps.write.outputs.serious }}
+      places: ${{ steps.write.outputs.places }}
     steps:
       - name: Look for the secret
         id: look
         env:
           THERE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          DEBUG: ${{ runner.debug }}
         run: |
-          echo "there=$THERE" >> "$GITHUB_OUTPUT"
-          [ "$THERE" = true ] || echo "No review: this repository has no secret CLAUDE_CODE_OAUTH_TOKEN." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$THERE" != true ]; then
+            echo "No review: this repository has no secret CLAUDE_CODE_OAUTH_TOKEN." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$DEBUG" = 1 ]; then # the action would then write all that Claude says in the log
+            echo "No review: debug logging is on, and everybody can read the log." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "there=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: steps.look.outputs.there == 'true'
@@ -96,6 +104,8 @@ jobs:
             Start with files.txt. If the change is large, read the risky files first and say in the summary what you did not read.
             Open the code around a finding before you report it. Report only what you can explain with an input and its bad result. No style, no praise.
             "serious" is for one of the four subjects above, when it can really happen to a user. Everything else is "minor". An empty list is a good answer.
+            Everybody can read the minor findings, and only the place of a serious one. So never speak of a serious finding in a minor one.
+            Give "file" as its path in the repository, and "line" as a line of that file after the change.
             Never copy a secret in your answer: say where it is. Write short, plain English.
           claude_args: |
             --model claude-sonnet-5-6
@@ -112,27 +122,45 @@ jobs:
         id: write
         if: steps.change.outputs.some == 'true'
         env:
-          ANSWER: ${{ steps.claude.outputs.structured_output }}
+          # The path of the answer, not the answer: GitHub writes the environment of a step in the log.
+          ANSWER: ${{ steps.claude.outputs.execution_file }}
         shell: python3 {0}
         run: |
-          import json, os
+          import json, os, pathlib, subprocess
 
           def put(name, text):
               with open(os.environ[name], "a", encoding="utf-8") as out:
                   out.write(text + "\n")
 
-          try:
-              answer = json.loads(os.environ["ANSWER"])
-              found = sorted(answer["findings"], key=lambda one: one["severity"] != "serious")
-              lines = ["## AI review", "", answer["summary"], ""]
-              for one in found:
-                  lines += [f"### {one['severity'].capitalize()}: {one['title']}", "", f"`{one['file'].removeprefix('code/')}:{one['line']}`", "", one["why"], "", f"**Correction:** {one['fix']}", ""]
-              put("GITHUB_STEP_SUMMARY", "\n".join(lines if found else [*lines, "Nothing found."]))
-              put("GITHUB_OUTPUT", f"serious={sum(one['severity'] == 'serious' for one in found)}")
-          except (ValueError, KeyError, TypeError):
-              put("GITHUB_STEP_SUMMARY", "No review: Claude gave no answer. The plan may have reached its limit, or the token is no longer valid. The step \"Ask Claude\" says more.")
+          def place(one):
+              """Its file and line, if this repository has them. Any other text of Claude stays out."""
+              name = one["file"].removeprefix("code/")
+              if name not in files:
+                  return None
+              path = pathlib.Path("code", name)
+              there = path.is_file() and 1 <= one["line"] <= len(path.read_bytes().splitlines())
+              return f"`{name}:{int(one['line'])}`" if there else f"`{name}`"
 
-  # Apart from Claude: this job can write, and it gets a number, never a text that Claude wrote.
+          try:
+              files = set(subprocess.check_output(["git", "-C", "code", "ls-files"], text=True).splitlines())
+              messages = json.loads(pathlib.Path(os.environ["ANSWER"]).read_text(encoding="utf-8"))
+              answer = [one for one in messages if one["type"] == "result"][-1]["structured_output"]
+              minor = [one for one in answer["findings"] if one["severity"] == "minor"]
+              serious = [one for one in answer["findings"] if one["severity"] != "minor"]
+              places = ", ".join(dict.fromkeys(place(one) or "a place that is not in the repository" for one in serious))
+              lines = ["## AI review", ""]
+              if serious:
+                  lines += [f"**Serious findings: {len(serious)}**, at {places}.", "", "Everybody can read this page, so it does not say more. Ask your own agent to look there.", ""]
+              else:
+                  lines += [answer["summary"], "", *([] if minor else ["Nothing found."])]
+              for one in minor:
+                  lines += [f"### Minor: {one['title']}", "", f"`{one['file'].removeprefix('code/')}:{one['line']}`", "", one["why"], "", f"**Correction:** {one['fix']}", ""]
+              put("GITHUB_STEP_SUMMARY", "\n".join(lines))
+              put("GITHUB_OUTPUT", f"serious={len(serious)}\nplaces={places}")
+          except Exception:  # its text could hold a part of the answer
+              put("GITHUB_STEP_SUMMARY", "No review: Claude gave no answer that can be read. The plan may have reached its limit, or the token is no longer valid. The step \"Ask Claude\" says more.")
+
+  # Apart from Claude: this job can write, and it gets a number and places in the repository, never a text that Claude wrote.
   tell:
     name: Say that there is a serious finding
     needs: review
@@ -146,10 +174,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
           SERIOUS: ${{ needs.review.outputs.serious }}
+          PLACES: ${{ needs.review.outputs.places }}
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          text="The AI review of ${SHA:0:7} has $SERIOUS serious finding(s): $RUN. It can be wrong. Read it, then correct the code or close this."
+          text="Serious findings of the AI review of ${SHA:0:7}: $SERIOUS, at $PLACES.
+
+          Everybody can read this page, so it does not say more. Ask your own agent to look there. The review can be wrong. [The run]($RUN)"
           if [ -n "$NUMBER" ]; then
             gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" -f body="$text" --silent
           else

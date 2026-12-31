@@ -61,6 +61,17 @@ The command has two parts. The first one updates the package, and `herdr-directo
 - **Homebrew** gets a new version about a day after its release at most. If it says that Director is already up to date, try again the next day.
 - **apt and dnf** install a file of the release, not a repository. `apt upgrade` and `dnf upgrade` never find a new version: the lines above do.
 
+### Check a file before you install it
+
+After version 0.1.92, GitHub signs the archive, the .deb and the rpm of each release. If you downloaded one yourself, the [GitHub CLI](https://cli.github.com) says whether it is
+the one that Director's repository made:
+
+```bash
+gh attestation verify herdr-director.deb --repo leo-kling/herdr-director
+```
+
+It fails if the file was changed. [SECURITY.md](../SECURITY.md#check-a-file-you-downloaded) says more.
+
 ## If your agent added Director from Herdr's gallery
 
 It should have used the installer, and then everything on this page works. If it only copied the files, Director has no updates and no uninstall.

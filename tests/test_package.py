@@ -446,6 +446,7 @@ def test_the_tap_tests_a_formula_before_it_pushes_and_only_that_step_has_the_tok
     (job,) = flow["jobs"].values()
     assert flow["permissions"] == {"contents": "read"} and job["permissions"] == {"contents": "write"}
     assert set(flow["on"]) == {"schedule", "workflow_dispatch"} and job["steps"][0]["with"]["persist-credentials"] is False
+    assert re.search(r"uses: actions/checkout@[0-9a-f]{40} # v\d+\.\d+\.\d+\n", (ROOT / "packaging/homebrew/.github/workflows/update.yml").read_text())
     runs = [step.get("run", "") for step in job["steps"]]
     assert "python3 update" in runs[1] and "brew test" in runs[2] and "git push" in runs[3] and len(runs) == 4
     assert [bool(re.search("token", json.dumps(step.get("env", {})), re.I)) for step in job["steps"]] == [False, False, False, True]

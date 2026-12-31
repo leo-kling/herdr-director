@@ -1757,8 +1757,9 @@ and the .deb are not compressed, so that they are the same on every system. The 
 
 **Publication.** In `release.yml`, `scripts/release` and the push of the tag come first. The jobs after them never touch the branch or the tag. `files` runs `scripts/package` in a Fedora container,
 installs the rpm there and runs it. `apt` does the same with the .deb in a Debian container. `publish` waits for both and is the only one of them
-that can write. It runs `scripts/publish X.Y.Z DIST`, which creates a draft, uploads the four files, then publishes it with the
+that can write to the repository. It first makes the archive and the .deb again from the tag, and stops if they differ from those of `files`. Then it runs `scripts/publish X.Y.Z DIST`, which creates a draft, uploads the four files, then publishes it with the
 section of `CHANGELOG.md` as its text. A stop in between leaves a draft that nobody else sees. If a file is not published, the job `missing` ends the run in red and says it.
+After the publication, the job `attest` signs the files of the release: `gh attestation verify FILE --repo leo-kling/herdr-director` checks one.
 Started by hand with a version, the workflow runs only these jobs. A published release that has every file of its own `SHA256SUMS` is never changed,
 so one from before the .deb stays without it. Only the highest version becomes GitHub's "latest".
 
