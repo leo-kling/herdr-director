@@ -111,6 +111,7 @@ With **Images** set to **I check each**, a reply with a picture waits for **Send
 
 **Check what the picture shows.** Director removes metadata and replaces the file name, but cannot read a password, a private message or a face in a screenshot.
 Editing the reply keeps the same pictures. To change one, discard the draft and ask your lead for another.
+Before you go back to an older version of Director, send or discard the drafts that have a picture: that version sends the text alone.
 
 A message needs text and can carry up to four pictures from the project. Use a static PNG, JPEG, GIF or WebP, up to 8 MB each and 20 MB together.
 
