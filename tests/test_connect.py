@@ -302,8 +302,27 @@ def test_repeated_secret_in_mcp_stderr(connect, tmp_path):
     program = tmp_path / "server.py"
     program.write_text("import sys, os\nsys.stdin.readline()\nprint('x' * 220 + os.environ['TOKEN'], file=sys.stderr)\n")
     connect.add("mcp", {"transport": "stdio", "command": [sys.executable, str(program)]}, {"env": {"TOKEN": "sample-token" + "x" * 140}})
-    error = connect("check", "shop")["error"]
-    assert "sample-token" not in error and "•••" in error
+    assert connect("check", "shop")["error"] == "The server stopped before it answered."
+
+
+@pytest.mark.parametrize("colour", ["magenta", "plum", "magenta\nturquoise"])
+def test_a_private_variable_is_not_saved_by_a_failed_check(connect, tmp_path, colour):
+    """A short one, or one line of a longer one, cannot be found again in what the server says."""
+    program = tmp_path / "server.py"
+    program.write_text("import sys, os\nsys.stdin.readline()\nprint('Invalid colour', os.environ.get('COLOUR', 'none'), file=sys.stderr)\n")
+    row = connect.add("mcp", {"transport": "stdio", "command": [sys.executable, str(program)]}, {"env": {"COLOUR": colour}})
+    checked, asked = connect("check", "shop"), connect.ask("shop", {"tools": True}, code=1)
+    assert checked["error"] == "The server stopped before it answered." and "stopped before it answered" in asked["error"]
+    for word in colour.split():
+        assert word not in str(connect.saved()) + str(checked) + str(asked)
+    assert row["secrets"] == ["env.COLOUR"]
+
+
+def test_a_server_without_secrets_says_why_it_stopped(connect, tmp_path):
+    program = tmp_path / "server.py"
+    program.write_text("import sys\nsys.stdin.readline()\nprint('No database here', file=sys.stderr)\n")
+    connect.add("mcp", {"transport": "stdio", "command": [sys.executable, str(program)]})
+    assert connect("check", "shop")["error"] == "The server stopped before it answered: No database here."
 
 
 FAKE_SECURITY = """#!{python}
@@ -990,9 +1009,9 @@ def test_a_stopped_check_ends_the_server(connect, child, number):
         assert command.wait(15) == 128 + number
 
 
-def test_mcp_that_stops_says_why_without_its_secret(connect, child):
+def test_mcp_that_stops_keeps_its_secret(connect, child):
     child("dies")
-    assert connect("check", "shop")["error"] == "The server stopped before it answered: Error: SHOP_KEY=••• was refused."
+    assert connect("check", "shop")["error"] == "The server stopped before it answered."
 
 
 def test_mcp_program_that_is_not_here(connect):

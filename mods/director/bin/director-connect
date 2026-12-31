@@ -598,7 +598,7 @@ def mcp(entry: dict, values: dict):
         if not program:
             raise ValueError(f"{clean(config['command'][0], 100)} is not on this machine")
         env = {**os.environ, **{name[4:]: value for name, value in values.items()}}
-        session = api.Stdio([program, *config["command"][1:]], env, folder)
+        session = api.Stdio([program, *config["command"][1:]], env, folder, private=bool(values))
     OPEN.append(session)
     try:
         yield session

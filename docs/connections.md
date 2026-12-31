@@ -66,6 +66,7 @@ Not tried for real: Linear with a real account (we used a stand-in for its serve
 
 - **"Needs …"** names what is missing in the form. If a copied MCP server does not need a variable, remove its row and press **Save**.
 - **A red line** gives the reason of the failure. A wrong password and a closed network are the most common.
+- **"The server stopped before it answered."** An MCP server that has private variables gives no more, so that none of them is saved with the reason. Run its command in a terminal to read it.
 - **Postgres refuses the encryption.** Ask who runs it. **Off** is accepted only for this computer or a private network.
 
 Next: [Settings](settings.md), for everything else you can change.
