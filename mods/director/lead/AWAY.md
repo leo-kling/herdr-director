@@ -41,7 +41,7 @@ After a stop, the end time, an event that says it ended or an ID that is no long
 under it.** A turn that runs may finish. Wait for the user to act before you dispatch as usual. A new mandate has its own limits.
 
 Then write the return card, once, for every ended mandate that has no summary, also after a restart. Look at the reports, the check
-results, the Git history and `director-ticket decide list --all`.
+results, the Git history and `director-ticket decide list --pending`.
 
 ```bash
 director-dev away summary M-3 --revision 2 \

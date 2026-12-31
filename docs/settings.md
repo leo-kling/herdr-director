@@ -99,7 +99,7 @@ The two that let it choose alone are also in **Autonomy**, with the other [decis
 
 ### Automation
 
-**Wake on events** tells the lead when a dev finishes or a ticket changes, so the work goes on without a message from you. Each wake uses your plan. If you turn it off, the lead waits for you to write. Every lead except Claude Code and Codex needs it: see [The lead](choosing-agents.md#the-lead).
+**Wake on events** tells the lead when a dev finishes or a ticket changes, so the work goes on without a message from you. A dev the lead stopped on purpose does not wake it. Once the dev starts a new round, the previous round no longer wakes the lead. Each wake uses your plan. If you turn it off, the lead waits for you to write. Every lead except Claude Code and Codex needs it: see [The lead](choosing-agents.md#the-lead).
 
 ### Startup
 
@@ -208,7 +208,7 @@ The lead can lose its conversation, or you can change the agent that leads. So i
 | `learned.md` | Lessons from tickets that went wrong or changed hands |
 | `tickets.json` | Tickets and decisions |
 
-Each new lead reads the first three before it starts. They must stay short: when `learned.md` is long, `director-ticket learned` shows only the rule of its oldest lessons. The file keeps everything, and `director-ticket learned --all` prints it. It also reads the instructions you wrote for the other agents, such as `CLAUDE.md` or `AGENTS.md`, and [sends them to its provider](safety.md#privacy).
+Each new lead reads the first three before it starts. They must stay short: when `learned.md` is long, `director-ticket learned` shows only the latest change of owner and shortens older lessons to their rules. The file keeps everything, and `director-ticket learned --all` prints it. It also reads the instructions you wrote for the other agents, such as `CLAUDE.md` or `AGENTS.md`, and [sends them to its provider](safety.md#privacy).
 
 To add a preference, tell the lead, or run this in your project:
 

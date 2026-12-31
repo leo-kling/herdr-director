@@ -80,10 +80,13 @@ def test_private_scope_snapshot_notices_and_summary(project):
     away("stop", "M-1", "--revision", "2", fail=True)
     assert away("stop", "M-1", "--revision", "1")["status"] == "stopped"
     assert not run("ticket", "ack", "M-1", "--kind", "away", "--revision", "1", "--queue", queue)["acked"]
-    assert scan()["events"][0]["kind"] == "away-ended"
+    batch = scan()
+    assert batch["events"][0]["kind"] == "away-ended"
+    run("watch", "release", "--root", root, "--data", queue.parent, "--token", batch["token"])
     away(*summary, "--revision", "1", fail=True)
     final = away(*summary, "--revision", "2")
     assert final["summary"]["verified"] == "T-1 tests passed"
+    assert scan()["pending"] == 0
     away(*summary, "--revision", "3", fail=True)
     assert run("ticket", "next", "--queue", queue)["kind"] == "back"
     assert run("ticket", "ack", "M-1", "--kind", "back", "--revision", "2", "--queue", queue)["acked"]

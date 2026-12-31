@@ -1557,6 +1557,13 @@ def dispatch_turn(expect: str, send: Callable[[], None], finish: Callable[[], in
                     os.unlink(backup, dir_fd=parent)
                     exists = False
             if exists:
+                # A timed-out round keeps one report per run. Never replace another send's staging file.
+                if name == "report.json" and Path(expect).absolute().parts[-4:-2] == (".director", "runs"):
+                    try:
+                        os.replace(backup, ".director-previous-report.json", src_dir_fd=parent, dst_dir_fd=parent)
+                        backup = ".director-previous-report.json"
+                    except OSError:
+                        pass  # the unique backup still holds it
                 log.warning("previous report kept at %s", Path(expect).with_name(backup))
 
 
@@ -2197,7 +2204,7 @@ def ticket(root: str, *args: str) -> str:
                           capture_output=True, text=True, check=True, timeout=30).stdout
 
 
-def ticket_rows(root: str) -> list[dict]:
+def ticket_rows(root: str, *, canceled: bool = False) -> list[dict]:
     """The rows of `director-ticket list --json --with-revision`, without starting it: these reads guard each dispatch."""
     api = ticket_api()
     where = f"{root}/.director/tickets.json"
@@ -2213,27 +2220,31 @@ def ticket_rows(root: str) -> list[dict]:
         if "decisions" in item:
             item["decisions"] = [api.current_decision(d) for d in item["decisions"]]
     index = api.TicketIndex(api.with_ids(tickets, where), api.now())
-    rows = sorted((t for t in tickets if t.get("status") not in api.CLOSED), key=lambda t: t.get("priority") != "now")
+    closed = ("done",) if canceled else api.CLOSED
+    rows = sorted((t for t in tickets if t.get("status") not in closed), key=lambda t: t.get("priority") != "now")
     for item in rows:
         item.setdefault("kind", "change")
         item.update(index.computed(item))
     return rows
 
 
-def open_tickets(dev: DevTerminal) -> list[dict]:
+def open_tickets(dev: DevTerminal, *, sending: bool = False) -> list[dict]:
     try:
-        return [t for t in ticket_rows(dev.root) if t.get("dev") == dev.name]
+        items = [t for t in ticket_rows(dev.root, canceled=sending) if t.get("dev") == dev.name]
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
         log.warning("cannot list tickets for %s: %s", dev.display(), exc)
         return []
+    if sending and items and all(t.get("paused_at") or t.get("status") in ("canceled", "backlog") for t in items):
+        raise AssignmentMismatch(f"Cannot send to {dev.name}: its tickets are paused, canceled or in the backlog.")
+    return [t for t in items if t.get("status") != "canceled"]
 
 
 class AssignmentMismatch(ValueError):
     """An open ticket still names the dev but now belongs to someone else."""
 
 
-def assigned_tickets(dev: DevTerminal) -> list[dict]:
-    items = open_tickets(dev)
+def assigned_tickets(dev: DevTerminal, *, sending: bool = False) -> list[dict]:
+    items = open_tickets(dev, sending=sending)
     for item in items:
         if item.get("assignee") in ("lead", "user"):
             fix = f" To give it to a dev: director-ticket set {item['id']} --assignee dev." if item["assignee"] == "lead" else ""
@@ -4248,11 +4259,11 @@ def start(name: str, cwd: str, task: str = "", effort: str | None = None, model:
                        f"{term} not ready after {waited:.0f}s:\n{screen(dev.address)}")
 
 
-def observe_turn(dev: DevTerminal, info: dict | None) -> None:
+def observe_turn(dev: DevTerminal, info: dict | None, *, stopped: bool = False) -> None:
     """Keep short turns, even when run removes the terminal before the mod's next poll."""
-    if not dev.instance or not (os.environ.get("HC_TERMINAL_ID") or lead_or_none(dev.root)):
+    if not dev.instance or not (stopped or os.environ.get("HC_TERMINAL_ID") or lead_or_none(dev.root)):
         return
-    observation = dict(slug=dev.name, instance=dev.instance, state=state(info), turn=(info or {}).get("turn"))
+    observation = dict(slug=dev.name, instance=dev.instance, state="stopped" if stopped else state(info), turn=(info or {}).get("turn"))
     try:
         subprocess.run([*beside("director-watch"), "observe",
                         "--data", str(SETTINGS_DIR), "--root", dev.root, "--devs", json.dumps([observation])],
@@ -4486,7 +4497,7 @@ def send_turn(dev: DevTerminal, info: dict, text: str, expect: str, log_path: st
 
     def check():
         nonlocal items
-        items = check_dispatch(dev, mandate)
+        items = check_dispatch(dev, mandate, items=assigned_tickets(dev, sending=not ticket_id))
         if ticket_id:
             still_given(items, ticket_id)
 
@@ -4532,7 +4543,7 @@ def ask(name: str, prompt_file: str, expect: str = "", log_path: str = "", timeo
         mandate: str = "", ticket_id: str = "") -> int:
     """Send the prompt file to the dev, wait for its turn to end, check the expected output. ticket_id: only while this ticket is the dev's and ready."""
     dev = run_dev or DevTerminal(name, project_root(cwd or os.getcwd()))
-    items = assigned_tickets(dev)
+    items = assigned_tickets(dev, sending=not ticket_id)
     info = dev.poll()
     term = dev.address or term_name(name)
     if info is None:
@@ -4599,7 +4610,7 @@ def reply(name: str, text: str = "", file: str = "", keys: list[str] | None = No
           expect: str = "", log_path: str = "", timeout: float = 3600, mandate: str = "") -> int:
     """Answer a blocked or idle dev (text, a file pointer, or keys), then wait for the turn it resumes."""
     dev = DevTerminal(name, project_root(os.getcwd()))
-    items = assigned_tickets(dev)
+    items = assigned_tickets(dev, sending=True)
     info = dev.poll()
     term = dev.address or term_name(name)
     st = state(info)
@@ -4889,6 +4900,8 @@ def stop(name: str, log_path: str = "", *, finished: DevTerminal | None = None) 
     if info.get("state") == "live":
         save_log(dev.address, log_path)
         hc("kill", dev.address, gone=True)
+        if not finished:
+            observe_turn(dev, info, stopped=True)
     if not finished:
         review_tickets(dev, "Dev stopped")
     hc("rm", dev.address, gone=True)  # another stop can come first

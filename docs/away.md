@@ -33,7 +33,7 @@ The moon shows **Away** during that time. Click it to see the list, or press **S
 
 ## When you come back
 
-From the end time on, no new dev starts. The moon shows **Summary**. Click it to read what the lead wrote for you:
+From the end time on, no new dev starts. Once the lead writes your summary, Director stops reminding it that the mandate ended. The moon shows **Summary**. Click it to read what the lead wrote for you:
 
 - what is done and verified
 - what was merged or pushed

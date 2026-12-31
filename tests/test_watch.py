@@ -482,6 +482,16 @@ def test_partial_observation_and_project_isolation(project):
     assert run(dev(state="blocked"), dev("two"))["pending"] == 1
 
 
+@pytest.mark.parametrize("turn", [1, 2, None])
+def test_only_a_proven_new_turn_retires_the_previous_end(project, turn):
+    _, _, _, run, _, _ = project
+    run(dev())
+    assert run(dev(state="idle"))["pending"] == 1
+    assert run(dev(turn=turn))["pending"] == (0 if turn == 2 else 1)
+    event, = run(dev(state="idle", turn=turn), claim=True)["events"]
+    assert event["kind"] == "dev-ended" and event["revision"] == 2
+
+
 def test_a_whole_second_turn_between_scans_and_automatic_cleanup(project):
     root, data, save, run, board, path = project
     run(dev(state="done"), cmd="observe")

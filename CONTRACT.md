@@ -2566,6 +2566,8 @@ engine, working directory and launch settings.
   invocation that remains idle or done, no active pause and no `--keep`. Reused devs stay open.
 - `start`, `run`, `ask` and `reply` refuse dispatch with exit 2 if any open ticket for that exact
   slug belongs to `lead` or `user`. Name the ticket and assignee. Away restrictions still apply.
+  Before sending, `ask` (including `run`) and `reply` also exit 2 if the dev has only paused, canceled or backlog tickets
+  left. One active ticket suffices, including a blocked one. Devs without tickets can still receive input.
   Launch or reuse and successful input clear lead activity. Sending a turn with `ask` (including
   `run`) or `reply` also returns `review` to `doing` when `waiting_on` is empty.
 - `run`, `ask`, `reply` and `wait` also exit 3 when the dev's turn is over and it waits for the lead: in an open
@@ -2586,7 +2588,8 @@ engine, working directory and launch settings.
   cannot be saved is left unchanged with a warning and the turn keeps its exit code. `stop --log`
   fails instead and keeps the dev. Stage an existing report beside the original before sending. Restore it on
   failed delivery unless a concurrent writer has taken the path. On a failed turn, keep the previous
-  report under the reported `.director-previous-*` name so `wait` cannot accept stale output. SIGTERM and
+  report under the reported `.director-previous-*` name so `wait` cannot accept stale output. For a run's
+  `report.json`, each such backup replaces the last one at `.director-previous-report.json`. SIGTERM and
   SIGHUP (a closed terminal) follow the same rules, then exit 143 and 129. A `reply` to a dev that stopped to ask leaves a report written since its turn began:
   the slug's `.lock` holds hc's turn number at the last send, which also counts a stop to ask, and when the turn began.
 - `stop` succeeds when another command has already removed the terminal.
@@ -2958,8 +2961,8 @@ current folder). Outside Git, that folder is the root.
   `--all` includes every status in both formats. `show ID --json` returns one ticket.
   `set ID` updates fields (`--dev none` clears the slug and number). `done ID`
   sets status to `done`. `learned` prints `.director/learned.md`, where the view records user reassignments.
-  Above 6,144 bytes, the oldest entries that have a `  - rule:` line show only their rules, until the text fits. Entries without a rule stay
-  whole, no rule is left out, and a last line says so. `--all` prints the file as it is. The file itself never changes.
+  Above 6,144 bytes, show only the latest automatic reassignment. If still long, show only the rules of the oldest entries
+  with a `  - rule:` line until the text fits. Keep other notes whole and every rule. A last line explains the change. `--all` prints the file as it is. The file itself never changes.
 - With `--json --with-revision`, `list` and `show` include an opaque `revision` of the stored ticket. Pass it to
   `set ID --if-revision TOKEN --if-status doing --if-dev SLUG --if-assignee dev` for a conditional
   edit. `--if-revision` alone checks only the revision, even on a paused ticket. `--if-status`, `--if-dev`,
@@ -3153,7 +3156,8 @@ a decision. Its revision starts at 1 and increases on every change.
   --recommend CSV --why "Works with the current importer" [--link T-3,T-4] [--wait]
   [--kind user_choice|external_wait] [--category KEY[,KEY...]] [--user-limit QUOTE]`
   prints the ID. Labels are unique. Supply at least one option.
-  `decide list` shows open decisions, `--all` includes all statuses. All decision
+  `decide list` shows open decisions. `--pending` also shows answers still waiting in this project's private queue
+  that match the decision and revision. It leaves them queued. `--all` includes all statuses. All decision
   commands accept `--json`. A write returns the decision, a list returns an array.
 - Store the applicable keys in `categories`. Use the keys from `director-dev decisions`
   plus `integration` with `--integration merge|push` (default `push`, stored in
@@ -3269,7 +3273,8 @@ a decision. Its revision starts at 1 and increases on every change.
   After delivery it queues a new revision. Pause and Resume queue `pause` and `resume`.
   Blocking queues `blocked`, canceling queues `cancel` and
   unblocking to `todo` or `doing` queues `resume` (Force now queues `now`). A user comment outside backlog
-  queues `comment` unless the same action already notifies. Include the action's comment in that event.
+  queues `comment` unless the action already notifies or a matching request is waiting in the private queue.
+  A follow-up comment keeps that request's kind and pause outcome under a new revision with the latest comment.
   A user reassignment also appends `- YYYY-MM-DD · "<title>": <from> → <to> (set by the user)` to
   `learned.md` (created with `# What Director learned`). Without `--by user` the CLI never changes
   `notify_lead` or `notify_rev`.
@@ -3326,8 +3331,9 @@ a decision. Its revision starts at 1 and increases on every change.
   event queue, and shares one result between views that ask for the same root and options. If the
   view that started the read closes first, the next one to ask or to wait starts it again. It runs the
   command after any write by the app's ticket commands, at each completed minute of a running `doing`
-  ticket, at local midnight if a decision is deferred, and at least every 30 s. If a file cannot be read or
-  parsed, or `tickets.json` exceeds the host's 1 MiB read limit, it runs the command at every check. A project without
+  ticket, at local midnight if a decision is deferred, and at least every 30 s. Above the host's 1 MiB read limit,
+  compare file size and modification time in nanoseconds. The command gives the next running minute in
+  `next_minute` (epoch ms) when a ticket is running. Other read or parse failures run the command at every check. A project without
   `tickets.json` counts as unchanged until the file appears. The Dev Team cards read the board the same way when Files
   is closed. A new input
   or a new time-dependent field in `board` must be added there too.
@@ -3396,7 +3402,8 @@ pending summaries when starting again. Example entry (times are Unix seconds)
   Never send notes or titles as terminal input. Expiry never impersonates the user.
 - End authority at the earlier of Stop and the deadline, even offline. On scan enqueue
   one `away-ended` hint per ended mandate (M-ID, empty instance, deduplicate via
-  `watch.away`), including after reload. Wake off still allows these return reminders alone.
+  `watch.away`), including after reload. Skip mandates with a summary and withdraw their pending hints.
+  Wake off still allows these return reminders alone.
   A reminder never authorizes dispatch. Leave existing turns running.
 - While active, `director-dev start|run|ask|reply` require `--mandate M-3`. Recheck the
   project, deadline and current slug's open tickets (all selected, unpaused Dev tickets
@@ -3481,7 +3488,9 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
 - A dev that is open and has had no brief yet does not wake the lead by becoming idle. Its first send, a report, an error or a later turn does.
 - `dev-ended` covers a completed turn or fresh standard run report (file identity and time only),
   `dev-asking` a blocked dev, once for each turn, `dev-gone` a lost instance or a doing ticket without its dev for
-  two minutes. `unblocked` means a nonempty computed `waiting_on` became empty, including when
+  two minutes. A newer working or blocked turn of the same instance clears the previous `dev-ended`.
+  An explicit `director-dev stop` tells the watcher which instance it stopped so it can forget that dev
+  and withdraw its `dev-gone`. `unblocked` means a nonempty computed `waiting_on` became empty, including when
   a decision was the last wait. The answer stays in the user's queue. `ready` fires once after
   two minutes without an edit on an unpaused, dependency-free `todo`, or at the next scan when a workflow run waits
   for the lead to do it. Later edits do not repeat or drop it. A status move, a pause or a new wait re-arms it. Skip parked,
@@ -3847,9 +3856,9 @@ Asks the Director mod to restart a lead on its session with the saved settings, 
 `$HERDR_APP_HOME/data/director/restart-<terminal>.json` `{"terminal", "at"}` (epoch ms) via atomic replacement
 of a unique, private JSON file. Each terminal has its own file, so the requests of two leads never replace each
 other. TERMINAL must be a local address (1–64 letters, digits, `_` or `-`), otherwise nothing is written and the
-command exits 2. It also removes the request files left untouched for more than 10 minutes. Older versions wrote
-one shared `restart.json`, which the mod still accepts and the command never touches. The mod showing that lead ignores requests at least 10 minutes old
-and adds `"done"` only after accepting the request for that terminal.
+command exits 2. Older versions wrote one shared `restart.json`, which the mod still accepts and the command never touches.
+The request waits through long turns and hidden tabs. The mod adds `"done"` when it accepts the request or
+`leads.json` shows a newer launch on that terminal. A request from before the terminal was created is ignored.
 It prints one line. For a lead whose row in `lead/engines.json` has `resume: false`, the line says that the restart begins a new
 conversation and asks the lead to write the handoff before it ends its turn. For any other lead, it says that the lead restarts on its session.
 While a restart runs, the newest further request remains queued for the same terminal. Requests never
@@ -3859,7 +3868,7 @@ A request at an owned shell starts the lead with the saved settings and no inter
 the same **Start anyway** check outside Git. Returning to
 the shell while waiting cancels the request. Start lead supersedes any queued request.
 For a running lead, CLI and Settings restarts require 1.5 seconds of observed `idle` or `done`
-on the same live lead within 30 minutes of acceptance. A timeout cancels the restart with a notice.
+on the same live lead. A Settings request times out after 30 minutes with a notice.
 **Cancel** on **Restart queued** withdraws the request until the interrupt is sent.
 The lead is watched only while its tab is on screen. If the tab was hidden, the notice says so and does not say that the lead was busy.
 Once the interrupt is sent, the restart goes on whatever tab is on screen.

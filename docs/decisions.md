@@ -26,7 +26,7 @@ Only **Needs you** counts in the orange number of the bar.
 
 If you close the tab while sending, Director checks the saved answer or comment when it next reads the tickets. A message already sent leaves no draft.
 
-The lead gets your answer and the work goes on. The page reminds you of the limit: "Answers this question only. Nothing is merged or pushed." Only a question that asks for a merge says something else: your yes merges that version, and pushes nothing.
+The lead gets your answer and the work goes on. A new lead sees open questions and answers still waiting for delivery, even on closed tickets. The page reminds you of the limit: "Answers this question only. Nothing is merged or pushed." Only a question that asks for a merge says something else: your yes merges that version, and pushes nothing.
 
 **A question about somebody else's pull request** also shows its state, its author, its size and its checks, with a button to read it on GitHub or GitLab. The line beside
 **Send answer** says what your choice does there: a merge, a message or the end of the request. If newer commits came since the question, the page says so, and the lead asks you again before any merge. [What each answer does](integration.md#handle-the-requests-of-other-people) is in Integration.

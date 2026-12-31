@@ -216,14 +216,15 @@ def test_restart_requests_of_two_leads_are_both_kept(home):
     old = ["restart-t3.json", "restart-t4.json"]
     for name in kept + old:
         (root / name).write_text("{}")
+    for name in old:
+        (root / name).write_text(json.dumps({"terminal": name[8:-5], "at": 1}))
     for name in old + kept[:3]:
         os.utime(root / name, (time.time() - 601,) * 2)
     for term in ("t1", "t2b"):
         done = subprocess.run([_PATH.with_name("director-restart-lead"), term], check=True, capture_output=True, text=True)
         assert done.stdout == f"Restart requested for {term}: the lead restarts on its session once its turn ends.\n"
     assert [json.loads((root / f"restart-{t}.json").read_text())["terminal"] for t in ("t1", "t2b")] == ["t1", "t2b"]
-    # Only expired requests go: the file of older versions and anything else stay.
-    assert sorted(p.name for p in root.iterdir()) == sorted(kept + ["restart-t1.json", "restart-t2b.json"])
+    assert sorted(p.name for p in root.iterdir()) == sorted(kept + old + ["restart-t1.json", "restart-t2b.json"])
 
 
 def test_a_lead_that_cannot_reopen_its_conversation_is_told_to_write_the_handoff(home):

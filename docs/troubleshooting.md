@@ -67,7 +67,7 @@ It takes them when it restarts. Choose **Restart lead** in the project menu.
 Director was updated and the lead still has its old instructions. Click the message, then **Tell it to re-read**. See [Updating](updating.md#lead-outdated).
 
 **"Restart queued. Waiting for the lead to be idle."**
-Let the lead finish its turn. If it does not, press Esc in its terminal to stop the turn.
+Keep the Director tab on screen and let the lead finish its turn. If the lead asked to restart itself while another tab was open, its request waits until you return. If the turn never ends, press Esc in its terminal to stop the turn.
 
 **The lead started a new conversation after a restart.**
 Antigravity always does. For another agent, Director could not take up the last one, for example because the agent or the account changed. The lead reads [its notes](settings.md#what-the-lead-remembers) and goes on from there.

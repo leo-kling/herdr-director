@@ -1061,7 +1061,8 @@ def update_ticket(ticket: dict, args: argparse.Namespace,
     changed = bool(changes) or pause_changed or args.comment is not None
     event = None
     if user:
-        if pickup and (target in (*CLOSED, "backlog") or ticket.get("assignee") == "user"):
+        if pickup and pickup["kind"] in PICKUPS and (status_to in (*CLOSED, "backlog")
+                                                     or "assignee" in changes and ticket["assignee"] == "user"):
             ticket["notify_lead"] = None  # Withdraw without acknowledging delivery.
         elif args.cmd == "implement":
             event = notify(ticket, "implement")
@@ -1088,7 +1089,8 @@ def update_ticket(ticket: dict, args: argparse.Namespace,
                 event = notify(ticket, "new")
             else:
                 ticket["notify_lead"] = None
-        elif pickup and "assignee" in changes:
+        elif pickup and ("assignee" in changes or args.comment and
+                         not (pickup["kind"] == "now" and "priority" in changes)):
             event = notify(ticket, pickup["kind"])
         elif args.comment and target != "backlog":
             event = notify(ticket, "comment")
@@ -1130,7 +1132,11 @@ def shorten_learned(text: str, path: Path) -> str:
         if line.startswith("- "):
             blocks.append([])
         blocks[-1].append(line)
-    size, cut = len(text.encode("utf-8")), 0
+    moves = [i for i, block in enumerate(blocks) if len(block) == 1 and re.fullmatch(
+        r'- \d{4}-\d\d-\d\d · ".*": \w+ → \w+ \(set by the user\)', block[0].rstrip())]
+    for i in moves[:-1]:
+        blocks[i] = []
+    size, cut = sum(len("".join(block).encode("utf-8")) for block in blocks), 0
     for i, block in enumerate(blocks[1:], 1):
         if size <= LEARNED_SHOWN:
             break
@@ -1141,7 +1147,8 @@ def shorten_learned(text: str, path: Path) -> str:
         size -= len("".join(block).encode("utf-8")) - len("".join(rules).encode("utf-8"))
         blocks[i] = rules
         cut += 1
-    note = f"[{path} is long. " + (f"The {cut} oldest entries that have a rule show only the rule. " if cut else "") + (
+    note = f"[{path} is long. " + ("Only the latest reassignment is shown. " if len(moves) > 1 else "")
+    note += (f"The {cut} oldest entries that have a rule show only the rule. " if cut else "") + (
         "director-ticket learned --all prints everything. Merge entries that share a rule, and delete those that no longer apply.]\n")
     shown = "".join(line for block in blocks for line in block)
     return shown + ("" if shown.endswith("\n") else "\n") + "\n" + note
@@ -1469,14 +1476,14 @@ def enqueue(queue: Queue, root: str, ticket: dict, event: dict | None, comment: 
 
 
 def save_user_request(meta: Folder, root: str, data: dict, queue: Queue, ticket: dict,
-                      event: dict | None, comment: str | None = None) -> None:
+                      event: dict | None, comment: str | None = None, outcome: str | None = None) -> None:
     """With both locks held, keep the user action retryable if either write fails."""
     if not event:  # a withdrawal: next_event drops what its ticket no longer waits for, so nothing is lost in between
         meta.write("tickets.json", dump(data))
         with suppress(OSError):
             enqueue(queue, root, ticket, None, None)
         return
-    previous = enqueue(queue, root, ticket, event, comment)
+    previous = enqueue(queue, root, ticket, event, comment, outcome)
     try:
         meta.write("tickets.json", dump(data))
     except OSError:
@@ -2240,9 +2247,9 @@ def write_command(meta: Folder, root: str, args: argparse.Namespace) -> int:
                       or (getattr(args, "assignee", None) and args.assignee != ticket.get("assignee"))))
     with queue if queue and args.by == "user" else nullcontext() as q:
         pickup = None
-        if q and replacing:
-            pickup = next((e for e in q.events() if e.get("root") == root and e.get("id") == args.id
-                           and matches(e, ticket)), None)
+        if q and (replacing or args.comment and ticket.get("notify_lead")):
+            pickup = next((e for row in q.events() for e in (row, row.get("replaces"))
+                           if isinstance(e, dict) and e.get("root") == root and e.get("id") == args.id and matches(e, ticket)), None)
         # Capture a legacy review before the old slug is lost, including a combined conversion and handoff.
         if args.cmd == "set" and (args.kind == "change" or
                                   (args.dev is not None and "review" in (ticket.get("status"), args.status))):
@@ -2256,11 +2263,12 @@ def write_command(meta: Folder, root: str, args: argparse.Namespace) -> int:
             elif args.ci_pr is not None:
                 raise ValueError("--ci-pr requires --ci-revision")
         if q and (event or pickup):
-            entry, comment = ticket, args.comment
+            entry, comment, outcome = ticket, args.comment, None
             if pickup and event and event["kind"] == pickup["kind"]:
-                entry = dict(ticket, title=args.title or pickup["title"])
+                entry = dict(ticket, title=getattr(args, "title", None) or pickup["title"])
                 comment = comment or pickup.get("comment")
-            save_user_request(meta, root, data, q, entry, event, comment)
+                outcome = pickup.get("outcome")
+            save_user_request(meta, root, data, q, entry, event, comment, outcome)
         elif changed:
             meta.write("tickets.json", dump(data))
     if line:
@@ -2442,6 +2450,11 @@ def board(meta: Folder | None, root: str, args: argparse.Namespace) -> int:
                                         and matches(e, ticket) for e in queued)
         tickets.append(item)
     out = {"root": root, "path": f"{root}/.director/tickets.json", "tickets": tickets, "omitted_done": len(dropped)}
+    # A Board too large to read in the view still needs the next change of minute.
+    running = [worked(t, index.stamp, index.wait_spans(t)) for t in data["tickets"]
+               if t.get("status") == "doing" and not t.get("paused_at") and not index.waiting_on(t)]
+    if running:
+        out["next_minute"] = (epoch(index.stamp) + 60 - max(s % 60 for s in running)) * 1000
     if args.queue:
         out["watch"] = watch_status(args.queue.parent, root)
     if omitted:
@@ -2562,7 +2575,12 @@ def read_command(meta: Folder | None, root: str, args: argparse.Namespace) -> in
         if "decisions" in ticket:
             ticket["decisions"] = [current_decision(d) for d in ticket["decisions"]]
     if args.cmd == "decide":
-        rows = [d for d in decisions(tickets) if args.all or d["status"] == "open"]
+        unread = {}
+        if args.pending:
+            events, _ = read_queue(data_dir() / "ticket-queue.json", root)
+            unread = {e["id"]: e for e in events if e.get("root") == root and e.get("kind") == "answer"}
+        rows = [d for d in decisions(tickets) if args.all or d["status"] == "open"
+                or matches_decision(unread.get(d["id"], {}), d)]
         if args.json:
             print(json.dumps(rows, ensure_ascii=False))
         else:
@@ -2693,6 +2711,7 @@ def parser() -> argparse.ArgumentParser:
                            help="required level for integration (default push)")
         if action == "list":
             p.add_argument("--all", action="store_true")
+            p.add_argument("--pending", action="store_true", help="include answers waiting for the lead")
         elif action == "add":
             p.epilog = WAIT_EXCEPTIONS
             p.add_argument("--by", dest="created_by", choices=("lead", "user"), default="lead", help=argparse.SUPPRESS)

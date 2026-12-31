@@ -933,6 +933,15 @@ def test_time_in_doing_excludes_pauses_across_status_changes_and_stats(tmp_path)
     assert stats["tickets"][0]["lead_min"] == 15 and stats["tickets"][0]["review_min"] == 2
 
 
+def test_board_reports_the_next_running_minute(tmp_path):
+    ticket(tmp_path, "add", "Work", "--status", "doing")
+    item = saved_ticket(tmp_path)
+    start = datetime.fromisoformat(item["created_at"].replace("Z", "+00:00")).timestamp()
+    assert json.loads(ticket(tmp_path, "board"))["next_minute"] == (start + 60) * 1000
+    ticket(tmp_path, "set", "T-1", "--paused", "yes")
+    assert "next_minute" not in json.loads(ticket(tmp_path, "board"))
+
+
 def test_time_in_doing_stops_at_paused_at_without_history(tmp_path):
     ticket(tmp_path, "add", "Work", "--status", "doing")
     path = tmp_path / FILE
@@ -1215,7 +1224,7 @@ def test_comments_are_trimmed_and_only_the_current_user_action_is_quoted(tmp_pat
     assert pending(tmp_path, queue)["comment"] == "Start here"
     view(tmp_path, queue, "set", "T-1", "--comment", "  Why?  ")
     question = pending(tmp_path, queue)
-    assert question["kind"] == "comment" and question["comment"] == "Why?"
+    assert question["kind"] == "new" and question["comment"] == "Why?"
     ticket(tmp_path, "comment", "T-1", "Because", "it matters")
     out = json.loads(ticket(tmp_path, "comment", "T-1", "  All good  ", "--by", "dev", "--json"))
     assert out["changed"] and not out["notify"] and out["spent_min"] == 0
@@ -1316,6 +1325,10 @@ def test_queue_priority_including_comments_and_status_reasons(tmp_path):
     for kind, _, _ in reversed(actions):
         event = pending(tmp_path, queue)
         assert event["kind"] == event["comment"] == kind
+        view(tmp_path, queue, "comment", event["id"], "One detail")
+        assert not ack(tmp_path, queue, event)["acked"]
+        event = pending(tmp_path, queue)
+        assert event["kind"] == kind and event["comment"] == "One detail"
         assert ack(tmp_path, queue, event)["acked"]
     assert pending(tmp_path, queue) is None
 
@@ -1746,6 +1759,9 @@ def test_pause_is_queued_with_what_really_happened(tmp_path):
     assert pending(project, queue)["outcome"] == "not-working"
     assert pending(project, queue)["comment"] == "Wait"
     assert len(json.loads((project / FILE).read_text())["tickets"][0]["comments"]) == 1
+    view(project, queue, "comment", "T-1", "Later")
+    event = pending(project, queue)
+    assert (event["kind"], event["comment"], event["outcome"]) == ("pause", "Later", "not-working")
     view(project, queue, "set", "T-1", "--paused", "no")
     assert pending(project, queue)["kind"] == "resume"
     assert len(json.loads(queue.read_text())["events"]) == 1
@@ -1767,6 +1783,17 @@ def test_learned_shortens_only_old_entries_with_a_rule(tmp_path):
     assert "T-1:" not in shown and "T-12:" in shown
     assert len(shown.encode()) < 6144 + 500 and "learned --all" in shown.splitlines()[-1] and str(file) in shown
     assert ticket(tmp_path, "learned", "--all") == file.read_text() == head + plain + old + last
+
+
+def test_long_learned_keeps_only_the_latest_reassignment(tmp_path):
+    (tmp_path / ".director").mkdir()
+    file = tmp_path / ".director/learned.md"
+    note = "- Keep this note without a rule\n"
+    text = note + "".join(f'- 2026-01-01 · "Job {i}": lead → dev (set by the user)\n' for i in range(300))
+    file.write_text(text)
+    shown = ticket(tmp_path, "learned")
+    assert note in shown and "Job 299" in shown and shown.count("set by the user") == 1
+    assert ticket(tmp_path, "learned", "--all") == text == file.read_text()
 
 
 def test_view_rules_and_learned(tmp_path):
@@ -2223,6 +2250,25 @@ def test_decision_queue_independent_of_comments_closure_and_other_decisions(tmp_
     assert json.loads(ticket(tmp_path, "next", *queue)) is None
 
 
+def test_pending_decisions_skip_history_and_keep_unread_answers(tmp_path):
+    queue = Path(os.environ["HERDR_APP_HOME"]) / "data/director/ticket-queue.json"
+    queue.parent.mkdir(parents=True, exist_ok=True)
+    ticket(tmp_path, "add", "Export")
+    for n in (1, 2, 3):
+        ask(tmp_path)
+    for n in (1, 2):
+        ticket(tmp_path, "decide", "answer", f"D-{n}", "--revision", "1", "--text", "Go", "--queue", queue)
+    assert ack(tmp_path, queue, pending(tmp_path, queue))["acked"]
+    raw = json.loads((tmp_path / FILE).read_text())
+    rows = raw["tickets"][0]["decisions"]
+    rows[:0] = [dict(rows[0], id=f"D-{i}") for i in range(4, 404)]
+    (tmp_path / FILE).write_text(json.dumps(raw))
+    out = ticket(tmp_path, "decide", "list", "--pending", "--json")
+    assert len(out.encode()) < 2048 and [d["id"] for d in json.loads(out)] == ["D-2", "D-3"]
+    assert ack(tmp_path, queue, pending(tmp_path, queue))["acked"]
+    assert ticket(tmp_path, "decide", "list", "--pending") == ticket(tmp_path, "decide", "list")
+
+
 def test_decision_concurrent_answer_and_queue_snapshot(tmp_path):
     ticket(tmp_path, "add", "Export")
     ask(tmp_path)
@@ -2342,6 +2388,9 @@ def test_implement_confirms_current_report_and_queues_once(tmp_path):
     ticket(tmp_path, *args, token, exit_code=4)
     event = pending(tmp_path, queue)
     assert event["kind"] == "implement" and event["title"] == "Trace"
+    view(tmp_path, queue, "comment", "T-1", "Please keep the names")
+    event = pending(tmp_path, queue)
+    assert event["kind"] == "implement" and event["comment"] == "Please keep the names"
     assert ack(tmp_path, queue, event)["acked"] and pending(tmp_path, queue) is None
     ticket(tmp_path, "set", "T-1", "--dev", "implementation")
     (path.parent / "report.json").write_text('{"status": "done"}')

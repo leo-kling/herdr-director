@@ -11,19 +11,6 @@ import time
 from pathlib import Path
 
 
-EXPIRY_S = 600  # the mod ignores older requests
-
-
-def remove_expired(folder):
-    """Requests nobody took, e.g. for a lead whose tab was never shown again."""
-    for path in folder.glob("restart-*.json"):
-        try:
-            if re.fullmatch(r"restart-[A-Za-z0-9_-]{1,64}\.json", path.name) and time.time() - path.lstat().st_mtime > EXPIRY_S:
-                path.unlink()
-        except OSError:
-            pass  # already gone, or not ours to remove: the request below matters more
-
-
 def keeps_session(data, terminal):
     """False only for an agent that lead/engines.json says cannot reopen its conversation."""
     def read(path):
@@ -68,7 +55,6 @@ def main():
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", terminal):
         parser.error("expected the address of a local terminal, like t7")
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    remove_expired(folder)
     tmp = tempfile.NamedTemporaryFile(mode="w", dir=folder, prefix=".restart-", delete=False)
     try:
         with tmp:
