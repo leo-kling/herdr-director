@@ -61,6 +61,12 @@ The command has two parts. The first one updates the package, and `herdr-directo
 - **Homebrew** gets a new version about a day after its release at most. If it says that Director is already up to date, try again the next day.
 - **apt and dnf** install a file of the release, not a repository. `apt upgrade` and `dnf upgrade` never find a new version: the lines above do.
 
+## If your agent added Director from Herdr's gallery
+
+It should have used the installer, and then everything on this page works. If it only copied the files, Director has no updates and no uninstall.
+Run `python3 ~/.config/herdr-app/mods/director/bin/herdr-director doctor`: it then says `Only Director's files are in Herdr` and gives the line to paste.
+Your settings and tickets stay.
+
 ## Update by hand
 
 Run `~/.local/bin/herdr-director update`. It does the same as the button.

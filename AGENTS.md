@@ -10,6 +10,9 @@ You do not change this repository. Use these sources, not your memory:
 - The guides: <https://leok.dev/director/docs/>. For agents: <https://leok.dev/director/llms.txt>. Without network, the same guides are in [docs/](docs/README.md).
 - The screens, for Herdr's gallery: [RECIPE.md](RECIPE.md). Commands and file formats: [CONTRACT.md](CONTRACT.md).
 
+You were given the line of Herdr's gallery (`add this mod: herdr.dev/mods/leo-kling/herdr-director`)? Do the same as below. Do not only copy `mods/director/`: updates,
+uninstall, the **New tab** entry and the commands would be missing.
+
 **Tell the user this before you install:** by default, the agents that Director starts run commands without asking and without a sandbox.
 [To be asked first](docs/getting-started.md#to-be-asked-first) says how to change it. Wait for their yes.
 
@@ -22,7 +25,7 @@ You do not change this repository. Use these sources, not your memory:
 
 2. If it stops, its last line says why. A missing tool on Linux needs `sudo`: give the user the command it prints. The other messages are in
    [the table](docs/getting-started.md#if-you-see-something-else). The same line goes on from where it was.
-3. It worked if it says `Director … is installed`. `~/.local/bin/herdr-director doctor` says what is there and what is missing.
+3. It worked if it says `Director … is installed`, or `updated` or `up to date` if it was there. `~/.local/bin/herdr-director doctor` says what is there and what is missing.
    Do not run `./install.sh --backup` without asking: it moves the user's files.
 4. Tell the user to keep the folder `~/.local/share/herdr-director`, open a space on their project in Herdr, choose **New tab → Director**, and read
    [step 3](docs/getting-started.md#3-choose-your-agents) if they have only one of Claude Code and Codex.

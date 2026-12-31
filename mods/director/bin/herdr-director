@@ -16,6 +16,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # never write in a package's folder
 HERDR = (0, 1, 21)
 HERDR_INSTALLER = "https://releases.herdr.dev/app/install.sh"  # Herdr's own. get.sh has it too
+LINE = "curl -fsSL https://raw.githubusercontent.com/leo-kling/herdr-director/main/get.sh | sh"  # get.sh has it too
 NO_HERDR = "Herdr is missing. Run: herdr-director setup"
 GUIDE = "https://leok.dev/director/docs/getting-started/"
 WARNING = f"""By default, the agents that Director starts run commands without asking you, and without a sandbox.
@@ -46,7 +47,25 @@ def source() -> Path:
     saved = manifest().get("source")
     if isinstance(saved, str) and (Path(saved) / "install.sh").is_file():
         return Path(saved)
+    if only_files():
+        raise Stop(f"{ONLY_FILES}. {how_to_install()}")
     raise Stop(f"The folder Director was installed from is gone{f': {saved}' if saved else ''}. Install Director again: {GUIDE}")
+
+
+ONLY_FILES = "Only Director's files are in Herdr. Its installer never ran, so updates, the New tab entry and the commands are missing"
+
+
+def only_files() -> bool:
+    """A copy of mods/director and nothing else, as an agent can make from Herdr's gallery."""
+    try:
+        return not manifest() and json.loads((APP / "mods/director/mod.json").read_bytes())["id"] == "director"
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def how_to_install() -> str:
+    """setup needs install.sh, which a copy of the mod does not have."""
+    return "Run: herdr-director setup" if (Path(__file__).resolve().parents[3] / "install.sh").is_file() else f"Run this line in a terminal: {LINE}"
 
 
 def find(program: str) -> str | None:
@@ -222,11 +241,13 @@ def setup(args) -> None:
 
 
 def update(args) -> None:
+    if only_files():
+        raise Stop(f"{ONLY_FILES}. {how_to_install()}")
     done = subprocess.run([sys.executable, str(APP / "mods/director/bin/director-update"), "apply", *(["--release"] if args.release else [])],
                           stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", env={**os.environ, "PATH": PATH})
     if done.returncode:
-        raise Stop(re.sub(r"^director-update: ", "", done.stderr.strip()) if manifest() else "Director is not installed. Run: herdr-director setup")
+        raise Stop(re.sub(r"^director-update: ", "", done.stderr.strip()) if manifest() else f"Director is not installed. {how_to_install()}")
     result = json.loads(done.stdout)
     if result.get("ahead"):
         print(f"Director is left as it is: {source()} is ahead of the last release, {result['ahead']}.")
@@ -240,7 +261,7 @@ def update(args) -> None:
 def uninstall(args) -> None:
     saved = manifest()
     if not saved:
-        raise Stop("Director is not installed.")
+        raise Stop(f"Only Director's files are in Herdr. To remove them, delete {APP / 'mods/director'}." if only_files() else "Director is not installed.")
     folder, tools = source(), APP / "mods/director/bin"
     print(f"""Before you remove Director:
   - In each open project, click its name in the bar and choose Exit Director.
@@ -259,7 +280,7 @@ These stay: your settings in {DATA}, the .director folder of each project, and H
 def doctor(args) -> None:
     lines, saved, tool = needs(), manifest(), APP / "mods/director/bin/director-update"
     if not saved:
-        lines.append((False, "Director is not installed. Run: herdr-director setup"))
+        lines.append((False, f"{ONLY_FILES if only_files() else 'Director is not installed'}. {how_to_install()}"))
     elif not tool.is_file():
         lines.append((False, "Director's files are missing in Herdr. Run: herdr-director setup"))
     else:

@@ -635,6 +635,14 @@ def wanted(src):
     return fingerprint(src)
 
 
+def gallery_copy(p):
+    """Director's own folder, copied by hand or by an agent, as from Herdr's gallery: nothing says who put it there, so it is kept."""
+    try:
+        return old is None and not p.is_symlink() and json.loads((p / "mod.json").read_bytes())["id"] == "director"
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 plan, conflicts, observed = [], [], {}
 for label, dest, src in targets:
     rec = owned.get(str(dest))
@@ -645,14 +653,16 @@ for label, dest, src in targets:
         continue
     cur, want = fingerprint(dest), wanted(src)
     observed[dest] = cur
-    if label == "mods/director" and cur and cur["kind"] == "dir":
+    copied = label == "mods/director" and gallery_copy(dest)
+    if label == "mods/director" and cur and cur["kind"] == "dir" and not copied:
         # The mod is installed as one directory. A foreign command here would shadow the lead's PATH.
         previous = (rec or {}).get("fp", {}).get("files", {})
         for name, value in cur["files"].items():
             if name.startswith(("bin/director-", "bin/herdr-director")) and previous.get(name) != value:
                 if (src / name).is_file() and value == digest(src / name):
                     continue  # The same bundled command in a gallery copy.
-                fail(f"{dest / name} is unmanaged. Skipping this install to keep the mod intact.")
+                fail(f"{dest / name} is unmanaged. Skipping this install to keep the mod intact.\n"
+                     f"To go on, move {dest} out of Herdr's folder, then run the same command again.")
     if cur is None:
         step = "install"
     elif cur == want:
@@ -661,8 +671,8 @@ for label, dest, src in targets:
         step = "replace"
     elif legacy and cur["kind"] == "link":
         step = "replace"
-    elif rec is not None or legacy or backup == "yes":
-        step = "backup"  # changed since installed, or not Director's and --backup: moved aside, not deleted
+    elif rec is not None or legacy or backup == "yes" or copied:
+        step = "backup"  # changed since installed, a gallery copy, or not Director's and --backup: moved aside, not deleted
     else:
         conflicts.append(dest)
         continue
@@ -953,7 +963,8 @@ def prepare():
             target.parent.mkdir(parents=True, exist_ok=True)
             copy_payload(dest, target)
             verify(target, before)
-            print(f"  {dest} backed up to {target}")
+            # herdr-director shows stderr only, and nobody asked for this one.
+            print(f"  {dest} backed up to {target}", file=sys.stderr if label == "mods/director" and gallery_copy(dest) else sys.stdout)
 
 
 def publish():

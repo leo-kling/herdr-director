@@ -3,24 +3,35 @@
 Director gives you a team of coding agents in one Herdr tab. You talk to one of them, the lead: it splits your request, hands each part to
 another agent, then reviews and merges what comes back. You answer the questions that need you.
 
+## Agents: add it with its installer, do not copy the files
+
+A copy of `mods/director/` opens, but has no updates, uninstall, **New tab** entry, shortcuts, commands or skills. The installer adds them, in place of
+Herdr's own steps to copy, rename and merge. You can read it first: `get.sh`, then `install.sh`.
+
+1. **Ask the person first, and tell them:** by default, the agents that Director starts run commands without asking and without a sandbox.
+   The lead starts so when the tab first opens, and [Settings changes it](https://leok.dev/director/docs/getting-started/#to-be-asked-first) after that. Then what it does outside its folder ([Watch out](#watch-out)) and what the installer
+   adds: a clone in `~/.local/share/herdr-director` (keep it: updates use it), `mods/director/` and `data/director/`, an entry in `programs.json`, one in `keys.json`,
+   commands in `~/.local/bin` and two skills in `~/.claude/skills`, linked into their other Claude accounts. Wait for their yes.
+2. Run this. `--yes` because they answered you. It never uses `sudo`:
+   `curl -fsSL https://raw.githubusercontent.com/leo-kling/herdr-director/main/get.sh | sh -s -- --yes`
+3. It worked if it says `Director … is installed`, or `updated` or `up to date` if it was there. Tell the person to open a space on their project, then **New tab → Director**.
+
+Director is already there? Ask, then the same line updates it. Never add a second one under another name. If only its files were copied, it adds the rest.
+
 The lead (Claude Code, Codex, Antigravity or an agent you add) runs in the left
-half and is the only one you talk to: it splits your request, hands each task to a dev (Claude Code, Codex,
-Antigravity or another agent Herdr knows, each in its own Git worktree), answers their questions, reviews,
-merges on your computer and, by default, asks before pushing. The right half lists the project's devs live, with their state and usage, and shows a dev's
-own terminal when you click it. A side panel on the far right shows what changed in each worktree, the project's tickets and each
-account's plan usage. A thin
+half. It hands each task to a dev (Claude Code, Codex, Antigravity or another agent Herdr knows, each in its own
+Git worktree), merges on your computer and, by default, asks before pushing. The right half lists the project's devs live, with their state and usage, and shows a dev's
+own terminal when you click it. A side panel on the far right shows the changed files, the tickets and the plan usage. A thin
 bar on top shows the project, notices and controls.
 
-Ready-made workflows start work by themselves in your own n8n, with a dev or the lead inside them, and each project can keep its own tools and
-commands with mise, which is optional. Read [the guides](https://leok.dev/director/docs/). For agents: [llms.txt](https://leok.dev/director/llms.txt).
+Ready-made workflows start work by themselves in your own n8n, and each project can keep its own tools with mise, which is optional. Read [the guides](https://leok.dev/director/docs/). For agents: [llms.txt](https://leok.dev/director/llms.txt).
 
-![Director in three steps, with pieces of its screens. You ask: a request typed to the lead. Your AI team builds: two devs at work and one in review. You decide: a question from the lead, with an Answer button](preview.png)
+![Director in three steps. You ask: a request to the lead. Your AI team builds: two devs at work, one in review. You decide: a question with an Answer button](preview.png)
 
 ## Director design system
 
-Read [docs/DESIGN.md](docs/DESIGN.md) before you draw anything. It holds the rules, the colors of both themes, the type and
-sizes, every component with an example, and how to check a screen. The names used below, such as `action`, `quiet`,
-`settingRow` or `size.properties`, are explained there.
+Read [docs/DESIGN.md](docs/DESIGN.md) before you draw anything. It explains the names used below, such as `action`, `quiet`,
+`settingRow` or `size.properties`.
 
 ## What you see
 
@@ -492,14 +503,9 @@ first on its PATH, and `mods/director/lead/` holds `LEAD.md`, its chapters (`ISS
   Follow GitHub CI uses `gh` to read checks. When asked to handle GitHub issues, the lead uses
   `gh` to post AI-labelled replies from the user's account. Auto issue uses `gh` to publish public reports from the
   user’s GitHub account only for projects they enable.
-- **Copying `mods/director/` is not enough.** The gallery-installing agent must ALSO run `./install.sh` from a
-  clone of the repository: it installs the `director` and `director-issues` skills under `~/.claude/skills/`,
-  the **New tab > Director** entry in `programs.json`, the `mod:director` keys in `keys.json`, and optional copies
-  of the tools in `~/.local/bin` (`--no-bin` skips them). Auto-update Git hooks are opt-in (`--hooks`). Everything it writes is
-  listed in `data/director/install.json` and removed by `./install.sh --uninstall` if unchanged. A Claude lead
-  receives the playbook even without the skill.
+- **Everything the installer writes** is listed in `data/director/install.json`. `herdr-director uninstall` removes it if unchanged.
 - **Requirements**: `git`, `python3` ≥ 3.9, Claude Code and/or the Codex CLI (both roles may use the same engine),
-  and `hc` (installed with Herdr). `install.sh` checks Herdr, `hc`, `git` and Python before it changes anything;
+  and `hc` (installed with Herdr). The installer checks them before it changes anything;
   the bar names a missing Director tool or a `python3` that cannot run.
 - **First Claude lead launch.** When Claude Code asks whether you trust the project folder, Herdr shows
   **Needs you** in the lead terminal’s header. Choose **Yes, I trust this folder** only if you trust the project.
@@ -530,10 +536,7 @@ first on its PATH, and `mods/director/lead/` holds `LEAD.md`, its chapters (`ISS
 
 ## Done when
 
-- `herdr-app check mods/director` passes and `./install.sh` finishes with `data/director/install.json` written.
-- In a temporary clone with default Git hooks, `./install.sh --link` adds a `commit-msg` check across worktrees.
-  Changes under `mods/director/` or `skill/`, or to `install.sh`, require a staged `README.md`, `CONTRIBUTING.md` or `docs/` change or a
-  `Docs: <reason>` trailer. Check that `--uninstall` restores any previous hook and a copy install adds none.
+- `herdr-app check mods/director` passes and the installer finishes with `data/director/install.json` written.
 - Palette → **Director** opens one tab per space; opening it again selects the same tab.
 - The bar, both headers, the lead terminal, the Devs list and the side panel appear; the lead pane starts the
   chosen engine and its header fills (model, access, context) within a few seconds.
@@ -553,4 +556,4 @@ first on its PATH, and `mods/director/lead/` holds `LEAD.md`, its chapters (`ISS
 - **Swap lead and devs**, then **Swap and restart the lead**, swaps the roles in the headers and restarts the lead.
 - Files lists a changed file with `+`/`−` counts; clicking it opens the editor; Ctrl+S saves it.
 - **+ New** in Tickets delivers `Director: the user added T-n: "…"` to the idle lead.
-- `python3 -m pytest -q -n auto tests` and `node --test tests/*.mjs` pass in the repository (run them concurrently).
+- `python3 -m pytest -q -n auto tests` and `node --test tests/*.mjs` pass in the repository.

@@ -135,8 +135,9 @@ def test_the_guides_give_the_commands_of_the_packages():
     # One line for each. mise's works in a terminal where mise is not activated, and does not install the tools of the folder it is typed in.
     for line in (SCRIPT["APT"], SCRIPT["DNF"], brew, f"mise use -g --minimum-release-age 0s {mise} && mise exec {mise} --"):
         assert f"\n{line}{'' if line.endswith('--') else ' &&'} herdr-director setup\n" in start
-    assert f"\n{brew} && herdr-director setup\n" in (ROOT / "packaging/homebrew/README.md").read_text() and "herdr-app" not in start
-    assert start.index("get.sh | sh") < start.index("### With mise, Homebrew, apt or dnf")
+    assert f"\n{brew} && herdr-director setup\n" in (ROOT / "packaging/homebrew/README.md").read_text()
+    packages = start.index("### With mise, Homebrew, apt or dnf")
+    assert start.index("get.sh | sh") < packages and "herdr-app" not in start[packages:start.index("### If you see something else")]
 
 
 def members(data):

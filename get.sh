@@ -97,7 +97,9 @@ Herdr needs a desktop. Install what this line names, then run the same line agai
 }
 
 look_director() { # director: the version Herdr has. clone: its folder, which must still be there, or nothing for a package
-  director='' clone=''
+  director='' clone='' copied=''
+  # As from Herdr's gallery: the files were copied, and the installer never ran.
+  if grep -q '"id": "director"' "$app_home/mods/director/mod.json" 2>/dev/null && [ ! -e "$app_home/data/director/install.json" ]; then copied='only its files'; fi
   if [ -f "$app_home/data/director/install.json" ] && [ -f "$app_home/mods/director/bin/director-update" ] && there python3 &&
     case "$wanted" in *python3*) false ;; esac; then
     director=$(python3 -I - "$app_home/data/director/install.json" <<'PY' || true
@@ -129,13 +131,14 @@ screen() {
   say "" "On this computer:"
   case "$wanted" in *git* | *python3*) say "  Git and Python   missing" ;; *) say "  Git and Python   ready" ;; esac
   say "  Herdr            ${herdr:-missing}"
-  say "  Director         ${director:-missing}"
+  say "  Director         ${director:-${copied:-missing}}"
   say "" "This will:"
   [ -z "$wanted" ] || say "  - open Apple's window that installs Git and Python (Command Line Tools, from Apple)"
   [ -n "$herdr" ] || say "  - install Herdr with its own installer, from $herdr_installer"
   if [ -n "$director" ]; then say "  - look for a newer Director and install it"
   elif is_ours; then say "  - add Director to Herdr, from $folder"
   else say "  - download Director from github.com/leo-kling/herdr-director to $folder, and add it to Herdr"; fi
+  [ -z "$copied" ] || say "  - replace the files of Director that Herdr has. If they differ, they are kept in $app_home/data/director/backup"
   say "" "Good to know: by default, the agents that Director starts run commands without asking you, and without a sandbox."
   say "To be asked first: ${guide}#to-be-asked-first" ""
 }

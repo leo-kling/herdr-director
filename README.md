@@ -31,7 +31,17 @@ curl -fsSL https://raw.githubusercontent.com/leo-kling/herdr-director/main/get.s
 ```
 
 It says what it will install and from where, then asks before it changes anything. If you do not have Herdr, it installs it with Herdr's own installer. If you do, it only adds Director.
-You can add a coding agent later, from Director. [Step by step](https://leok.dev/director/docs/getting-started/), or [with Git](docs/getting-started.md#i-already-have-herdr).
+You can add a coding agent later, from Director.
+
+**Already in Herdr? Tell your agent:**
+
+```text
+Read ~/.config/herdr-app/AGENTS.md, then add this mod: herdr.dev/mods/leo-kling/herdr-director
+```
+
+It asks you first, then runs the line above for you. Say no if you do not want agents that [run commands without asking](#your-first-request).
+
+[Step by step](https://leok.dev/director/docs/getting-started/), or [with Git](docs/getting-started.md#i-already-have-herdr).
 
 You can also install it [with mise, Homebrew, apt or dnf](docs/getting-started.md#with-mise-homebrew-apt-or-dnf).
 

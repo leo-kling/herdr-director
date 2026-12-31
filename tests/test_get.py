@@ -530,6 +530,83 @@ def test_a_mac_without_git_opens_apples_window_then_goes_on(computer):
     assert done.returncode == 0 and c.manifest()["version"] == "1.0.1", done.said
 
 
+# ---------------------------------------------------------------- Herdr's gallery: an agent copied mods/director, and nothing else
+
+LINE = "curl -fsSL https://raw.githubusercontent.com/leo-kling/herdr-director/main/get.sh | sh"
+
+
+@pytest.fixture
+def copied(computer, published):
+    """What Herdr's AGENTS.md tells an agent to do with a mod."""
+    c = computer
+    c.give_herdr()
+    c.mod = c.app / "mods/director"
+    shutil.copytree(published / "mods/director", c.mod, symlinks=True)
+    c.tool = lambda *args: c.run("python3", str(c.mod / "bin/herdr-director"), *args)
+    return c
+
+
+def test_a_bare_copy_says_which_line_to_run(copied):
+    c = copied
+    before = tree(c.home)
+    for command in (["setup", "--yes"], ["update"], ["doctor"]):
+        done = c.tool(*command)
+        said = done.stdout + done.stderr
+        assert done.returncode == 1 and "Only Director's files are in Herdr" in said and LINE in said and "Run: herdr-director setup" not in said, said
+    done = c.tool("uninstall", "--yes")
+    assert done.returncode == 1 and f"To remove them, delete {c.mod}." in done.stderr
+    assert tree(c.home) == before
+    assert LINE in (ROOT / "get.sh").read_text()
+
+
+def test_the_recipe_sends_an_agent_to_the_installer_before_anything_else():
+    top = (ROOT / "RECIPE.md").read_text()[:3500]
+    assert f"{LINE} -s -- --yes" in top and "do not copy" in top and "without asking" in top and "Wait for their yes" in top
+    gallery = "Read ~/.config/herdr-app/AGENTS.md, then add this mod: herdr.dev/mods/leo-kling/herdr-director"
+    for guide in ("README.md", "docs/getting-started.md"):
+        text = (ROOT / guide).read_text()
+        assert text.index(LINE) < text.index(gallery), guide
+
+
+@pytest.mark.parametrize("change", ["nothing", "older", "no executable bits"])
+def test_the_line_completes_a_bare_copy_and_keeps_what_was_there(copied, change):
+    c = copied
+    dev = c.mod / "bin/director-dev"
+    if change == "older":
+        dev.write_text("an earlier director-dev")
+        (c.mod / "notes.txt").write_text("mine")
+    if change == "no executable bits":  # files downloaded one by one
+        for path in (c.mod / "bin").iterdir():
+            path.chmod(0o644)
+    was = tree(c.mod)
+    done = c.get("y")
+    before, after = done.said.split("Go on? [y/N]")
+    backup = c.app / "data/director/backup"
+    assert done.returncode == 0 and "Director 1.0.1 is installed" in after, done.said
+    assert "Director         only its files" in before and f"they are kept in {backup}" in before
+    assert c.manifest()["version"] == "1.0.1" and c.tool("doctor").returncode == 0 and not (c.mod / "notes.txt").exists()
+    assert os.access(dev, os.X_OK) and dev.read_bytes() == (ROOT / "mods/director/bin/director-dev").read_bytes()
+    assert "director" in json.loads((c.app / "programs.json").read_text())["programs"] and (c.home / ".claude/skills/director/SKILL.md").is_file()
+    saved = list(backup.glob("*/mods/director"))
+    assert len(saved) == (change != "nothing") and all(tree(folder) == was and str(folder) in after for folder in saved)
+    # The same as any other install from here on.
+    assert "up to date: 1.0.1" in c.get("y").said
+    done = c.tool("uninstall", "--yes")
+    assert done.returncode == 0 and not c.mod.exists(), done.stderr
+
+
+def test_a_mod_of_that_name_that_is_not_director_is_left_alone(computer):
+    c = computer
+    c.give_herdr()
+    mod = c.app / "mods/director"
+    mod.mkdir(parents=True)
+    (mod / "mod.json").write_text('{"id": "another"}')
+    before = tree(mod)
+    done = c.get("y")
+    assert done.returncode == 1 and "were not installed by Director" in done.said and tree(mod) == before, done.said
+    assert not (c.app / "data/director/install.json").exists()
+
+
 # ---------------------------------------------------------------- a package, and herdr-director
 
 @pytest.fixture

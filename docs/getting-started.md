@@ -47,6 +47,19 @@ agent. If you pay by use, with an API key for example, each session adds to your
 
 Paste the same line. It sees your Herdr, leaves it as it is and only adds Director. If you have Director too, it updates it.
 
+**Or tell your agent.** Give this to an agent that runs in Herdr, such as Claude Code. It is the line of [Director's page in Herdr's gallery](https://herdr.dev/mods/leo-kling/herdr-director):
+
+```text
+Read ~/.config/herdr-app/AGENTS.md, then add this mod: herdr.dev/mods/leo-kling/herdr-director
+```
+
+1. The agent reads Director's files, then **should ask you before it installs anything**. It tells you that Director's agents run commands without asking and without a sandbox
+   by default, and what it adds to your computer. If you want to be asked before each command, say yes, then follow [To be asked first](#to-be-asked-first) before your first request.
+2. After your yes, it runs the line above with `--yes`, which means that you have already answered. Your agent may ask if it can run this command.
+
+**You should see** `Director … is installed` in what the agent did, and **Director** in **New tab**. If you already had Director, it says `updated` or `up to date`. If **Director** is not there, the agent may have copied the files without running the installer.
+Paste the line of [step 1](#1-install) yourself: it adds what is missing, and keeps the copy in `~/.config/herdr-app/data/director/backup/` if it is different.
+
 To do it yourself, you need Herdr 0.1.21 or later, Git 2.31 or later and Python 3.9 or later. Then:
 
 ```bash
@@ -119,6 +132,8 @@ same line again. The file is not signed. Its checksum is in `SHA256SUMS`, on [th
 | `… is ahead of the last release` | The folder holds changes that no release has yet. Nothing was changed. To get a release again, move the folder, then paste the line again. |
 | `… appeared during the download` | Something else made the `herdr-director` folder meanwhile, such as a second install. Wait for its end, then paste the line again. |
 | `Nothing was changed. Missing:` | Install or update the tools it lists, then run `./install.sh` again. |
+| `Only Director's files are in Herdr` | Its files were copied, but its installer never ran. Paste the line that the message gives. |
+| `… is unmanaged` | A command in Director's folder was changed or replaced. Move the folder `~/.config/herdr-app/mods/director` elsewhere, then do the same again. |
 | `these paths exist and were not installed by Director` | Look at the files it names. To move them to a backup folder and go on, run `./install.sh --backup` in the `herdr-director` folder. |
 | `Optional: add … to your PATH` | Nothing to do. You need it only to run Director's commands in your own terminal. |
 

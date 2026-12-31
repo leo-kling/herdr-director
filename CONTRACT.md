@@ -1513,8 +1513,8 @@ as separate arguments. Herdr terminals can start without `HERDR_APP_HOME`.
   manifest-owned links. Never adopt an existing foreign link, even when the target matches.
 - Skip and report foreign `director-*` shell commands and foreign or edited skills, even with
   `--backup` or a pre-manifest install. Skip each affected skill as a unit (both files and account links).
-  A foreign Director command inside the bundled mod stops the install before replacement because
-  the lead uses that directory first on PATH.
+  A foreign Director command inside an installed mod stops the install before replacement because
+  the lead uses that directory first on PATH. The message says to move the folder.
   `--check` verifies all bundled tools, both skill entry points, the playbook and its chapters.
 - **Before any change** it checks `herdr-app`, `hc`, `git`, `python3` ≥ 3.9, runs `herdr-app check`, reads both
   JSON files (invalid JSON or a non-object stops it), and plans every path. Destinations that overlap the checkout
@@ -1522,7 +1522,8 @@ as separate arguments. Herdr terminals can start without `HERDR_APP_HOME`.
   the installer warns and still completes.
 - **Ownership** is the manifest: a path is replaced only if the manifest lists it unchanged (or it already holds
   exactly what would be installed). A listed path changed since is copied to `data/director/backup/<stamp>/` first.
-  An unlisted path is refused (exit 1, nothing changed) unless `--backup` copies it there. An `install.json` without
+  An unlisted path is refused (exit 1, nothing changed) unless `--backup` copies it there. One exception: without an `install.json`, a real folder `mods/director` whose
+  `mod.json` has the `id` `director` is a copy made by hand or by an agent, as from Herdr's gallery. It is copied there without `--backup`, whole, and stderr says where. An `install.json` without
   `files` (installers before the manifest) makes the standard destinations Director's: links are replaced, copies
   backed up. Replacements are staged on the destination filesystem. JSON files are written through a
   temp file + rename (a symlinked file keeps its link, its target is replaced, its mode kept), and only if
@@ -1674,7 +1675,7 @@ the first one, so a cut download runs nothing. Options: `--yes` (no question), `
 2. **Stop, with one sentence and nothing changed,** when it cannot go on: Windows, a processor Herdr has no version for, `sudo`, no terminal
    for the question without `--yes`, tools too old, Herdr too old or not finished. On Linux missing tools end it too, with the exact command of the package manager.
    It never runs `sudo`.
-3. **Say** what is there, what it will install and from where, and always that agents run commands without asking and without a sandbox. Then one question, read
+3. **Say** what is there (`only its files` for a copy of the mod that its installer never completed, which it will replace), what it will install and from where, and always that agents run commands without asking and without a sandbox. Then one question, read
    from `/dev/tty`. Anything but yes changes nothing.
 4. **Install** what is missing, in this order: Apple's Command Line Tools (Apple's own window), Herdr with its official installer
    (`https://releases.herdr.dev/app/install.sh`, never a copy of ours), Director.
@@ -1702,6 +1703,9 @@ its real path is in, else `source` of `install.json`. Exit codes: 0 done, 1 refu
 | `open` | opens Herdr, or brings its window to the front |
 
 Without a terminal, `setup` and `uninstall` refuse unless `--yes`.
+
+**Only the mod's files.** From a copy of `mods/director` without `install.json`, `setup`, `update` and `doctor` exit 1 with `Only Director's files are in Herdr…` and the line that runs `get.sh`.
+`uninstall` exits 1 and names the folder to delete. Nothing is changed.
 
 **Herdr missing.** `setup` alone installs it. It downloads Herdr's official installer, the same address as `get.sh`, whole, to a private temporary file, runs it with `sh`, looks again, then goes on with Director.
 It refuses what `get.sh` refuses, with nothing changed: a Mac with an Intel processor, a processor Herdr has no version for, a Herdr on the Mac that was never opened, `sudo`. It never replaces a Herdr that

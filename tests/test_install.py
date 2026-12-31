@@ -1084,6 +1084,11 @@ def test_foreign_command_inside_the_mod_is_not_overwritten(clone):
     tool.write_text("foreign")
     result = c.install("--backup", check=False)
     assert result.returncode and str(tool) in result.stderr and tool.read_text() == "foreign"
+    # What it advises works.
+    assert f"move {c.app / 'mods/director'} out of Herdr's folder" in result.stderr
+    (c.app / "mods/director").rename(c.home / "aside")
+    c.install()
+    assert tool.read_bytes() == (c.repo / "mods/director/bin/director-dev").read_bytes()
 
 
 def test_bin_alias_conflict_and_foreign_paths(clone):
