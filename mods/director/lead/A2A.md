@@ -94,7 +94,7 @@ you read together with an earlier one, in the last 24 hours. Tell the user if th
 
 ## When a command refuses
 
-- **Somebody wrote again**: read, then write one reply for all of it. A draft that waited no longer leaves.
+- **Somebody wrote again, or edited the question**: read, then write one reply for all of it. A draft that waited no longer leaves.
 - **A limit, or the service does not answer**: try later.
 - **Director does not know whether a reply left**: run the same command after a minute, it looks for it first. If it still asks, look at the channel, and use `--again`
   only if the reply is not there. When only some parts left, the same command sends the rest.

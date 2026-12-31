@@ -176,14 +176,16 @@ class Service:
         author = person(row["author"])
         author["bot"] = author["bot"] or bool(row.get("webhook_id"))
         named = {str(u["id"]): person(u)["name"] for u in row.get("mentions") or []}
+        bots = [person(u)["name"] for u in row.get("mentions") or [] if u.get("bot") is True]
         about, sent_on = row.get("referenced_message") or {}, forwarded(row)
         text = self.plain(row.get("content"), named)
         called = bool(row.get("mention_roles")) and self.role(guild) in map(str, row["mention_roles"])
         if called:
             text = text.replace(f"<@&{self.role(guild)}>", "@" + self.bot["name"])
+            bots.append(self.bot["name"])
         others = {str(u["id"]) for u in row.get("mentions") or [] if u.get("bot") is True} - {self.bot["id"]}
         # Only the bot itself, or its own role: @everyone and the other roles call somebody else.
-        return {"id": str(row["id"]), "channel": channel, "author": author, "text": text, "at": row["timestamp"],
+        return {"id": str(row["id"]), "channel": channel, "author": author, "text": text, "bots": bots, "at": row["timestamp"],
                 "url": f"https://discord.com/channels/{guild or '@me'}/{thread or channel}/{row['id']}",
                 "files": attached(row), "forward": self.copy(sent_on) if sent_on else None, "thread": thread,
                 "reply_to": "" if sent_on is not None else str((row.get("message_reference") or {}).get("message_id") or ""), "ping": self.bot["id"] in named or called or str((about.get("author") or {}).get("id")) == self.bot["id"],
@@ -248,6 +250,15 @@ class Service:
             if getattr(exc, "code", 0) != NO_MESSAGE:
                 raise
             return None
+
+    def again(self, channel: str, thread: str, idents: list[str], guild: str) -> dict:
+        """{id: message} of these as they are now, without those that were deleted. One request, from the oldest on, unless 100 others are between them."""
+        found, left = {}, sorted(idents, key=int)
+        while left:
+            rows = self.call("GET", f"/channels/{thread or channel}/messages?limit=100&after={int(left[0]) - 1}")
+            found.update({str(r["id"]): self.message(r, channel, guild, thread) for r in rows if str(r["id"]) in left})
+            left = [i for i in left if len(rows) >= 100 and int(i) > max(int(r["id"]) for r in rows)]
+        return found
 
     def above(self, channel: str, thread: str, ident: str, count: int) -> list[dict]:
         """What was written there just before this message, oldest first."""

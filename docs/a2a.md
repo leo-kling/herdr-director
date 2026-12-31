@@ -28,9 +28,9 @@ So the people who can wake your lead are those you list, in the channels you lis
 
 A conversation is not a ticket, and is not on the Board. A ticket is made only when somebody you picked [asks for a change](#choose-a-mode).
 
-**Somebody writes again before you press Send?** Director looks at the conversation just before it sends. A new message makes the reply out of date: your lead reads it and writes another one. If you press **Discard**, the question goes back to your lead.
+**Somebody writes again before you press Send?** Director looks at the conversation just before it sends. A new message makes the reply out of date: your lead reads it and writes another one. On Discord, so does an edit of the question. If you press **Discard**, the question goes back to your lead.
 
-**Two words cost nothing on Discord.** In **Talk** and **Talk and work**, a mention of the bot and `help` or `status`, alone, are answered by Director itself: your lead is not told, and no conversation is made. `aide` and `statut` answer in French. `status` says if your team is online or away, and shows the last five requests of this channel that your team has, each with its state, its link and the first words of its author. It never shows the title of a ticket. Director answers once every 30 seconds in a channel, and keeps half of the replies of the hour for your lead.
+**Two words cost nothing on Discord.** In **Talk** and **Talk and work**, a mention of the bot and `help` or `status`, alone, are answered by Director itself: your lead is not told, and no conversation is made. `aide` and `statut` answer in French. `status` says if your team is online or away, and shows the last five requests of this channel that your team has, each with its state, its link and the first words of its author. It never shows the title of a ticket. They never hold up a reply. Director answers once every 30 seconds in a channel, and keeps half of the replies of the hour for your lead.
 
 **When Director is closed, nobody looks.** The same if you turn off **Wake on events** in [Settings](settings.md#automation). When you open it again, it reads what came in the meantime, up to 100 messages for each channel, and says how many it skipped. What was written before you added a channel, or while its connection was off, is never read.
 
@@ -111,6 +111,7 @@ Your lead can add up to four pictures of the project to a reply. They show above
 **Look at what each picture shows.** Director removes its metadata and its name, but cannot read a password, a private message or a face in a screenshot.
 
 If you edit the text, the pictures stay. To change one, press **Discard**: your lead then writes another reply. If the file of a picture is deleted or changed, **Send** is off and the page says why.
+Before you go back to an older version of Director, send or discard the drafts that have a picture: that version sends the text alone.
 
 **Images**, under **More**, says who looks at them first:
 
@@ -153,7 +154,7 @@ In both, Director stops after 6 replies in a row without a person. The first cho
 - **Every new message of a listed person can become work for your lead**, with or without a mention, within your limits of the hour.
 - **Your team is free** when your lead is running, its mode is not **Read only**, the limits of the hour are not reached and you are not [away](away.md). It also needs fewer open requests of this channel than **Open requests**, under **More**: 1 at first.
 - **Discord decides, not a model.** A bot takes a message when it opens its thread, and Discord opens only one for each message. If the bot lacks **Create Public Threads**, the page says so.
-- **What the same person writes next goes to the same team,** for 10 minutes and until another person writes in the channel. It opens no second thread. To ask another team something else, mention its bot. Every team needs this version of Director for that.
+- **What the same person writes next goes to the same team,** for 10 minutes and until another person writes in the channel. It opens no second thread. Once your lead closed the thread, or you pressed **Forget**, the next message is a new request for your team. To ask another team something else, mention its bot. Every team needs this version of Director for that.
 - **Nobody is free?** The request waits 24 hours for a team. After that, write it again.
 - **To ask one team,** mention its bot. In the thread, write without a mention: the team that took the request reads it. Another team hears only mentions of its bot and direct replies to it. Your lead can ask that team for help too.
 - **Your lead can give a request back.** The bot then writes "Free again. Another team can take this request.", and your team does not take it again. The new team also reads the original thread and answers in a new one.
@@ -174,7 +175,7 @@ A conversation usually closes 24 hours after the last message or reply. It stays
 
 Director keeps the last 500 closed conversations, on this computer. **Forget** deletes one from Director for good. When you remove a connection, all of its conversations are deleted too, and the tickets stay. What was sent stays in Discord, Slack or Telegram.
 
-Director keeps a message as it was when it read it. If somebody edits or deletes it later, your lead does not see that.
+Director keeps a message as it was when it read it. If somebody edits or deletes it later, your lead does not see that. On Discord, an edit shows when a reply to it is about to leave.
 
 ## Pictures, files and forwards
 

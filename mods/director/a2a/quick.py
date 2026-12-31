@@ -41,7 +41,7 @@ def told_at(item: dict, quiet: int) -> int:
 def line(lines: dict, message: dict, at: int, edit: str, shared: bool) -> dict:
     """What this person was writing in the channel when this message goes on with it, {} when it starts something else. `lines` then ends with this message.
 
-    ids: its first messages. item: the conversation that has it. theirs: another team was asked.
+    ids: its first messages. item: the conversation that has it. theirs: another team was asked. ours: this bot alone was.
     In a shared channel the messages of bots count for nothing: each team would read those of its own bot in another way.
     Elsewhere, a message that calls somebody else is not for this bot."""
     channel, author = message["channel"], message["author"]
@@ -53,7 +53,7 @@ def line(lines: dict, message: dict, at: int, edit: str, shared: bool) -> dict:
     goes_on = (bool(was) and not author["bot"] and was["by"] == author["id"] and 0 <= at - was["at"] <= THOUGHT
                and (not message["reply_to"] or bool(message.get("forward"))) and not message["others"]
                and (shared or message["ping"] or not CALLS.search(message["text"])))
-    new = was if goes_on else {"by": author["id"], "ids": [], "item": "", "theirs": shared and (message["others"] and not message["ping"] or message["follows"])}
+    new = was if goes_on else {"by": author["id"], "ids": [], "item": "", "ours": message["ping"] and not message["others"], "theirs": shared and (message["others"] and not message["ping"] or message["follows"])}
     lines[channel] = {**new, "ids": [*new["ids"], message["id"]][:FIRST], "id": message["id"], "at": at, "edit": edit}
     return was if goes_on else {}
 
@@ -61,14 +61,14 @@ def line(lines: dict, message: dict, at: int, edit: str, shared: bool) -> dict:
 # ---------------------------------------------------------------- help and status
 
 
-def word(message: dict, names: list | None = None) -> str:
-    """The word, when a person wrote only the name of a bot and one of WORDS. "" for any other message. Without names: any name."""
+def word(message: dict, names: list) -> str:
+    """The word, when a person wrote only the name of a bot and one of WORDS. "" for any other message. names: of the bots that it mentions, as its text shows them."""
     text = " ".join(message["text"].split()).casefold()
     if (message["author"]["bot"] or message["reply_to"] or message["files"] or message.get("forward") or not (message["ping"] or message["others"])
             or len(text) > SHORT or not (said := CALLED.fullmatch(text) or CALLS_LAST.fullmatch(text))):
         return ""
     called = said["name"].strip(ENDS)
-    return said["word"] if names is None or called.startswith("<@&") or called[1:] in {" ".join(n.split()).casefold().strip(ENDS) for n in names if n} else ""
+    return said["word"] if called.startswith("<@&") or called[1:] in {" ".join(n.split()).casefold().strip(ENDS) for n in names if n} else ""
 
 
 HELP = {

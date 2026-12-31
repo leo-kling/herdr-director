@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_a2a import OTHER, PROVIDERS, ROOM, Setup, a2a, person  # noqa: E402,F401
+from test_a2a import FAKE, OTHER, PROVIDERS, ROOM, Setup, a2a, person  # noqa: E402,F401
 from test_a2a_messages import age, look, pinged, ready, conversations  # noqa: E402
 from test_a2a_shared import BOT, CHANNEL, TOKEN, Crash, look_again, pins, setting, teams  # noqa: E402,F401
 
@@ -754,6 +754,113 @@ def test_the_name_of_a_bot_is_kept_without_a_secret(a2a):
     assert a2a.saved()["connections"][0]["bot"] == {"id": BOT["red"], "name": "•••"}
 
 
+# ---------------------------------------------------------------- a question that its author edited
+
+
+def reread(world):
+    """The requests that read again what an answer is for."""
+    return [query for method, path, query, _ in world.seen if method == "GET" and path.endswith("/messages") and query.get("limit") == "100" and "after" in query]
+
+
+@pytest.mark.parametrize("change", ["words", "file", "forward"])
+@pytest.mark.parametrize("cmd", ["reply", "send"])
+def test_an_edited_question_never_gets_the_answer_to_the_old_one(a2a, cmd, change):
+    files = [{"id": "7", "filename": "a.png"}]
+    copy = {"message_reference": {"type": 1, "message_id": "5"}, "message_snapshots": [{"message": {"content": "Saturday?"}}]}
+    ready(a2a, mode="talk" if cmd == "reply" else "check", limits={"quiet": 0})
+    asked = a2a.world.say("discord", CHANNEL, "Saturday?", ping=True, files=files, **(copy if change == "forward" else {}))
+    look(a2a)
+    a2a("lead", "read", "A-1")
+    if cmd == "send":
+        a2a("lead", "reply", "A-1", "--text", "Saturday works")
+    row, before = a2a.world.rooms["discord"][CHANNEL]["messages"][0], a2a.saved()["items"]["A-1"]["again"]
+    row.update({"words": {"content": row["content"].replace("Satur", "Sun")}, "file": {"attachments": [{"id": "8", "filename": "a.png"}]},
+                "forward": {"message_snapshots": [{"message": {"content": "Sunday?"}}]}}[change])
+    said = a2a(*(("user", "send", "A-1") if cmd == "send" else ("lead", "reply", "A-1", "--text", "Saturday works")), code=4)
+    assert "Ada edited message 1 of A-1" in said and "Nothing was sent." in said and a2a.world.sent == []
+    item = conversations(a2a)[0]
+    assert (item["state"], item["unread"], len(item["messages"])) == ("new", 1, 1) and "edited" in (item["draft"] or {"stale": "edited"})["stale"]
+    assert (item["messages"][0]["text"], (item["messages"][0]["forward"] or {}).get("text")) == ("@acme-helper " + ("Sunday?" if change == "words" else "Saturday?"), "Sunday?" if change == "forward" else None)
+    assert a2a.saved(".wake")["wakes"] == {"A-1": ["team", before + 1]}, "the lead is told once"
+    look(a2a)
+    assert a2a.saved(".wake")["wakes"] == {"A-1": ["team", before + 1]}
+    if cmd == "send":
+        a2a("user", "send", "A-1", code=4)
+    a2a("lead", "reply", "A-1", "--text", "Sunday works")
+    a2a("user", "send", "A-1") if cmd == "send" else None
+    assert [s["text"] for s in a2a.world.sent] == ["Sunday works"] and a2a.world.sent[0]["body"]["message_reference"]["message_id"] == asked
+
+
+def test_an_edit_of_any_message_that_waits_for_the_answer_counts(a2a):
+    ready(a2a, mode="talk")
+    first = a2a.world.say("discord", CHANNEL, "Saturday?", ping=True)
+    a2a.world.say("discord", CHANNEL, "or is it closed?")
+    look(a2a)
+    a2a("lead", "read", "A-1")
+    a2a.world.edit(CHANNEL, first, "Sunday?")
+    a2a.world.say("discord", CHANNEL, "thanks")
+    assert "message 1 of A-1" in a2a("lead", "reply", "A-1", "--text", "Saturday works", code=4)
+    assert [m["text"] for m in conversations(a2a)[0]["messages"]] == ["Sunday?", "or is it closed?", "thanks"] and conversations(a2a)[0]["unread"] == 3
+    a2a.world.seen.clear()
+    a2a("lead", "reply", "A-1", "--text", "Sunday works")
+    assert len(reread(a2a.world)) == 2, "one for what is new, one for the three messages"
+    a2a.world.edit(CHANNEL, first, "Monday?")
+    a2a.world.say("discord", CHANNEL, "great")
+    look(a2a)
+    assert a2a("lead", "reply", "A-1", "--text", "See you")["result"] == "sent", "what was answered is over"
+
+
+def test_an_edit_after_a_hundred_other_messages_counts(a2a):
+    pinged(a2a, mode="talk")
+    for _ in range(120):
+        a2a.world.say("discord", CHANNEL, "noise", who="mallory")
+    late = a2a.world.say("discord", CHANNEL, "Saturday?", ping=True, reply_to=conversations(a2a)[0]["messages"][0]["id"])
+    a2a("lead", "reply", "A-1", "--text", "Hello", code=4)
+    a2a("lead", "read", "A-1")
+    a2a.world.edit(CHANNEL, late, "Sunday?")
+    assert "message 2 of A-1" in a2a("lead", "reply", "A-1", "--text", "Saturday works", code=4)
+
+
+def test_what_is_not_a_correction_stops_nothing(a2a):
+    pinged(a2a, "discord", "see https://acme-shop.example", mode="talk")
+    (row,) = a2a.world.rooms["discord"][CHANNEL]["messages"]
+    row.update(embeds=[{"title": "Acme shop"}], edited_timestamp=FAKE.iso(time.time()), pinned=True, reactions=[{"count": 1}], flags=4)
+    assert a2a("lead", "reply", "A-1", "--text", "Seen")["result"] == "sent"
+    a2a.world.say("discord", CHANNEL, "and this?", ping=True, files=[{"id": "7", "filename": "a.png"}])
+    look(a2a)
+    with a2a.api.Store(a2a.data, str(a2a.root)).edit(quiet=True) as box:
+        box.data["items"]["A-1"]["messages"][1]["files"] = ["a.png"]  # as an earlier version kept it
+    assert a2a("lead", "reply", "A-1", "--text", "Seen")["result"] == "sent"
+    a2a.world.say("discord", CHANNEL, "never mind", ping=True)
+    look(a2a)
+    a2a.world.delete("discord", CHANNEL, a2a.world.rooms["discord"][CHANNEL]["messages"][-1]["id"])
+    assert a2a("lead", "reply", "A-1", "--text", "Fine")["result"] == "sent"
+
+
+def test_a_question_that_cannot_be_read_again_stops_the_answer(a2a, monkeypatch):
+    pinged(a2a, mode="check")
+    a2a("lead", "reply", "A-1", "--text", "Hello")
+    monkeypatch.setattr(a2a.api.service("discord").Service, "again", lambda self, *_: self.call("GET", "/channels/5"))
+    assert "Nothing was sent." in a2a("user", "send", "A-1", code=1)
+    assert conversations(a2a)[0]["state"] == "draft" and not conversations(a2a)[0]["draft"].get("stale") and a2a.world.sent == []
+
+
+def test_an_edit_in_the_channel_or_in_the_thread_of_a_request(teams):
+    asked, red = teams.say("Saturday?"), teams["red"]
+    teams.look("red")
+    red("lead", "read", "A-1")
+    teams.world.edit(CHANNEL, asked, "Sunday?")
+    assert "message 1" in red("lead", "reply", "A-1", "--text", "Saturday works", code=4)
+    more = teams.world.say("discord", asked, "at ten?")
+    teams.look("red")
+    red("lead", "read", "A-1")
+    teams.world.edit(asked, more, "at noon?")
+    assert "message 2" in red("lead", "reply", "A-1", "--text", "Ten works", code=4)
+    assert [m["text"] for m in conversations(red)[0]["messages"]] == ["Sunday?", "at noon?"]
+    red("lead", "reply", "A-1", "--text", "Noon works")
+    assert [s["text"] for s in teams.world.sent] == ["Noon works"]
+
+
 # ---------------------------------------------------------------- what was written before
 
 
@@ -1246,7 +1353,7 @@ def test_a_busy_conversation_is_checked_once_and_can_be_answered(a2a, provider):
     assert a2a("lead", "read", "A-1")["messages"][-1]["text"] == "Only two"
     a2a.world.seen.clear()
     a2a("lead", "reply", "A-1", "--text", "Two")
-    assert len(a2a.world.seen) == (3 if provider == "discord" else 2) and len(a2a.world.sent) == 1
+    assert len(a2a.world.seen) == (4 if provider == "discord" else 2) and len(a2a.world.sent) == 1, "on Discord, the question is read again"
 
 
 def test_a_correction_while_discord_asks_to_wait_stops_the_retry(a2a, monkeypatch):

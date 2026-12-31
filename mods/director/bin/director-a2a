@@ -398,7 +398,7 @@ class Store:
             if expected is not None and expected != saved["revision"]:
                 raise Refused(f"The connections changed (now revision {saved['revision']}). Read them again before saving.")
             box = SimpleNamespace(data=saved, folder=folder, text=json.dumps(saved, ensure_ascii=False), moved=quiet,
-                                  log=(self.load(".log") or {}).get("entries", []), logged=False)
+                                  log=(self.load(".log") or {}).get("entries", []), logged=False, wake=self.load(".wake") or {})
 
             def save() -> None:
                 for conn in saved["connections"]:
@@ -853,21 +853,23 @@ def following(conn: dict) -> bool:
 
 
 def schedule(store: Store, box: SimpleNamespace, looks: dict | None = None) -> dict:
-    """Write <key>.wake.json from the connections and the items, with what a look changed. Under the lock."""
+    """Write <key>.wake.json from the connections and the items, with what a look changed. Under the lock.
+    What the lead was told stays until it reads, whatever the clock, the settings or an earlier version said of the quiet time."""
     old = store.load(".wake") or {}
     known = old.get("looks") if old.get("root") == store.root and isinstance(old.get("looks"), dict) else {}
     new = {"version": 1, "root": store.root, "looks": {}, "wakes": {}}
     for conn in box.data["connections"]:
         if following(conn):
             new["looks"][conn["id"]] = {**{"at": 0, "delay": 0, "looked_at": None}, **known.get(conn["id"], {}), **(looks or {}).get(conn["id"], {})}
+    told = box.wake.get("wakes") if box.wake.get("root") == store.root and isinstance(box.wake.get("wakes"), dict) else {}
     quiet, now, soon = {c["id"]: c["limits"].get("quiet", QUIET) for c in box.data["connections"]}, stamp(), []
     for key, i in box.data["items"].items():
         if i["state"] == "new" and i["read"] < count(i) and not i.get("giving") and i["connection"] in new["looks"]:
-            at = quick.told_at(i, quiet[i["connection"]])
-            if now < at <= now + quick.LONGEST:
+            at, wake = quick.told_at(i, quiet[i["connection"]]), [i["connection"], i.get("again", 0)]
+            if now < at <= now + quick.LONGEST and told.get(key) != wake:
                 soon.append(at)
             else:
-                new["wakes"][key] = [i["connection"], i.get("again", 0)]
+                new["wakes"][key] = wake
     if soon:  # no connection has this name: director-watch only sees a date when it must run a look, which writes this file again
         new["looks"]["*"] = {"at": min(soon), "delay": quick.LONGEST}
     if new != old:
@@ -1273,7 +1275,7 @@ def linked(saved: dict, conn: dict, message: dict, *, closed: bool = False) -> d
                 and (message["thread"] == item["thread"] and (bool(item["thread"]) or message["channel"] not in conn["shared"])
                      or not message["thread"] and message["reply_to"] in ids_of(item)
                      or item.get("request") == message["thread"]
-                     or message.get("joins") == item["id"] and (bool(item.get("claim")) or message["channel"] not in conn["shared"]))):
+                     or message.get("joins") in (item["id"], *ids_of(item)) and (bool(item.get("claim")) or message["channel"] not in conn["shared"]))):
             found = item
     return found
 
@@ -1421,6 +1423,7 @@ def take(box: SimpleNamespace, conn: dict, fresh: list[dict], out: dict) -> None
     if conn.get("lines"):
         conn["lines"] = {channel: line for channel, line in conn["lines"].items() if channel in rooms}
     seen = {(i["provider"], i["channel"], m) for i in saved["items"].values() for m in ids_of(i)}
+    back = {row["origin"] for row in saved["open"].get(conn["id"], {}).values()} | {given_back(conn, m) for m in fresh if m["channel"] in conn["shared"]}
     for message in [*waiting, *fresh]:
         old, key, mine = "got" in message, (conn["provider"], message["channel"], message["id"]), None
         if message.get("mine") or message["channel"] not in rooms or key in seen:
@@ -1430,7 +1433,7 @@ def take(box: SimpleNamespace, conn: dict, fresh: list[dict], out: dict) -> None
             if ask_code(box, conn, message, out):
                 seen.add(key)
                 continue
-            message, line = goes_on_with(saved, conn, message)
+            message, line = goes_on_with(saved, conn, message, {m["id"] for m in held})
         item = linked(saved, conn, message)
         if message["channel"] in conn["shared"]:
             if message.get("others") and not message["ping"]:
@@ -1439,16 +1442,16 @@ def take(box: SimpleNamespace, conn: dict, fresh: list[dict], out: dict) -> None
             if not message["thread"] and not item and not mine:
                 if old:  # it waited for the next hour, and what it goes on with is over
                     note(box, conn, "refused", message, why="its request is no longer with this team")
-                elif not line.get("theirs"):
+                elif not line.get("theirs") or back & {*line["ids"]}:  # the team that was asked gave it back: this goes with it
                     wait_for(box, conn, message, seen, out, line.get("ids"))
                 continue
-        if not (message["ping"] or mine or item and message.get("joins") or item and (conn["provider"] == "slack" or any(m["id"] == message["reply_to"] for m in item["sent"]))
+        if not (message["ping"] or mine or message.get("joins") or item and (conn["provider"] == "slack" or any(m["id"] == message["reply_to"] for m in item["sent"]))
                 or conn["listen"] == "all" and message["channel"] not in conn["shared"]):
             continue
         seen.add(key)
         why = refusal(conn, message["author"])
         if not old:
-            message = dict(kept(message, conn), work=may_of(conn, message["author"]) == "work", **({"joins": item["id"]} if item and message.get("joins") else {}))
+            message = dict(kept(message, conn), work=may_of(conn, message["author"]) == "work", **({"joins": message["joins"]} if message.get("joins") else {}))
         past = before(saved, conn, message)
         if not why and not says(message):
             why = "no text: see check"
@@ -1499,8 +1502,9 @@ def take(box: SimpleNamespace, conn: dict, fresh: list[dict], out: dict) -> None
         saved["held"][conn["id"]] = held
 
 
-def goes_on_with(saved: dict, conn: dict, message: dict) -> tuple[dict, dict]:
-    """A message of the channel itself, with the conversation that it joins when the same person goes on writing there, and what it goes on with."""
+def goes_on_with(saved: dict, conn: dict, message: dict, held: set) -> tuple[dict, dict]:
+    """A message of the channel itself, with what it joins when the same person goes on writing there, and what it goes on with.
+    It joins a conversation, or a message that waits for the next hour (held): the one that this message will be in."""
     if message["thread"] or message.get("joins"):
         return message, {}
     lines, channel, shared = conn.setdefault("lines", {}), message["channel"], message["channel"] in conn["shared"]
@@ -1508,12 +1512,25 @@ def goes_on_with(saved: dict, conn: dict, message: dict) -> tuple[dict, dict]:
     if not line or message["threaded"]:
         return message, line
     for item in reversed(list(saved["items"].values())):
-        if (item["connection"], item["channel"]) == (conn["id"], channel) and item["state"] != "closed" and (item["id"] == line["item"] or item.get("request") in line["ids"]):
+        if ((item["connection"], item["channel"]) == (conn["id"], channel) and item["state"] != "closed"
+                and (item["id"] == line["item"] or {item.get("request"), *ids_of(item)} & {*line["ids"]})):
             return {**message, "joins": item["id"]}, line
+    if first := held & {*line["ids"]}:
+        return {**message, "joins": min(first, key=int)}, line
+    if line.get("ours") and {*line["ids"]} & {*saved["open"].get(conn["id"], {})}:
+        return message, line  # the same bot, called again before it took the request
     if message["ping"] or not shared:  # it calls this team, which has nothing of it: this is where something starts
-        lines[channel].update(ids=[message["id"]], item="", theirs=False)
+        lines[channel].update(ids=[message["id"]], item="", theirs=False, ours=message["ping"])
         line = {}
     return message, line
+
+
+def line_ends(box: SimpleNamespace, item: dict) -> None:
+    """The user or the lead ended this conversation: what the same person writes next in the channel starts another one. Not when another team goes on with it."""
+    for conn in box.data["connections"]:
+        line = (conn.get("lines") or {}).get(item["channel"])
+        if line and conn["id"] == item["connection"] and not item.get("given") and (line["item"] == item["id"] or item.get("request") in line["ids"]):
+            del conn["lines"][item["channel"]]
 
 
 def new_item(box: SimpleNamespace, conn: dict, out: dict, message: dict, thread: str, root: str, **more) -> dict:
@@ -2233,7 +2250,6 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
                 name_people(asked, conn, saved, [m for _, seen in found for m in seen["messages"]])
             if conn["provider"] == "discord":
                 pinned = pins.look(asked, conn, look, stamp())
-                name_words(asked, conn, [m for _, seen in found for m in seen["messages"]])
     except Trouble as exc:
         trouble = exc
     except (Unreachable, OSError, ValueError) as exc:
@@ -2364,24 +2380,9 @@ def mark_all(store: Store, conn: dict, asked) -> None:
 # ---------------------------------------------------------------- help and status, answered by code
 
 
-def name_words(asked, conn: dict, messages: list[dict]) -> None:
-    """Which of them are one word for code. A text calls a bot by the name that it shows, which its token does not say: Discord is asked, and only for these."""
-    called = [m for m in messages if quick.word(m)]
-    bots = [conn["bot"] if conn.get("bot") else asked.bot, *(p for p in conn["allowed"] if p.get("bot") and any(m["others"] for m in called))]
-    names = [bot["name"] for bot in bots]
-    for bot in bots if called else ():
-        try:
-            with readable(conn["name"]):
-                names.append(asked.user(bot["id"])["name"])
-        except Trouble:
-            continue  # the message goes to the lead, like any other
-    for message in called:
-        message["word"] = quick.word(message, names)
-
-
 def ask_code(box: SimpleNamespace, conn: dict, message: dict, out: dict) -> bool:
     """Whether this message is for code alone. The one that passes is noted for answer_code: no conversation, and the lead never hears of it."""
-    word, author, channel = message.get("word"), message["author"], message["channel"]
+    word, author, channel = quick.word(message, message["bots"]), message["author"], message["channel"]
     if not word:
         return False
     lines = conn.setdefault("lines", {})
@@ -2824,8 +2825,29 @@ def most_of(saved: dict, item: dict) -> int:
     return IN_A_ROW - (not any(i.get("claim") == item["thread"] and not i.get("given") and i["connection"] == item["connection"] for i in saved["items"].values()))
 
 
-def check_conversation(store: Store, asked, conn: dict, item: dict) -> int:
-    """Only the places where a follow-up can arrive. The same read counts consecutive Discord replies."""
+def edited(asked, conn: dict, item: dict, guild: str) -> list[dict]:
+    """The messages that this answers whose words, forward or files changed since, as they are now. One request for each place where they are."""
+    places, out = {}, []
+    for message in [m for m in item["messages"] if m["n"] > item["answered"]] or [newest(item)]:
+        places.setdefault(place_of(item, message), []).append(message)
+    for place, messages in places.items():
+        with readable(conn["name"]):
+            found = asked.again(item["channel"], "" if place == item["channel"] else place, [m["id"] for m in messages], guild)
+        for message in messages:
+            now = message["id"] in found and dict(kept(found[message["id"]], conn), n=message["n"])
+            by = "name" if any(None in row for row in content(message, "id")[2:]) else "id"  # an old state has the names of the files only
+            if now and content(now, by) != content(message, by):
+                out.append(now)
+    return out
+
+
+def content(message: dict, by: str) -> list:
+    """What an edit can change, each file told by its id or its name."""
+    return [message["text"], (message.get("forward") or {}).get("text", ""), *([f.get(by) for f in row] for row in held_files(None, message)[:2])]
+
+
+def check_conversation(store: Store, asked, conn: dict, item: dict, answers: bool = False) -> int:
+    """Only the places where a follow-up can arrive. The same read counts consecutive Discord replies. answers: also what it answers, that an edit can have changed."""
     saved, channel = store.read(), item["channel"]
     cursors = saved["cursors"].get(conn["id"], {})
     if conn["provider"] == "discord":
@@ -2837,6 +2859,7 @@ def check_conversation(store: Store, asked, conn: dict, item: dict) -> int:
     found = [(scope, look_in(asked, {**scope, "checking": True}, cursors.get(scope["key"]))) for scope in scopes]
     if asked.call.api.THREADED:
         name_people(asked, conn, saved, found[0][1]["messages"])
+    changed = edited(asked, conn, item, cursors.get(channel, {}).get("guild", "")) if answers and conn["provider"] == "discord" else []
     with store.edit(quiet=True) as box:
         now = find(box.data, conn["id"])
         if now["edit"] != conn["edit"] or now.get("proved") != asked.proof:
@@ -2845,11 +2868,27 @@ def check_conversation(store: Store, asked, conn: dict, item: dict) -> int:
         if any(places.get(s["key"]) not in (cursors.get(s["key"]), seen["cursor"]) for s, seen in found):
             raise Refused("Another look moved ahead. Read the conversation again before sending.")
         places = receive(store, box, now, cursors, found, totals())
+        if changed:
+            correct(item_of(box.data, item["id"]), changed)
         reflect(store, box)
         schedule(store, box)
+    if changed:
+        raise Refused(f"{changed[0]['author']['name'] or 'Its author'} edited message {changed[0]['n']} of {item['id']}. Read it again first.")
     if any(seen.get("more") for _, seen in found):
         raise Refused("More messages are waiting. Try again after the next look.")
     return places.get(f"{channel}:{item['thread']}", {}).get("runs", 0)
+
+
+def correct(item: dict, changed: list[dict]) -> None:
+    """The new words take the place of the old ones, and the lead is told once: no answer to the old ones leaves."""
+    now = {m["n"]: m for m in changed}
+    for message in item["messages"]:
+        if message["n"] in now:
+            message.update({k: now[message["n"]].get(k) for k in ("text", "files", "forward")})
+    item.update(answered=min(item["answered"], min(now) - 1), revision=item["revision"] + 1)
+    if item["draft"]:
+        item["draft"]["stale"] = "The question was edited after this reply."
+    ask_again(item)
 
 
 def allowed_now(asked, ask: dict | None, runs: int, most: int) -> None:
@@ -2871,7 +2910,7 @@ def transmit(store: Store, conn: dict, item: dict, op: dict, asked=None) -> None
             raise Refused(f"The token of {conn['name']} changed. Try again in a minute.")
         if len(op["there"]) == first:  # also after the service asked us to wait
             try:
-                runs = 0 if op["what"] == "post" else check_conversation(store, asked, conn, item)
+                runs = 0 if op["what"] == "post" else check_conversation(store, asked, conn, item, op["what"] in ("reply", "send"))
                 if op["what"] != "give-back":
                     allowed_now(asked, None if op["there"] else op["ask"], runs, most_of(store.read(), item))
             except Trouble as exc:
@@ -3129,6 +3168,7 @@ def close(store: Store, args: argparse.Namespace) -> dict:
                     asked.close(item["thread"])
                 here = item_of(box.data, ident)
                 here.update(state="closed", closed_at=stamp(), revision=here["revision"] + 1, may="answer")
+                line_ends(box, here)
                 note(box, conn, "closed", None, ident, channel=item["channel_name"])
                 follow(store, box)
     except Trouble as exc:
@@ -3386,6 +3426,7 @@ def finish(store: Store, args: argparse.Namespace) -> dict:
         if args.cmd == "forget":
             if item.get("sending"):
                 withdraw(box, item["sending"])
+            line_ends(box, item)
             del box.data["items"][args.id]
             box.log, box.logged = [e for e in box.log if e["id"] != args.id], True
         else:

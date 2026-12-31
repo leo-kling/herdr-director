@@ -208,7 +208,7 @@ def test_one_request_at_a_time_then_the_next(teams):
 def test_the_limit_of_the_hour_holds_also_a_mention(teams):
     setting(teams["red"], limits={"messages_hour": 1, "requests_open": 5})
     teams.say("one", ping=True)
-    teams.say("two", ping=True)
+    teams.say("two", ping=True, who="lin")
     teams.look("red")
     assert len(conversations(teams["red"])) == 1 and "messages this hour" in waiting(teams["red"])["why"]
     look(teams["red"], seconds=3700)
