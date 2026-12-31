@@ -615,7 +615,7 @@ class Turn:
         n = message["metadata"]["n"]
         person = self.chat["people"][id_]
         if not any(a["n"] == n for a in person["asked"]):
-            person["asked"].append({"n": n, "why": why, **({"news": news} if news else {})})
+            person["asked"].append({"n": n, "why": why, "user": self.me["id"] == USER, **({"news": news} if news else {})})
         if why != "reply" or news:
             self.wake(id_, n)
 
@@ -626,7 +626,7 @@ class Turn:
         why = "mention" if news == "disagree" else "reply"
         self.chat["people"][id_]["asked"] = [
             a for a in self.chat["people"][id_]["asked"] if a["n"] != n or a.get("news") not in (news, "marked")] + [
-            {"n": n, "why": why, "news": news}]
+            {"n": n, "why": why, "user": self.me["id"] == USER, "news": news}]
         if wake:
             self.wake(id_, n)
 
@@ -770,13 +770,16 @@ class Turn:
         """This person is done with the message n. Their reminder goes back to the last one that still waits, if any."""
         person = self.chat["people"].get(id_, {"asked": []})
         person["asked"] = [a for a in person["asked"] if a["n"] != n]
-        left = [a["n"] for a in person["asked"] if a["why"] != "reply" or a.get("news", "marked") != "marked"]
-        for wake in list(self.box.wakes):
-            if (wake["to"], wake["chat"], wake["n"]) == (id_, self.chat["id"], n):
-                if left:
-                    wake["n"] = left[-1]
-                else:
+        left = {a["n"]: a.get("user", True) for a in person["asked"] if a["why"] != "reply" or a.get("news", "marked") != "marked"}
+        for wake in [w for w in self.box.wakes if (w["to"], w["chat"]) == (id_, self.chat["id"])]:
+            if wake["n"] == n:
+                if not left:
                     self.box.wakes.remove(wake)
+                    continue
+                wake["n"] = [*left][-1]
+            # The user's only while something of theirs waits. An older Director did not write whose it is: then it stays.
+            if wake["n"] in left and not any(left.values()):
+                wake.pop("user", None)
 
     def finish(self, text: str, outcome: str) -> dict:
         """Close it. Nothing waits any more, and nobody is woken."""

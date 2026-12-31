@@ -790,7 +790,7 @@ else use the number. The lead and the user can step in anywhere. Naming someone 
 
 - **Waking.** A mention or an invitation wakes an idle dev or lead through the same turn guard as notes and events, with a fixed line starting with `Director: chat C-n` and never the text of the message. A busy one sees it at its next milestone.
   For a dev, `director-dev inbox SLUG --deliver` sends its notes first, else the chat line, with the same checks and three attempts at most. For the lead, `director-watch scan` turns an unread mention into a `chat` event, always in its own batch.
-  With **Wake on events** off, only the user's mentions wake the lead. One stays the user's until the lead reads it, whoever mentions the lead next. Reading or closing the conversation withdraws the reminder. A mark withdraws it for that message only: it goes back to the last mention still unread. An unread mention keeps a one-shot dev open, like an open note.
+  With **Wake on events** off, only the user's mentions wake the lead. One stays the user's until the lead reads or marks what the user wrote, whoever mentions the lead next. Reading or closing the conversation withdraws the reminder. A mark withdraws it for that message only: it goes back to the last mention still unread. An unread mention keeps a one-shot dev open, like an open note.
   The text output of `open`, `send` and `invite` says how the answer arrives, so nobody sleeps and polls.
   `director-dev inbox --mine` also names the conversations with something for the dev, so a busy one hears of them at its next milestone.
 - **Marks** wake nobody and count towards no limit. Two of them wake the author of the message, as a mention does: `disagree`, once per person and message, and the mark that answers a question.
