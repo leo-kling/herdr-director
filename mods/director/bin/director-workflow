@@ -16,6 +16,7 @@ state, 5 n8n is not set up or not running.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import http.client
 import json
 import logging
@@ -603,10 +604,10 @@ class Flows:
         if graph.uses_bridge(workflow, self.bridge_url):
             self.wake_bridge()
 
-        def attempts() -> list[str]:
-            return [str(e["id"]) for e in self.executions(str(workflow["id"]), 20) if str(e.get("retryOf")) == run]
+        def recent() -> dict[int, str]:
+            return {int(e["id"]): str(e.get("retryOf")) for e in self.executions(str(workflow["id"]), 20) if str(e["id"]).isdigit()}
 
-        before = attempts()
+        last = max([int(run), *recent()])  # n8n counts its runs: a new one comes after all of these
         try:  # n8n answers when the new run ends or waits
             answer = self.api.send("POST", f"/api/v1/executions/{run}/retry", {"loadWorkflow": True}, timeout=5)
         except graph.Failure:
@@ -616,9 +617,10 @@ class Flows:
         said = answer["json"].get("message") if isinstance(answer.get("json"), dict) else answer.get("error")
         if 400 <= (answer.get("status") or 0) < 500:  # it said no: an earlier attempt is not this one
             raise graph.Refused(graph.one_line(said or "n8n did not retry this run.", 500))
-        again = next((i for i in attempts() if i not in before), None)
-        if again:
-            return {"run": again}
+        with contextlib.suppress(graph.Failure):
+            new = [i for i, of in recent().items() if i > last and of == run]
+            if len(new) == 1:
+                return {"run": str(new[0])}
         raise graph.Refused(f"n8n did not say whether it retried this run ({graph.one_line(said or 'no answer', 300)}). "
                             "Look at the runs of this workflow before you try again.")
 

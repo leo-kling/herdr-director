@@ -687,7 +687,7 @@ one they already have. Say it in one line on the setup screen, with a link to th
 | `on ID` · `off ID` · `rm ID` · `copy ID` · `export ID` | `rm` archives |
 | `run ID [--input JSON]` | runs the saved version now, on or off, and prints `{run}` |
 | `runs [ID] [--limit N]` · `run-show RUN` | runs, and one run with the state, duration, output (first 64 KB) and error of each node |
-| `cancel RUN` · `retry RUN` | print `{run}`. A failed run is retried from its failed step with the saved version. A canceled one starts over. If n8n refuses, exit 4 with its reason. If it does not answer in time, `run` is the attempt that appeared since, else exit 4 |
+| `cancel RUN` · `retry RUN` | print `{run}`. A failed run is retried from its failed step with the saved version. A canceled one starts over. If n8n refuses, exit 4 with its reason. If it does not answer in time, `run` is the one attempt whose number is above all those seen before, else exit 4: look at the runs. A list of runs that cannot be read is exit 4 too |
 | `open [ID] [--print\|--password]` | opens the n8n editor in the browser. `--print` only prints `{url, account}`, `--password` copies the local copy's password |
 | `examples` · `example NAME [--save]` | ready-made workflows for Director, in n8n's format with a Director bridge call, filled in with what the project says about itself. `--save` uploads it like `save` and adds `{filled, needs, commands_off}` to what it prints |
 | `pieces` · `piece NAME [--into ID --after STEP [--out N] [--if-revision R]]` | ready chains of steps (`ask-dev`, `ask-lead`, `ask-you`, `run-command`, `ticket-once`). Alone it prints one in n8n's format. With `--into` it goes after a step of a saved workflow, on output N (0 is the first), and what followed that output now follows the first output of the chain. Prints like `save`, with `added`: the names of the new steps |
@@ -753,6 +753,8 @@ In a file, `http://director.bridge/v1/…` stands for its address and the creden
   passing for the answer to the next one. An answer is sent only when the run waits on a webhook and this call is the only one it can be for. When the run cannot be read (an error, cut data, more than 10 MB), or when it waits
   for several calls or for none that it names, nothing is sent: the bridge tries again for 2 days, and after 5 tries in a row adds one ticket for the user that says why. It closes that ticket if the answer leaves after all. A run
   that n8n no longer shows gets the same ticket, without another try. An answer waits for a stopped n8n as long as it takes.
+  A Wait step that is over belongs to the call whose answer, or whose `id`, it gave out, else to the only call that waited. When that leaves several, nothing is sent and no question is withdrawn. A step that
+  called once for each of its items, with one Wait step after it, is such a case.
 - A question the run no longer waits for is withdrawn, also when the run ended (`success`, `error` or `crashed`), and so is all that a run canceled in n8n asked. A status that is unknown or cannot be read withdraws nothing. A dev at work is left to the lead.
 - Turning a workflow on, or running it, authorizes the steps it shows and nothing more. The lead leaves a workflow it wrote inactive unless the user asked for it to run by itself.
 

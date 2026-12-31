@@ -936,7 +936,8 @@ def run_view(execution: dict, waits: list[dict] = ()) -> dict:
 def past_calls(execution: dict, results: dict[str, dict | None], bridge: str | None) -> tuple[set[str], set[str] | None]:
     """The bridge calls whose Wait step is over, answered or past its time limit, and those that the run waits for now.
     Every Wait step of a run has the same address, so an answer that comes late or twice would wake the next one, and pass
-    for its answer. The second set is None when no Wait step waits, and empty when nobody can tell whose it is."""
+    for its answer. The second set is None when no Wait step waits, and empty when nobody can tell whose it is.
+    In doubt a call is in neither."""
     nodes = {n["name"]: n for n in nodes_of(execution.get("workflowData") or {}) if isinstance(n.get("name"), str)}
     ran = ((execution.get("data") or {}).get("resultData") or {}).get("runData") or {}
     turns = [(run.get("startTime") or 0, run.get("executionIndex") or 0, name, run) for name, runs in ran.items() if name in nodes for run in runs or []]
@@ -953,10 +954,14 @@ def past_calls(execution: dict, results: dict[str, dict | None], bridge: str | N
             if run.get("executionStatus") == "waiting":
                 holds = True
             elif waited:
-                over = next((g for g in waited if any(results[i] is not None and results[i] in bodies for i in g)), waited[0])
-                waited.remove(over)
-                past |= over
-    return past, (waited[0] if len(waited) == 1 else set()) if holds else None
+                # It gave out the answer it got, or past its time limit what came in: the words that the call was accepted with.
+                given = {r["id"] for r in rows if isinstance(r.get("id"), str)}
+                over = [g for g in waited if g & given or any(results[i] is not None and results[i] in bodies for i in g)] or waited
+                if len(over) > 1:
+                    return past, set()
+                past |= over[0]
+                waited = [g for g in waited if g is not over[0]]
+    return past, (waited[0] if len(waited) == 1 and len(waited[0]) == 1 else set()) if holds else None
 
 
 def waiting_for(node: dict, execution: dict, waits: list[dict]) -> dict:
