@@ -96,8 +96,8 @@ Herdr needs a desktop. Install what this line names, then run the same line agai
   esac
 }
 
-look_director() { # director: the version Herdr has. Its folder must still be there, or it is a package
-  director=''
+look_director() { # director: the version Herdr has. clone: its folder, which must still be there, or nothing for a package
+  director='' clone=''
   if [ -f "$app_home/data/director/install.json" ] && [ -f "$app_home/mods/director/bin/director-update" ] && there python3 &&
     case "$wanted" in *python3*) false ;; esac; then
     director=$(python3 -I - "$app_home/data/director/install.json" <<'PY' || true
@@ -105,8 +105,10 @@ import json, os, sys
 info = json.load(open(sys.argv[1], "rb"))
 if info.get("package") or os.path.exists(os.path.join(info.get("source") or "", ".git")):
     print(info.get("version") or "?")
+    print("" if info.get("package") else info["source"])
 PY
     )
+    clone=$(say "$director" | sed -n 2p) director=$(say "$director" | sed -n 1p)
   fi
 }
 
@@ -165,14 +167,31 @@ next_steps() { # herdr-director says the same
   say "  2. Click + at the end of the tabs and choose Director." "  3. Tell the lead, on the left, what you want." "The guide: $guide"
 }
 
+ahead_of() { # ahead_of folder release: it has that release, and more
+  [ "$(git -C "$1" rev-parse HEAD)" != "$(git -C "$1" rev-parse --verify --quiet "$2^{commit}")" ] &&
+    git -C "$1" merge-base --is-ancestor "$2" HEAD 2>/dev/null
+}
+
+update_director() { # to the last release, never to what main has after it
+  tool=$app_home/mods/director/bin/herdr-director
+  if [ -z "$clone" ]; then python3 "$tool" update || exit 1; return; fi # a package: it says what to type
+  if grep -q '"--release"' "$tool" 2>/dev/null; then python3 "$tool" update --release || exit 1; return; fi
+  # A Director from before that option would install the tip of main. The last release has an updater that knows it.
+  git -C "$clone" fetch --quiet --tags origin main 2>/dev/null || true
+  release=$(last_release "$clone" 2>/dev/null) || release=''
+  git -C "$clone" show "$release:mods/director/bin/director-update" > "$temporary/director-update" 2>/dev/null || true
+  grep -q '"--release"' "$temporary/director-update" ||
+    stop "No release to update to in $clone. Click Update in Director when its bar offers it, or run this line again later."
+  said=$(python3 "$temporary/director-update" apply --release) || exit 1
+  case "$said" in
+    *'"ahead"'*) say "Director is left as it is: $clone is ahead of the last release, $release." ;;
+    *) say "Director is up to date." ;;
+  esac
+}
+
 get_director() {
   look_director
-  if [ -n "$director" ]; then
-    tool=$app_home/mods/director/bin/herdr-director
-    if [ -f "$tool" ]; then python3 "$tool" update || exit 1
-    else python3 "$app_home/mods/director/bin/director-update" apply >/dev/null || exit 1; say "Director is up to date."; fi
-    return
-  fi
+  if [ -n "$director" ]; then update_director; return; fi
   tool=$folder/mods/director/bin/herdr-director
   if is_ours; then # downloaded before a stop, maybe long ago. Never over changes made there.
     if git -C "$folder" fetch --quiet --tags origin main; then
@@ -180,6 +199,11 @@ get_director() {
         stop "$folder has changes of its own, so it cannot be updated. Move that folder, then run the same line again."
     elif [ ! -f "$tool" ]; then
       stop "Director did not download. Check your connection, then run the same line again."
+    fi
+    release=$(last_release "$folder" 2>/dev/null) || release=''
+    if [ -n "$release" ] && ahead_of "$folder" "$release"; then
+      stop "$folder is ahead of the last release, $release, and was left as it is. To install what it holds, run ./install.sh there.
+To install the release, move that folder, then run the same line again."
     fi
   else
     say "Downloading Director (about 30 MB)..."

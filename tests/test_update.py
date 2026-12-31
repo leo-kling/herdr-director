@@ -572,6 +572,37 @@ def test_apply_still_takes_an_intermediate_release(clone):
     assert update("apply")["to"] == "1.0.10"
 
 
+def test_apply_release_stops_at_the_last_release(clone):
+    c = clone
+    release(c)
+    tagged = git(c.seed, "rev-parse", "HEAD")
+    git(c.seed, "commit", "--allow-empty", "-m", "not released")
+    git(c.origin, "fetch", "-q", str(c.seed), "main:main")
+    assert update("apply", "--release")["to"] == "1.0.10"
+    assert git(c.repo, "rev-parse", "HEAD") == tagged
+    assert update("apply", "--release") == {"from": "1.0.9", "to": "1.0.10", "installer_changed": False, "restart_lead": True}
+    calls = c.calls.read_text()
+    # Without the option, as with the button, the clone follows main. The option then changes nothing.
+    update("apply")
+    head = git(c.repo, "rev-parse", "HEAD")
+    assert head == git(c.seed, "rev-parse", "HEAD") and c.calls.read_text() == calls + "\n"
+    assert update("apply", "--release") == {"from": "1.0.9", "to": "1.0.9", "installer_changed": False, "restart_lead": False,
+                                            "ahead": "v1.0.10"}
+    assert git(c.repo, "rev-parse", "HEAD") == head and c.calls.read_text() == calls + "\n"
+
+
+def test_apply_release_keeps_the_other_checks(clone):
+    c = clone
+    git(c.repo, "commit", "--allow-empty", "-m", "local")
+    release(c)
+    assert "Cannot fast-forward" in update("apply", "--release", exit_code=1)
+    git(c.repo, "reset", "-q", "--hard", "HEAD~1")
+    git(c.repo, "tag", "-d", "v1.0.9", "v1.0.10")
+    git(c.repo, "config", "remote.origin.tagOpt", "--no-tags")
+    assert "No release found" in update("apply", "--release", exit_code=1)
+    assert not c.calls.exists()
+
+
 def test_a_message_nobody_can_receive_defers_nothing(clone, monkeypatch):
     """The lead of a project was closed, or its folder removed, with a message still waiting for it."""
     c, tab = clone, director_tab()

@@ -1,4 +1,5 @@
 """get.sh, herdr-director and Director from a package: a private home, stand-ins for Herdr and curl, no network."""
+import hashlib
 import json
 import os
 import pty
@@ -214,6 +215,50 @@ def test_a_director_already_there_is_updated_where_it_is(computer, published):
     assert c.manifest()["source"] == str(mine.resolve()) and c.manifest()["options"] == {"bin": False}
     assert not c.folder.exists()
     assert "up to date: 1.0.1" in c.get("y").said
+
+
+def older_director(c):
+    """The installed commands as they were before --release."""
+    info = c.manifest()
+    mod = next(entry for entry in info["files"] if entry["label"] == "mods/director")
+    for name in ("bin/herdr-director", "bin/director-update"):
+        path = Path(mod["path"]) / name
+        path.write_text(path.read_text().replace('"--release"', '"--not-yet"'))
+        mod["fp"]["files"][name] = hashlib.sha256(path.read_bytes()).hexdigest() + "+x"
+    (c.app / "data/director/install.json").write_text(json.dumps(info))
+
+
+@pytest.mark.parametrize("older", [False, True])
+def test_the_line_never_installs_what_no_release_has(computer, older):
+    """main has a commit after v1.0.1, as between a merge and its release."""
+    c = computer
+    c.get("y")
+    before = c.manifest()
+    if older:
+        older_director(c)
+    done = c.get("y")
+    assert done.returncode == 0 and "up to date" in done.said, done.said
+    assert c.manifest()["commit"] == before["commit"] and c.manifest()["files"] == before["files"]  # the release, whole
+    assert not (c.folder / "not-released").exists()
+
+
+@pytest.mark.parametrize("older", [False, True])
+def test_a_clone_ahead_of_the_last_release_is_left_as_it_is(computer, older):
+    c = computer
+    c.get("y")
+    c.run("git", "-C", str(c.folder), "merge", "-q", "--ff-only", "origin/main").check_returncode()
+    c.run("bash", str(c.folder / "install.sh"), PATH=f"{c.home}/.local/bin:{c.tools}:/usr/bin:/bin").check_returncode()
+    if older:
+        older_director(c)
+    before = c.manifest()
+    done = c.get("y")
+    assert done.returncode == 0 and f"left as it is: {c.folder} is ahead of the last release, v1.0.1." in done.said, done.said
+    assert c.manifest() == before and (c.folder / "not-released").exists()
+    # Without Director in Herdr, nothing says that this folder may be installed.
+    shutil.rmtree(c.app)
+    done = c.get("y")
+    assert done.returncode == 1 and "is ahead of the last release, v1.0.1, and was left as it is" in done.said, done.said
+    assert not c.app.exists() and (c.folder / "not-released").exists()
 
 
 def test_a_director_whose_folder_is_gone_is_installed_again(computer):

@@ -54,6 +54,9 @@ The command has two parts. The first one updates the package, and `herdr-directo
 
 Run `~/.local/bin/herdr-director update`. It does the same as the button.
 
+If you installed with one line, you can paste [that line](getting-started.md#1-install) again. It only ever installs a release. If your clone is already ahead of
+the last one, it leaves it as it is and says so.
+
 Or, in the clone:
 
 ```bash
