@@ -23,8 +23,7 @@ def project(tmp_path):
                                 env={**os.environ, "HERDR_APP_HOME": str(home)}, capture_output=True, text=True)
         assert bool(result.returncode) == fail, result
         assert "Traceback" not in result.stderr
-        if not fail:
-            return json.loads(result.stdout)
+        return result.stderr if fail else json.loads(result.stdout)
 
     def ticket(*args, **kw):
         return run("ticket", *args, "--json", **kw)
@@ -122,7 +121,7 @@ def test_expiry_without_user_return_survives_reload_and_disabled_wakes(project):
 
 
 @pytest.mark.parametrize("seen_by", ["show", "scan", "start", "summary"])
-def test_a_clock_set_back_does_not_start_a_mandate_again(project, seen_by):
+def test_a_clock_set_back_does_not_start_a_mandate_again(project, seen_by, monkeypatch):
     root, queue, run, ticket, away, start, scan = project
     start()
 
@@ -137,7 +136,11 @@ def test_a_clock_set_back_does_not_start_a_mandate_again(project, seen_by):
     elif seen_by == "scan":
         assert scan()["events"][0]["kind"] == "away-ended"
     elif seen_by == "start":
-        run("dev", "start", "ship", "--cwd", root, "--mandate", "M-1", fail=True)
+        for name in ("hc", "codex"):  # stand-ins: a computer without an agent refuses before it looks at the mandate
+            (root.parent / name).write_text("#!/bin/sh\n[ \"$1\" = get ] && exit 3\necho '{\"terminals\": []}'\n")
+            (root.parent / name).chmod(0o755)
+        monkeypatch.setenv("PATH", f"{root.parent}:{os.environ['PATH']}")
+        assert "Dispatch on hold" in run("dev", "start", "ship", "--engine", "codex", "--cwd", root, "--mandate", "M-1", fail=True)
     else:
         away("summary", "M-1", "--revision", "1", *(word for name in ("verified", "integrated", "failed", "decisions") for word in ("--" + name, "None")))
         private = json.loads(queue.read_text())
