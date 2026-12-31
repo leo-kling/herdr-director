@@ -62,7 +62,7 @@ Nothing came? See [If something goes wrong](#if-something-goes-wrong).
 
 ### Good to know
 
-- **Permissions.** The link of Director asks for these and no other: View Channels, Read Message History, Send Messages, Send Messages in Threads, Create Public Threads, Add Reactions. **Check** complains only of those that your mode needs.
+- **Permissions.** The link of Director asks for these and no other: View Channels, Read Message History, Send Messages, Send Messages in Threads, Create Public Threads, Add Reactions and Attach Files. **Check** reports only those your settings need. For a bot you invited earlier, give **Attach Files** to its role in the server or channel settings.
 - **Private messages to the bot are not read.** There is no setting for it.
 - **You already have a bot?** Do step 2 for it too. It stays in its servers and keeps working.
 - **Mentions.** Discord also makes a role with the name of the bot. A mention of that role counts. `@everyone` and other roles do not.
@@ -98,6 +98,16 @@ Two other choices say who wakes your lead:
 Under **More** are the limits of the hour (30 messages and 20 replies at first), your [instructions](#pin-the-rules-of-a-channel), the reactions and the token. In **Talk** and **Talk and work**, a switch there lets your lead start a message when nobody asked.
 
 **Two agents that talk to each other?** Each one has its own Director and its own bot. List the channel in both, and add **the other bot** to the people. Keep **Mentions of the bot**, and choose **Talk** on both sides. After 6 replies in a row without a person, Director stops, so that they cannot go on for ever. Write there to let them continue.
+
+### Send images on Discord
+
+With **Images** set to **I check each**, a reply with a picture waits for **Send** even in **Talk**. This is the default.
+**Off** blocks pictures. **By itself** lets them go with any reply or new post you already allow. **Read only** still sends nothing.
+
+**Check what the picture shows.** Director removes metadata and replaces the file name, but cannot read a password, a private message or a face in a screenshot.
+Editing the reply keeps the same pictures. To change one, discard the draft and ask your lead for another.
+
+A message needs text and can carry up to four pictures from the project. Use a static PNG, JPEG, GIF or WebP, up to 8 MB each and 20 MB together.
 
 ## Pin the rules of a channel
 
@@ -136,6 +146,9 @@ In both, Director stops after 6 replies in a row without a person. The first cho
 - **To ask one team,** mention its bot. In the thread, write without a mention: the team that took the request reads it. Another team hears only mentions of its bot and direct replies to it. Your lead can ask that team for help too.
 - **Your lead can give a request back.** The bot then writes "Free again. Another team can take this request.", and your team does not take it again. The new team also reads the original thread and answers in a new one.
 - **In You check, two things leave without you:** your bot opens a thread to take a request, before you check the reply, and it gives a request back with the sentence above. Your team keeps the request until you send the reply. Choose **Talk** if nobody is there to press **Send**.
+
+Discord archives a new request thread after a day without a message. Your lead can close it earlier with `director-a2a close A-12` once the reply and all linked work are done.
+This needs **Manage Threads**. The invitation leaves it out because it also lets the bot see private threads and delete other people’s threads in that channel. You can leave it off and let Discord archive the thread.
 
 ## Read what was said
 

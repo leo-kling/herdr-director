@@ -917,6 +917,7 @@ Only the user and the lead get `instructions` in a connection row. Other callers
 | `people` | `listed`: only the ids of `allowed`. `anyone`: everybody except bots |
 | `rights.react` | Mark a message it took with eyes, and with a check mark after answering or skipping it (a thumb up on Telegram) |
 | `rights.reply` | `off`, `ask` (an answer is a draft until the user presses Send) or `on` |
+| `rights.files` | Discord only. `off` refuses images, `check` (also when absent) makes image replies drafts, `on` follows the reply mode. Only `on` allows images with `post` |
 | `rights.post` | The lead may start a message in a listed channel |
 | `rights.work` | Ids of `allowed` whose message may ask for a change to the project. For everyone else the lead may only answer. Whoever leaves `allowed` leaves this list |
 | `shared` | Ids of `channels` that several teams share, on Discord only: see [A shared channel](#a-shared-channel) |
@@ -950,7 +951,7 @@ The page, the guide and the lead that helps the user all use it. No model runs f
 | `off` | The connection is off |
 | `token_refused` | The service refused the token, or it does not look like one |
 | `unchecked`, `unreachable` | A check. The service did not answer the last one |
-| `not_invited` | The bot is in no server (Discord), no channel (Slack) or no group (Telegram). `link` invites it: on Discord with the scope `bot` and the 6 permissions, without the Installation page |
+| `not_invited` | The bot is in no server (Discord), no channel (Slack) or no group (Telegram). `link` invites it: on Discord with the scope `bot` and the 7 permissions including Attach Files, without the Installation page |
 | `intent_off`, `scopes_missing`, `privacy_on`, `webhook_set` | Message Content Intent (Discord), scopes (Slack), Group Privacy or a webhook (Telegram) |
 | `threads_off` | Create Public Threads or Send Messages in Threads, in a shared channel |
 | `no_channel`, `channel_closed` | A channel to read. The bot can read none of those that are listed |
@@ -989,12 +990,13 @@ Example of a connection row from `show team-discord --json`
 | `read A-n` | the lead, the user | The messages and replies. Each outside line starts with a bar, between two marks that change each time. Only the lead ends the reminder |
 | `skip A-n` | the lead | Mark a read conversation answered without sending anything |
 | `forget A-n` | the user | Delete the conversation. Resolve a pending send or handoff first |
-| `reply A-n --file F [--again] [--ask BOT]` | the lead | With `ask` a draft, with `on` an answer. `--ask` mentions one bot of `allowed`, by id or name on Discord |
+| `reply A-n --file F [--again] [--ask BOT] [--image PATH]…` | the lead | With `ask` a draft, with `on` an answer unless images need review. `--ask` mentions one bot of `allowed`, by id or name on Discord |
 | `send A-n [--file F] [--if-revision N] [--again]` | the user | Sends the draft, or another text |
 | `discard A-n --if-revision N` | the user | Drops a draft only at the given revision. Otherwise exits 4. The message is unread again. A recovered answer gives `result: "sent"`. If still uncertain, `unknown` stays |
+| `close A-n` | the lead | Archive the Discord thread this bot opened for the answered request. Returns `{"id":"A-12","result":"closed"}` |
 | `give-back A-n` | the lead | Lets another team take a shared request and closes the conversation. One fixed sentence needs no Send, counts in `replies_hour`, and is refused with `rights.reply: off` |
-| `post ID --channel C --file F [--ask BOT] [--again]` | the lead | Starts a message only with `rights.post`. Use a listed channel id or unique name. No `--ask` in a shared channel. `--again` confirms a retry when delivery is uncertain |
-| `log [--connection ID] [--limit N]` | anyone | Newest first, default 50 of the last 300. `what` is `received`, `refused`, `held`, `skipped`, `draft`, `sent`, `post`, `returned` or `failed`. `id` is empty without a conversation. `times` counts repeated refusals |
+| `post ID --channel C --file F [--ask BOT] [--again] [--image PATH]…` | the lead | Starts a message only with `rights.post`. Use a listed channel id or unique name. No `--ask` in a shared channel. `--again` confirms a retry when delivery is uncertain |
+| `log [--connection ID] [--limit N]` | anyone | Newest first, default 50 of the last 300. `what` is `received`, `refused`, `held`, `skipped`, `draft`, `sent`, `post`, `returned`, `closed` or `failed`. `id` is empty without a conversation. `times` counts repeated refusals |
 
 A message joins the conversation of its thread, shared request, or otherwise its channel or group. While any linked ticket is open the conversation stays open so the lead can answer there when the work is done. It closes 24 hours after the latest message, answer or transition of the last ticket to `done` or `canceled`, whichever came last. Keep the last 500 closed conversations. Open ones do not count toward that limit. Never reuse an id, even after Forget.
 `new` waits for the lead, `draft` for the user, `answered` follows a send or skip. The summary gives the last author, latest activity date, incoming message count and linked ticket ids. Activity, expiry and the target of an answer follow service time, with the service message id breaking ties. Message numbers stay in intake order.
@@ -1012,7 +1014,7 @@ Example of `history --connection team-discord --json` for the lead
 {"items":[{"id":"A-12","connection":"team-discord","provider":"discord","channel_name":"support","may":"answer","state":"closed","unread":0,"revision":3,"author":{"id":"20","name":"Ada","bot":false},"at":"2026-03-01T10:03:00Z","messages":1,"tickets":["T-7"],"first":"Fix checkout?"}]}
 ```
 
-Example of I as returned by `read A-12 --json`. A draft holds `text`, `at`, `seen`, `bot` and optionally `ask` and `stale`. A message can only keep or lose the right it had when taken. Quotes are context only. Quotes without an author id are dropped. The others give the source id and omit the words of unlisted people in listed mode. `send --if-revision` takes this revision.
+Example of I as returned by `read A-12 --json`. A draft holds `text`, `at`, `seen`, `bot` and optionally `ask`, `images` and `stale`. A message can only keep or lose the right it had when taken. Quotes are context only. Quotes without an author id are dropped. The others give the source id and omit the words of unlisted people in listed mode. `send --if-revision` takes this revision.
 
 ```json
 {
@@ -1044,12 +1046,16 @@ A failed `check` still returns a row with e.g. `{"state":"failed","error":"Disco
 - Every right is read again just before something leaves: each message, each part of a long one, each mark, a second try, and what is finished after a cut. One function, `may_leave`, asks for the connection and its bot,
   the channel (for a thread, only while its channel is shared), the last author, the bot of `--ask`, the rights, the conversation and the limit. For a claim: who asks, who gave the request back, and whether this team is still free. What was refused halfway stays as a draft. What left cannot be called back.
 - Over `messages_hour`, up to 100 messages wait for the next hour. The same limit (1 to 200, default 30) counts follow-ups and claims too. Each unlisted person may use five places per hour and five in the waiting list. A refusal at that personal limit goes only to the log. If the whole waiting list fills, losing a message makes the draft stale. The next lead `read` reports `missed: true` and clears it, allowing replies, skip and work again. The old draft stays stale. At 100 open requests, drop the oldest unclaimed one and log why. Over `replies_hour`, `reply` exits 75. After 6 answers in a row to bots without a person, Director stops there.
-- Answers, posts and instructions are checked for project secrets, addresses with passwords, paths under the project or home and whole password values of at least four characters in `.env`. These checks cannot find every secret. It mentions nobody but the bot of `--ask`. It is split at the limit of the service, in 4 messages at most.
+- Discord accepts up to four `--image` paths with text, 8 MB each and 20 MB together. Use regular files in the project or a worktree. No links or `.env*`. Git ignores are respected outside the checkout’s `.director/`.
+  Director checks the format through its end, strips metadata and names each copy by its format, such as `image-1.png`. Supported formats are static PNG, JPEG, GIF and WebP. The checks cannot read what a picture shows.
+- The operation and draft keep `images: [{name, size, path, sha256, source}]`. Only a hash of the source path is kept. `path` points to a private copy under `<key>.files/out/` (0700, files 0600).
+  Editing the text keeps the copies. The first part carries them as `files[n]` with `payload_json` and the usual nonce. Once sent, only the names remain in `sent[].images`. Discard, replacement and stale drafts release their copies too.
+- Image names, answers, posts and instructions are checked for project secrets, addresses with passwords, paths under the project or home and whole password values of at least four characters in `.env`. These checks cannot find every secret. It mentions nobody but the bot of `--ask`. It is split at the limit of the service, in 4 messages at most.
 - `Nothing was sent` is said only when the service refused the message, or was never reached: it then leaves the limit of the hour. Any other end is not known: a cut, an answer without the id of the message, a local file that cannot be written.
   Director then says so (exit 5, or 1 for the file) and sends nothing again by itself.
 - **What may have left stays pending** until there is proof or a person says that it is not there (`--again`, or **Send again** on the page). A failure to look, a discard, another message or a restart does not end it.
   Each operation keeps its bot, its parts, the ids of those that are there, and its place in `replies_hour`. After 75 seconds, the same command of an answer first looks for it, on Discord and Slack.
-  There, it is noted as sent. Not there once all that came since was read, it leaves. The proof is the same bot, the same text and, on Discord, the same message answered: anything close to it needs `--again`, as Telegram always does. So does `post`, which is not looked for.
+  There, it is noted as sent. Not there once all that came since was read, it leaves. The proof is the same bot, the same text and, on Discord, the same message answered: anything close to it needs `--again`, as Telegram always does. Discord image replies and posts also match the attachment names and sizes. A text-only `post` needs `--again`.
 - Recovery confirms only the same answer to the same messages and helper. A new answer exits 4 with a request to read again and send separately.
 - Each partial receipt saves the remaining parts of the submitted text as the draft in the same write. The same command sends only the rest. A second try has the same `nonce`: for a few minutes, Discord keeps one message. A place of more than an hour ago is taken again before anything leaves.
 - `error` of a row also names each conversation of the connection whose answer or give-back is pending without a draft.
@@ -1075,6 +1081,8 @@ Each team has its own bot, Director and data. Nothing passes between them but Di
 - **The threads** of the channel are read with it: one request to `GET /guilds/G/threads/active` for each look, then only the threads with a new message. The owner receives unaddressed messages. Another team hears only mentions of its bot and direct replies to it, even after it has helped or handed the request back. The author rules still apply.
 - **The stop:** a reply is refused with 75 after 6 in a row without a person, all bots together. Several messages of one bot in a row count as one.
   The last one is kept for the team that has the request: the others are refused after 5. The number is read just before a reply leaves, not locked: bots that write in the same second can pass it by one each.
+- **Archive.** New threads request `auto_archive_duration: 1440`. After a last look, `close` needs an answered conversation, no draft, pending send, handoff or open linked ticket, and the same bot as owner in the same shared channel.
+  It checks Manage Threads, which the invite never requests, then sets `archived: true` and closes the conversation. A retry recognizes an already archived thread.
 - **Give back:** a thread cannot be undone. The bot answers the request with a fixed text, `FREE_AGAIN` of `director-a2a`, and the thread of that message is the next claim. Only a bot of `allowed` can say it, about a request of a person that a team had. The text and the rights are read again on the request itself.
   An unread follow-up from a person stops the handoff. A helper bot’s earlier reply does not block it. The next owner also follows people in the original thread from the handoff message onward, including while the request waited. Replies go to the new thread without quoting messages across threads.
   The message that gives it back is read again too, just before the claim: changed, deleted, or its author no longer in `allowed`, it counts for nothing.

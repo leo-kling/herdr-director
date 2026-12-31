@@ -126,13 +126,15 @@ class Call:
         self.api, self.base, self.token, self.until = service(provider), address(provider), token, until
         self.headers, self.pause = {}, 0.0
 
-    def __call__(self, method: str, path: str, body: dict | None = None, fine: tuple = ()):
+    def __call__(self, method: str, path: str, body: dict | None = None, fine: tuple = (), *, files=()):
         left = min(CALL_S, self.until - time.monotonic())
         if left <= 0:
             raise Trouble("down", f"{self.api.LABEL} took too long")
         suffix, headers = self.api.prepare(self.token, path)
         data = None
-        if body is not None:
+        if files:
+            data, headers["Content-Type"] = service("images").multipart(body, files)
+        elif body is not None:
             data, headers = json.dumps(body).encode(), {**headers, "Content-Type": "application/json; charset=utf-8"}
         elif method in ("PUT", "POST"):
             data = b""
@@ -403,8 +405,16 @@ class Store:
                     box.text = text
             expire(saved)
             box.save = save
-            yield box
-            save()
+            try:
+                yield box
+                save()
+            finally:
+                # The durable state owns the files. A failed write must never remove the previous draft.
+                if (self.path / (self.name + ".files") / "out").exists():
+                    try:
+                        service("images").sweep(self, self.read())
+                    except (OSError, ValueError) as exc:
+                        log.warning("Could not remove unused images: %s", clean(exc))
             if box.logged:
                 folder.write(f"{self.name}.log.json", json.dumps({"entries": box.log[-LOG:]}, ensure_ascii=False))
         finally:
@@ -538,7 +548,11 @@ def configure(conn: dict, given: object, private: dict) -> None:
         conn["instructions"] = sibling("director-chat").clean(private["instructions"], lines=True).strip()
     if "allowed" in given:
         conn["allowed"] = rows(given["allowed"], "allowed", api.PERSON, PEOPLE)
-    rights = merged("rights", given.get("rights", {}), conn["rights"])
+    before = conn["rights"]
+    if isinstance(given.get("rights"), dict) and "files" in given["rights"] and conn["provider"] == "discord":
+        before = {"files": "check", **before}
+    rights = merged("rights", given.get("rights", {}), before)
+    one_of("files", rights.get("files", "check"), "off", "check", "on")
     one_of("react", rights["react"], True, False)
     one_of("post", rights["post"], True, False)
     one_of("reply", rights["reply"], "off", "ask", "on")
@@ -2200,11 +2214,11 @@ def mark_all(store: Store, conn: dict, asked) -> None:
 # ---------------------------------------------------------------- what goes out
 
 
-def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "", bot: str = "", paid: int = 0, ask: dict | None = None) -> dict:
+def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "", bot: str = "", paid: int = 0, ask: dict | None = None, images=()) -> dict:
     """The connection, if this may leave now. The one place that says so: every write asks here just before it leaves, also each part, each mark, a retry,
     and what is finished after a cut.
 
-    what: draft, reply (the lead, without the user), send (the user pressed it), give-back, post, mark or claim. item: at least where it goes, and
+    what: draft, reply (the lead, without the user), send (the user pressed it), give-back, post, close, mark or claim. item: at least where it goes, and
     for a claim the messages that ask for it, with mine as in busy().
     bot: the one that must write it. paid: when it was counted in the limit of its hour. ask: the bot that it mentions."""
     conn = next((c for c in saved["connections"] if c["id"] == item["connection"]), None)
@@ -2225,6 +2239,14 @@ def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "",
         helper(conn, ask["id"])
     if conn["rights"]["reply"] == "off":
         raise Refused(f"{name} is in Read only. A reply can leave once You check is chosen on the A2A page.")
+    if images:
+        if conn["provider"] != "discord":
+            raise Invalid("Images work on Discord only.")
+        files = conn["rights"].get("files", "check")
+        if files not in ("check", "on"):
+            raise Refused(f"{name} does not allow images.")
+        if files != "on" and what in ("reply", "post"):
+            raise Refused(f"{name} needs the user to check images. Use a reply draft instead.")
     if what == "mark" and (ident not in saved["items"] or not conn["rights"]["react"]):
         raise Refused(f"{name} marks no message.")
     if what == "claim" and (why := next(filter(None, (refusal(conn, m["author"]) for m in item["messages"])), "") or busy(store, saved, conn, item["channel"], item["mine"])):
@@ -2253,6 +2275,8 @@ def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "",
             raise Refused(f"The user sends each answer of {name} now.")
         if ident not in saved["items"] or here["state"] == "closed":
             raise Refused(f"{ident} is closed.")
+    if what == "close":
+        return conn
     limit, since = conn["limits"]["replies_hour"], stamp()
     if what != "draft" and recent(saved["counts"].get(conn["id"], {}).get("replies", []), since) - (paid > since - 3600) >= limit:
         raise Limit(f"{name} has sent {limit} answers in the last hour, its limit. Try later. Nothing was sent.")
@@ -2289,7 +2313,7 @@ def wording(text: str) -> str:
     return sibling("director-chat").clean(text, lines=True).strip()
 
 
-def outgoing(store: Store, saved: dict, provider: str, text: str, ask: dict | None = None) -> tuple[str, list[str]]:
+def outgoing(store: Store, saved: dict, provider: str, text: str, ask: dict | None = None, paths=()) -> tuple[str, list[str]]:
     """The text and the parts to send, or why this text cannot leave."""
     text = wording(text)
     if not text:
@@ -2297,6 +2321,13 @@ def outgoing(store: Store, saved: dict, provider: str, text: str, ask: dict | No
     check = service("outgoing")
     if why := check.sensitive(store, saved, text, connect, env_value):
         raise Invalid(f"This text contains {why}. Take it out. Nothing was sent.")
+    if paths and provider != "discord":
+        raise Invalid("Images work on Discord only.")
+    if len(paths) > 4:
+        raise Invalid("At most four images can leave with a message.")
+    for path in paths:
+        if why := check.sensitive(store, saved, Path(path).name, connect, env_value):
+            raise Invalid(f"An image name contains {why}. Nothing was sent.")
     parts = check.split(text, service(provider), ROOM if ask else 0)
     if len(parts) > PARTS:
         raise Invalid(f"The text is too long: {len(parts)} messages, and {PARTS} is the most. Make it shorter.")
@@ -2350,7 +2381,7 @@ def reserve(store: Store, box: SimpleNamespace, what: str, item: dict, ident: st
     conn = may_leave(store, box.data, "draft" if what in ("reply", "send") else what, item, ident, op["bot"], paid)
     made = spent(box, conn, "replies")
     box.save()  # dates after a clock set back: they hold also when this is refused
-    may_leave(store, box.data, what, item, ident, op["bot"], paid)
+    may_leave(store, box.data, what, item, ident, op["bot"], paid, images=op.get("images") if not op["there"] else None)
     if not recent([paid], stamp()):
         paid = stamp()
         made.append(paid)
@@ -2397,7 +2428,8 @@ def look_for(store: Store, asked, op: dict) -> str:
             if row["id"] in known or row["reply_to"] not in (None, "", wanted):
                 continue  # noted already, or it answers another message
             same, answers = row["text"] == said, row["reply_to"] in (None, wanted)
-            if same and answers:
+            expected = [] if at else [(i["name"], i["size"]) for i in op.get("images", [])]
+            if same and answers and row.get("attachments", []) == expected:
                 op["there"].append(row["id"])
             elif same or answers:
                 doubt = True  # its words or its question were changed there, or it is another message: only a person can tell
@@ -2428,7 +2460,13 @@ def write_down(store: Store, change) -> None:
                 raise Trouble("saved", f"Director could not save what it sent: {clean(exc)}", sent=True) from exc
 
 
-def same_answer(op: dict, item: dict, text: str, ask: dict | None, cmd: str) -> bool:
+def same_answer(op: dict, item: dict, text: str, ask: dict | None, args) -> bool:
+    cmd = args.cmd
+    if cmd == "reply":
+        if (args.image or not op["there"]) and not service("images").same(op, args.image):
+            return False
+    elif not op["there"] and op.get("images") != (item["draft"] or {}).get("images"):
+        return False
     # A draft of the rest no longer mentions the helper who got the first part.
     recipient = None if cmd == "send" and op["there"] else op["ask"]
     return (op["count"] == count(item) and (ask or {}).get("id") == (recipient or {}).get("id")
@@ -2444,7 +2482,7 @@ def answer(store: Store, args: argparse.Namespace) -> dict:
     if old and settle(store, ident, args.again) == "there":
         given = (item["draft"] or {}).get("text") if given is None else given
         ask = helper(find(saved, item["connection"]), args.ask) if args.cmd == "reply" else (item["draft"] or {}).get("ask")
-        if not same_answer(old, item, wording(given or ""), ask, args.cmd):
+        if not same_answer(old, item, wording(given or ""), ask, args):
             raise Refused(f"The last answer to {ident} had left after all. This is a new answer. Read {ident} again and send it separately. Nothing new was sent.")
         return {"id": ident, "result": "sent", "parts": len(old["parts"])}
     with store.edit(quiet=True) as box:
@@ -2465,14 +2503,20 @@ def answer(store: Store, args: argparse.Namespace) -> dict:
         ask = helper(conn, args.ask) if args.cmd == "reply" else (item["draft"] or {}).get("ask")
         if ask and args.cmd == "send":
             helper(conn, ask["id"])  # it can have left the list since
-        text, parts = outgoing(store, box.data, conn["provider"], given or "", ask)
-        same = bool(op) and op["bot"] == conn["bot"]["id"] and same_answer(op, item, text, ask, args.cmd)
+        paths = getattr(args, "image", [])
+        copies = (item["draft"] or {}).get("images") if args.cmd == "send" else None
+        text, parts = outgoing(store, box.data, conn["provider"], given or "", ask, paths)
+        if paths or copies:
+            may_leave(store, box.data, "draft", item, ident, images=paths or copies)
+        same = bool(op) and op["bot"] == conn["bot"]["id"] and same_answer(op, item, text, ask, args)
         if op and op["unknown"] is False and not same:
             withdraw(box, op)
         if not same:
             op = operation(args.cmd, conn, item, ident, text, parts, ask=ask, count=count(item), after=last["id"],
                            reply_to="" if in_thread(item) and last["thread"] != item["thread"] else last["id"])  # Discord cannot quote another thread
-        if args.cmd == "reply" and conn["rights"]["reply"] == "ask":  # an answer that may have left stays pending beside this draft
+            if paths or copies:
+                op["images"] = copies or service("images").copies(store, paths, Invalid)
+        if args.cmd == "reply" and (conn["rights"]["reply"] == "ask" or paths and conn["rights"].get("files") != "on"):  # an answer that may have left stays pending beside this draft
             item.update(draft={**draft_of(op), **({"beside": item["sending"]["id"]} if item.get("sending") and not same else {})}, revision=item["revision"] + 1)
             note(box, conn, "draft", None, ident, channel=item["channel_name"])
             reflect(store, box)
@@ -2546,12 +2590,27 @@ def transmit(store: Store, conn: dict, item: dict, op: dict, asked=None) -> None
             except Trouble as exc:
                 exc.sent = False  # a failed read is never a lost receipt
                 raise
-        may_leave(store, store.read(), op["what"], item, op["conversation"], op["bot"], op["paid"], None if op["there"] else op["ask"])
+        saved = store.read()
+        may_leave(store, saved, op["what"], item, op["conversation"], op["bot"], op["paid"], None if op["there"] else op["ask"], op.get("images") if not op["there"] else None)
+        if op.get("images") and not op["there"]:
+            outgoing(store, saved, conn["provider"], op["text"], op["ask"], [i["name"] for i in op["images"]])
 
     try:
         asked = asked or store.service(conn, SENDING_S - 15)
+        files = service("images").load(store, op["images"]) if op.get("images") and not first else ()
+        if files and op["what"] == "post" and not op["after"]:
+            try:
+                with readable("Discord"):
+                    asked.room(op["channel"])
+                    rows = asked.call("GET", f"/channels/{op['channel']}/messages?limit=1")
+                    op["after"] = str(int(rows[0]["id"])) if rows else "0"
+            except Trouble as exc:
+                exc.sent = False
+                raise
+            with store.edit(quiet=True) as box:
+                pending(box.data, op)["after"] = op["after"]
         while len(op["there"]) < len(op["parts"]):
-            op["there"].append(send_part(asked, check, conn, op))
+            op["there"].append(send_part(asked, check, conn, op, files if not op["there"] else ()))
             write_down(store, lambda box: arrived(store, box, op))
     except (OSError, ValueError) as exc:
         if not stopped(store, op, exc, getattr(exc, "sent", False) and getattr(exc, "kind", "") != "saved"):
@@ -2594,7 +2653,8 @@ def how_far(op: dict) -> str:
 
 
 def draft_of(op: dict) -> dict:
-    return {"text": rest_of(op) if op["there"] else op["text"], "at": ticket.now(), "seen": op["count"], "bot": op["bot"], **({"ask": op["ask"]} if op["ask"] and not op["there"] else {})}
+    return {"text": rest_of(op) if op["there"] else op["text"], "at": ticket.now(), "seen": op["count"], "bot": op["bot"], **({"ask": op["ask"]} if op["ask"] and not op["there"] else {}),
+            **({"images": op["images"]} if op.get("images") and not op["there"] else {})}
 
 
 def beside(item: dict, op: dict) -> dict | None:
@@ -2624,6 +2684,7 @@ def arrived(store: Store, box: SimpleNamespace, op: dict) -> None:
             now["there"].append(number)
             if reply:
                 item["sent"].append({"id": number, "text": op["parts"][at], "at": ticket.now(), "got": stamp(), "reply": op["id"],
+                                     **({"images": [i["name"] for i in op["images"]]} if op.get("images") and at == 0 else {}),
                                      **({"ask": op["ask"]["name"] or op["ask"]["id"]} if op["ask"] and at == 0 else {})})
     if len(now["there"]) < len(now["parts"]):
         if reply and len(now["there"]) > had:
@@ -2680,7 +2741,7 @@ def failure(conn: dict, trouble: Exception, more: str = "") -> None:
     raise (Unreachable if trouble.kind == "down" else ValueError)(f"{conn['name']}: {said}{more}") from trouble
 
 
-def send_part(asked, check, conn: dict, op: dict) -> str:
+def send_part(asked, check, conn: dict, op: dict, files=()) -> str:
     """Send the next part: the id that the service gave it. Once more after a short wait, when the service asks for one. check: may_leave, before each try."""
     api, at = asked.call.api, len(op["there"])
     # The same for each try of this part, and for nothing else: Discord then keeps one message.
@@ -2689,7 +2750,8 @@ def send_part(asked, check, conn: dict, op: dict) -> str:
         check()
         try:
             with readable(api.LABEL, sent=True):
-                number = asked.send(op["channel"], op["thread"], "" if at else op["reply_to"], op["parts"][at], nonce, op["ask"]["id"] if op["ask"] and not at else "")
+                ask = op["ask"]["id"] if op["ask"] and not at else ""
+                number = asked.send(op["channel"], op["thread"], "" if at else op["reply_to"], op["parts"][at], nonce, ask, *([files] if files else []))
                 if not re.fullmatch(api.MESSAGE, number):
                     raise LookupError("no receipt")
                 return number
@@ -2701,6 +2763,19 @@ def send_part(asked, check, conn: dict, op: dict) -> str:
 
 
 def post(store: Store, args: argparse.Namespace) -> dict:
+    given = text_of(args) or ""
+    if args.image:
+        conn = find(store.read(), args.id)
+        for old in conn.get("posts", []):
+            if (old.get("images") and old["unknown"] is not False and old["after"] and not leaving_now(old)
+                    and (args.again or stamp() - old["at"] >= SENDING_S) and args.channel.lstrip("#") in (old["channel"], old["room"])
+                    and old["text"] == wording(given) and old["ask"] == helper(conn, args.ask) and service("images").same(old, args.image)
+                    and conn["enabled"] and (conn.get("bot") or {}).get("id") == old["bot"] and old["channel"] in [c["id"] for c in conn["channels"]]):
+                try:
+                    if look_for(store, store.service(conn, SENDING_S - 15), old) == "there":
+                        return {"result": "sent", "channel": old["room"], "parts": len(old["parts"])}
+                except (OSError, ValueError) as exc:
+                    failure(conn, exc, " Could not check the earlier post.")
     with store.edit(quiet=True) as box:
         conn = find(box.data, args.id)
         wanted = args.channel.lstrip("#")
@@ -2713,10 +2788,13 @@ def post(store: Store, args: argparse.Namespace) -> dict:
         ask = helper(conn, args.ask)
         if ask and room["id"] in conn["shared"]:
             raise Refused("In a shared channel, ask another team in the thread of a request: director-a2a reply A-n --ask NAME. Nothing was sent.")
-        text, parts = outgoing(store, box.data, conn["provider"], text_of(args) or "", ask)
+        text, parts = outgoing(store, box.data, conn["provider"], given, ask, args.image)
         there = {"connection": conn["id"], "provider": conn["provider"], "channel": room["id"], "channel_name": room["name"], "thread": ""}
         op = operation("post", conn, there, "", text, parts, ask=ask, room=name)
-        same = [o for o in conn.get("posts", []) if all(o[k] == op[k] for k in ("channel", "text", "ask", "bot"))]
+        same = [o for o in conn.get("posts", []) if all(o[k] == op[k] for k in ("channel", "text", "ask", "bot")) and service("images").same(o, args.image)]
+        if args.image and not same:
+            may_leave(store, box.data, "post", there, images=args.image)
+            op["images"] = service("images").copies(store, args.image, Invalid)
         leaving(same[0] if same else None, "this message", f"#{name}", args.again)
         op = same[0] if same else op
         reserve(store, box, "post", there, "", op)
@@ -2727,6 +2805,50 @@ def post(store: Store, args: argparse.Namespace) -> dict:
     except (OSError, ValueError) as exc:
         failure(conn, exc, how_far(op))
     return {"result": "sent", "channel": name, "parts": len(parts)}
+
+
+def close(store: Store, args: argparse.Namespace) -> dict:
+    """Archive only a finished claim. Check the conversation again after the last look, under the same lock as work_source."""
+    saved, ident = store.read(), args.id
+    item = item_of(saved, ident)
+    if item["provider"] != "discord":
+        raise Invalid("Closing a thread works on Discord only.")
+    if not item.get("claim") or item["claim"] != item["thread"]:
+        raise Refused("Only a thread this bot opened for this conversation can be closed.")
+
+    def ready(now, bot=""):
+        conn = may_leave(store, now, "close", item, ident, bot)
+        here = item_of(now, ident)
+        if here["state"] != "answered" or here["draft"] or here.get("sending") or here.get("giving"):
+            raise Refused("Finish the conversation and clear any draft before closing its thread.")
+        if here["tickets"]:
+            ends = ticket_ends(store.root)
+            if any(ends.get(t) is None for t in here["tickets"]):
+                raise Refused("Finish the linked work before closing this thread.")
+        return conn
+
+    conn = ready(saved)
+    asked = store.service(conn, CHECK_S)
+    bot = conn["bot"]["id"]
+    if asked.bot.get("id") != bot:
+        raise Refused("The bot changed. Check the connection again.")
+    try:
+        with readable("Discord"):
+            archived = asked.may_close(item["channel"], item["thread"])
+            check_conversation(store, asked, conn, item)
+            with store.edit(quiet=True) as box:
+                ready(box.data, bot)
+                if not archived:
+                    asked.close(item["thread"])
+                here = item_of(box.data, ident)
+                here.update(state="closed", closed_at=stamp(), revision=here["revision"] + 1, may="answer")
+                note(box, conn, "closed", None, ident, channel=item["channel_name"])
+                follow(store, box)
+    except Trouble as exc:
+        if exc.kind == "refused":
+            raise Refused(str(exc).rstrip(".") + ".") from exc
+        failure(conn, exc)
+    return {"id": ident, "result": "closed"}
 
 
 def discard(store: Store, args: argparse.Namespace) -> dict:
@@ -2850,7 +2972,7 @@ def describe(row: dict) -> str:
 
 
 USER_ONLY = ("add", "set", "rm", "on", "off", "channels", "people", "send", "discard", "pin", "forget")
-LEAD_ONLY = ("skip", "reply", "post", "give-back")
+LEAD_ONLY = ("skip", "reply", "post", "give-back", "close")
 
 
 def run(store: Store, args: argparse.Namespace) -> int:
@@ -2893,6 +3015,9 @@ def run(store: Store, args: argparse.Namespace) -> int:
     elif args.cmd == "post":
         out = post(store, args)
         text = [f"Sent in #{out['channel']}."]
+    elif args.cmd == "close":
+        out = close(store, args)
+        text = [f"The thread of {args.id} is archived."]
     elif args.cmd == "give-back":
         out = give_back(store, args)
         text = [f"{out['id']} is given back: another team can take it." if out["result"] == "given_back" else f"The person deleted this message. {out['id']} is closed."]
@@ -2937,6 +3062,7 @@ def parser() -> argparse.ArgumentParser:
                        ("history", "list current and closed conversations"), ("forget", "delete a conversation (the user)"), ("skip", "mark a conversation answered (the lead)"),
                        ("read", "read a conversation"), ("reply", "answer them, as a draft or at once (the lead)"),
                        ("post", "start a message in a channel, if the user allowed it (the lead)"), ("send", "send a draft, or another text (the user)"),
+                       ("close", "archive a Discord thread this bot opened (the lead)"),
                        ("discard", "drop a draft (the user)"), ("give-back", "let another team take a request of a shared channel (the lead)"),
                        ("pin", "follow the pinned text of a Discord channel, or stop (the user)"), ("log", "what was received, refused and sent")):
         p = sub.add_parser(cmd, help=about, description=about[0].upper() + about[1:] + ".")
@@ -2955,7 +3081,7 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--replace", action="store_true", help="replace the value that this name already has in .env")
         if cmd in ("set", "rm"):
             p.add_argument("--if-revision", type=int, metavar="N", help="refuse if the connections changed since")
-        if cmd in ("read", "reply", "send", "discard", "give-back", "skip", "forget"):
+        if cmd in ("read", "reply", "send", "discard", "give-back", "skip", "forget", "close"):
             p.add_argument("id", metavar="A-n")
         if cmd == "pin":
             p.add_argument("id", metavar="ID")
@@ -2964,6 +3090,7 @@ def parser() -> argparse.ArgumentParser:
             which.add_argument("--accept", metavar="MARK", help="the mark of the text that was read")
             which.add_argument("--drop", nargs="?", const="", metavar="MARK", help="follow no pinned text there, and do not ask again for the one with this mark (default: the one of now)")
         if cmd in ("reply", "post"):
+            p.add_argument("--image", action="append", default=[], metavar="PATH", help="attach an image on Discord, up to four")
             p.add_argument("--ask", default="", metavar="BOT", help="mention this bot of the list, on Discord. Nobody else is ever mentioned")
         if cmd == "post":
             p.add_argument("id", metavar="ID")

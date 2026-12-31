@@ -45,7 +45,7 @@ ROOMS = {
 }
 SCOPES = "channels:read,channels:history,groups:read,groups:history,users:read,chat:write,reactions:write"
 OPEN = 1 << 35
-EVERYTHING = 1 << 10 | 1 << 11 | 1 << 16 | 1 << 6 | 1 << 38 | OPEN
+EVERYTHING = 1 << 10 | 1 << 11 | 1 << 16 | 1 << 6 | 1 << 38 | OPEN | 1 << 15
 
 
 class Refusal(Exception):
@@ -241,6 +241,7 @@ class World:
                    "mentions": [self.user(p["discord"], p["name"], p.get("bot", False)) for p in self.people.values() if p["discord"] in pinged]
                    + ([self.user(BOTS["discord"], "acme-helper", True)] if BOTS["discord"] in pinged else []), "attachments": [],
                    **({"message_reference": {"message_id": about, "channel_id": parts[1]}, "referenced_message": next(m for m in room["messages"] if m["id"] == about)} if about else {})}
+            row["attachments"] = body.get("attachments", [])
             room["messages"].append(row)
             self.nonces[body.get("nonce")] = row
             self.sent.append({"provider": "discord", "channel": parts[1], "text": body["content"], "id": number, "body": body, "by": bot["id"]})
@@ -386,6 +387,21 @@ class World:
         return {"sent": self.sent, "marks": self.marks}
 
 
+def multipart(raw, header):
+    from email.parser import BytesParser
+    from email.policy import default
+    message = BytesParser(policy=default).parsebytes(b"Content-Type: " + header.encode() + b"\r\n\r\n" + raw)
+    payload, *files = message.iter_parts()
+    assert payload.get_param("name", header="content-disposition") == "payload_json"
+    body = json.loads(payload.get_payload(decode=True))
+    for index, file in enumerate(files):
+        assert file.get_param("name", header="content-disposition") == f"files[{index}]"
+        row = body["attachments"][index]
+        assert row == {"id": index, "filename": file.get_filename()}
+        row.update(size=len(file.get_payload(decode=True)), content_type=file.get_content_type())
+    return body
+
+
 def serve(world, port=0):
     """A server of this world, already answering. .url is its address."""
     class Handler(BaseHTTPRequestHandler):
@@ -421,7 +437,7 @@ def serve(world, port=0):
             raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             parts = urlsplit(self.path)
             try:
-                body = json.loads(raw) if raw else None
+                body = multipart(raw, self.headers["Content-Type"]) if self.headers.get_content_type() == "multipart/form-data" else json.loads(raw) if raw else None
                 if parts.path.startswith("/_"):
                     status, headers, text = 200, {}, json.dumps(world.control(parts.path, body)).encode()
                 else:
