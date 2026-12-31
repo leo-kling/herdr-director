@@ -2166,7 +2166,7 @@ engine options of `start`. Repeat `--check` for each command.
    shows the rest) and a hash of what would be merged. Nothing is merged. Exit 0, or 2 when a wrong hash was given. The hash changes with the code.
 4. With it, it merges the commit that was shown into the current branch, without a merge commit when it can, and runs the checks there. If they fail, the merge is undone
    (`git reset --keep`), but only when it is still the last thing on the branch and brings back no file where one outside Git is now. Otherwise it stays, and the lead is told
-   why and to tell the user. A conflict
+   why and to tell the user. The assignment and the mandate are read once more just before the merge, or before the branch of `+branches`: once the mandate has ended, nothing is merged. A merge that began is finished. A conflict
    undoes the merge and follows **Merge conflicts** in Decisions. These checks count only on the branch that has the merge, and for the commit they started on. When the main folder is on another
    branch before or after them, also in a call that goes on after an interruption, or when the branch has a new commit after them, it refuses: the merge, the dev, the copy and the ticket stay as
    they are, the other branch is not touched, and the same command goes on once the user is back.
@@ -2635,6 +2635,7 @@ restarts. Writers flock the project inbox directory across read, change and atom
 - Send one fixed, unforced message pointing to `inbox --mine` for the pending batch. Never
   paste note text. Use `hc send --if idle` so a new turn during delivery prevents input.
   hc has no such condition for `done`: verify the terminal, launch and turn once more right before that send, like for the lead, and the ticket too.
+  The mandate is read again there for every send. When it has ended, the reminder is not typed, stays pending and uses up no attempt.
 - Leave the reminder pending while the prompt holds a draft. hc waits a minute for one, then submits it with our line.
   Text in the last prompt line (`❯` or `›`) counts, unless it is dimmed: agents show their own hints that way. `hc attach --observe`
   shows the styles without typing or resizing. A screen that cannot be read counts as a draft.
@@ -3385,6 +3386,9 @@ pending summaries when starting again. Example entry (times are Unix seconds)
  "tickets":["T-2","T-5"],"max_concurrent":2,"note":"Check the import first",
  "stopped_at":null,"returned_at":null,"summary":null}
 ```
+
+`ended_at` is added by the first command that sees the deadline behind it: `show`, a scan or a refused dispatch. A mandate with `ended_at`, a summary or `returned_at` is `expired` for good, also when the
+clock is set back. `stopped_at` stays null: the user did not stop it.
 
 - `director-dev away show` returns JSON with `root`, `mandates` (including computed status
   `active`, `expired` or `stopped`) and `ready` tickets (empty with `error` on a Board failure). All actions accept `--root DIR`.

@@ -2,6 +2,7 @@
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -865,3 +866,72 @@ def test_branches_turned_on_during_the_tests_stop_the_merge(w, monkeypatch):
     refused(w, "The settings changed in the meantime. Nothing was merged.", "--reviewed", seen, "--check", "true")
     code, said = w.land("cart", "--reviewed", seen, "--check", "true")
     assert code == 0 and "ready on the branch feat/t-1-cart" in said
+
+
+# ---- a mandate that ends in the last moments
+
+
+@pytest.fixture
+def away(w):
+    w.ticket("add", "Add the discount", "--assignee", "dev")
+    return w.away("T-1", until=1800)
+
+
+def at(monkeypatch, seconds):
+    monkeypatch.setattr(time, "time", lambda: seconds)
+    monkeypatch.setattr(time, "time_ns", lambda: int(seconds * 10**9))
+
+
+@pytest.mark.parametrize("how", ["time", "stop"])
+@pytest.mark.parametrize("branches", [False, True])
+def test_nothing_is_merged_once_the_mandate_has_ended(w, away, monkeypatch, how, branches):
+    w.settings(branches=branches)
+    w.give("cart", "--ticket", "T-1", "--mandate", "M-1")
+    seen, real, calls = shown(w, "--mandate", "M-1"), dd.submodule_commits, []
+
+    def slow(work):
+        calls.append(work)
+        if len(calls) == 2:
+            if how == "time":
+                at(monkeypatch, away["until"] + 1)
+            else:
+                dd.away_command(dd.parser().parse_args(["away", "stop", "M-1", "--revision", "1"]))
+        return real(work)
+    monkeypatch.setattr(dd, "submodule_commits", slow)
+    before = w.git("rev-parse", "main")
+    code, said = w.land("cart", "--reviewed", seen, "--mandate", "M-1")
+    assert code and "Dispatch on hold" in said and len(calls) == 2
+    assert w.git("rev-parse", "main") == before and w.tickets()["T-1"]["status"] == "review" and "feat/" not in w.git("branch")
+
+
+def test_a_merge_that_began_is_finished_after_the_mandate(w, away, monkeypatch):
+    w.give("cart", "--ticket", "T-1", "--mandate", "M-1")
+    seen = shown(w, "--mandate", "M-1")
+    during_the_last_tests(w, monkeypatch, lambda: at(monkeypatch, away["until"] + 1))
+    assert "is merged into main" in w.land("cart", "--reviewed", seen, "--mandate", "M-1")[1] and w.tickets()["T-1"]["status"] == "done"
+
+
+@pytest.mark.parametrize("how", ["time", "stop"])
+def test_no_reminder_is_sent_once_the_mandate_has_ended(w, away, monkeypatch, how):
+    w.give("cart", "--ticket", "T-1", "--mandate", "M-1")
+    w.dev("note", "cart", "Check this")
+    dev, sent = w.terminal(), len(w.sent)
+    target = json.dumps({"instance": dev["labels"]["director.instance"], **{key: dev[key] for key in ("address", "created_ms", "turn")}})
+    real = time.time()
+
+    def prompt(_):
+        if how == "time":
+            at(monkeypatch, away["until"] + 1)
+        else:
+            dd.away_command(dd.parser().parse_args(["away", "stop", "M-1", "--revision", "1"]))
+        return False
+    monkeypatch.setattr(dd, "holds_draft", prompt)
+    code, said = w.dev("inbox", "cart", "--deliver", target, "--mandate", "M-1")
+    assert code == 0 and '"sent": false' in said and len(w.sent) == sent
+    box = json.loads(next((w.data / "inboxes").glob("*/cart.json")).read_text())
+    assert box["notes"][0] == {**box["notes"][0], "state": "pending", "reminded": False, "attempts": 0} and "last_send" not in box
+    # The user is back: the same reminder leaves.
+    at(monkeypatch, real)
+    dd.away_command(dd.parser().parse_args(["away", "resume", "M-1"]))
+    monkeypatch.setattr(dd, "holds_draft", lambda _: False)
+    assert '"sent": true' in w.dev("inbox", "cart", "--deliver", target)[1] and len(w.sent) == sent + 1

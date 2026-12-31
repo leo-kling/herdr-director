@@ -3457,7 +3457,7 @@ def test_away_admission_requires_current_selected_dev_and_both_limits(started, s
     assert cd.main(away) == 1  # still doing
     cd.ticket(root, "set", "T-1", "--status", "todo")
     assert cd.main(away) == 0
-    monkeypatch.setattr(cd.time, "time", lambda: 4102444800)
+    monkeypatch.setattr(time, "time", lambda: 4102444800)  # the clock of director-ticket too
     assert cd.main([*args[:-1], "M-2"]) == 1
     assert cd.main(args[:-2]) == 1
 

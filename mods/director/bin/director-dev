@@ -3808,7 +3808,9 @@ def check_dispatch(dev: DevTerminal, mandate: str, used: int | None = None, *,
     m = records[-1] if records else None
     if not mandate and (not m or m.get("returned_at")):
         return items
-    if not mandate or not m or m["id"] != mandate or m["stopped_at"] is not None or time.time() >= m["until"]:
+    if m and ticket_api().away_status(m) == "expired":
+        ticket_api().note_ended((data or SETTINGS_DIR) / "ticket-queue.json", dev.root)
+    if not mandate or not m or m["id"] != mandate or ticket_api().away_status(m) != "active":
         raise ValueError("Dispatch on hold. Check director-dev away show and the mandate ID.")
     if not items or any(t["id"] not in m["tickets"] or snapshot(t) != m["scope"][t["id"]]["snapshot"]
                         or t.get("assignee") != "dev" or t.get("paused_at")
@@ -4793,9 +4795,10 @@ class Inbox:
             "Handle open notes within your brief and mark each finished note with "
             "director-dev inbox --mine --done N.")
         # hc's own guard closes the race with a new turn, but it has none for "done": look once more right before.
-        # The user may also have paused the ticket meanwhile.
+        # The user may also have paused the ticket meanwhile, and a mandate may have ended.
         try:
             now_is = self.eligible() and ready()
+            check_dispatch(dev, mandate, data=self.data)
         except (HcTimeout, OSError, ValueError):
             now_is = ""
         mismatch = not now_is
@@ -5761,6 +5764,7 @@ def land_task(a: argparse.Namespace, root: Path, short: bool) -> int:
             latest = landable(root, name, record, branches, a.mandate)
             if latest.tip != found.tip:
                 raise NotReady(f"The code changed in the meantime. Nothing was merged. Run director-dev land {name} again.")
+            check_dispatch(found.dev, a.mandate)  # the user can leave, or a mandate end, while Git looks at the copy
             record["tickets"] = [item["id"] for item in found.items]
             record["statuses"] = {item["id"]: item["status"] for item in latest.items}
             record.setdefault("ticket", record["tickets"][0])

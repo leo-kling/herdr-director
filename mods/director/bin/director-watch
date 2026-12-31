@@ -368,10 +368,13 @@ def mandates(directory, root):
         return {}, []
     ended, deadlines = {}, []
     for m in private.get("away", {}).get(root, []):
-        if ticket.away_status(m) == "active":
+        status = ticket.away_status(m)
+        if status == "active":
             deadlines.append(m["until"])
-        else:
-            ended[m["id"]] = bool(m.get("summary"))
+            continue
+        ended[m["id"]] = bool(m.get("summary"))
+        if status == "expired" and not m.get("ended_at"):
+            ticket.note_ended(directory / "ticket-queue.json", root)
     return ended, deadlines
 
 

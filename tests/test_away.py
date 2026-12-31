@@ -121,6 +121,36 @@ def test_expiry_without_user_return_survives_reload_and_disabled_wakes(project):
     assert len(away("show")["mandates"]) == 2  # still waiting for M-1's summary
 
 
+@pytest.mark.parametrize("seen_by", ["show", "scan", "start", "summary"])
+def test_a_clock_set_back_does_not_start_a_mandate_again(project, seen_by):
+    root, queue, run, ticket, away, start, scan = project
+    start()
+
+    def until(seconds):
+        """The end moves instead of the clock: the same for Director."""
+        private = json.loads(queue.read_text())
+        private["away"][str(root)][0]["until"] = int(time.time()) + seconds
+        queue.write_text(json.dumps(private))
+    until(-60)
+    if seen_by == "show":
+        assert away("show")["mandates"][0]["status"] == "expired"
+    elif seen_by == "scan":
+        assert scan()["events"][0]["kind"] == "away-ended"
+    elif seen_by == "start":
+        run("dev", "start", "ship", "--cwd", root, "--mandate", "M-1", fail=True)
+    else:
+        away("summary", "M-1", "--revision", "1", *(word for name in ("verified", "integrated", "failed", "decisions") for word in ("--" + name, "None")))
+        private = json.loads(queue.read_text())
+        private["away"][str(root)][0].pop("ended_at")  # a summary written by an earlier version
+        queue.write_text(json.dumps(private))
+    until(3600)
+    mandate, = away("show")["mandates"]
+    assert mandate["status"] == "expired" and mandate["stopped_at"] is None  # the user did not stop it
+    run("dev", "start", "ship", "--cwd", root, "--mandate", "M-1", fail=True)
+    away("stop", "M-1", "--revision", str(mandate["revision"]), fail=True)
+    assert away("resume", "M-1")["returned_at"] and start()["id"] == "M-2"
+
+
 def test_private_project_isolation_and_concurrent_start(project):
     root, queue, run, ticket, away, start, scan = project
     other = root.parent / "other"

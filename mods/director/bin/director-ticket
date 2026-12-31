@@ -1497,9 +1497,26 @@ AWAY_EVENTS = ("away", "back")
 
 
 def away_status(m: dict) -> str:
+    """What ended stays ended, whatever the clock says later."""
     if m["stopped_at"] is not None:
         return "stopped"
-    return "active" if time.time() < m["until"] else "expired"
+    return "expired" if m.get("ended_at") or m.get("summary") or m.get("returned_at") or time.time() >= m["until"] else "active"
+
+
+def keep_ended(q: Queue, events: list[dict], records: list[dict]) -> None:
+    """Write down each end that the clock brought. A full disk stops nothing: the mandate is over all the same."""
+    late = [m for m in records if away_status(m) == "expired" and not m.get("ended_at")]
+    for m in late:
+        m["ended_at"] = int(time.time())
+    if late:
+        with suppress(OSError):
+            q.save(events)
+
+
+def note_ended(path: Path, root: str) -> None:
+    with suppress(OSError), Queue(path) as q:
+        events = q.events()
+        keep_ended(q, events, q.data.get("away", {}).get(root, []))
 
 
 def away_event(root: str, m: dict, kind: str) -> dict:
@@ -1586,6 +1603,7 @@ def away_command(root: str, path: Path, args: argparse.Namespace) -> dict:
             events = q.events()
             records = q.data.setdefault("away", {}).setdefault(root, [])
             last = records[-1] if records else None
+            keep_ended(q, events, records)
             if args.action == "show":
                 for m in records:
                     m["status"] = away_status(m)
