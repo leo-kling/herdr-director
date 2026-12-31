@@ -19,6 +19,8 @@ import { addonState, changeAddon } from "./addons.js";
 import { endThenQuit, quitHerdr } from "./power.js";
 import { openPower } from "./power-button.js";
 import Director from "./director-main.js";
+import { pictureAt } from "./a2a-model.js";
+import { openFile } from "./a2a-talk.js";
 import { WorkflowsPart, cli, workflowCommand } from "./workflows.js";
 import { agentsCli } from "./agents.js";
 import { LOCAL, localCli } from "./local.js";
@@ -358,8 +360,16 @@ export default class UiTest extends Director {
         if (u.mode === "token") a2a.startForm(a2a.entry().provider, cx, a2a.entry());
         if (u.mode === "work") a2a.setMode(cx, "work");
         if (["more", "remove"].includes(u.mode)) a2a.more = true;
+        if (u.mode === "check") a2a.check(cx, a2a.openId); // what the page says after Check now
         if (u.mode === "remove") a2a.removing = true;
-        if (["talk", "forget"].includes(u.mode)) a2a.openTalk([...a2a.data.items].find(([, item]) => !u.connection || item.connection === a2a.openId)[0], cx);
+        if (["talk", "forget", "files", "picture"].includes(u.mode)) a2a.openTalk(u.talk ?? [...a2a.data.items].find(([, item]) => !u.connection || item.connection === a2a.openId)[0], cx);
+        if (u.mode === "files") for (const m of a2a.talk.messages) for (const file of [...m.files, ...m.forward?.files ?? []]) if (file.ref && file.what !== "other") openFile(a2a, a2a.talkId, file, a2a.act(a2a.talk), cx);
+        if (u.mode === "picture") cx.spawn(async cx => {
+          while (!a2a.a2aImages?.get(a2a.talkId)?.rows) await cx.sleep(100);
+          a2a.enlarge(a2a.a2aImages.get(a2a.talkId).rows.map(row => ({ ...row, src: pictureAt(a2a.root, row.path) })), u.at ?? 0, cx);
+          a2a.shown.full = u.full === true;
+          cx.notify();
+        });
         if (u.mode === "forget") a2a.forgetting = true;
         if (u.on != null) cx.timer.after(600, cx => { a2a.scroll.scroll_to_item(u.on); cx.notify(); }); // a row of the page
         cx.notify();

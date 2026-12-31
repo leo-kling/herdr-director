@@ -20,7 +20,7 @@ Usage: scripts/ui-sandbox start [--no-devs] [--empty] [--wide|--demo] [--up-to-d
        scripts/ui-sandbox open settings --connections [list|add|PROVIDER|NAME] [--bottom]   the Connections page
        scripts/ui-sandbox open form T-n|new | open tickets|board [--board|--list] [--done] [--set JSON]
        scripts/ui-sandbox open team [--teammate ID|new|lead [--picture FILE] [--popover ID] [--bottom] | --menu ID | --import]
-       scripts/ui-sandbox open a2a [--connection ID|SERVICE|new:SERVICE] [--mode add|channels|people|work|more|talk|forget|token|remove] [--on N]
+       scripts/ui-sandbox open a2a [--connection ID|SERVICE|new:SERVICE] [--mode add|channels|people|work|more|check|talk|files|picture|forget|token|remove] [--on N] [--talk A-n] [--at N] [--full]
        scripts/ui-sandbox open chat [--chat C-n] [--mode new|invite|close|question|poll|why|keys] [--type TEXT [--send]] [--on N [--details]]
        scripts/ui-sandbox open away [--state new|active|back|empty|none|no-lead] [--custom "YYYY-MM-DD HH:MM"] [--history]
        scripts/ui-sandbox open settings --addon on|off   Add-ons, then what a click on Power button does
@@ -616,6 +616,9 @@ while rest:
     elif flag == "--on": spec["on"] = int(rest.pop(0))  # chat: the message under the pointer. a2a: the row to bring into view
     elif flag == "--mode": spec["mode"] = rest.pop(0)
     elif flag == "--type": spec["type"] = rest.pop(0)
+    elif flag == "--talk": spec["talk"] = rest.pop(0)  # a2a: this conversation, with --mode talk, files or picture
+    elif flag == "--at": spec["at"] = int(rest.pop(0))  # a2a: which image of its draft
+    elif flag == "--full": spec["full"] = True  # a2a: the image at its own size
     elif flag == "--send": spec["send"] = True
     elif flag == "--bottom": spec["scroll"] = True
     elif flag in ("--n8n", "--flow", "--step"): spec[flag[2:]] = rest.pop(0)
