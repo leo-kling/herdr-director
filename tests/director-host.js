@@ -107,7 +107,7 @@ export function directorHost(element, shared = () => null, viewport = { height: 
     ...tokens, ...components, ...page, ...team, ...terms, div: element, h_flex: element, v_flex: element, settings: () => ({ zoom: viewport.zoom }),
     ScrollHandle: { new: element }, exec: async () => ({ code: 1 }), readTextFile: async () => null, appHome: () => "/app", ...host });
   const a2a = { oneLine, plain };
-  for (const name of ["a2a-model", "a2a-talk", "a2a"]) Object.assign(a2a, load(name, null, { ...tokens, ...components, ...page, ...terms, ...connections, ...a2a, div: element, v_flex: element, createHash,
+  for (const name of ["a2a-model", "a2a-talk", "a2a"]) Object.assign(a2a, load(name, null, { ...tokens, ...components, ...page, ...terms, ...connections, ...a2a, div: element, v_flex: element, image: element, watchFolder: () => Object.assign(new Promise(() => {}), { cancel() {} }), createHash,
     settings: () => ({ zoom: viewport.zoom }), ScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) }, exec: async () => ({ code: 1 }), readTextFile: async () => null, appHome: () => "/app", ...host }));
   // The header and the frame of a page, without the rest of the shell.
   const shell = read("shell").match(/^export function viewHeader[\s\S]*?^export function pageFrame[\s\S]*?^}/m)[0].replace(/^export /gm, "");

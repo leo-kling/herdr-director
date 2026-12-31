@@ -4,7 +4,7 @@ Somebody asks a question about `acme-shop` in your Discord. With A2A, short for 
 
 You make a bot, give its token to Director, then choose which channels it reads, who it answers and what it may do. The bot is yours: Director has no server in between.
 
-![The A2A page: a reply of the lead that waits for you to send it, a message that waits for the lead, and three connections with their modes, one with pinned rules to read and one with a refused token](screenshots/a2a.png)
+![The A2A page: a reply of the lead with an image, which waits for you to send it, a message that waits for the lead, and three connections with their modes, one with pinned rules to read and one with a refused token](screenshots/a2a.png)
 
 - [What happens, and what it costs](#what-happens-and-what-it-costs)
 - [Discord](#discord): from nothing to the first answer. Also [Slack](#slack) and [Telegram](#telegram)
@@ -21,7 +21,7 @@ You make a bot, give its token to Director, then choose which channels it reads,
 
 1. While Director is open on the project, a small program looks for new messages, every 10 seconds at first. **Looking costs nothing:** no model runs.
 2. It drops each message that your rules do not accept: another channel, somebody who is not in your list, no mention of the bot.
-3. A message that passes makes a **conversation**, `A-1`, `A-2` and so on, or joins the one of the same place while that one is open. On Discord, what the same person writes in the next 10 minutes joins it too, with no mention, unless somebody else writes in between. **This wakes your lead, and uses your plan.** Director first waits until nothing new came for 15 seconds, one minute at most, so that your lead reads the whole thought at once. Your lead is told once, then again only after it has read.
+3. A message that passes makes a **conversation**, `A-1`, `A-2` and so on, or joins the one of the same place while that one is open. On Discord, what the same person writes in the next 10 minutes joins it too, with no mention, unless somebody else writes in between. **This wakes your lead, and uses your plan.** Director first waits until nothing new came for 15 seconds, one minute at most, so that your lead reads the whole thought at once: this is **Quiet time**, under **More** on the page of the connection. Your lead is told once, then again only after it has read.
 4. Your lead reads and writes a reply. At first, the reply waits for you: nothing leaves before you press **Send**. A dot on **A2A** in the bar says that a reply, or pinned rules, wait for you. In a narrow window, the dot is on **More**.
 
 So the people who can wake your lead are those you list, in the channels you list. At first, 30 messages an hour pass, all of them together. Up to 100 more wait for the next hour. If the waiting list fills up, Director tells your lead when it reads the conversation that a message was lost. An earlier draft can no longer be sent.
@@ -52,7 +52,7 @@ You need a server where you have the right **Manage Server**. On your own server
 ### Give it to Director
 
 5. Open **A2A** in the bar. In a narrow window, it is under **More**. Press **Connect** beside **Discord** (after a first bot, **Add a connection** shows it), paste the token in **Token of the bot** and press **Save and check**. If the page says that Git does not ignore `.env`, tick **Ignore .env** first. Then close the page with the token. It goes to the `.env` of your project. To choose another place or name, open **Name and storage** first: see [where the token is](#where-the-token-is).
-6. **Invite the bot.** The page says that the bot is in no server yet. Press **Invite the bot**, choose your server and authorize it. Then press **Check again**.
+6. **Invite the bot.** The page says that the bot is in no server yet. Press **Invite the bot**, choose your server and authorize it. Leave **Attach Files** on: your lead needs it to send images. Then press **Check again**.
 7. **Choose the channel.** The list of channels opens by itself after **Check again**. Pick one, then press **Done**. To open the list later, press **Add a channel**. A private channel is not in the list until you add the bot to it, in the settings of the channel in Discord.
 8. **Choose who may write.** The list of people opens after **Done**. Pick yourself, then press **Done**. To open the list later, press **Add someone**. If the channel has a pinned message, the page also asks you to [read it](#pin-the-rules-of-a-channel).
 
@@ -65,7 +65,7 @@ Nothing came? See [If something goes wrong](#if-something-goes-wrong).
 
 ### Good to know
 
-- **Permissions.** The link of Director asks for these and no other: View Channels, Read Message History, Send Messages, Send Messages in Threads, Create Public Threads, Add Reactions and Attach Files. **Check** reports only those your settings need. For a bot you invited earlier, give **Attach Files** to its role in the server or channel settings.
+- **Permissions.** The link of Director asks for these and no other: View Channels, Read Message History, Send Messages, Send Messages in Threads, Create Public Threads, Add Reactions and Attach Files. **Check now**, under **More**, reports only those your settings need. A bot that you invited with an earlier version lacks **Attach Files**: give it to the role of the bot in the server or channel settings, or press **Turn Images off** on the page of the connection.
 - **The marks tell the progress.** Eyes: the message was taken. A tool: a ticket made from this message is open. A check mark: your lead answered, skipped it, or its last ticket is done. The bot takes away only its own marks. Slack and Telegram have no tool.
 - **Private messages to the bot are not read.** There is no setting for it.
 - **You already have a bot?** Do step 2 for it too. It stays in its servers and keeps working.
@@ -99,19 +99,25 @@ Two other choices say who wakes your lead:
 
 **Anyone there is a risk in a public channel.** Every member can then wake your lead, use your plan and try to trick it, those who join later too. Somebody who is not in your list can send 5 messages an hour and have 5 more waiting. Further messages from that person appear only as refusals in Activity. Everyone shares the limit of the connection. Keep it for a channel where you trust everybody. For a public one, stay on **You check**. Use **Talk** there only if everything in the project may be public.
 
-Under **More** are the limits of the hour (30 messages and 20 replies at first), your [instructions](#pin-the-rules-of-a-channel), the reactions and the token. In **Talk** and **Talk and work**, a switch there lets your lead start a message when nobody asked.
+Under **More** are the limits of the hour (30 messages and 20 replies at first), your [instructions](#pin-the-rules-of-a-channel), the reactions and the token. For Discord, [**Images**](#send-images-on-discord) and **Quiet time** are there too. In **Talk** and **Talk and work**, a switch there lets your lead start a message when nobody asked.
 
 **Two agents that talk to each other?** Each one has its own Director and its own bot. List the channel in both, and add **the other bot** to the people. Keep **Mentions of the bot**, and choose **Talk** on both sides. After 6 replies in a row without a person, Director stops, so that they cannot go on for ever. Write there to let them continue.
 
 ### Send images on Discord
 
-With **Images** set to **I check each**, a reply with a picture waits for **Send** even in **Talk**. This is the default.
-**Off** blocks pictures. **By itself** lets them go with any reply or new post you already allow. **Read only** still sends nothing.
+Your lead can add up to four pictures of the project to a reply. They show above **Send with 2 images**. Click one to see it whole.
 
-**Check what the picture shows.** Director removes metadata and replaces the file name, but cannot read a password, a private message or a face in a screenshot.
-Editing the reply keeps the same pictures. To change one, discard the draft and ask your lead for another.
+**Look at what each picture shows.** Director removes its metadata and its name, but cannot read a password, a private message or a face in a screenshot.
 
-A message needs text and can carry up to four pictures from the project. Use a static PNG, JPEG, GIF or WebP, up to 8 MB each and 20 MB together.
+If you edit the text, the pictures stay. To change one, press **Discard**: your lead then writes another reply. If the file of a picture is deleted or changed, **Send** is off and the page says why.
+
+**Images**, under **More**, says who looks at them first:
+
+- **I check each** (at first): a reply with a picture waits for you, even in **Talk**.
+- **By itself**: pictures leave with any reply that your mode lets leave alone.
+- **Off**: your lead cannot send one.
+
+A picture is a PNG, JPEG, GIF or WebP that does not move, up to 8 MB, and 20 MB for all those of a reply.
 
 ## Pin the rules of a channel
 
@@ -159,6 +165,8 @@ This needs **Manage Threads**. The invitation leaves it out because it also lets
 
 Open a connection, then look at **Activity**: its conversations, newest first, and what was refused, held or failed, with the reason. Click a conversation to read all of it, with the last answers of your lead. The filter shows **All**, **Conversations** or **Problems**, and the search looks for a person or for words.
 
+On Discord, a line at the top counts what did not wake your lead in the last 24 hours: the answers to `help` and `status`, and the messages it read with an earlier one.
+
 A conversation closes 24 hours after the last message or reply. It stays open while any of its tickets is open, so your lead can answer there when the work is done. The 24 hours start again when the last ticket is done or canceled, or when somebody writes again.
 
 Director keeps the last 500 closed conversations, on this computer. **Forget** deletes one from Director for good. When you remove a connection, all of its conversations are deleted too, and the tickets stay. What was sent stays in Discord, Slack or Telegram.
@@ -167,14 +175,14 @@ Director keeps a message as it was when it read it. If somebody edits or deletes
 
 ## Pictures, files and forwards
 
-This is for Discord. On Slack and Telegram, your lead sees the name of a file and nothing more.
+This is for Discord. On Slack and Telegram, you and your lead see the name of a file and nothing more.
 
-- **A picture or a file.** Your lead sees its kind and its size. It downloads it only if it needs it, so a picture that nobody needs costs nothing. It can open pictures (PNG, JPEG, GIF and WebP, up to 10 MB) and plain texts (`.txt`, `.md`, `.log`, `.json` and `.csv`, up to 200 KB). Director refuses everything else, such as a zip, a PDF or a video, and more than 30 files an hour.
+- **A picture or a file** is one line in the conversation: its name, its kind and its size. Nothing is downloaded until you press **Show** or **Open**, or your lead needs it. Director opens pictures (PNG, JPEG, GIF and WebP, up to 10 MB) and plain texts (`.txt`, `.md`, `.log`, `.json` and `.csv`, up to 200 KB). It refuses everything else, such as a zip, a PDF or a video, and more than 30 files an hour. The reason shows under the file.
 - **An older picture.** Reply to it and mention the bot: your lead can then open it, if its author is in your list.
-- **A forwarded message.** Your lead reads it, but Discord does not say who wrote it. So a forward never asks for a change by itself, even when you forward it. Write what you want in your own words, just after.
+- **A forwarded message** is set apart, under **Forwarded, author unknown**: Discord does not say who wrote it. So a forward never asks for a change by itself, even when you forward it. Write what you want in your own words, just after.
 - **"The two ideas above".** Your lead can look at the messages written just before, up to 30. Director keeps none of them, and hides those of people who are not in your list.
 
-The files that your lead opened stay on this computer, 50 MB at most for a project: the oldest are deleted first. They are deleted with their conversation, or when you remove the connection.
+The files that you or your lead opened stay on this computer, 50 MB at most for a project: the oldest are deleted first. They are deleted with their conversation, or when you remove the connection.
 
 ## Slack
 
@@ -257,6 +265,7 @@ Open the connection. **Next step** says what is missing, with a button for it. T
 | **Message Content Intent is off** | [Discord, step 3](#make-the-bot) |
 | **Anyone can add this bot** | [Discord, step 2](#make-the-bot). The bot works all the same |
 | **… are not listed: the bot cannot read them** | In Discord, give the bot **View Channels** and **Read Message History** there, or add it to the private channel |
+| **To send images in …, give Attach Files …** | Do that in Discord, then press **Check again**. If you do not want images, press **Turn Images off** |
 | **the bot lacks …** or **may not open a thread** | Give the role of the bot this permission, in the settings of the server or of the channel |
 | **the app lacks the scope …** | Add it in Slack, under **OAuth & Permissions**, then install the app again |
 | **the bot is not in this channel** | In Slack, write `/invite @` and the name of your app there |

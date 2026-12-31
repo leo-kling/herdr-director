@@ -126,7 +126,7 @@ def test_a_connection_lives_through_every_command(a2a, provider):
                    "rights": {"react": True, "reply": "ask", "post": False, "work": []}, "limits": {"messages_hour": 30, "replies_hour": 20, "requests_open": 1}, "every": 10,
                    "shared": [], "instructions": "", "requests": {"waiting": 0, "why": None}, "pins": ([{"channel": ROOM[provider], "name": "general", "state": "none", "text": "", "accepted": "", "accepted_at": None,
                    "changes": [], "author": None, "url": None, "mark": None}] if provider == "discord" else []), "live": None, "state": "unchecked", "checked_at": None, "detail": None, "error": None, "bot": None, "token": "saved", "waiting": 0, "drafts": 0, "held": 0,
-                   "today": {"messages": 0, "replies": 0}, "looked_at": None, "next_at": row["next_at"], "revision": 1,
+                   "today": {"messages": 0, "replies": 0}, "alone": {"answered": 0, "joined": 0}, "looked_at": None, "next_at": row["next_at"], "revision": 1,
                    "next": {"step": "unchecked", "text": row["next"]["text"], "link": None, "guide": f"{A2A.GUIDE}#{provider}"}}
     checked = a2a("dev:orders", "check", "team")
     assert (checked["state"], checked["error"], checked["problems"], checked["revision"]) == ("ok", None, [], 1), checked
