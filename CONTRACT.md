@@ -2339,14 +2339,14 @@ issues pause delivery. Network errors are temporary. Resume without changing con
 `director-issue report --component NAME --summary TEXT --expected TEXT --actual TEXT` accepts
 a known component (see `--help`) and three generic single lines of at most 240 characters each.
 Off is a no-op. Refuse unsafe text or unreadable project context with exit 2. Report the rule
-locally without echoing the input. Private names are the project, ticket, dev and branch names,
+locally without echoing the input. Private names are the project, ticket, dev and branch names (every local branch, checked out or not, and the last part of its name),
 the names in this project's team (removed teammates included), its conversation titles, the workflow names kept for the lead,
 the connection names with their host, database and user, the agents added with a custom command, the owner and repository of each Git
 remote, the Git user name and mailbox name, the login and the host name.
 Skip a remote, Git, login or host name shorter than three characters or generic (`admin`, `github`, `macbook`).
 Match private names at word boundaries, ignoring case and internal separators. Refuse numbers of eight digits
-or more. Exempt the project names `director` and `herdr-director`, the default branch names `main`,
-`master`, `trunk`, `develop` and `dev`, and the public repository's own owner.
+or more. Exempt the project names `director` and `herdr-director`, the public repository's own owner, and as a branch name
+a common one (`main`, `dev`, `test`, `release`), the name of a component or one shorter than three characters.
 
 Crash hooks supply only fixed identifiers and Director frames. The command can include its first subcommand if it is on the fixed list. No diagnostic strings,
 argument values or project data enter a crash report. The mod supplies a fixed site and

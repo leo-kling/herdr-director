@@ -174,6 +174,23 @@ def test_generic_report_on_default_branches_and_word_boundaries(app, project, br
     assert summary in app.posted(1)[0]["body"]
 
 
+def test_a_branch_nobody_works_on_stays_private(app):
+    """It is left there after a switch back to main."""
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.com", *args], cwd=app.project, env=app.env, check=True)
+
+    git("commit", "-q", "--allow-empty", "-m", "x")
+    for name in ("plum-orchard", "client/quince", "fix/board", "test", "team/dev", "main", "feature/release", "v2"):
+        git("branch", name)
+    app.opt_in()
+    for text in ("Board lost plum-orchard", "The PlumOrchard board is empty", "The quince board is empty"):
+        result = app.report(text, code=2)
+        assert "branch" in result.stderr and text not in result.stderr
+    assert not app.calls.exists() and not app.queue.exists()
+    app.report("The board of the main dev fails a test after a release of v2")
+    assert "a release of v2" in app.posted(1)[0]["body"]
+
+
 @pytest.mark.parametrize(("text", "reason"), [
     ("acme-shop crashes", "project name"), ("Acme Shop crashes", "project name"),
     ("AcmeShop crashes", "project name"), ("On ACME_shop", "project name"),

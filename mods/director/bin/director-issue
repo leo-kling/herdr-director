@@ -349,6 +349,9 @@ def project_root(folder):
 GENERIC = {"root", "admin", "user", "users", "runner", "ubuntu", "debian", "git", "dev", "developer", "test", "tester",
            "contact", "hello", "info", "mail", "noreply", "support", "team", "github", "gitlab", "localhost",
            "mac", "macbook", "macbookpro", "macbookair", "macmini", "macstudio", "imac"}
+# Branches that many projects have, and words of a report that a branch like fix/board ends with.
+COMMON_BRANCHES = {"main", "master", "trunk", "develop", "development", "staging", "production", "prod", "release", "stable", "next", "beta",
+                   "docs", "fix", "hotfix", "bugfix", "feature", "demo", "wip", "ci", "build", "update", "updates"}
 
 
 def identities():
@@ -397,9 +400,12 @@ def private_words(root):
     for entry in trees:
         if entry.startswith("worktree "):
             projects.add(Path(entry[9:]).name)
-        if entry.startswith("branch refs/heads/"):
-            branch = entry[len("branch refs/heads/"):]
-            branches.update((branch, branch.split("/")[-1]))
+        if entry.startswith("branch refs/heads/"):  # also one without a commit yet
+            branches.add(entry[len("branch refs/heads/"):])
+    if trees:
+        branches.update(git("for-each-ref", "--format=%(refname:strip=2)", "refs/heads/").splitlines())
+    branches.update([branch.split("/")[-1] for branch in branches])
+    common = COMMON_BRANCHES | {"".join(tokens(name)) for name in COMPONENTS}
     meta = root / ".director"
     if meta.is_symlink():
         raise ValueError()
@@ -447,7 +453,7 @@ def private_words(root):
         "connection name": {name for name in specific(connections) if name.casefold() not in
                             ("n8n", "postgres", "linear", "mcp", "app", "main", "data", "database", "public", "www", "api")},
         "personal, organization or repository name": identities(),
-        "branch": {b for b in branches if b.casefold() not in ("main", "master", "trunk", "develop", "dev")},
+        "branch": {name for name in specific(branches) if "".join(tokens(name)) not in common},
     }
 
 
