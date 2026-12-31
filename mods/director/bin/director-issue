@@ -43,7 +43,7 @@ COMMANDS = {
     "connect": "providers list show add set rm on off check found call",
     "workflow": "status setup start stop remove use list show save edit on off rm copy export run runs run-show cancel retry open examples example pieces piece "
                 "commands bridge",
-    "a2a": "providers list show env add set rm on off check next channels people poll inbox read before file reply post send discard give-back pin log",
+    "a2a": "providers list show env add set rm on off check next channels people poll inbox read before file reply post send discard give-back close pin log",
     "sign": "line trailer env",
     "forge": "list show open ready comment review merge close skip",
     "local": "status models plan setup pause resume cancel use try ensure stop rm work watch",

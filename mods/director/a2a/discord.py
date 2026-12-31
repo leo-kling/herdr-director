@@ -17,7 +17,8 @@ HINT = "People and agents ping your bot in a channel."
 RIGHTS = [("View Channels", "Read the channels you list."), ("Read Message History", "Read what was written since the last look."),
           ("Send Messages", "Answer."), ("Send Messages in Threads", "Answer in a thread."),
           ("Create Public Threads", "Take a request in a channel that several teams share."), ("Add Reactions", "Mark a message it took."),
-          ("Message Content Intent", "Read messages that do not mention the bot.")]
+          ("Attach Files", "Send images."), ("Message Content Intent", "Read messages that do not mention the bot.")]
+ATTACH = 1 << 15
 MARKS = {"seen": "%F0%9F%91%80", "done": "%E2%9C%85"}
 VIEW, SEND, HISTORY, REACT, IN_THREADS, ADMIN, MANAGE_THREADS, OPEN = 1 << 10, 1 << 11, 1 << 16, 1 << 6, 1 << 38, 1 << 3, 1 << 34, 1 << 35
 THREADS, PRIVATE = (10, 11, 12), 12
@@ -53,7 +54,7 @@ def pause(headers) -> object:
 
 def invite(_bot: dict, app: str) -> str:
     """The link that adds the bot to a server with the permissions above and no other. It needs no setting of the Installation page."""
-    return f"https://discord.com/oauth2/authorize?client_id={app}&scope=bot&permissions={VIEW | SEND | HISTORY | REACT | IN_THREADS | OPEN}" if re.fullmatch(CHANNEL, app) else ""
+    return f"https://discord.com/oauth2/authorize?client_id={app}&scope=bot&permissions={VIEW | SEND | HISTORY | REACT | IN_THREADS | OPEN | ATTACH}" if re.fullmatch(CHANNEL, app) else ""
 
 
 def person(user: dict) -> dict:
@@ -211,14 +212,18 @@ class Service:
 
     # -------- what goes out
 
-    def send(self, channel: str, thread: str, reply_to: str, text: str, nonce: str, ask: str = "") -> str:
+    def send(self, channel: str, thread: str, reply_to: str, text: str, nonce: str, ask: str = "", files=()) -> str:
         """ask: the one bot that this message mentions. Nobody else is ever pinged, whatever the text says."""
         self.room(channel)
         body = {"content": f"<@{ask}> {text}" if ask else text, "allowed_mentions": {"parse": [], "replied_user": False, **({"users": [ask]} if ask else {})},
                 "flags": 4, "nonce": nonce, "enforce_nonce": True}
         if reply_to and reply_to != thread:  # the message that a thread started from is not in it
             body["message_reference"] = {"message_id": reply_to, "fail_if_not_exists": False}
-        row = self.call("POST", f"/channels/{thread or channel}/messages", body)
+        if files:
+            body["attachments"] = [{"id": i, "filename": name} for i, (name, _, _) in enumerate(files)]
+        row = self.call("POST", f"/channels/{thread or channel}/messages", body, **({"files": files} if files else {}))
+        if files and attachments(row) != [(name, len(data)) for name, _, data in files]:
+            raise LookupError("the receipt does not match the images")
         if str(row.get("channel_id") or thread or channel) != (thread or channel):
             raise LookupError("the receipt of another channel")
         return str(row["id"])
@@ -265,7 +270,22 @@ class Service:
     def claim(self, channel: str, ident: str, name: str) -> None:
         """Discord opens one thread for a message, whoever asks first. A Trouble with the code TAKEN: somebody was faster."""
         self.room(channel)
-        self.call("POST", f"/channels/{channel}/messages/{ident}/threads", {"name": name})
+        self.call("POST", f"/channels/{channel}/messages/{ident}/threads", {"name": name, "auto_archive_duration": 1440})
+
+    def may_close(self, channel, thread):
+        home, room = self.room(channel), self.room(thread)
+        guild = str(home["guild_id"])
+        if (room.get("type") not in (10, 11) or str(room.get("parent_id")) != channel or str(room.get("id")) != thread
+                or str(room["guild_id"]) != guild or str(room.get("owner_id")) != self.bot["id"]):
+            raise self.call.Trouble("refused", "This bot did not open that thread here")
+        if not self.may(self.call("GET", f"/guilds/{guild}"), self.mine(guild), home) & MANAGE_THREADS:
+            raise self.call.Trouble("refused", "Closing this thread needs Manage Threads on the bot's role in this channel")
+        return room["thread_metadata"]["archived"] is True
+
+    def close(self, thread):
+        room = self.call("PATCH", f"/channels/{thread}", {"archived": True})
+        if str(room["id"]) != thread or room["thread_metadata"]["archived"] is not True:
+            raise LookupError("the thread was not archived")
 
     def own(self, channel: str, thread: str, after: str, bot: str) -> tuple[list[dict], str]:
         """What this bot wrote there since then, oldest first, and from where to go on: "" when all was read."""
@@ -273,7 +293,7 @@ class Service:
         rows, last = [], int(after)
         for _ in range(5):
             page = self.call("GET", f"/channels/{thread or channel}/messages?limit=100&after={last}")
-            rows += [{"id": str(r["id"]), "text": str(r.get("content") or ""), "reply_to": str((r.get("message_reference") or {}).get("message_id") or "")}
+            rows += [{"id": str(r["id"]), "attachments": attachments(r), "text": str(r.get("content") or ""), "reply_to": str((r.get("message_reference") or {}).get("message_id") or "")}
                      for r in sorted(page, key=lambda r: int(r["id"])) if str(r["author"]["id"]) == bot and r.get("type", 0) in SPOKEN]
             if len(page) < 100:
                 return rows, ""
@@ -353,6 +373,8 @@ class Service:
             needed.append((write, RIGHTS[3 if write == IN_THREADS else 2][0]))
             if rights["react"]:
                 needed.append((REACT, "Add Reactions"))
+            if rights.get("files", "check") != "off":
+                needed.append((ATTACH, "Attach Files"))
         lacks = [name for bit, name in needed if not can & bit]
         if not can & VIEW or not can & HISTORY:
             self.unreadable.add(channel)
@@ -363,8 +385,9 @@ class Service:
             more = {"lacks": "threads_off", "say": f"The bot lacks {' and '.join(threads)} in #{name}, so it takes no request there. "
                                                    "Give this to its role in the settings of the server, or of the channel."}
             lacks += threads
+        advice = ". Give Attach Files to its role in the server or channel settings" if "Attach Files" in lacks else ""
         return {"name": str(room.get("name") or ""), "place": str(server.get("name") or ""), "read": bool(can & VIEW and can & HISTORY),
-                "write": bool(can & VIEW and can & write), "problem": f"the bot lacks {', '.join(lacks)}" if lacks else None, **more}
+                "write": bool(can & VIEW and can & write), "problem": f"the bot lacks {', '.join(lacks)}{advice}" if lacks else None, **more}
 
     def channels(self) -> tuple[list[dict], int]:
         """What it can read, and how many it cannot: Discord also names those."""
@@ -394,6 +417,10 @@ class Service:
                 rows = [m["author"] for m in self.call("GET", f"/channels/{channel['id']}/messages?limit=100") if not m.get("webhook_id")]
             found.update({str(u["id"]): person(u) for u in rows})
         return list(found.values())
+
+
+def attachments(row):
+    return [(f.get("filename"), f.get("size")) for f in row.get("attachments") or []]
 
 
 def either(bits) -> int:
