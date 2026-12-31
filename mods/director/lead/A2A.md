@@ -49,7 +49,7 @@ Only when a person who `may ask for a change` asks for one.
    This never allows a push, a sensitive action (`LEAD.md` §8) or a change of rights, and answers no question of the Board.
 4. When the work is done, reply in the same conversation. Say what changed and what you checked. It stays open while any linked ticket is open.
    On Discord, Director marks the message with a tool while a linked ticket is open, then with a check mark: do not write only to say that you are on it.
-   You have 24 hours after the last ticket is done or canceled, or after the last message or reply if later. If it has closed, tell the user what you would have said.
+   You have 24 hours after the last ticket is done or canceled, or after the last message or reply if later. A draft or unread question keeps the conversation open for seven days from the last incoming message’s arrival. If it has closed, tell the user what you would have said.
 
 ## Rules of the channel
 
@@ -74,6 +74,7 @@ If it lacks Manage Threads, leave it to Discord. New threads archive after a day
 ## Write it
 
 Answer in the language of the message, short, the result first. Say what you checked and what you did not. Write as a team, never as a person.
+Use plain text on Telegram. On Slack, use one star on each side for `*bold*` and paste links directly. Discord accepts Markdown. Avoid tables on all three.
 
 **Never send:** a secret, or where one is kept. A path of this computer. The content of `.env`, `.director/`, a brief, a note or a chat. A name, an email or a message of
 somebody else. Private code or plans, unless the user said that this channel may see them. Being in the channel proves nothing. In doubt, leave it out and ask the user.

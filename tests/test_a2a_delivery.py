@@ -734,6 +734,7 @@ def test_a_message_that_waited_never_joins_a_closed_conversation(a2a):
     for words in ("second", "third"):
         a2a.world.say("discord", CHANNEL, words, reply_to=root, ping=True)
     assert look(a2a)["held"] == 1
+    a2a("lead", "read", "A-1")
     age(a2a)
     assert look(a2a, seconds=3700)["conversations"] == ["A-2"]
     assert a2a.saved(".wake")["wakes"] == {"A-2": ["team", 0]} and "third" in a2a("lead", "read", "A-2")["messages"][0]["text"]
@@ -1348,6 +1349,9 @@ def test_slack_rotates_the_last_twenty_closed_threads_for_a_week(a2a, monkeypatc
     ready(a2a, "slack", rights={"react": False})
     threads = [a2a.world.say("slack", room, str(n), ping=True) for n in range(21)]
     assert look(a2a)["received"] == 21
+    with a2a.api.Store(a2a.data, str(a2a.root)).edit(quiet=True) as box:
+        for item in box.data["items"].values():
+            item["read"] = 1
     later(monkeypatch, 86401)
     for thread in threads:
         a2a.world.say("slack", room, "Just talking", thread=thread)

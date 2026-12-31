@@ -51,6 +51,15 @@ def invite(bot: dict, _app: str) -> str:
     return f"https://t.me/{bot['name']}?startgroup" if re.fullmatch(r"\w{3,64}", bot.get("name", "")) else ""
 
 
+def migration(saved: dict, conn: dict) -> str:
+    """A listed group changed ID. Only the user can choose the replacement."""
+    cursor = saved["cursors"].get(conn["id"], {}).get("*", {})
+    for room in conn["channels"]:
+        if room["id"] in cursor.get("migrated", []):
+            return f"Telegram group {room['id']} has a new ID. Add it again under Channels and remove the old ID."
+    return ""
+
+
 def person(row: dict) -> dict:
     """An anonymous administrator or a channel writes as a chat: nobody can be told apart behind it, so it counts as a bot."""
     chat = row.get("sender_chat")
@@ -87,8 +96,20 @@ class Service:
         after = int(cursor["after"])
         rows, rooms = self.ask("getUpdates", offset=after, limit=100, timeout=0, allowed_updates=["message"]), cursor["rooms"]
         more = len(rows) >= 100
-        return {"messages": [m for m in (self.message(r["message"]) for r in rows if self.spoken(r)) if m["channel"] in rooms], "skipped": 0, "more": more,
-                "cursor": {"after": str(rows[-1]["update_id"] + 1) if rows else str(after), "rooms": rooms if more else scope["rooms"]}}
+        next_cursor = {"after": str(rows[-1]["update_id"] + 1) if rows else str(after), "rooms": rooms if more else scope["rooms"]}
+        moved, messages = set(cursor.get("migrated", [])).intersection(rooms), []
+        for update in rows:
+            row = update.get("message") or {}
+            channel = str((row.get("chat") or {}).get("id"))
+            if channel in rooms and row.get("migrate_to_chat_id"):
+                moved.add(channel)
+            elif self.spoken(update):
+                message = self.message(row)
+                if message["channel"] in rooms:
+                    messages.append(message)
+        if moved:
+            next_cursor["migrated"] = sorted(moved)
+        return {"messages": messages, "skipped": 0, "more": more, "cursor": next_cursor}
 
     @staticmethod
     def spoken(update: dict) -> bool:

@@ -81,6 +81,8 @@ def told(row: dict, label: str, plain, line) -> str:
         lines.append(f"Not for your team? director-a2a give-back {row['id']} lets another team take it, and closes this conversation.")
     if row["bots"]:
         lines.append(f"To ask another team there: director-a2a reply {row['id']} --file FILE --ask NAME. You may ask: {', '.join(plain(b['name'], b['id']) for b in row['bots'])}.")
+    lines.append({"discord": "Use Discord Markdown without tables.", "slack": "On Slack, use *bold* with one star and plain links, without headings or tables.",
+                  "telegram": "Use plain text because Telegram shows Markdown as typed."}[row["provider"]])
     lines.append("Your answer goes out at once." if row["reply"] == "on" else "Your answer is a draft: it leaves when the user presses Send.")
     lines.append(f"Next: write the answer to a file, then director-a2a reply {row['id']} --file FILE. "
                  f"No answer needed: director-a2a skip {row['id']}")

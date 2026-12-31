@@ -990,10 +990,10 @@ Example of a connection row from `show team-discord --json`
 
 | Command | Who | Effect |
 |---|---|---|
-| `poll` | `director-watch a2a` | Looks at each connection that is due. Returns `{looked, received, added, refused, held, skipped, conversations, failed}`. `conversations` lists the new ids. A concurrent look returns `busy` |
+| `poll` | `director-watch a2a` | Looks at due connections in order of last attempt, oldest first. Failed attempts count too. Returns `{looked, received, added, refused, held, skipped, conversations, failed}`. `conversations` lists the new ids. A concurrent look returns `busy` |
 | `inbox` | the lead, the user | Open conversations without the text |
 | `history [--connection ID] [--limit N]` | anyone | Open and closed conversations, newest activity first. Only the user and lead get `first`, the first 120 characters. Default 50 |
-| `read A-n` | the lead, the user | The messages and replies. Each outside line starts with a bar, between two marks that change each time. Only the lead ends the reminder |
+| `read A-n` | the lead, the user | The messages and replies. Each outside line starts with a bar, between two marks that change each time. Only the lead ends the reminder. The text gives formatting advice for the service |
 | `before A-n [--count 10] [--message N]` | the lead, the user | Discord only. The messages written in the channel or thread just before the first message of the conversation, or before message N. 1 to 30. Read now, never kept |
 | `file A-n M.K` | the lead, the user | Discord only. Downloads file K of message M, as `read` numbers it, and prints its path |
 | `skip A-n` | the lead | Mark a read conversation answered without sending anything |
@@ -1006,8 +1006,10 @@ Example of a connection row from `show team-discord --json`
 | `post ID --channel C --file F [--ask BOT] [--again] [--image PATH]…` | the lead | Starts a message only with `rights.post`. Use a listed channel id or unique name. No `--ask` in a shared channel. `--again` confirms a retry when delivery is uncertain |
 | `log [--connection ID] [--limit N]` | anyone | Newest first, default 50 of the last 300. `what` is `received`, `refused`, `held`, `skipped`, `draft`, `sent`, `post`, `returned`, `closed`, `code` or `failed`. `id` is empty without a conversation. `times` counts repeated refusals. `code` is an answer without the lead: `why` is `help` or `status`. `alone: {answered, joined}` counts what woke nobody in the last 24 hours: these answers, and the messages that the lead reads with an earlier one |
 
-A message joins the conversation of its thread, shared request, or otherwise its channel or group. While any linked ticket is open the conversation stays open so the lead can answer there when the work is done. It closes 24 hours after the latest message, answer or transition of the last ticket to `done` or `canceled`, whichever came last. Keep the last 500 closed conversations. Open ones do not count toward that limit. Never reuse an id, even after Forget.
-`new` waits for the lead, `draft` for the user, `answered` follows a send or skip. The summary gives the last author, latest activity date, incoming message count and linked ticket ids. Activity, expiry and the target of an answer follow service time, with the service message id breaking ties. Message numbers stay in intake order.
+A message joins the conversation of its thread, shared request, or otherwise its channel or group. While any linked ticket is open the conversation stays open so the lead can answer there when the work is done. It closes 24 hours after the latest message, answer or transition of the last ticket to `done` or `canceled`, whichever came last.
+If a draft or an unread message is waiting then, keep it open until seven days after the last incoming message arrived (`got`). Reading a late question leaves time to answer it within those seven days.
+Keep the last 500 closed conversations. Open ones do not count toward that limit. Never reuse an id, even after Forget.
+`new` waits for the lead, `draft` for the user, `answered` follows a send or skip. The summary gives the last author, latest activity date, incoming message count and linked ticket ids. Activity, the 24-hour limit and the target of an answer follow service time, with the service message id breaking ties. Message numbers stay in intake order.
 `director-ticket add "Fix checkout" --from A-12 --message 1` is for the lead only. A2A checks the lead read this numbered message, its author had permission at intake and still has it in Work, and the conversation is open. Otherwise it exits 4. Only the author’s own words may request work. A2A reads the atomically replaced ticket file directly without taking the ticket lock. Adding work takes the ticket lock before the A2A lock.
 
 Example of `inbox --json`
@@ -1046,7 +1048,7 @@ A failed `check` still returns a row with e.g. `{"state":"failed","error":"Disco
 
 - An answer is for what the lead has read. `reply` is refused (exit 4) while a message is unread. It marks the conversation answered only when nothing came after what it answers.
 - Before sending an answer with `reply` or `send`, or returning a request with `give-back`, Director checks the conversation with the same cursors and filters as `poll`. It reads the Slack thread, the Discord channel and relevant threads, or the shared Telegram update queue. The Discord thread read also counts consecutive bot replies.
-  A failed or incomplete read stops the send. A new accepted message stops it with exit 4. A held follow-up also makes the draft stale immediately and blocks sending until the lead can read it.
+  A failed or incomplete read stops the send. A new accepted message stops it with exit 4. A follow-up held by the connection limit makes the draft stale immediately and blocks sending until the lead can read it. One held only by its author’s limit (`guest_only`) has no such effect until accepted.
 - A draft belongs to the messages that were there and to one bot. A new message, or a token of another bot, writes the reason in `draft.stale`: `send` refuses it with that sentence, the state is `new` again, and the lead is told. A new token of the same bot changes nothing.
 - The identity of a bot goes with the token that was checked, not with the connection. When the value in `.env` changes, by hand or through another connection, nothing leaves before `check` or the next look asked the service whose token it is. Replacing a token clears its proof. The previous bot and cursors stay until the service identifies the bot. Only a different bot resets the cursors and unclaimed requests.
 - Each message in `held` keeps the receiving bot ID in `bot`. A changed token pauses delivery until verified, even after the hour. A missing or different ID drops the message with a `refused` log entry. The connection reports it in `error` until the next successful check.
@@ -1058,7 +1060,7 @@ A failed `check` still returns a row with e.g. `{"state":"failed","error":"Disco
   Director checks the format through its end, strips metadata and names each copy by its format, such as `image-1.png`. Supported formats are static PNG, JPEG, GIF and WebP. The checks cannot read what a picture shows.
 - The operation and draft keep `images: [{name, size, path, sha256, source}]`. Only a hash of the source path is kept. `path` points to a private copy under `<key>.files/out/` (0700, files 0600).
   Editing the text keeps the copies. The first part carries them as `files[n]` with `payload_json` and the usual nonce. Once sent, only the names remain in `sent[].images`. Discard, replacement and stale drafts release their copies too.
-- Image names, answers, posts and instructions are checked for project secrets, addresses with passwords, paths under the project or home and whole password values of at least four characters in `.env`. These checks cannot find every secret. It mentions nobody but the bot of `--ask`. It is split at the limit of the service, in 4 messages at most.
+- Image names, answers, posts and instructions are checked for project secrets, addresses with passwords, paths under the project or home and whole password values of at least four characters in `.env`. A refusal names the setting in `.env`, never its value. The check skips exact matches for `root`, `admin`, `test`, `postgres`, `user`, `guest`, `password`, `secret`, `default`, `development`, `example`, `enabled`, `disabled` and `localhost`. It always checks bot token names and names ending in `TOKEN`, `KEY` or `SECRET` in any case. These checks cannot find every secret. A message mentions nobody but the bot of `--ask`. It is split at the limit of the service, in 4 messages at most.
 - `Nothing was sent` is said only when the service refused the message, or was never reached: it then leaves the limit of the hour. Any other end is not known: a cut, an answer without the id of the message, a local file that cannot be written.
   Director then says so (exit 5, or 1 for the file) and sends nothing again by itself.
 - **What may have left stays pending** until there is proof or a person says that it is not there (`--again`, or **Send again** on the page). A failure to look, a discard, another message or a restart does not end it.
@@ -1070,8 +1072,10 @@ A failed `check` still returns a row with e.g. `{"state":"failed","error":"Disco
 - The first look only notes the newest message. After `off` then `on`, a channel that is added, or a change of `shared`, the channel starts again like this, with its threads and the messages that waited for the next hour. What a look read during one of these changes is dropped.
   A service that asks to wait is obeyed. When it does not answer, the wait doubles up to 15 minutes. A wait asked for a mark holds the marks only.
   A message without a valid id or date, or an answer that cannot be read, is a problem of that channel: its place does not move, and the other channels are read. A refused token is not used again until it changes or `check` accepts it.
+- On Discord and Slack, `check` warns in `problems` when another enabled connection on this computer has the same bot ID and a channel in common. Both connections can still answer.
 - Discord private messages are never read. Check reports only permissions needed by the current mode and switches. Public Bot and a group or world readable .env give notices. Discord makes a role with the name of the bot in each server. A mention of that role (`tags.bot_id` is the bot) counts as a mention of the bot. Any other role and `@everyone` do not.
 - Slack: a thread is followed once its first message mentions the bot. For seven days after closing, the 20 most recently closed threads per connection share the usual rotation with open threads and channels. A new mention starts a new conversation. Discord: a thread is a channel of its own, to be listed, except those of a shared channel. Telegram: one connection per bot, and messages older than a day are lost. A second connection with the same bot fails, and `check` says when another project of this computer reads with it.
+  A Telegram `migrate_to_chat_id` for a listed group records the old ID in the cursor’s `migrated` list. The connection reports it in `error` while the old group is listed. No new group is added automatically.
 
 ##### Files, forwards and the messages above
 
@@ -2054,7 +2058,7 @@ reason on stderr, 2 for a wrong option. Outside Git and beside a bare repository
   that match and that Git ignores are copied. Inside an ignored folder, a file is copied if a pattern matches the
   folder or begins with its path. Without that file: `.env`, `.env.*` and `mise.local.toml` at the root.
   `.director/` and Git checkouts inside an ignored folder are never copied. A file whose name begins with `.env` is copied without the lines that hold
-  a token of `director-a2a`, now or before. If the connections cannot be read, it is not copied and the reason is in `skipped`.
+  a current token of `director-a2a` anywhere on the line, or assign a current or former token name. This includes tokens stored in Director. If a connection or a token cannot be read, it is not copied and the reason is in `skipped`.
 - Never overwrites. Never copies through a link that leads out of the project, nor a file the copy's branch does not
   ignore. A relative link stays a link if its target is in the copy. Otherwise the file it leads to is copied. File modes are kept.
 - Prints names and reasons, never contents. JSON: `slug`, `path`, `branch`, `base`, `commit`, `run`, `run_holds` (files already
