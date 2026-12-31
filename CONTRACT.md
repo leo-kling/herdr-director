@@ -1669,14 +1669,15 @@ the first one, so a cut download runs nothing. Options: `--yes` (no question), `
    from `/dev/tty`. Anything but yes changes nothing.
 4. **Install** what is missing, in this order: Apple's Command Line Tools (Apple's own window), Herdr with its official installer
    (`https://releases.herdr.dev/app/install.sh`, never a copy of ours), Director.
-5. **Director** is cloned in `${XDG_DATA_HOME:-~/.local/share}/herdr-director`, on `main` at its last release tag, so `director-update` works there.
+5. **Director** is cloned in `${XDG_DATA_HOME:-~/.local/share}/herdr-director`, on `main` at its last release, so `director-update` works there.
+   A release is the newest `vX.Y.Z` that `git ls-remote --tags origin` lists on a commit of `origin/main`. A tag of the clone alone counts for nothing.
    The clone is made in a new folder beside it (`herdr-director.part.XXXXXX`) and moved when it is complete, only if the name is still free. A stop deletes that folder.
    Any other `herdr-director.part*` is named and never touched. Then `herdr-director setup --asked`.
-   A folder left by an earlier stop is first brought to the last release, fast-forward only: changes made there, or an ignored file in the way, end it. A release from before `herdr-director` is installed with its own `install.sh`.
+   A folder left by an earlier stop is first brought to the last release, fast-forward only: a changed tracked file, commits of its own, an ignored file in the way or no answer from `origin` end it. A release from before `herdr-director` is installed with its own `install.sh`.
    A folder already ahead of the last release is not installed: it stays as it is and the script says what to do.
 
 A Director already installed, wherever its folder is, is updated with `herdr-director update --release`: always to a release, never to what `main` has after it. One installed before that
-option existed is updated with the `director-update` of the last release. For a package, `herdr-director update` says what to type. There is never a second clone. The same line goes on after a stop at any step.
+option existed is updated with the `director-update` of the last release, and the script then says the same as `herdr-director update`. For a package, `herdr-director update` says what to type. There is never a second clone. The same line goes on after a stop at any step.
 
 ## `herdr-director`
 
@@ -1789,7 +1790,7 @@ need one reinstall to record the path. Commands print one JSON object on success
   On success it refreshes the cache and returns
   `{"from":"0.1.1","to":"0.1.3","installer_changed":true,"restart_lead":true}`.
   A clone with commits of its own is refused, also after a rebase: the message says to run `./install.sh` there.
-  `apply --release` stops at the last release tag of the upstream (`git describe`), with the same checks. When the clone is already ahead of it, nothing is merged or installed and the
+  `apply --release` stops at the last release of the upstream, the newest `vX.Y.Z` that `git ls-remote --tags` lists on a commit of that branch, with the same checks. When the clone is already ahead of it, nothing is merged or installed and the
   answer has `"ahead":"v0.1.3"`, the same `from` and `to`, and `restart_lead: false`. Without a release on the upstream it is refused.
   `installer_changed` covers `install.sh` and `hooks/` since the recorded install commit (pre-pull HEAD
   if absent). A refusal or failure exits 1 with a message on stderr.

@@ -159,7 +159,18 @@ get_herdr() {
   [ -n "$herdr" ] || stop "Herdr's installer has ended, but Herdr is not there. Install it from https://herdr.dev, then run the same line again."
 }
 
-last_release() { git -C "$1" describe --tags --abbrev=0 --match 'v[0-9]*' origin/main; }
+last_release() { # sets release and commit: the newest vX.Y.Z that origin itself has on main. A tag made here proves nothing.
+  release='' commit=''
+  git -C "$1" ls-remote --tags origin 'v*' > "$temporary/tags" 2>/dev/null || return 1
+  # An annotated tag has a second line, with ^{}: both lead to its commit.
+  sed -n 's|^\([0-9a-f]*\).refs/tags/v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)\(^{}\)*$|\2 \1|p' "$temporary/tags" |
+    sort -t . -k 1,1nr -k 2,2nr -k 3,3nr > "$temporary/releases"
+  while read -r number commit; do
+    commit=$(git -C "$1" rev-parse --verify --quiet "$commit^{commit}") || continue
+    if git -C "$1" merge-base --is-ancestor "$commit" origin/main; then release=v$number; return; fi
+  done < "$temporary/releases"
+  return 1
+}
 
 next_steps() { # herdr-director says the same
   say "" "Director is installed." "" "What to do next:"
@@ -167,26 +178,22 @@ next_steps() { # herdr-director says the same
   say "  2. Click + at the end of the tabs and choose Director." "  3. Tell the lead, on the left, what you want." "The guide: $guide"
 }
 
-ahead_of() { # ahead_of folder release: it has that release, and more
-  [ "$(git -C "$1" rev-parse HEAD)" != "$(git -C "$1" rev-parse --verify --quiet "$2^{commit}")" ] &&
-    git -C "$1" merge-base --is-ancestor "$2" HEAD 2>/dev/null
-}
-
 update_director() { # to the last release, never to what main has after it
   tool=$app_home/mods/director/bin/herdr-director
   if [ -z "$clone" ]; then python3 "$tool" update || exit 1; return; fi # a package: it says what to type
   if grep -q '"--release"' "$tool" 2>/dev/null; then python3 "$tool" update --release || exit 1; return; fi
   # A Director from before that option would install the tip of main. The last release has an updater that knows it.
-  git -C "$clone" fetch --quiet --tags origin main 2>/dev/null || true
-  release=$(last_release "$clone" 2>/dev/null) || release=''
-  git -C "$clone" show "$release:mods/director/bin/director-update" > "$temporary/director-update" 2>/dev/null || true
+  git -C "$clone" fetch --quiet origin main 2>/dev/null && last_release "$clone" || stop "Director could not ask for its last release from $clone. Check your connection, then run this line again."
+  git -C "$clone" show "$commit:mods/director/bin/director-update" > "$temporary/director-update" 2>/dev/null || true
   grep -q '"--release"' "$temporary/director-update" ||
     stop "No release to update to in $clone. Click Update in Director when its bar offers it, or run this line again later."
   said=$(python3 "$temporary/director-update" apply --release) || exit 1
-  case "$said" in
-    *'"ahead"'*) say "Director is left as it is: $clone is ahead of the last release, $release." ;;
-    *) say "Director is up to date." ;;
-  esac
+  # herdr-director says the same
+  python3 -I -c 'import json, sys
+was, now, ahead = map(json.loads(sys.argv[1]).get, ("from", "to", "ahead"))
+print(f"Director is left as it is: {sys.argv[2]} is ahead of the last release, {ahead}." if ahead else
+      f"Director is up to date: {now}." if was == now else
+      f"Director is updated from {was} to {now}.\nIn each open project, click its name in the bar and choose Restart lead.")' "$said" "$clone"
 }
 
 get_director() {
@@ -194,17 +201,14 @@ get_director() {
   if [ -n "$director" ]; then update_director; return; fi
   tool=$folder/mods/director/bin/herdr-director
   if is_ours; then # downloaded before a stop, maybe long ago. Never over changes made there.
-    if git -C "$folder" fetch --quiet --tags origin main; then
-      git -C "$folder" merge --quiet --ff-only --no-overwrite-ignore "$(last_release "$folder")" >/dev/null 2>&1 ||
-        stop "$folder has changes of its own, so it cannot be updated. Move that folder, then run the same line again."
-    elif [ ! -f "$tool" ]; then
-      stop "Director did not download. Check your connection, then run the same line again."
-    fi
-    release=$(last_release "$folder" 2>/dev/null) || release=''
-    if [ -n "$release" ] && ahead_of "$folder" "$release"; then
+    git -C "$folder" fetch --quiet origin main && last_release "$folder" ||
+      stop "Director is not installed: its last release could not be checked. Check your connection, then run the same line again."
+    { [ -z "$(git -C "$folder" status --porcelain --untracked-files=no)" ] &&
+      git -C "$folder" merge --quiet --ff-only --no-overwrite-ignore "$commit" >/dev/null 2>&1; } ||
+      stop "$folder has changes of its own, so it cannot be updated. Move that folder, then run the same line again."
+    [ "$(git -C "$folder" rev-parse HEAD)" = "$commit" ] ||
       stop "$folder is ahead of the last release, $release, and was left as it is. To install what it holds, run ./install.sh there.
 To install the release, move that folder, then run the same line again."
-    fi
   else
     say "Downloading Director (about 30 MB)..."
     mkdir -p "$(dirname "$folder")"
@@ -214,7 +218,8 @@ To install the release, move that folder, then run the same line again."
     part=$(mktemp -d "$folder.part.XXXXXX")
     git clone --quiet --branch main "$repository" "$part/herdr-director" || stop "Director did not download. Check your connection, then run the same line again."
     # The last release, on main: what main has after it is not tested yet.
-    git -C "$part/herdr-director" reset --quiet --hard "$(last_release "$part/herdr-director")"
+    last_release "$part/herdr-director" || stop "Director did not download. Check your connection, then run the same line again."
+    git -C "$part/herdr-director" reset --quiet --hard "$commit"
     # Under the same name in the folder above: it fails when something took that name meanwhile, and never goes inside it.
     mv "$part/herdr-director" "$(dirname "$folder")/" 2>/dev/null ||
       stop "$folder appeared during the download and was left as it is. If another install is running, wait for its end. Then run the same line again."
