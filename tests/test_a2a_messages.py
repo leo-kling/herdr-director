@@ -902,8 +902,11 @@ def test_private_paths_short_passwords_and_addresses_never_leave(a2a, monkeypatc
                    a2a("lead", "post", "team", "--channel", "general", "--file", "-", text=value, code=2),
                    a2a("user", "set", "team", "--secrets-file", "-", text=json.dumps({"instructions": value}), code=2)]
         assert all(kind in reason and value not in reason for reason in refused)
+    for base in (str(a2a.root), str(home)):
+        for said in ("{}", "`{}`", '"{}"', "'{}'", "({})", "[{}]", "<{}>", "{}.", "{}, see", "{}: see", "**{}**", "_{}_", "__{}__", "~~{}~~", "||{}||", "{}\\", "file://{}/x"):
+            assert "a private file path" in a2a("lead", "reply", "A-1", "--file", "-", text="It is in " + said.format(base), code=2), said
     assert not a2a.world.sent
-    a2a("lead", "reply", "A-1", "--text", "The order will appear soon.")
+    a2a("lead", "reply", "A-1", "--file", "-", text=f"The order will appear soon. Not {home}work, {home}-2 or {home}_old.")
 
 
 def test_a_bot_needs_a_deliberate_work_grant(a2a):

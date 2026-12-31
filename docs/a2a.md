@@ -119,7 +119,9 @@ Before you go back to an older version of Director, send or discard the drafts t
 - **By itself**: pictures leave with any reply that your mode lets leave alone, and with a message that your lead may start.
 - **Off**: your lead cannot send one.
 
-A picture is a PNG, JPEG, GIF or WebP that does not move, up to 8 MB, and 20 MB for all those of a reply.
+A picture is a PNG, JPEG, GIF or WebP, up to 8 MB, and 20 MB for all those of a reply. Director refuses one that moves: you could miss what comes after its first image.
+
+If the network stops and nothing left, your lead's next try takes the file as it is now. When Director cannot tell, the picture stays the first one.
 
 ## Pin the rules of a channel
 
@@ -238,7 +240,7 @@ Who has the token can read and write as your bot. You choose one of two places:
 
 **Your agents can read it.** They run as you: without a sandbox, one can open `.env`, and so can any program you start. Director tells them not to and never writes a token in a ticket, a log or an error. When copying `.env` or `.env.*` for a dev, it omits every line containing a current bot token, even in a comment or under another name. If it cannot read a token, it skips the file. See [what agents may do](safety.md#what-agents-may-do).
 
-Director refuses to send a reply that contains the token, a password it recognizes in the project's `.env`, an address with a password in it, what looks like a key, or a path of your home folder or of the project. A refusal can name the setting in `.env` without showing its value. Common words such as `root`, `admin` and `test` can pass even as passwords. Director still checks them for names ending in `TOKEN`, `KEY` or `SECRET`. Other secrets, private code or a plan can also pass. For a private project, stay on **You check**.
+Director refuses to send a reply that contains the token, a password it recognizes in the project's `.env`, an address with a password in it, what looks like a key, or the path of your home folder or of the project, whatever sign follows it. A refusal can name the setting in `.env` without showing its value. Common words such as `root`, `admin` and `test` can pass even as passwords. Director still checks them for names ending in `TOKEN`, `KEY` or `SECRET`. Other secrets, private code or a plan can also pass. For a private project, stay on **You check**.
 
 ### What the rights do not protect against
 

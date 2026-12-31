@@ -2820,8 +2820,8 @@ def answer(store: Store, args: argparse.Namespace) -> dict:
         if not same:
             op = operation(args.cmd, conn, item, ident, text, parts, ask=ask, count=count(item), after=newest(item)["id"],
                            reply_to="" if in_thread(item) and last["thread"] != item["thread"] else last["id"])  # Discord cannot quote another thread
-            if paths or copies:
-                op["images"] = copies or service("images").copies(store, paths, Invalid)
+        if (paths or copies) and op["unknown"] is False and not op["there"]:  # nothing left, so take the files as they are now
+            op["images"] = copies or service("images").copies(store, paths, Invalid)
         if args.cmd == "reply" and (conn["rights"]["reply"] == "ask" or paths and conn["rights"].get("files") != "on"):  # an answer that may have left stays pending beside this draft
             item.update(draft={**draft_of(op), **({"beside": item["sending"]["id"]} if item.get("sending") and not same else {})}, revision=item["revision"] + 1)
             note(box, conn, "draft", None, ident, channel=item["channel_name"])
@@ -3139,11 +3139,11 @@ def post(store: Store, args: argparse.Namespace) -> dict:
         there = {"connection": conn["id"], "provider": conn["provider"], "channel": room["id"], "channel_name": room["name"], "thread": ""}
         op = operation("post", conn, there, "", text, parts, ask=ask, room=name)
         same = [o for o in conn.get("posts", []) if all(o[k] == op[k] for k in ("channel", "text", "ask", "bot")) and service("images").same(o, args.image)]
-        if args.image and not same:
-            may_leave(store, box.data, "post", there, images=args.image)
-            op["images"] = service("images").copies(store, args.image, Invalid)
         leaving(same[0] if same else None, "this message", f"#{name}", args.again)
         op = same[0] if same else op
+        if args.image and op["unknown"] is False and not op["there"]:
+            may_leave(store, box.data, "post", there, images=args.image)
+            op["images"] = service("images").copies(store, args.image, Invalid)
         reserve(store, box, "post", there, "", op)
         conn["posts"] = [*(o for o in conn.get("posts", []) if o is not op), op]
         op = json.loads(json.dumps(op))

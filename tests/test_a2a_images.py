@@ -39,18 +39,27 @@ GIF = base64.b64decode("R0lGODlhAQABAPAAAAAAAAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEA
 WEBP = base64.b64decode("UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAgA0JaQAA3AA/vv9UAA=")
 
 
-def test_metadata_is_removed_even_after_a_scan_or_in_a_frame():
+def test_metadata_is_removed_even_after_a_scan():
     assert IMAGES.clean(png(block(b"tEXt", b"GPS\0private"))) == ("png", png())
     exif = b"Exif\0\0II" + struct.pack("<HIHHHIHHI", 42, 8, 1, 274, 3, 1, 6, 0, 0)
     tagged = JPEG[:2] + b"\xff\xe1\0\x29" + exif + b"private" + JPEG[2:-2] + b"\xff\xfe\0\x09private\xff\xd9"
     assert IMAGES.clean(tagged) == ("jpg", JPEG[:2] + b"\xff\xe1\0\x22" + exif + JPEG[2:])
     loop = b"!\xff\x0bNETSCAPE2.0\x03\x01\0\0\0"
-    assert IMAGES.clean(GIF[:-1] + b"!\xfe\x07private\0" + loop + b"!\xff\x0bprivate data"[:14] + b"\0;") == ("gif", GIF[:-1] + loop + b";")
+    assert IMAGES.clean(GIF[:-1] + b"!\xfe\x07private\0" + loop + b"!\xff\x0bprivate data"[:14] + b"\0;") == ("gif", GIF)
     extra = IMAGES.chunk(b"EXIF", b"private") + IMAGES.chunk(b"XMP ", b"private")
     assert IMAGES.clean(IMAGES.chunk(b"RIFF", WEBP[8:] + extra)) == ("webp", WEBP)
-    animation = b"WEBP" + IMAGES.chunk(b"VP8X", b"\x0e" + bytes(9)) + IMAGES.chunk(b"ANIM", bytes(6))
-    result = IMAGES.clean(IMAGES.chunk(b"RIFF", animation + IMAGES.chunk(b"ANMF", bytes(16) + WEBP[12:] + extra)))[1]
-    assert b"private" not in result and result[20] == 2
+    whole = IMAGES.clean(IMAGES.chunk(b"RIFF", b"WEBP" + IMAGES.chunk(b"VP8X", b"\x3e" + bytes(9)) + WEBP[12:] + extra))[1]
+    assert b"private" not in whole and whole[20] == 0x10, "only whether it has an alpha channel"
+
+
+def test_an_image_that_moves_never_leaves(a2a):
+    pinged(a2a, rights=ON)
+    two = GIF[:-1] + GIF[19:]
+    animation = IMAGES.chunk(b"VP8X", b"\x02" + bytes(9)) + IMAGES.chunk(b"ANIM", bytes(6))
+    for data in (two, png(block(b"acTL", struct.pack(">II", 2, 0))), IMAGES.chunk(b"RIFF", b"WEBP" + animation + 2 * IMAGES.chunk(b"ANMF", bytes(16) + WEBP[12:])),
+                 IMAGES.chunk(b"RIFF", WEBP[8:] + IMAGES.chunk(b"ANMF", bytes(16) + WEBP[12:]))):
+        assert "This image moves" in a2a(*REPLY, "--image", picture(a2a, "screen", data), code=2)
+    assert not outgoing(a2a) and not a2a.world.sent
 
 
 @pytest.mark.parametrize("data", [png(), JPEG, GIF, WEBP])
@@ -168,7 +177,7 @@ def test_only_this_teams_finished_claim_can_be_archived(teams, monkeypatch):
     world.opened[thread]["owner"] = BOT["red"]
     setting(team, mode="read")
     team(*CLOSE, code=4)
-    setting(team, mode="talk")
+    setting(team, mode="check")  # this leaves without the user, as docs/a2a.md says
     store = team.api.Store(team.data, str(team.root))
     with store.edit(quiet=True) as box:
         box.data["items"]["A-1"]["tickets"] = ["T-1"]
@@ -362,7 +371,7 @@ def test_archive_checks_followups_and_uncertain_patch_before_trying_again(teams,
     assert len(archived) == 1 and team.saved()["items"]["A-1"]["state"] == "closed"
 
 
-def test_cut_before_first_send_reuses_the_original_operation(a2a, monkeypatch):
+def test_cut_before_first_send_takes_the_file_as_it_is_now(a2a, monkeypatch):
     pinged(a2a, rights=ON)
     path = picture(a2a)
 
@@ -376,7 +385,25 @@ def test_cut_before_first_send_reuses_the_original_operation(a2a, monkeypatch):
     later(monkeypatch)
     a2a(*REPLY, "--image", path)
     sent, = a2a.world.sent
-    assert sent["body"]["attachments"][0]["filename"] == "image-1.png"
+    assert sent["body"]["attachments"][0]["filename"] == "image-1.gif"
+    assert not outgoing(a2a)
+
+
+@pytest.mark.parametrize("args", [REPLY, POST])
+@pytest.mark.parametrize("known", [True, False])
+def test_a_corrected_picture_replaces_the_first_copy_once_it_is_certain_that_nothing_left(a2a, monkeypatch, args, known):
+    pinged(a2a, rights=ON)
+    path = picture(a2a)
+    a2a.fail_send("/messages$", 502)
+    a2a(*args, "--image", path, text="Here", code=5)
+    path.write_bytes(GIF)
+    later(monkeypatch)
+    if not known:
+        monkeypatch.setitem(a2a.globals, "look_for", lambda *_: "unknown")
+        assert "--again" in a2a(*args, "--image", path, text="Here", code=4)
+    a2a(*args, "--image", path, *([] if known else ["--again"]), text="Here")
+    sent, = a2a.world.sent
+    assert sent["body"]["attachments"][0]["filename"] == ("image-1.gif" if known else "image-1.png")
     assert not outgoing(a2a)
 
 
