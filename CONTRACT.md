@@ -3546,7 +3546,8 @@ pending summaries when starting again. Example entry (times are Unix seconds)
 clock is set back. `stopped_at` stays null because the user did not stop it.
 New mandates include a random `permit` with 32 hexadecimal digits. Start writes `away-<permit>.active` beside the private queue before saving the mandate.
 Under the queue lock, expiry removes this file before saving `ended_at`. An absent permit file keeps dispatch on hold after a failed save and clock correction.
-The next check tries to save the end again. Show includes the write error in `error`.
+The next check tries to save the end again. Show includes the write error in `error`. If the queue is unreadable or expiry cannot be saved,
+`give`, `ask`, `run` and `director-ticket next` report one error and exit 1. Dispatch for a project without a mandate needs only a readable queue.
 
 - `director-dev away show` returns JSON with `root`, `mandates` (including computed status
   `active`, `expired` or `stopped`) and `ready` tickets (empty with `error` on a Board failure). All actions accept `--root DIR`.

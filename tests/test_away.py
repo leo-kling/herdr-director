@@ -226,11 +226,11 @@ def test_failed_expiry_save_does_not_restore_permission_after_clock_correction(t
         patch.setattr(time, "time", lambda: now + 180)
         patch.setattr(dd.ticket_api().Queue, "save", full)
         if first == "show":
-            assert dd.away_command(show)["mandates"][0]["status"] == "expired"
+            view = dd.away_command(show)
+            assert view["mandates"][0]["status"] == "expired" and "Disk full" in view["error"]
         else:
-            with pytest.raises(ValueError, match="on hold"):
+            with pytest.raises(ValueError, match="on hold.*Disk full"):
                 dd.check_dispatch(dev, "M-1")
     with pytest.raises(ValueError, match="on hold"):
         dd.check_dispatch(dev, "M-1")
     assert dd.away_command(show)["mandates"][0]["status"] == "expired"
-    assert "Disk full" in caplog.text

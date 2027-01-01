@@ -60,7 +60,8 @@ The moon shows **Away** during that time. Click it to see the list, or press **S
 ## When you come back
 
 From the end time on, no new dev starts and no new merge begins. A merge that already began is finished. If the clock of the computer is set back later, the mandate stays over.
-If the disk fills up while Director saves the end time, new work stays on hold. Free some space and open **I'm away** again. Once the lead writes your summary, Director stops reminding it that the mandate ended. The moon shows **Summary**. Click it to read what the lead wrote for you:
+If the disk fills up while Director saves the end time, new work stays on hold. Director tells you why. Free some space and open **I'm away** again.
+A project without a mandate can still send work if Director can read its queue. Once the lead writes your summary, Director stops reminding it that the mandate ended. The moon shows **Summary**. Click it to read what the lead wrote for you:
 
 - what is done and verified
 - what was merged or pushed

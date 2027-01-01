@@ -756,3 +756,46 @@ def test_a_full_disk_after_the_terminal_took_the_line_never_sends_it_twice(w, mo
     assert record["sent"]["pending"] and record["sent"]["to"] == w.terminal()["labels"]["director.instance"]
     code, text = w.give()
     assert code == 2 and "check" in text.lower() and len(w.sent) == 1, text
+
+
+@pytest.mark.parametrize("command", ["give", "ask", "run", "next"])
+@pytest.mark.parametrize("fault", ["unreadable", "full", "unwritable without mandate"])
+def test_dispatch_with_queue_errors(w, monkeypatch, command, fault):
+    monkeypatch.setattr(dd, "room_to_start", lambda *args: None)  # unrelated notices about free space on the test host
+    api = dd.ticket_api()
+    queue = w.data / "ticket-queue.json"
+    w.write("brief.md", "Start.", w.data)
+    if command == "ask":
+        assert w.dev("start", "cart", "--cwd", w.root)[0] == 0
+    w.ticket("add", "Work", "--assignee", "dev", "--dev", "cart")
+    if fault == "unwritable without mandate":
+        queue.write_text('{"version":1,"events":[]}')
+    else:
+        w.away("T-1", until=120)
+        now = time.time()
+        monkeypatch.setattr(time, "time", lambda: now + 180)
+
+    def fail(*args):
+        if fault == "unreadable":
+            raise PermissionError(errno.EACCES, "Cannot read queue")
+        raise OSError(errno.ENOSPC, "Disk full")
+
+    monkeypatch.setattr(api.Queue, "events" if fault == "unreadable" else "save", fail)
+    if command == "give":
+        code, said = w.give("cart", "--ticket", "T-1")
+    elif command == "next":
+        w.out.readouterr()
+        w.log.clear()
+        code = api.main(["next", "--queue", str(queue)])
+        out = w.out.readouterr()
+        said = "\n".join([out.out, out.err, *(r.getMessage() for r in w.log.records)])
+    else:
+        w.turns["cart"] = [lambda slug: True]
+        cwd = ["--cwd", w.root] if command == "run" else []
+        code, said = w.dev(command, "cart", *cwd, "--file", w.data / "brief.md", "--timeout", "1")
+    if fault == "unwritable without mandate":
+        assert code == 0 and len(w.sent) == int(command != "next"), said
+    else:
+        assert code == 1 and not w.sent and "Traceback" not in said, said
+        lines = [line for line in said.splitlines() if line.strip()]
+        assert len(lines) == 1 and ("Cannot read queue" if fault == "unreadable" else "Disk full") in lines[0], said

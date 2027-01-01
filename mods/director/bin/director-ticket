@@ -1613,9 +1613,7 @@ def keep_ended(q: Queue, events: list[dict], records: list[dict]) -> str | None:
         try:
             q.save(events)
         except OSError as exc:
-            error = f"Dispatch on hold. Cannot save the end of the mandate: {exc}"
-            log.warning("%s", error)
-            return error
+            return f"Dispatch on hold. Cannot save the end of the mandate: {exc}"
     return None
 
 
@@ -1624,7 +1622,8 @@ def note_ended(path: Path, root: str) -> dict | None:
     with Queue(path) as q:
         events = q.events()
         records = q.data.get("away", {}).get(root, [])
-        keep_ended(q, events, records)
+        if error := keep_ended(q, events, records):
+            raise ValueError(error)
         return records[-1] if records else None
 
 
@@ -2469,7 +2468,8 @@ def next_event(meta: Folder | None, root: str, args: argparse.Namespace) -> int:
         ours = [e for e in events if e.get("root") == root]
         # A broken ticket file must not suppress a Stop. These events are entirely private.
         mandates = q.data.get("away", {}).get(root, [])
-        keep_ended(q, events, mandates)
+        if error := keep_ended(q, events, mandates):
+            raise ValueError(error)
         for event in ours:
             if event.get("kind") in AWAY_EVENTS and matches_away(event, mandates):
                 print(json.dumps({key: event[key] for key in ("id", "kind", "revision", "assignee", "until")}))
