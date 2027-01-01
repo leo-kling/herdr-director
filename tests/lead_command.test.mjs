@@ -321,14 +321,14 @@ test("partial role defaults, missing accounts, bundled tool errors and legacy pr
   v.poll(f.cx, []);
   await f.cx.task;
   assert.equal(f.pub["director.status.s"], undefined);
-  assert.deepEqual(v.live.batch.profiles.codex.profile.args, ["--profile", "codex"]);
+  assert.deepEqual(v.live.batch.profiles.codex.profile, { engine: "codex", dir: "default", refresh: false });
   v.refreshUsage();
   v.poll(f.cx, []);
   await f.cx.task;
-  assert.deepEqual(v.live.batch.profiles.codex.profile.args, ["--profile", "codex", "--refresh"]);
+  assert.deepEqual(v.live.batch.profiles.codex.profile, { engine: "codex", dir: "default", refresh: true });
   v.poll(f.cx, []);
   await f.cx.task;
-  assert.deepEqual(v.live.batch.profiles.codex.profile.args, ["--profile", "codex"]);
+  assert.deepEqual(v.live.batch.profiles.codex.profile, { engine: "codex", dir: "default", refresh: false });
   rmSync(f.mod + "/bin/director-status");
   assert.ok(await v.loadSettings());
   assert.match(v.toolError, /director-status/);

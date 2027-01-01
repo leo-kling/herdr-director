@@ -2,6 +2,7 @@
 """director-status: live status of Director terminals (lead and devs), for the mod's headers.
 
     director-status <terminal>... [--refresh]      prints {"<terminal>": Status, ...} (see CONTRACT.md, "Status")
+    director-status [terminal...] --profiles JSON [--refresh]    prints {"status": {...}, "profiles": [...]}
     director-status defaults --engine claude|codex|agy [--account DIR|default] [--no-identity] [--json]
     director-status models --engine claude|codex|agy [--account DIR|default] [--refresh] [--details] [--json]
 
@@ -2849,6 +2850,7 @@ def main(argv: list[str]) -> int:
     global _batch_cache
     _batch_cache = None
     usage = ("usage: director-status TERMINAL... [--refresh] | --profile ENGINE [--account DIR|default] [--refresh]\n"
+             "       director-status [TERMINAL...] --profiles JSON [--refresh]\n"
              "       director-status defaults --engine claude|codex|agy [--account DIR|default] [--no-identity] [--json]\n"
              "       director-status models --engine claude|codex|agy [--account DIR|default] [--refresh] [--details] [--json]")
     if argv in (["-h"], ["--help"]):
@@ -2888,7 +2890,17 @@ def main(argv: list[str]) -> int:
     if argv == ["_agy-usage"]:  # internal: the background refresh agy_limits starts
         refresh_agy_usage()
         return 0
-    if argv[:1] == ["--profile"]:
+    profiles = None
+    if argv[-2:-1] == ["--profiles"]:
+        try:
+            profiles = json.loads(argv[-1])
+        except (ValueError, RecursionError):
+            profiles = None
+        argv = argv[:-2]
+        valid = (isinstance(profiles, list) and all(isinstance(pair, list) and len(pair) == 2
+                 and all(isinstance(word, str) for word in pair) for pair in profiles)
+                 and not any(arg.startswith("-") for arg in argv))
+    elif argv[:1] == ["--profile"]:
         valid = (len(argv) in (2, 4) and not argv[1].startswith("-")
                  and (len(argv) == 2 or (argv[2] == "--account" and not argv[3].startswith("-"))))
     else:
@@ -2909,17 +2921,36 @@ def main(argv: list[str]) -> int:
         report_crash(exc)
         cache = None
     _batch_cache = cache
-    if argv[:1] == ["--profile"]:
-        # director-status --profile <engine> [--account DIR]: {"engine", "account", "limits"} (see CONTRACT.md)
-        account = argv[argv.index("--account") + 1] if "--account" in argv[:-1] else ""
+
+    def profile(engine, account):
         try:
-            out = profile_of(argv[1] if len(argv) > 1 else "", account, cache, refresh)
+            return profile_of(engine, account, cache, refresh)
         except Exception as exc:  # noqa: BLE001
             report_crash(exc)
             debug("profile failed: %s", exc)
-            out = {"engine": None, "account": None, "limits": None}
+            return {"engine": None, "account": None, "limits": None}
+
+    if argv[:1] == ["--profile"]:
+        out = profile(argv[1], argv[3] if len(argv) == 4 else "")
     else:
+        # Keep slow sign-in checks concurrent with hc and with each other. One worker
+        # per provider keeps reads of the same account and its cache entries in order.
+        groups = {}
+        for i, (engine, account) in enumerate(profiles or []):
+            provider = engine if engine in ("claude", "codex") else "other"
+            groups.setdefault(provider, []).append((i, engine, account))
+        rows = [None] * len(profiles or [])
+
+        def read_profiles(group):
+            for i, engine, account in group:
+                rows[i] = profile(engine, account)
+
+        workers = [Thread(target=read_profiles, args=(group,)) for group in groups.values()]
+        for worker in workers:
+            worker.start()
         infos = hc_get_all(argv) if cache else {}
+        for worker in workers:
+            worker.join()
         for addr in argv:
             try:
                 out[addr] = status_of(addr, infos.get(addr), cache, refresh) if cache else empty_status()
@@ -2927,6 +2958,8 @@ def main(argv: list[str]) -> int:
                 report_crash(exc)
                 debug("status of %s failed: %s", addr, exc)
                 out[addr] = empty_status()
+        if profiles is not None:
+            out = {"status": out, "profiles": rows}
     try:
         if cache:
             cache.save()

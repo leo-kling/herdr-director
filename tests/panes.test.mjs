@@ -4,7 +4,7 @@ import test from "node:test";
 import { palette, shareWork } from "../mods/director/director.js";
 import assert from "node:assert/strict";
 import * as terms from "../mods/director/terms.js";
-import { host, space, shell, editor, engine, ui, noGit, openPage, turnPage, unreadableBoard, updateHost, assertRelease, drawBar, state, source, decisionsBar, config, deliverEvent, gemini, catalog, watchHost, settledTab, elapse, statusHost, hold, settle, alive } from "./helpers/panes.mjs";
+import { host, space, shell, editor, engine, ui, noGit, openPage, turnPage, unreadableBoard, updateHost, assertRelease, drawBar, state, source, decisionsBar, config, deliverEvent, gemini, catalog, watchHost, settledTab, elapse, statusHost, statusReply, hold, settle, alive } from "./helpers/panes.mjs";
 
 function terminalOnly() {
   const h = host();
@@ -589,7 +589,7 @@ test("status and profile are private per space, unrelated shared records survive
   const { view, pane } = await h.main();
   assert.equal(h.shared["other.status.s"].session_id, "old");
   const secret = { session_id: "secret", account: { label: "private@example.org", dir: "/secret" }, place: { cwd: "/repo" } };
-  h.exec = (_, args) => ({ code: 0, stdout: JSON.stringify(args[1] === "--profile" ? secret : { [pane.terminal]: secret }) });
+  h.exec = (_, args) => statusReply(args, { [pane.terminal]: secret }, () => secret);
   view.poll(h.cx);
   await h.drain();
   const header = h.init({ ...space, part: "head" });
@@ -2496,6 +2496,25 @@ test("a lead pane whose project folder is gone keeps a shell and says why, inste
   // Panes started by earlier versions are still recognised.
   assert.ok(view.legacyLead(view.leadArgv()));
   assert.ok(view.legacyLead(["bash", "-c", view.leadArgv()[2].replace(/ \|\| .*/, " || exit 1")]));
+});
+
+test("the terminal poll reads all due account profiles in one command", async () => {
+  const h = host(), { view, pane } = await h.main();
+  const calls = [];
+  h.exec = (_, args) => {
+    if (!args[0]?.endsWith("director-status")) return;
+    calls.push(args.slice(1));
+    return statusReply(args, { [pane.terminal]: { engine: "claude" } }, (engine, account) => ({ engine, account }));
+  };
+  view.refreshUsage();
+  view.poll(h.cx);
+  await h.drain();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], pane.terminal);
+  assert.equal(calls[0].at(-1), "--refresh");
+  const profiles = view.live.batch.profiles;
+  assert.ok(Object.keys(profiles).length >= 2);
+  for (const [engine, entry] of Object.entries(profiles)) assert.equal(entry.profile.engine, engine);
 });
 
 test("account profiles are read every 16 s, and at once for a new account or a passed reset", async () => {

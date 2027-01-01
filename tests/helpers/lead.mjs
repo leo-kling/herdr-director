@@ -80,7 +80,11 @@ else:
 print(json.dumps({"codex": [{"dir": ${JSON.stringify(account)}, "label": "work"}]}))
 `);
   writeFileSync(bin + "/director-status", `import json, sys
-print(json.dumps({"args":sys.argv[1:], "t":{"engine":"codex","session_id":"test-session","account":{"dir":${JSON.stringify(account)}}}}))
+out = {"args":sys.argv[1:], "t":{"engine":"codex","session_id":"test-session","account":{"dir":${JSON.stringify(account)}}}}
+if "--profiles" in sys.argv:
+    requested = json.loads(sys.argv[sys.argv.index("--profiles") + 1])
+    out = {"status": out, "profiles": [{"engine": engine, "dir": directory, "refresh": "--refresh" in sys.argv} for engine, directory in requested]}
+print(json.dumps(out))
 `);
   const pane = { tab: "tab", pane: "p", terminal: "t", program: { shell: true } }, sent = [], commands = [], pub = {};
   const term = { address: "t", state: "live", status: null, created_ms: 1, argv: ["lead-marker"],

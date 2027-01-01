@@ -2488,13 +2488,12 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
           if (r.code !== 0 || !r.stdout) throw new Error();
           return JSON.parse(r.stdout);
         };
-        const profile = async ([engine, account]) => {
-          let dir = tilde(account);
-          if (dir && dir !== "default" && (await exec("test", ["-d", dir], { timeout: 1000 })).code !== 0) dir = "";
-          return [engine, { account, profile: await ask(["--profile", engine, ...(dir && dir !== "default" ? ["--account", dir] : [])]) }];
-        };
-        const [got, ...read] = await Promise.all([addrs.length ? ask(addrs) : {}, ...(kept ? [] : team.map(profile))]);
-        if (got === null) throw new Error("director-status failed");
+        const due = kept ? [] : team.map(([engine, account]) => [engine, tilde(account) || "default"]);
+        const args = due.length ? [...addrs, "--profiles", JSON.stringify(due)] : addrs;
+        const answer = args.length ? await ask(args) : {};
+        const got = due.length ? answer?.status : answer;
+        if (!got || (due.length && answer.profiles?.length !== due.length)) throw new Error("director-status failed");
+        const read = due.map(([engine], i) => [engine, { account: team[i][1], profile: answer.profiles[i] }]);
         if (this.exiting || live.get(this.spaceId) !== this.live || this.folder() !== folder) return;
         const current = this.leadOf(this.inTab());
         if (current?.terminal !== lead?.terminal) return;

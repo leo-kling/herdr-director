@@ -3750,6 +3750,12 @@ account usage except in multi-account mode. The Inspector sums up the highest pe
 Open that line for the limits by account and **Refresh**. The Dev team filter also offers **Refresh plan usage**
 when it shows old limits. Both request `--refresh` on the next poll.
 
+`director-status [<terminal>...] --profiles JSON [--refresh]` reads the requested profiles while Herdr answers about the terminals.
+JSON is a list of pairs such as `[["claude","default"],["codex","/work/account"]]`. The result is `{status, profiles}`.
+`status` is the usual terminal map, empty without terminals. Each entry of `profiles` is a `--profile` result in request order,
+with null fields on failure. The mod includes profiles about every 16 seconds, sooner on account change, limit reset or refresh.
+A poll without profiles still returns just the terminal map.
+
 `director-status <terminal>... [--refresh]` prints one JSON object: `{ "<terminal address>": Status, ... }`, never fails
 (unknown fields are `null`), and answers in well under a second (it is called every few seconds per tab).
 The mod allows 5 s and keeps the last answer when the next one is late. From the third late answer in a row the bar says

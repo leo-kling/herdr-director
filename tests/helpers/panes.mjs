@@ -195,7 +195,9 @@ export function host({ startup } = {}) {
         if (!term) return { code: 1 };
         return { code: 0, stdout: JSON.stringify({ ...term, status: null, pid: 42, foreground: { pid: 42, argv: ["bash", "-i"] } }) };
       }
-      return h.exec?.(cmd, args, opts) ?? { code: 0, stdout: "{}" };
+      const reply = h.exec?.(cmd, args, opts);
+      if (!reply && args[0]?.endsWith("director-status")) return statusReply(args, {});
+      return reply ?? { code: 0, stdout: "{}" };
     },
     async readTextFile(path) { reads.push(path); return h.read?.(path) ?? files[path] ?? null; },
     async writeTextFile(path, text, expected) {
@@ -530,15 +532,23 @@ export async function elapse(h, ms, each) {
   h.now = Math.max(h.now, end);
 }
 
+export function statusReply(args, status, profile = () => ({})) {
+  const i = args.indexOf("--profiles");
+  const profiles = i < 0 ? [] : JSON.parse(args[i + 1]).map(([engine, account]) => profile(engine, account));
+  return { code: 0, stdout: JSON.stringify(i < 0 ? status : { status, profiles }) };
+}
+
 // Fake director-status for the lead's terminal and each account profile, with the times of the calls.
 export function statusHost(h, answers = {}) {
   h.asked = [];
   h.exec = (cmd, args) => {
     if (cmd !== "python3" || !args[0]?.endsWith("director-status")) return;
-    const kind = args[1] === "--profile" ? args[2] : "lead";
-    h.asked.push([kind, h.now]);
-    const answer = (answers[kind] ?? (() => kind === "lead" ? { "t-lead": { engine: "claude", session_id: null } } : { engine: kind }))(args);
-    return answer instanceof Promise || answer?.code != null ? answer : { code: 0, stdout: JSON.stringify(answer) };
+    const get = kind => {
+      h.asked.push([kind, h.now]);
+      return (answers[kind] ?? (() => kind === "lead" ? { "t-lead": { engine: "claude", session_id: null } } : { engine: kind }))(args);
+    };
+    const status = get("lead");
+    return status instanceof Promise || status?.code != null ? status : statusReply(args, status, get);
   };
   return (kind) => h.asked.filter(([k]) => k === kind).map(([, at]) => at);
 }

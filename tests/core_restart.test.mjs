@@ -103,8 +103,10 @@ function host() {
       execs.push([cmd, ...args]);
       if (cmd === "env") return { code: 0, stdout: "/project/.git\n" };
       if (cmd === "python3" && args[0] === "-I") return { code: 0, stdout: JSON.stringify([[args[4]], args[5], []]) };
-      if (cmd === "python3" && args[0].endsWith("/director-status") && args[1] === "t-lead")
-        return { code: 0, stdout: JSON.stringify({ "t-lead": h.status }) };
+      if (cmd === "python3" && args[0].endsWith("/director-status") && args[1] === "t-lead") {
+        const status = { "t-lead": h.status }, i = args.indexOf("--profiles");
+        return { code: 0, stdout: JSON.stringify(i < 0 ? status : { status, profiles: JSON.parse(args[i + 1]).map(() => ({})) }) };
+      }
       if (cmd === "test" && args[1] === "-ef") return { code: (h.alias || args[0]) === args[2] ? 0 : 1 };
       if (cmd === "mktemp") {
         delete files[script]; // each launch gets a new empty directory

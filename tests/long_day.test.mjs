@@ -2,7 +2,7 @@
 // moment, a button pressed twice. The real mod with a fake clock.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { elapse, engine, host, settledTab, shell, space, state, updateHost } from "./helpers/panes.mjs";
+import { elapse, engine, host, settledTab, shell, space, state, statusReply, updateHost } from "./helpers/panes.mjs";
 
 const label = (h, view) => h.noticesOf(view).map(notice => notice.label).join(" / ");
 const playbook = h => { h.files["/app/mods/director/lead/LEAD.md"] = "playbook"; return h; };
@@ -14,7 +14,7 @@ async function talkingLead(onKeys = () => {}) {
   const h = playbook(host()), { view, lead } = await settledTab(h);
   const status = { engine: "claude", session_id: "long-talk", account: { dir: "/home/test/.claude" } };
   h.exec = (cmd, args) => cmd === "test" ? { code: 0 }
-    : args[0]?.endsWith?.("director-status") ? { code: 0, stdout: JSON.stringify({ "t-lead": status }) } : undefined;
+    : args[0]?.endsWith?.("director-status") ? statusReply(args, { "t-lead": status }) : undefined;
   h.hc = ([command]) => {
     if (command === "keys") { lead.pane.program = shell; lead.term.status = null; onKeys(h, view); }
     return { code: 0 };

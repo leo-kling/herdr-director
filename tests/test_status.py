@@ -657,6 +657,64 @@ def test_claude_limits_read_an_idle_snapshot_once(env, monkeypatch):
     assert _week(env) == [45.0] and snapshots() == ["live.json", "old1.json"]
 
 
+def test_one_status_call_keeps_terminals_and_profiles_of_each_account_apart(env):
+    default, work = env["home"] / ".claude", env["home"] / "work account"
+    default.mkdir()
+    work.mkdir()
+    _claude_term(env)
+    later = int(time.time()) + 3600
+    _limits_snapshot(env, "t1", default, five_hour=(10, later))
+    _limits_snapshot(env, "t2", work, seven_day=(90, later))
+    profiles = json.dumps([["claude", str(work)], ["claude", "default"]])
+    for addresses in (["t1"], []):
+        batch = _run_status(*addresses, "--profiles", profiles)
+        assert list(batch["status"]) == addresses
+        if addresses:
+            assert batch["status"]["t1"]["engine"] == "claude"
+            assert batch["status"]["t1"]["account"]["dir"] == str(default)
+        first, second = batch["profiles"]
+        assert [row["account"]["dir"] for row in (first, second)] == [str(work), str(default)]
+        assert _windows(first["limits"]) == [("week", 90.0, later)]
+        assert _windows(second["limits"]) == [("5h", 10.0, later)]
+
+
+def test_profile_lookups_and_the_terminal_start_together(env, monkeypatch):
+    from threading import Barrier
+    started = Barrier(3)
+
+    def profile(engine, account, cache, refresh):
+        started.wait(timeout=3)
+        return {"engine": engine}
+
+    def terminal(addr):
+        started.wait(timeout=3)
+        return {"labels": {"director.engine": "gemini"}, "status": {"state": "idle"}}
+
+    monkeypatch.setattr(cs, "profile_of", profile)
+    monkeypatch.setattr(cs, "hc_get", terminal)
+    batch = _run_status("t1", "--profiles", '[["codex","default"],["claude","default"]]')
+    assert batch["status"]["t1"]["engine"] == "gemini"
+    assert [row["engine"] for row in batch["profiles"]] == ["codex", "claude"]
+
+
+def test_a_failed_profile_does_not_hide_the_others_or_the_terminal(env, monkeypatch):
+    _claude_term(env)
+
+    def profile(engine, account, cache, refresh):
+        if engine == "codex":
+            raise OSError("unavailable")
+        return {"engine": engine, "refresh": refresh}
+    monkeypatch.setattr(cs, "profile_of", profile)
+    batch = _run_status("t1", "--profiles", '[["codex","default"],["claude","default"]]', "--refresh")
+    assert batch["status"]["t1"]["engine"] == "claude"
+    assert batch["profiles"] == [{"engine": None, "account": None, "limits": None}, {"engine": "claude", "refresh": True}]
+
+
+@pytest.mark.parametrize("profiles", ["{", "{}", "[[]]", '[["codex",null]]'])
+def test_bad_profiles_are_usage_errors(env, profiles):
+    assert cs.main(["t1", "--profiles", profiles]) == 2
+
+
 def test_claude_limits_never_mix_accounts(env):
     """Per config folder, also when two accounts share one `projects` folder through a symlink."""
     default, work = env["home"] / ".claude", env["home"] / ".claude-work"
