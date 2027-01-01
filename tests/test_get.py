@@ -857,6 +857,9 @@ def test_the_installed_command_updates_checks_and_removes_the_clone(computer):
     c.get("y")
     command = str(c.home / ".local/bin/herdr-director")
     assert "up to date: 1.0.1" in c.run(command, "update").stdout
+    assert not (c.folder / "not-released").exists()
+    assert "tracked branch" in c.run(command, "update", "--upstream").stdout
+    assert (c.folder / "not-released").exists()
     script(c.home / ".local/bin/claude", "exit 0")
     doctor = c.run(command, "doctor")
     assert doctor.returncode == 0 and "Agents: Claude Code" in doctor.stdout, doctor.stdout

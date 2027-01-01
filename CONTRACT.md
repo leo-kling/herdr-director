@@ -1728,7 +1728,7 @@ its real path is in, else `source` of `install.json`. Exit codes: 0 done, 1 refu
 | Command | Effect |
 | --- | --- |
 | `setup [--yes]` | checks Git, Python and Herdr, says what it will do and that agents run commands without asking, asks once, installs Herdr if it is missing, runs `install.sh` with the options of the last install, says what to do next and offers to open Herdr. `--asked`, for `get.sh`: the question was answered |
-| `update [--release]` | `director-update apply`, in words. For a package, the command to type, exit 1. `--release`, for `get.sh`: only to a release, and a clone ahead of it stays as it is, exit 0 |
+| `update [--release \| --upstream]` | `director-update apply`, in words. For a package, the command to type, exit 1. `--release`, for `get.sh`: latest release on the branch. `--upstream` includes unreleased commits |
 | `uninstall [--dry-run] [--json] [--project ROOT] [--everything] [--remove ID] [--discard ID] [--yes]` | preview, choose and remove Director. Keeps data by default. Prints the package command without running it |
 | `doctor` | what is there and what is missing, one line each. Changes nothing. Exit 1 when something Director needs is missing |
 | `open` | opens Herdr, or brings its window to the front |
@@ -1829,8 +1829,8 @@ need one reinstall to record the path. Commands print one JSON object on success
 
 - `check [--max-age SECONDS] [--json]` compares the installed version with the highest numeric `vX.Y.Z`
   tag on origin. It returns and atomically caches
-  `{"checked_at":1797497030,"current":"0.1.1","latest":"0.1.3","available":true,"source":"/abs/clone","error":null}`
-  in `data/director/update.json`. A result for the same source and version is reused for 86400 seconds
+  `{"checked_at":1797497030,"current":"0.1.1","latest":"0.1.3","available":true,"commit":"0123456789abcdef0123456789abcdef01234567","source":"/abs/clone","error":null}`
+  in `data/director/update.json`. An offer includes the full commit ID (peeled for annotated tags). A result for the same source and version is reused for 86400 seconds
   by default, a failed lookup for 600 at most. Use `--max-age 0` to refresh.
   Missing source, invalid clone or failed lookup still exit 0 with `available: false`, `latest: null` and an error string.
   Git runs without prompts. Each call gets 15 s except the fetch in `apply`.
@@ -1841,7 +1841,7 @@ need one reinstall to record the path. Commands print one JSON object on success
   nothing newer exists. A completed install, by `apply` or by hand, ends it. A manual pull never sets it.
 - `changelog` returns `{current, latest, releases: [{version, date, entries, installed, new}]}`, newest first.
   Entries are bullet text from the clone's `CHANGELOG.md`. When the cache shows a newer release, a quiet
-  fetch of origin main and tags adds missing sections from `origin/main:CHANGELOG.md` if possible.
+  fetch of origin main and tags adds missing sections from the offered commit if possible.
   Without a known latest tag, `latest` defaults to `current`. Only the current release has `installed: true`.
   Each later version has `new: true`.
 - The Update button defers for pending UI sends across spaces. In link mode `apply` checks
@@ -1860,8 +1860,12 @@ need one reinstall to record the path. Commands print one JSON object on success
   On success it refreshes the cache and returns
   `{"from":"0.1.1","to":"0.1.3","installer_changed":true,"restart_lead":true}`.
   A clone with commits of its own is refused, also after a rebase: the message says to run `./install.sh` there.
-  `apply --release` stops at the last release of the upstream, the newest `vX.Y.Z` that `git ls-remote --tags` lists on a commit of that branch, with the same checks. When the clone is already ahead of it, nothing is merged or installed and the
+  The button passes `apply --offer VERSION COMMIT` from its check, even if another window has refreshed the cache.
+  Plain `apply` uses the saved offer for this installation if available. A changed or missing tag, a newer tag,
+  a commit outside the upstream or a mismatched VERSION stops the update before the merge.
+  Without an offer, or with `apply --release`, Director selects the latest release of the upstream, the newest `vX.Y.Z` that `git ls-remote --tags` lists on a commit of that branch, with the same checks. When the clone is already ahead of it, nothing is merged or installed and the
   answer has `"ahead":"v0.1.3"`, the same `from` and `to`, and `restart_lead: false`. Without a release on the upstream it is refused.
+  Only `apply --upstream` follows the branch all the way to its tip, including unreleased commits.
   `installer_changed` covers `install.sh` and `hooks/` since the recorded install commit (pre-pull HEAD
   if absent). A refusal or failure exits 1 with a message on stderr.
 

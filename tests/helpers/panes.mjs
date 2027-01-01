@@ -332,7 +332,7 @@ export function assertRelease(h, version, status) {
 export async function updateHost() {
   const h = host();
   h.files["/app/mods/director/lead/LEAD.md"] = "playbook";
-  h.check = { current: "0.1.3", latest: "0.1.5", checked_at: 123, available: true, error: null };
+  h.check = { current: "0.1.3", latest: "0.1.5", commit: "a".repeat(40), checked_at: 123, available: true, error: null };
   h.updates = [];
   h.updateArgs = [];
   h.exec = (cmd, [path, action, ...rest]) => {

@@ -13,6 +13,8 @@ Director looks for a new version when it starts, then about once an hour.
 2. Click **Update**.
 3. When the bar says **Updated to v…**, click it, then **Restart lead**. Director waits up to 30 minutes for the lead to be idle, then restarts it and keeps its conversation when it can. Keep the tab visible. To cancel, open **Restart queued** and choose **Cancel**.
 
+Director installs the release you saw. If the release changes before you click **Update**, Director stops. Choose **Check for updates** again to see the new offer.
+
 Your agents keep running during the update. If you typed a text and did not save it, Director lists it and asks before it is lost.
 
 To look for a version yourself, click the project's name in the bar and choose **Check for updates**. **Changelog**, in the same menu, says what each version changed.
@@ -80,12 +82,14 @@ Your settings and tickets stay.
 
 ## Update by hand
 
-Run `~/.local/bin/herdr-director update`. It does the same as the button.
+Run `~/.local/bin/herdr-director update`. It installs the release Director offered. Without an offer it takes the latest release on your branch.
+
+To follow every commit on the branch, including changes awaiting release on `main`, run `~/.local/bin/herdr-director update --upstream`.
 
 If you installed with one line, you can paste [that line](getting-started.md#1-install) again. It only ever installs a release that is on GitHub: a tag you made in the clone does not count. If your clone is already ahead of
 the last one, it leaves it as it is and says so.
 
-Or, in the clone:
+You can also follow the branch from the clone:
 
 ```bash
 git pull --ff-only && ./install.sh

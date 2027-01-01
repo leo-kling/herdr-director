@@ -564,15 +564,47 @@ def test_apply_refuses_a_branch_without_the_offered_release(clone, branch):
     assert not c.calls.exists()
 
 
-def test_apply_still_takes_an_intermediate_release(clone):
-    """A branch that has something newer, if not the latest, is not held back."""
+def test_apply_never_substitutes_an_intermediate_release(clone):
     c = clone
     release(c)
     head = git(c.seed, "rev-parse", "HEAD")
     release(c, "1.0.11")
     git(c.origin, "update-ref", "refs/heads/main", head)
     assert update("check")["latest"] == "1.0.11"
-    assert update("apply")["to"] == "1.0.10"
+    assert "v1.0.11 is not on main" in update("apply", exit_code=1)
+    assert not c.calls.exists()
+
+
+@pytest.mark.parametrize("change", ["new release", "moved tag", "other window", "deleted tag"])
+def test_apply_checks_the_exact_offer_before_moving_the_clone(clone, change):
+    c = clone
+    release(c)
+    head = git(c.repo, "rev-parse", "HEAD")
+    offer = update("check")
+    commit = git(c.seed, "rev-parse", "HEAD")
+    args = []
+    if change in ("new release", "other window"):
+        release(c, "1.0.11")
+        if change == "other window":
+            assert update("check", "--max-age", "0")["latest"] == "1.0.11"
+            args = ["--offer", offer["latest"], commit]
+    elif change == "moved tag":
+        git(c.seed, "commit", "--allow-empty", "-m", "replacement")
+        git(c.origin, "fetch", "-q", str(c.seed), "main:main")
+        git(c.origin, "tag", "-f", "v1.0.10", "main")
+    else:
+        git(c.origin, "tag", "-d", "v1.0.10")
+    assert "release changed" in update("apply", *args, exit_code=1)
+    assert git(c.repo, "rev-parse", "HEAD") == head and not c.calls.exists()
+
+
+def test_apply_checks_version_before_moving_the_clone(clone):
+    c = clone
+    release(c)
+    git(c.origin, "tag", "v2.0.0")
+    update("check")
+    assert "VERSION" in update("apply", exit_code=1)
+    assert (c.repo / "VERSION").read_text().strip() == "1.0.9" and not c.calls.exists()
 
 
 def test_apply_release_stops_at_the_last_release(clone):
@@ -581,12 +613,12 @@ def test_apply_release_stops_at_the_last_release(clone):
     tagged = git(c.seed, "rev-parse", "HEAD")
     git(c.seed, "commit", "--allow-empty", "-m", "not released")
     git(c.origin, "fetch", "-q", str(c.seed), "main:main")
-    assert update("apply", "--release")["to"] == "1.0.10"
+    assert update("check")["commit"] == tagged
+    assert update("apply")["to"] == "1.0.10"
     assert git(c.repo, "rev-parse", "HEAD") == tagged
     assert update("apply", "--release") == {"from": "1.0.9", "to": "1.0.10", "installer_changed": False, "restart_lead": True}
     calls = c.calls.read_text()
-    # Without the option, as with the button, the clone follows main. The option then changes nothing.
-    update("apply")
+    update("apply", "--upstream")
     head = git(c.repo, "rev-parse", "HEAD")
     assert head == git(c.seed, "rev-parse", "HEAD") and c.calls.read_text() == calls + "\n"
     assert update("apply", "--release") == {"from": "1.0.9", "to": "1.0.9", "installer_changed": False, "restart_lead": False,

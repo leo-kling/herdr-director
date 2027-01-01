@@ -243,7 +243,8 @@ def setup(args) -> None:
 def update(args) -> None:
     if only_files():
         raise Stop(f"{ONLY_FILES}. {how_to_install()}")
-    done = subprocess.run([sys.executable, str(APP / "mods/director/bin/director-update"), "apply", *(["--release"] if args.release else [])],
+    flags = ["--upstream"] if args.upstream else ["--release"] if args.release else []
+    done = subprocess.run([sys.executable, str(APP / "mods/director/bin/director-update"), "apply", *flags],
                           stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", env={**os.environ, "PATH": PATH})
     if done.returncode:
@@ -251,6 +252,8 @@ def update(args) -> None:
     result = json.loads(done.stdout)
     if result.get("ahead"):
         print(f"Director is left as it is: {source()} is ahead of the last release, {result['ahead']}.")
+    elif args.upstream:
+        print(f"Director {result['to']} is installed from the tracked branch. Restart the lead in each open project.")
     elif result["from"] == result["to"]:
         print(f"Director is up to date: {result['to']}.")
     else:
@@ -306,7 +309,9 @@ def main() -> int:
     p.add_argument("--yes", action="store_true", help="ask nothing")
     p.add_argument("--asked", action="store_true", help=argparse.SUPPRESS)
     p = sub.add_parser("update", help="install the new version")
-    p.add_argument("--release", action="store_true", help="only a release, as the install line does")
+    choice = p.add_mutually_exclusive_group()
+    choice.add_argument("--release", action="store_true", help="latest release on the branch, ignoring any saved offer")
+    choice.add_argument("--upstream", action="store_true", help="include unreleased commits on the tracked branch")
     p = sub.add_parser("uninstall", help="remove Director from Herdr")
     p.add_argument("--yes", action="store_true", help="confirm the selection, never discard work")
     p.add_argument("--dry-run", action="store_true", help="list only")

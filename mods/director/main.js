@@ -282,7 +282,8 @@ function unsavedTexts(home) {
 function applyUpdate(view, cx, space, version, discard) {
   if (updates.busy || !version || updates.latest !== version) return;
   const texts = discard ? [] : unsavedTexts(view.cockpit?.board?.root ?? view.folder());
-  if (texts.length) return askUpdate(view, cx, texts);
+  const offer = discard ? view.updateOffer : updates.check;
+  if (texts.length) { view.updateOffer = offer; return askUpdate(view, cx, texts); }
   updates.busy = true;
   updates.busyAt = Date.now();
   updates.owner = MODULE;
@@ -299,7 +300,7 @@ function applyUpdate(view, cx, space, version, discard) {
         throw new Error("Update deferred, retry when idle. A message is pending.");
       if ([...live.values()].some(({ view: v }) => v && (v.launching || v.restarting || v.exiting)))
         throw new Error("Update deferred. The lead is starting or stopping: try again in a moment.");
-      const { from, to } = await updateTool("apply", [], APPLY_MS);
+      const { from, to } = await updateTool("apply", ["--offer", offer.latest, offer.commit || ""], APPLY_MS);
       if (!to) throw new Error("Missing version from director-update apply");
       if (from === to && to !== version)
         throw new Error(`Nothing was installed: this copy stays on v${to}. Check the branch of its clone.`);
@@ -313,6 +314,7 @@ function applyUpdate(view, cx, space, version, discard) {
     } catch (e) {
       updates.failed = true;
       updates.notice = String(e?.message ?? e);
+      if (updates.notice.includes("The release changed")) takeCheck(null);
     } finally { updates.busy = false; updates.view = null; redraw(); }
     if (!updates.failed) await loadChangelog(view);
   });

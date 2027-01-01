@@ -280,7 +280,7 @@ def test_reviewed_target_before_pull_cache_remaps_and_next_update(lab):
     assert json.loads(store["director.files.view"])[str(lab.root)]["sel"] == str(lab.root / ".director/worktrees/trace")
     queue = (data / "ticket-queue.json").read_bytes()
     assert json.loads(queue)["events"]
-    update = subprocess.run([lab.tools / "director-update", "apply"], cwd=lab.root, env=lab.env,
+    update = subprocess.run([lab.tools / "director-update", "apply", "--upstream"], cwd=lab.root, env=lab.env,
                             capture_output=True, text=True, timeout=lab.TIMEOUT)
     assert update.returncode == 0, update.stderr
     assert (data / "ticket-queue.json").read_bytes() == queue  # no lead can receive it: kept, and nothing waits for it

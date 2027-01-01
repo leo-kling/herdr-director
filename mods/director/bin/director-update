@@ -151,9 +151,23 @@ def cached(path: Path, source: str, current: str, base: list | None = None, pack
         newer = version_key(latest) > version_key(current)
         return result if not result["available"] and result["command"] == (package if newer else None) else {}
     pending = unfinished(result, source, current, base)
+    if "commit" in result and not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", str(result["commit"])):
+        return {}
     if result.get("install_pending") and not pending:
         return {}
     return result if result["available"] == (pending or version_key(latest) > version_key(current)) else {}
+
+
+def release_commits(refs: str) -> dict[str, str]:
+    """Use the peeled commit of an annotated tag, or the ref itself for a lightweight tag."""
+    tags = {}
+    for line in refs.splitlines():
+        sha, _, ref = line.partition("\t")
+        match = TAG.fullmatch(ref.removesuffix("^{}"))
+        if match and re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", sha):
+            if ref.endswith("^{}") or match[1] not in tags:
+                tags[match[1]] = sha
+    return tags
 
 
 def check(path: Path, source: str, current: str, max_age: int, base: list | None = None, package: str | None = None) -> dict:
@@ -163,6 +177,8 @@ def check(path: Path, source: str, current: str, max_age: int, base: list | None
         previous = cached(path, source, current, base, package)
         if previous.get("error"):
             max_age = min(max_age, ERROR_MAX_AGE)
+        if previous.get("available") and not previous.get("commit"):
+            previous = {}  # an older check without a commit cannot authorize an update
         if previous and 0 <= int(time.time()) - previous["checked_at"] < max_age:
             return previous
     result = {"checked_at": int(time.time()), "current": current, "latest": None,
@@ -182,13 +198,15 @@ def check(path: Path, source: str, current: str, max_age: int, base: list | None
         except ValueError:
             raise ValueError("Could not read the releases on GitHub. Check your connection." if package else
                              "Could not read release tags from origin. Check the remote and connection.") from None
-        versions = [m[1] for ref in refs.splitlines() if (m := TAG.fullmatch(ref.partition("\t")[2]))]
+        versions = release_commits(refs)
         if not versions:
             raise ValueError("No vX.Y.Z releases found on origin")
         latest = max(versions, key=version_key)
         newer = version_key(latest) > version_key(current)
         result.update({"latest": latest, "command": package if newer else None} if package
                       else {"latest": latest, "available": pending or newer})
+        if result["available"]:
+            result["commit"] = versions[latest]
     except ERRORS as exc:
         result["error"] = str(exc)
     try:
@@ -224,7 +242,8 @@ def sections(text: str, current: str) -> dict:
 
 
 def changelog(path: Path, source: str, current: str, base: list | None = None, package: str | None = None) -> dict:
-    latest = cached(path, source, current, base, package).get("latest") or current
+    offer = cached(path, source, current, base, package)
+    latest = offer.get("latest") or current
     releases = {}
     if source and os.path.isabs(source):
         try:
@@ -240,7 +259,8 @@ def changelog(path: Path, source: str, current: str, base: list | None = None, p
                     git(source, "fetch", "--quiet", "origin", "main", "--tags")
                 finally:
                     os.close(turn)
-                remote = git(source, "show", "origin/main:CHANGELOG.md")
+                commit = offer.get("commit") or "origin/main"
+                remote = git(source, "show", f"{commit}:CHANGELOG.md")
                 for version, release in sections(remote, current).items():
                     releases.setdefault(version, release)
             except ERRORS:
@@ -468,24 +488,29 @@ def contains(source: str, commit: str, other: str) -> bool:
         return False
 
 
-def last_release(source: str, remote: str, tip: str) -> tuple[str, str]:
-    """The newest vX.Y.Z that the remote itself has on this branch, and its commit, as in get.sh. A tag made in the clone proves nothing."""
+def last_release(source: str, remote: str, tip: str, branch: str, offer: tuple | None) -> tuple[str, str]:
+    """Only tags on the upstream count. Never substitute another release for one already offered."""
     try:
-        rows = [ref.removesuffix("^{}").split("\t") for ref in git(source, "ls-remote", "--tags", "--", remote, "v*").splitlines()]
+        tags = release_commits(git(source, "ls-remote", "--tags", "--", remote, "v*"))
     except ValueError:
         raise ValueError("Could not read the releases of the remote. Check the remote and connection.") from None
-    for version, sha in sorted(((m[1], sha) for sha, ref in rows if (m := TAG.fullmatch(ref))), key=lambda row: version_key(row[0]), reverse=True):
-        try:
-            commit = git(source, "rev-parse", "--verify", sha + "^{commit}")
-        except ValueError:
-            continue  # not fetched, so not on this branch
+    if offer:
+        version, commit = offer
+        if not tags or max(tags, key=version_key) != version or tags[version] != commit:
+            raise ValueError("The release changed. Check for updates again before installing.")
+    for version in sorted(tags, key=version_key, reverse=True):
+        commit = tags[version]
         if contains(source, tip, commit):
+            if git(source, "show", f"{commit}:VERSION") != version:
+                raise ValueError(f"VERSION does not match v{version}. Check for updates later.")
             return "v" + version, commit
+        if offer:
+            raise ValueError(f"v{version} is not on main yet. Try again later." if branch == "main" else
+                             f"This clone is on {branch}, which does not contain v{version}. Switch to main, then update.")
     raise ValueError("No release found on the branch this clone follows.")
 
 
-def target_commit(source: str, *, release: bool = False) -> tuple[str, str | None]:
-    """Where the update leads: the tip of the upstream, or its last release and its tag, which HEAD may already be ahead of."""
+def target_commit(source: str, *, upstream: bool = False, offer: tuple | None = None) -> tuple[str, str | None]:
     branch = git(source, "branch", "--show-current")
     try:
         remote = git(source, "config", "--get", f"branch.{branch}.remote")
@@ -499,24 +524,14 @@ def target_commit(source: str, *, release: bool = False) -> tuple[str, str | Non
         target = git(source, "rev-parse", "--verify", "@{upstream}^{commit}")
     except ValueError:
         raise ValueError(diverged(source)) from None
-    tag = None
-    if release:
-        tag, target = last_release(source, remote, target)
-    if not contains(source, target, "HEAD") and not (release and contains(source, "HEAD", target)):
+    if not contains(source, target, "HEAD"):
+        raise ValueError(diverged(source))
+    if upstream:
+        return target, None
+    tag, target = last_release(source, remote, target, branch, offer)
+    if not contains(source, target, "HEAD") and not contains(source, "HEAD", target):
         raise ValueError(diverged(source))
     return target, tag
-
-
-def require_newer(source: str, target: str, branch: str, current: str, latest: str | None) -> None:
-    """Refuse a branch that brings nothing while a release is offered: it would report an update that never happened."""
-    try:
-        version = git(source, "show", f"{target}:VERSION")
-    except ERRORS:
-        return
-    if (latest and current and re.fullmatch(VERSION, version) and version_key(version) <= version_key(current)
-            and version_key(version) < version_key(latest)):
-        raise ValueError(f"v{latest} is not on main yet. Try again later." if branch == "main" else
-                         f"This clone is on {branch}, which does not contain v{latest}. Switch to main, then update.")
 
 
 def namespace_change(source, previous, target):
@@ -526,7 +541,7 @@ def namespace_change(source, previous, target):
 
 
 def apply(path: Path, source: str, current: str, manifest: dict, gate_fd: int, lock_fd: int, *,
-          release: bool = False) -> dict:
+          upstream: bool = False, release: bool = False, offer: tuple | None = None) -> dict:
     require_clone(source)
     if not git(source, "branch", "--show-current"):
         raise ValueError("Detached HEAD. Check out a branch before updating.")
@@ -549,7 +564,11 @@ def apply(path: Path, source: str, current: str, manifest: dict, gate_fd: int, l
         require_idle(path.parent)
     head = git(source, "rev-parse", "HEAD")
     branch = git(source, "branch", "--show-current")
-    target, tag = target_commit(source, release=release)
+    if not upstream and not release and not offer:
+        preview = cached(path, source, current, install_base(manifest))
+        if preview.get("available"):
+            offer = (preview["latest"], preview.get("commit"))
+    target, tag = target_commit(source, upstream=upstream, offer=offer)
     if (branch != git(source, "branch", "--show-current") or head != git(source, "rev-parse", "HEAD")
             or git(source, "status", "--porcelain", "--untracked-files=no")):
         raise ValueError("Checkout changed while fetching")
@@ -558,7 +577,6 @@ def apply(path: Path, source: str, current: str, manifest: dict, gate_fd: int, l
                HERDR_APP_HOME=str(path.parents[2]))
     if namespace_change(source, previous, target):
         raise ValueError("The target uses a different installation schema. Review migration before changing the checkout.")
-    require_newer(source, head if ahead else target, branch, current, cached(path, source, current, install_base(manifest)).get("latest"))
     if ahead:
         return {"from": current, "to": current, "installer_changed": False, "restart_lead": False,
                 "ahead": tag}
@@ -570,6 +588,8 @@ def apply(path: Path, source: str, current: str, manifest: dict, gate_fd: int, l
         # Git moves HEAD once every file is written, then runs the user's post-merge hook. From there on, install.
         if not at_commit(source, target):
             raise ValueError(merge_failure(source, target, exc)) from None
+    if not at_commit(source, target) or git(source, "status", "--porcelain", "--untracked-files=no"):
+        raise ValueError("Checkout changed while applying the update.")
     changed = bool(git(source, "diff", "--name-only", previous, "HEAD", "--", "install.sh", "hooks", "migration"))
     version = (Path(source) / "VERSION").read_text(encoding="utf-8").strip()
     if not re.fullmatch(VERSION, version):
@@ -578,7 +598,7 @@ def apply(path: Path, source: str, current: str, manifest: dict, gate_fd: int, l
         # Until this install completes, a later check must keep offering it.
         try:
             write_cache(path, {"checked_at": int(time.time()), "current": version, "latest": version, "available": True,
-                               "source": source, "error": None, "install_pending": True,
+                               "source": source, "error": None, "install_pending": True, "commit": target,
                                "install_base": install_base(manifest)})
         except OSError:
             pass  # A lost reminder must not stop the install.
@@ -605,7 +625,10 @@ def main() -> int:
     p.add_argument("--json", action="store_true", help="JSON is the default")
     sub.add_parser("changelog", help="list installed and available release notes")
     p = sub.add_parser("apply", help="fast-forward the clone and reinstall with the saved options")
-    p.add_argument("--release", action="store_true", help="only to a release, as the install line does")
+    choice = p.add_mutually_exclusive_group()
+    choice.add_argument("--release", action="store_true", help="latest release on the branch, ignoring any saved offer")
+    choice.add_argument("--upstream", action="store_true", help="include unreleased commits on the tracked branch")
+    choice.add_argument("--offer", nargs=2, metavar=("VERSION", "COMMIT"), help="install only the release shown")
     args = parser.parse_args()
     # Commands (including install.sh) must operate on the recorded clone, even from another Git worktree.
     for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
@@ -636,7 +659,8 @@ def main() -> int:
         elif package:
             raise ValueError(f"Director comes from a package. To update it, run this in a terminal: {package}")
         else:
-            result = apply(path, source, current, manifest, gate_fd, lock_fd, release=args.release)
+            result = apply(path, source, current, manifest, gate_fd, lock_fd, release=args.release,
+                           upstream=args.upstream, offer=args.offer)
     except ERRORS as exc:
         print(f"director-update: {exc}", file=sys.stderr)
         return 1

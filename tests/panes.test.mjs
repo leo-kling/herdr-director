@@ -1126,6 +1126,7 @@ test("bar click applies once, updates the notice and offers a separate idle rest
   assertRelease(h, "v0.1.3", "Updating Director…");
   await h.drain();
   assert.equal(h.updates.filter(cmd => cmd === "apply").length, 1);
+  assert.deepEqual(h.updateArgs.find(([cmd]) => cmd === "apply"), ["apply", "--offer", "0.1.5", "a".repeat(40)]);
   assertRelease(h, "v0.1.5");
   const { labels } = h;
   assert.ok(labels.includes("Updated to v0.1.5. Restart the lead to use it."));
@@ -3252,8 +3253,11 @@ test("Update lists the texts it would drop, and discards them only after a yes",
   for (const [, type] of texts.slice(3, 8)) type("Not sent");
   h.command(view, "update");
   assert.ok(asks() && h.labels.includes("and 2 more"));
+  h.updatesStore.check = { ...h.check, latest: "0.1.6", commit: "b".repeat(40) };
+  h.updatesStore.latest = "0.1.6";
   h.click("director-update-discard-send");
   await h.drain();
+  assert.deepEqual(h.updateArgs.find(([cmd]) => cmd === "apply"), ["apply", "--offer", "0.1.5", "a".repeat(40)]);
   assert.equal(h.updates.filter(cmd => cmd === "apply").length, 1);
   assert.ok(!asks());
 });

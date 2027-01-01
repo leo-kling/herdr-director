@@ -1307,7 +1307,7 @@ def test_apply_inherits_lock_and_preserves_legacy_destinations(clone, linked):
     (c.data / "install.json").write_text(json.dumps(info))
     (c.seed / "mods/director/main.js").write_text("// release")
     c.git("commit", "-qam", "release", cwd=c.seed)
-    result = c.run(c.tools / "director-update", "apply", HERDR_APP_HOME=str(c.app))
+    result = c.run(c.tools / "director-update", "apply", "--upstream", HERDR_APP_HOME=str(c.app))
     assert json.loads(result.stdout)["to"] == info["version"]
     assert manifest(c)["destinations"] == {"bin": str(c.tools), "skills": str(c.skills)}
     assert (c.app / "mods/director/main.js").read_text() == "// release"
