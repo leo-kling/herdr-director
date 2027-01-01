@@ -40,7 +40,7 @@ export async function worktreeList(exec, folder, timeout = 10000) {
   const wt = await git(folder, "worktree", "list", "--porcelain");
   const list = wt.code === 0 ? parseWorktrees(wt.stdout).filter(w => !w.bare && !w.prunable) : [];
   const main = list[0];
-  if (main && !devWorktree(folder, [main])) {
+  if (main && !under(trim(folder), main.path)) {
     const found = await git(folder, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel");
     if (found.code !== 0) throw new Error(found.stderr?.trim() || "Cannot find the main checkout");
     const [dir, common, top] = found.stdout.split("\n");
@@ -49,6 +49,9 @@ export async function worktreeList(exec, folder, timeout = 10000) {
       if (!root?.startsWith("/")) throw new Error("Cannot find the main checkout");
       main.path = root;
     }
+    // Git resolved the folder, which may be a symlink to a subfolder of a linked checkout.
+    const current = list.find(w => w.path === top);
+    if (current && !under(trim(folder), top)) current.alias = trim(folder);
   }
   return { wt, list };
 }
@@ -147,18 +150,25 @@ export function totals(lines) {
   return sum;
 }
 
+const under = (cwd, path) => cwd === path || cwd.startsWith(`${path}/`);
+// On macOS terminal paths may start with /tmp while Git reports /private/tmp.
+const macAlias = path => path.startsWith("/tmp/") ? "/private" + path : path.startsWith("/private/tmp/") ? path.slice(8) : "";
+
 // The worktree a dev works in: the longest worktree path that is its cwd or a parent of it (a dev's worktree sits
 // inside the main checkout, under .director/worktrees/<slug>). worktrees: paths or { path }. null when none.
 export function devWorktree(devCwd, worktrees) {
   const cwd = trim(devCwd);
   if (!cwd) return null;
-  let best = null;
+  const alias = macAlias(cwd);
+  let best = null, mac = null;
   for (const w of worktrees || []) {
     const p = trim(typeof w === "string" ? w : w?.path);
     if (!p) continue;
-    if ((cwd === p || cwd.startsWith(`${p}/`)) && (!best || p.length > best.length)) best = p;
+    if (w.alias === cwd) return p;
+    if (under(cwd, p) && (!best || p.length > best.length)) best = p;
+    if (alias && under(alias, p) && (!mac || p.length > mac.length)) mac = p;
   }
-  return best;
+  return best || mac;
 }
 
 // A one-letter status → the colour key the views use.

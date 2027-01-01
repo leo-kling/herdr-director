@@ -1243,6 +1243,25 @@ test("Files finds the working tree of a submodule, its linked checkout and a sep
   }
 });
 
+test("Files selects the linked checkout through an alias, keeping Git's listed path", async t => {
+  const { root, home, run } = repository(t);
+  run("commit", "--allow-empty", "-qm", "Start");
+  const copy = root + "/.director/worktrees/cart", alias = home + "/alias";
+  run("worktree", "add", "-q", "-b", "cart", copy);
+  mkdirSync(copy + "/src");
+  symlinkSync(root, alias);
+  const folder = alias + "/.director/worktrees/cart/src";
+  const { list } = await git.worktreeList(async (cmd, args, opts) => {
+    assert.equal(opts.cwd, folder);
+    const r = spawnSync(cmd, args, { ...opts, encoding: "utf8" });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  }, folder);
+  assert.equal(git.devWorktree(folder, list), realpathSync(copy));
+  assert.equal(git.devWorktree(root, list), realpathSync(root));
+  assert.equal(git.devWorktree("/tmp/shop/cart/sub", ["/private/tmp/shop", "/private/tmp/shop/cart"]), "/private/tmp/shop/cart");
+  assert.equal(git.devWorktree("/tmp/shop/cart2", ["/private/tmp/shop/cart"]), null);
+});
+
 test("new binary files count as binary, new symlinks as one line and new text as its lines", async t => {
   const { root, measure } = repository(t);
   writeFileSync(root + "/logo.png", Buffer.from([0, 10, 2, 10]));
