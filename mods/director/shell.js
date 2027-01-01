@@ -7,6 +7,7 @@ import { commandMenu, directorMark, hover, iconButton, keyText, line, menu, mode
 import { AUTONOMY, appPages, awayState, commands, leadRoles, newTicket, openAway, openSearch, pageState, pickCommands, releaseNotes, updateQuestion, updateResult, byHandDetail } from "./commands.js";
 import { radius, size, type } from "./director.js";
 import { DECISION_PRESETS, INTEGRATIONS, autonomyTip, base, changedPlaybookCopy, decisionLevel, engineIn, integrationOf, outsideGit, redraw, restartQueued, toolPath, unverified, updates } from "./common.js";
+import { awakeUntil, stopTimer } from "./awake.js";
 import { awayTime } from "./dialogs.js";
 import { autonomyFields, wrapTip } from "./settings.js";
 import { dateTime } from "./terms.js";
@@ -136,6 +137,16 @@ function barNotices(view, roles, lead) {
   else if (updateResult()) add("checked", updateResult().ok ? "Director is up to date" : "Check failed", { calm: updateResult().ok, failed: !updateResult().ok, detail: updateResult().tip });
   if (updates.busy) add("updating", "Updating Director…", { calm: true });
   if (issue) add("issue", issue, { failed: true });
+  for (const [key, source] of [["awakeAway", "I'm away"], ["awakeFlows", "Workflows"]]) {
+    const timer = view.live?.[key];
+    if (!timer) continue;
+    add(key, timer.error || awakeUntil(timer), {
+      short: timer.error ? "Timer stopped" : "Awake", icon: timer.error ? null : "bolt", failed: Boolean(timer.error),
+      detail: timer.error ? source : `${source} · Prevents automatic sleep. The screen can lock and turn off.`,
+      actions: [[key + "-stop", timer.error ? "Dismiss" : "Stop timer", cx => cx.spawn(async cx => { await stopTimer(view.live, key, timer); cx.notify(); }),
+        "Leave the work running"]]
+    });
+  }
   const icon = iconNotice(view), offered = icon?.id === "icon-offer" ? icon : icon ? null : projectsNotice(view), startup = startupNotice(view);
   if (icon && !offered) found.push(icon);
   if (startup) found.push(startup);

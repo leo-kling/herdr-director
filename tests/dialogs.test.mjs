@@ -836,3 +836,98 @@ test("Cancel closes the removal dialog while the preview is still being measured
   assert.equal(calls.length, 1);
   assert.ok(calls[0].includes("--short") && calls[0].includes("--dry-run"));
 });
+
+test("keeping awake is optional and starts only with the chosen end, before the mandate", async () => {
+  const h = host(), { view } = await h.main(), calls = [];
+  let refuse = true, changed = false;
+  const ok = data => ({ code: 0, stdout: JSON.stringify(data) });
+  h.exec = (_, args) => {
+    if (args[1]?.endsWith("/awake.py")) {
+      calls.push([...args.slice(3)]);
+      if (args[3] === "battery") return ok({ battery: true });
+      return ok(refuse ? { error: "systemd-inhibit is missing." } : { id: "request" });
+    }
+    if (args[3] !== "away") return;
+    if (args[4] === "start") {
+      calls.push(["mandate", args[args.indexOf("--until") + 1]]);
+      return changed ? { code: 1, stderr: "Ticket changed" } : ok({ id: "M-3" });
+    }
+    return ok({ mandates: [], ready: [{ id: "T-1", title: "Work", assignee: "dev", snapshot: "hash" }] });
+  };
+  h.command(view, "away");
+  const dialog = h.init(h.overlay.props);
+  await h.drain();
+  dialog.render();
+  assert.equal(h.controls["away-awake"].checked, false);
+  assert.deepEqual(calls, []);
+  h.controls["away-awake"].on_change(true, h.cx);
+  await h.drain();
+  dialog.render();
+  assert.ok(h.labels.some(label => String(label).includes("On battery.")));
+  const start = async () => { h.clicks["away-start"]({}, h.cx); await h.drain(); };
+  await start();
+  assert.match(dialog.awayError, /missing/);
+  const end = String(Math.floor(h.now / 1000) + 3600);
+  assert.deepEqual(calls, [["battery"], ["start", end]]);
+  refuse = false;
+  changed = true;
+  await start();
+  assert.deepEqual(calls.slice(-3), [["start", end], ["mandate", end], ["stop", "request"]]);
+  changed = false;
+  await start();
+  assert.equal(view.live.awakeAway.mandate, "M-3");
+  assert.match(h.noticesOf(view).find(n => n.id === "awakeAway").label, /^Awake until /);
+  h.props = space;
+  h.files["/app/data/director/ticket-queue.json"] = JSON.stringify({ away: { "/project": [{ id: "M-3", stopped_at: 20 }] } });
+  view.pollAway(h.cx);
+  await h.drain();
+  assert.equal(view.live.awakeAway, undefined);
+  assert.deepEqual(calls.at(-1), ["stop", "request"]);
+});
+
+test("the bar keeps both timers while hidden and closes only its own requests", async () => {
+  const h = host(), { view } = await h.main(), calls = [];
+  h.exec = (_, args) => {
+    if (!args[1]?.endsWith("/awake.py")) return;
+    calls.push([...args.slice(3)]);
+    return { code: 0, stdout: "{}" };
+  };
+  h.visible = false;
+  const timer = { until: 4000, last: h.now, folder: view.live.folder };
+  view.live.awakeAway = { ...timer, id: "a", mandate: "M-1" };
+  view.live.awakeFlows = { ...timer, id: "b" };
+  h.files["/app/data/director/ticket-queue.json"] = JSON.stringify({ away: { "/project": [{ id: "M-1", until: 4000 }] } });
+  h.now += 601000;
+  for (const t of h.timers.filter(t => t.ms === 500 && !t.done)) t.fn(h.cx);
+  await h.drain();
+  assert.deepEqual(calls, [["pulse", "a"], ["pulse", "b"]]);
+  h.noticesOf(view).find(n => n.id === "awakeFlows").actions[0][2](h.cx);
+  await h.drain();
+  assert.equal(view.live.awakeAway.id, "a");
+  assert.equal(view.live.awakeFlows, undefined);
+  await view.close(h.cx);
+  assert.deepEqual(calls.slice(-2), [["stop", "b"], ["stop", "a"]]);
+});
+
+test("the bar reports an interrupted timer and never restarts it after a clock change", async () => {
+  const h = host(), { view } = await h.main(), calls = [];
+  h.exec = (_, args) => {
+    if (!args[1]?.endsWith("/awake.py")) return;
+    calls.push([...args.slice(3)]);
+    return { code: 0, stdout: JSON.stringify(args[3] === "pulse" ? { error: "The keep-awake timer stopped." } : {}) };
+  };
+  const tick = async now => {
+    h.now = now;
+    for (const t of h.timers.filter(t => t.ms === 500 && !t.done)) t.fn(h.cx);
+    await h.drain();
+  };
+  view.live.awakeFlows = { until: 300, last: h.now, folder: view.live.folder, id: "workflow" };
+  await tick(26000);
+  assert.ok(h.noticesOf(view).some(n => n.failed && n.label.includes("timer stopped")));
+  await tick(90000);
+  assert.deepEqual(calls, [["pulse", "workflow"]]);
+  await tick(300000);
+  await tick(1000);
+  assert.equal(view.live.awakeFlows, undefined);
+  assert.deepEqual(calls.at(-1), ["stop", "workflow"]);
+});

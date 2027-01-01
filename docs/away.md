@@ -8,18 +8,42 @@ You leave for lunch and want the work to go on, but only the work you chose. **I
 2. Check that the tickets you want are in **To do**. Only ready tickets are offered: one that waits for another ticket or for an answer is not in the list.
 3. Click the moon in the bar: **I'm away**.
 4. Choose the end: **1 hour**, **4 hours**, **Tomorrow 09:00** or **Custom**.
-5. Check the tickets. They are all selected at first. Clear the ones you want to keep for later.
-6. Set **Devs at once** if you want fewer at the same time. Devs are the agents that do the tickets.
-7. Add a note if the lead should know something, then press **Start**.
+5. To prevent automatic sleep until then, turn on **Keep this computer awake**. It starts off.
+6. Check the tickets. They are all selected at first. Clear the ones you want to keep for later.
+7. Set **Devs at once** if you want fewer at the same time. Devs are the agents that do the tickets.
+8. Add a note if the lead should know something, then press **Start**.
 
 The window also shows what the lead may do with finished work, for example ask before it pushes. **Autonomy** changes it.
 
-![The window I'm away: the end time, the tickets that can start, the number of devs, a note and the Start button](screenshots/away.png)
+![The window I'm away: the end time, the switch to keep the computer awake, the tickets that can start, the number of devs, a note and the Start button](screenshots/away.png)
 
 ### What to leave open
 
-- **Herdr and the Director tab: open.** Another tab can be in front. If you close Herdr, an agent at work can finish what it is doing, but Director no longer tells the lead that a dev is done, so new work waits for you to come back.
-- **The computer: awake.** If it sleeps, everything stops.
+Leave **Herdr and this Director tab open**, with **Wake on events** on in **Settings → Automation**. Another tab can be in front. You can lock the screen and let it go dark. Plug in the computer and leave the lid open.
+
+With the switch on, check **Awake until** in the bar or the moon window. If Director cannot start the timer, the window says why and the mandate has not started. You can turn the switch off, keep the computer awake yourself and press **Start** again.
+
+- **Stop timer** in the bar lets the computer sleep again. Work continues while it is awake. **Stop** in the moon window ends the mandate and its timer. A separate [Workflows timer](workflows.md#overnight-runs) or another project's timer can still keep the computer awake.
+- Closing the tab or quitting Herdr ends its timers. An agent can finish its turn, but Director can no longer tell the lead when a dev finishes. After a restart, reopen the project and check the moon. Timers do not restart.
+- Sleep pauses local work. No timer wakes the computer, keeps it running through a shutdown, flat battery or power cut, or guarantees work with the lid shut. On Linux, a timer can also block sleep you choose yourself. Stop it first.
+
+### Keep the computer awake by hand
+
+For one hour, run one command in a separate terminal and leave it open. Change `3600` to the number of seconds you need. **Ctrl+C** ends it early. Director's **Stop** only ends its own timer.
+
+On [macOS](https://github.com/apple-oss-distributions/PowerManagement/blob/main/caffeinate/caffeinate.8) use
+
+```sh
+caffeinate -i -t 3600
+```
+
+On [Linux with systemd](https://www.freedesktop.org/software/systemd/man/latest/systemd-inhibit.html) use
+
+```sh
+systemd-inhibit --no-ask-password --what=sleep --mode=block --why="Director" sleep 3600
+```
+
+If the command fails, check your computer's automatic sleep settings before you leave.
 
 ## While you are out
 

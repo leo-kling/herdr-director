@@ -671,6 +671,8 @@ lead's `PATH` through `DIRECTOR_PATH`, like every dev: Herdr's own may lack the 
 Workflows run in **n8n**: it has the editor, the scheduler, the triggers, hundreds of connectors and the history. Director does not rebuild any of it. The lead writes and
 runs workflows for the user. The **Workflows** page is where the user looks at them, runs them, touches them up, uploads one and follows each step. **Open in n8n** is there for the rest.
 
+**Keep awake** on the list starts a [keep-awake timer](#keep-awake-timers) for this tab, independent of workflow schedules, permissions and runs.
+
 n8n is not MIT: its license allows personal and internal use, not redistribution. So Director ships no part of n8n. It starts the user's own copy of the official image after they agree, or connects to
 one they already have. Say it in one line on the setup screen, with a link to the license.
 
@@ -3526,6 +3528,30 @@ clock is set back. `stopped_at` stays null: the user did not stop it.
   Flags are informational and grant no authority.
   Stop and summary each increment the revision. Resume stamps `returned_at` independently
   so it cannot invalidate a pending summary. Keep the latest card until the next start.
+
+### Keep-awake timers
+
+Off by default. **I'm away** can request a timer ending at the mandate's `until`. Start the timer first, cancel it on refusal of the mandate and release it on Stop or replacement.
+The **Workflows** list takes a separate future local end time. The bar owns both requests even when hidden. **Stop timer** releases only that request.
+No mandate, schedule, permission or power setting changes when a timer ends. Closing the tab or changing projects releases both. A reload does not restore them.
+
+`python3 -IS mods/director/awake.py DATA ACTION` uses Director's private data directory. Each call answers in JSON, with `{"error":"…"}` on failure.
+
+| Action | Result |
+|---|---|
+| `battery` | `{"battery":true}` when discharging, otherwise false |
+| `start UNTIL` | Unix seconds. Returns `{"id":"awake-<32 lowercase hex digits>.lock"}` once the helper has started the power tool |
+| `pulse ID` | Checks the lock and updates its modification time. Returns `{}` |
+| `stop ID` | Unlinks the file. Returns `{}` even if already gone |
+
+Each detached `awake.py DATA hold ID UNTIL DEADLINE` holds an exclusive flock on one empty `DATA/ID` (0600, created exclusively, no links).
+It checks every half second for removal and stops at the earlier of the wall time and the original duration on the monotonic clock.
+The bar sends a pulse every 15 seconds only while on. After 45 seconds without one the helper exits, including after a crash of Herdr.
+Cleanup can unlink these files without sending signals to stored process IDs. A forced exit can leave an inert file. The next pulse removes it.
+
+On Linux, `systemd-inhibit --no-ask-password --what=sleep --mode=block` runs `/bin/cat` on a private pipe.
+Its echo proves acquisition. EOF releases it even on a helper crash. Blocking sleep also covers logind's idle suspend, while blocking idle itself would interfere with [idle screen locking](https://www.freedesktop.org/software/systemd/man/latest/logind.conf.html).
+On macOS, `caffeinate -i -t SECONDS -w PID` watches the helper and has its own timeout. Neither requests a display lock or a change to lid handling.
 
 ### Commands started every few seconds
 

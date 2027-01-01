@@ -3,10 +3,11 @@
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { exec, hc, home, appHome, readTextFile, terminals, run, props, openOverlay, closeOverlay, notify } from "herdr";
-import { button, checkbox, checkMark, createInput, data, directorMarkPath, iconButton, input, keyRouter, keyText, line, modeIcon, row, segmented, settingRow, smallButton, statusIcon, text, uiIcon, viewport } from "./components.js";
+import { button, checkbox, checkMark, createInput, data, directorMarkPath, iconButton, input, keyRouter, keyText, line, modeIcon, row, segmented, settingRow, smallButton, statusIcon, text, toggle, uiIcon, viewport } from "./components.js";
 import { buttonSize, devTerminalName, radius, validDevSlug } from "./director.js";
 import { READ } from "./gitstat.js";
 import { MOD, PROJECT, ROLE, TASK, acpEngine, awayActive, awayLimit, base, clock, devNumber, devSlug, engineIn, integrationName, integrationOf, integrationTip, isFiles, isHead, leadRow, live, localTerminal, numberedTitle, projectWorktrees, settingsDir, stateOf, tool, toolPath, validDevLimit, once } from "./common.js";
+import { awakeHint, awakeLabel, awakeUntil, awayDeadline, batteryWarning, cancelTimer, checkBattery, startTimer, stopTimer } from "./awake.js";
 import { dateTime } from "./terms.js";
 
 export const awayTime = seconds => {
@@ -36,24 +37,6 @@ export function dialogFrame(view, t, id, { title, icon, about, close, body, note
   return view.keys ? view.keys.root(root) : root;
 }
 export const dialogBlock = (...children) => v_flex().w_full().px(16).py(8).gap(8).children(children.filter(Boolean));
-
-function awayDeadline(preset, custom) {
-  const now = Date.now();
-  if (preset === "1h" || preset === "4h") return Math.floor(now / 1000) + (preset === "1h" ? 3600 : 14400);
-  const date = new Date(now);
-  if (preset === "tomorrow") {
-    date.setDate(date.getDate() + 1);
-    date.setHours(9, 0, 0, 0);
-  } else {
-    if (!/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(custom)) return null;
-    const [y, m, d, h, min] = custom.split(/\D/).map(Number);
-    date.setFullYear(y, m - 1, d);
-    date.setHours(h, min, 0, 0);
-    if (date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d
-      || date.getHours() !== h || date.getMinutes() !== min || date.getTime() <= now) return null;
-  }
-  return date.getTime() / 1000;
-}
 
 export function awayDialog(view) {
   openOverlay({ mod: MOD, kind: "dialog", frame: "none", width: fitWidth(view, AWAY), props: { part: "away", space: view.spaceId, folder: view.folder() } });
@@ -140,10 +123,11 @@ const awayBlock = view => view.settingsError ? view.settingsError : !leadRunning
 
 function changeAway(view, action, m, cx) {
   if (view.awaySaving || (action === "start" && awayBlock(view))) return;
-  let args = [];
+  let args = [], until;
   if (action === "start") {
     const { limit, custom, note } = view.awayFields;
-    const until = awayDeadline(view.preset, custom.value().trim()), value = limit.value().trim();
+    until = awayDeadline(view.preset, custom.value().trim());
+    const value = limit.value().trim();
     if (!until) view.awayError = "Enter a future local time as YYYY-MM-DD HH:MM.";
     else if (!/^\d+$/.test(value) || !validDevLimit(Number(value))) view.awayError = "Enter a positive whole number of devs.";
     else view.awayError = null;
@@ -157,13 +141,32 @@ function changeAway(view, action, m, cx) {
   view.awayError = null;
   cx.notify();
   cx.spawn(async cx => {
+    const owner = live.get(view.spaceId);
+    let timer;
     try {
-      await awayCall(view, action, ...args);
+      if (action === "start" && view.keepAwake) {
+        try {
+          if (owner?.folder !== view.folder()) throw new Error("Return to this project's Director tab.");
+          timer = await startTimer(owner, until);
+        } catch (e) {
+          view.awayError = e.message;
+          return; // no mandate if the requested timer could not start
+        }
+      }
+      const result = await awayCall(view, action, ...args);
+      if (timer) {
+        timer.mandate = result.id;
+        if (owner.folder === timer.folder && !owner.view?.closed) owner.awakeAway = timer;
+        else await cancelTimer(timer);
+        view.keepAwake = false;
+      }
+      if (action === "stop" && owner?.folder === view.folder() && owner.awakeAway?.mandate === m.id) await stopTimer(owner, "awakeAway");
       if (view.closed) return;
       if (action === "stop") await loadAway(view);
       else closeOverlay(props().overlay);
     } catch (e) {
       view.awayError = String(e.message || e);
+      if (timer) await cancelTimer(timer);
       if (action === "start") await dropChanged(view).catch(() => {}); // the refusal stays on screen
     } finally { view.awaySaving = false; cx.notify(); }
   });
@@ -245,6 +248,7 @@ export function renderAway(view, t) {
     control: smallButton(t, view, "away-autonomy", "Autonomy", () => view.openSettings("autonomy"), "secondary", null, { tip: "Change what the lead pushes and decides alone, in Settings" }) }),
   lead.watch === false && line(8).items_start().child(line(0).h(18).flex_none().child(statusIcon(t, "warning")))
     .child(text(t, "Wake on events is off. Only the return reminder will wake the lead automatically.", "small", t.attention).min_w(0).whitespace_normal()));
+  const timer = live.get(view.spaceId)?.awakeAway;
   if (active) return frame({
     body: [
       v_flex().w_full().py(8).child(line(8).h(buttonSize.height).px(16).child(text(t, "Tickets", "control", t.text).font_medium())
@@ -256,6 +260,7 @@ export function renderAway(view, t) {
             .when(held, el => el.child(text(t, "On hold: it changed", "small", t.attention).flex_none()));
         }))),
       dialogBlock(settingRow(t, { label: "Devs at once", control: text(t, awayLimit(dev.max_concurrent, m), "control", t.secondary) }),
+        timer?.folder === view.folder() && timer.mandate === m.id && text(t, timer.error || awakeUntil(timer), "control", timer.error ? t.danger : t.working),
         m.note && v_flex().gap(2).child(text(t, "Your note", "control", t.text).font_medium()).child(text(t, m.note, "control", t.secondary).whitespace_normal())),
       policy,
     ],
@@ -279,7 +284,14 @@ export function renderAway(view, t) {
       dialogBlock(text(t, "End time", "control", t.text).font_medium(),
         line(0).child(segmented(t, view, "away-end", { label: "End time", value: view.preset, options: PRESETS, onChange: value => { view.preset = value; view.awayError = null; } })),
         view.preset === "custom" && input(t, view, "away-custom", { label: "End time, as YYYY-MM-DD HH:MM", mono: true }),
-        text(t, when, "small", t.muted)),
+        text(t, when, "small", t.muted),
+        settingRow(t, { label: awakeLabel, hint: awakeHint,
+          control: toggle(t, "away-awake", awakeLabel, Boolean(view.keepAwake), (on, cx) => {
+            view.keepAwake = on;
+            view.awayError = null;
+            if (on) checkBattery(view, cx);
+          }, Boolean(view.awaySaving), true) }),
+        view.keepAwake && view.onBattery && text(t, batteryWarning, "small", t.attention).whitespace_normal()),
       ticketRows(view, t),
       dialogBlock(settingRow(t, { label: "Devs at once", hint: dev.max_concurrent ? `Up to ${dev.max_concurrent}, the project limit` : "Across the project",
         control: line(0).w(56).child(input(t, view, "away-limit", { label: "Devs at once" })) }),

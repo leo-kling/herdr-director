@@ -35,7 +35,7 @@
     "away": {
       "title": "I'm away",
       "summary": "Let the work go on while you are out.",
-      "covers": ["mods/director/dialogs.js", "mods/director/bin/director-dev", "mods/director/lead/LEAD.md", "mods/director/lead/AWAY.md"]
+      "covers": ["mods/director/dialogs.js", "mods/director/awake.*", "mods/director/bin/director-dev", "mods/director/lead/LEAD.md", "mods/director/lead/AWAY.md"]
     },
     "team": {
       "title": "Team",
@@ -55,7 +55,7 @@
     "workflows": {
       "title": "Workflows",
       "summary": "Work that runs every night, or on each new issue.",
-      "covers": ["mods/director/workflows.js", "mods/director/canvas.js", "mods/director/flow.js", "mods/director/workflow/**", "mods/director/bin/director-workflow", "mods/director/lead/WORKFLOWS.md"]
+      "covers": ["mods/director/workflows.js", "mods/director/awake.*", "mods/director/canvas.js", "mods/director/flow.js", "mods/director/workflow/**", "mods/director/bin/director-workflow", "mods/director/lead/WORKFLOWS.md"]
     },
     "connections": {
       "title": "Connections",
@@ -122,7 +122,8 @@
     "docs/screenshots/workflows.png": ["mods/director/workflows.js", "mods/director/canvas.js"],
     "docs/screenshots/workflow-test.png": ["mods/director/workflows.js", "mods/director/canvas.js"],
     "docs/screenshots/remove-director.png": ["mods/director/dialogs.js", "mods/director/uninstall.py"],
-    "docs/screenshots/away.png": ["mods/director/dialogs.js"],
+    "docs/screenshots/keep-awake.png": ["mods/director/workflows.js", "mods/director/awake.js"],
+    "docs/screenshots/away.png": ["mods/director/dialogs.js", "mods/director/awake.js"],
     "docs/screenshots/settings.png": ["mods/director/settings.js"],
     "docs/screenshots/add-agent.png": ["mods/director/agents.js"],
     "docs/screenshots/local-model-running.png": ["mods/director/local.js", "mods/director/bin/director-local"],

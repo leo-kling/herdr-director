@@ -23,9 +23,21 @@ n8n is free for your own use and inside your company, with [limits](https://docs
 
 *One run of a similar workflow: a test fails, a dev fixes it, and you decide on the merge. [Watch the video](https://leok.dev/director/media/workflows.mp4), 9 seconds, no sound.*
 
-It runs only while your computer is awake, with Docker and n8n started. After a restart, open Director once: until then, it cannot run commands or ask your team. A dev started at night uses your plan.
+## Overnight runs
 
-You can close Herdr: commands and devs go on, and a question waits for you in **Decisions**. A step that asks the lead needs Herdr and the Director tab open, and so does a dev that has a question for the lead.
+For the nightly tests, leave the computer plugged in and awake with the lid open, Docker and n8n running. Check the workflow's time zone. A dev started at night uses your plan.
+
+1. In the **Workflows** list, click **Keep awake**. Enter a local date and time after the work should finish, then press **Start timer**. For a run at 02:00, try 09:00 the following morning. The timer starts now and covers the wait too.
+2. Check **Awake until** in the bar. Leave Herdr and this Director tab open. You can lock the screen and let it turn off. If the timer fails, the page says so. You can also [keep the computer awake by hand](away.md#keep-the-computer-awake-by-hand).
+3. **Stop timer** ends this request early. The workflow stays on. Each timer runs once, even for a daily schedule. Other projects and **I'm away** have separate timers.
+
+![The Workflows timer set to 09:00 for the tests scheduled at 02:00](screenshots/keep-awake.png)
+
+Closing the tab or quitting Herdr ends its timer. While the computer stays awake, commands and independent devs can go on. A step that asks the lead, or a dev with a question for the lead, needs the tab. A question for you waits in **Decisions**.
+
+Sleep pauses local work. A timer cannot wake the computer, protect against a closed lid, a flat battery or a power cut, or restart a missed run. On Linux, stop the timer before putting the computer to sleep yourself. After a restart, start Docker and n8n and reopen Director to reconnect the team. Set a new timer if needed.
+
+If **I'm away** is active for this project, a workflow that needs a new dev can wait until you press **Resume**, even after the mandate ends. For an unattended fix, avoid overlapping the two.
 
 ## The ready-made examples
 

@@ -11,6 +11,7 @@ import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { appHome, exec, pickFiles, readTextFile, settings } from "herdr";
 import { buttonSize, cachedPython, lineHeight, radius, size, toolError, type } from "./director.js";
 import { button, card, cell, createInput, crumbs, createList, emptyState, followTab, iconButton, initControls, input, keyRouter, keyText, line, menu, openMenu, popover, propertyRow, releaseControls, removeInput, row, rowList, rowText, rowTitle, scrollPage, settingGroup, settingRow, settingRows, smallButton, spaced, statusIcon, switchMark, syncControls, text, textarea, toggle, uiIcon, typedSince } from "./components.js";
+import { awakeHint, awakeLabel, awakeUntil, awayDeadline, batteryWarning, checkBattery, startTimer, stopTimer } from "./awake.js";
 import { ago } from "./terms.js";
 import { saveArgs, ticketCommand, ticketQueue } from "./ticket-model.js";
 import { History, nodeById, ports, renameError, sameEdge, isMain } from "./flow.js";
@@ -109,6 +110,8 @@ export class WorkflowsPart {
     this.scroll = ScrollHandle.new();
     this.panelScroll = ScrollHandle.new();
     initControls(this, cx, [], true);
+    this.awakeEnd = createInput(this, "flows-until", { placeholder: "YYYY-MM-DD HH:MM",
+      onChange: () => { this.timerError = null; }, onSubmit: (_, cx) => this.startAwake(cx) });
     this.ask = createInput(this, "flows-ask", { placeholder: "runs the tests every night and asks a dev to fix what fails", onChange: () => { this.askError = null; }, onSubmit: (_, cx) => this.askLead(cx) });
     this.rows = createList(this, "flows");
     this.keys = keyRouter(this, cx, { page: () => this.pageKeys(), list: () => this.ready && !this.open && !this.examples ? this.rows : null });
@@ -145,7 +148,7 @@ export class WorkflowsPart {
     this.wake?.();
   }
   // A project switch waits for this, as it waits for an open ticket.
-  get busy() { return Boolean(this.saving || this.open?.history?.dirty); }
+  get busy() { return Boolean(this.saving || this.startingTimer || this.open?.history?.dirty); }
   get texts() {
     return [[this.root + "\nnew", this.ask?.value() ?? ""], ...(this.open?.history?.dirty ? [[this.root + "\n" + this.open.id, "changed"]] : [])];
   }
@@ -614,10 +617,49 @@ export class WorkflowsPart {
   strips(t, list) { return v_flex().flex_none().gap(4).px(12).pt(8).children(list); }
   failure(t, id) { return this.strip(t, id, this.failed, t.danger, { clear: () => { this.failed = null; } }); }
 
+  chooseEnd(cx) {
+    const d = new Date(awayDeadline("tomorrow") * 1000), pad = n => String(n).padStart(2, "0");
+    this.awakeEnd.set_value(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} 09:00`);
+    this.choosingEnd = true;
+    this.timerError = null;
+    checkBattery(this, cx);
+    this.awakeEnd.focus();
+    cx.notify();
+  }
+
+  startAwake(cx) {
+    if (this.startingTimer || !this.choosingEnd) return;
+    const until = awayDeadline("custom", this.awakeEnd.value().trim());
+    if (!until) { this.timerError = "Enter a future local time as YYYY-MM-DD HH:MM."; cx.notify(); return; }
+    this.startingTimer = true;
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        this.owner.live.awakeFlows = await startTimer(this.owner.live, until);
+        this.choosingEnd = false;
+      } catch (e) { this.timerError = message(e); }
+      finally { this.startingTimer = false; cx.notify(); }
+    });
+  }
+
+  timerPanel(t) {
+    return v_flex().flex_none().gap(6).px(16).py(12).bg(t.tile)
+      .child(text(t, awakeLabel, "control", t.text).font_medium())
+      .child(text(t, awakeHint, "small", t.secondary).whitespace_normal())
+      .when(this.onBattery, el => el.child(text(t, batteryWarning, "small", t.attention).whitespace_normal()))
+      .child(line(8).flex_wrap().child(text(t, "Until (local time)", "control", t.secondary))
+        .child(line(0).w(176).child(input(t, this, "flows-until", { label: "Local end time, as YYYY-MM-DD HH:MM", mono: true })))
+        .child(button(t, this, "flows-cancel-timer", "Cancel", this.startingTimer ? null : (_, cx) => { this.choosingEnd = false; cx.notify(); }, "ghost"))
+        .child(button(t, this, "flows-start-timer", "Start timer", (_, cx) => this.startAwake(cx), "secondary", null, { loading: this.startingTimer })))
+      .when(this.timerError, el => el.child(text(t, this.timerError, "control", t.danger).whitespace_normal()));
+  }
+
   // ── The list ──
   page(t, width, root) {
-    const { status, ready, list } = this, narrow = width < 640, busy = Boolean(this.saving), n8n = `n8n ${status.version || ""}`.trim();
+    const { status, ready, list } = this, narrow = width < (ready ? 800 : 640), busy = Boolean(this.saving), n8n = `n8n ${status.version || ""}`.trim();
     const head = this.header(t, "flows-header").when(ready && list?.length, el => el.child(text(t, `${list.length} workflow${list.length === 1 ? "" : "s"}`, "small", t.muted))).child(div().flex_1());
+    const timer = this.owner.live?.awakeFlows;
+    if (ready && !timer && !this.choosingEnd) head.child(button(t, this, "flows-awake", "Keep awake", (_, cx) => this.chooseEnd(cx), "ghost", null, { tip: awakeLabel + " until a time you choose" }));
     const upload = (_, cx) => this.pick(cx), examples = (_, cx) => this.showExamples(cx);
     if (ready && narrow) head.child(menu(t, this, "flows-more", { label: "More", anchor: "right", trigger: toggle => this.icon(t, "flows-more", "more", "More", toggle), items: [
       { id: "upload", label: "Upload a file", icon: "upload", keys: "u", disabled: busy, run: cx => this.pick(cx) }, { id: "examples", label: "From an example", icon: "grid", keys: "e", run: cx => this.showExamples(cx) },
@@ -634,7 +676,11 @@ export class WorkflowsPart {
     // Before n8n answers there is nothing to do here, and the bar already names the page.
     root.when(ready, el => el.child(head)).on_drop((e, cx) => { if (this.ready) this.upload(e.paths, cx); });
 
+    if (ready && this.choosingEnd) root.child(this.timerPanel(t));
     const notes = [];
+    if (timer) notes.push(this.strip(t, "flows-timer", timer.error || awakeUntil(timer), timer.error ? t.danger : t.working, {
+      actions: [smallButton(t, this, "flows-stop-timer", timer.error ? "Dismiss" : "Stop timer",
+        (_, cx) => cx.spawn(async cx => { await stopTimer(this.owner.live, "awakeFlows", timer); cx.notify(); }))] }));
     if (this.failed) notes.push(this.failure(t, "flows-failed"));
     if (this.error) notes.push(this.strip(t, "flows-stale", `Showing the last list read. ${this.error}`, t.attention, { clear: () => { this.error = null; } }));
     if (this.notice) notes.push(this.strip(t, "flows-notice", this.notice.text, t.working, { clear: () => { this.notice = null; },

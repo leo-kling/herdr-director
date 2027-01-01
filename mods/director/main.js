@@ -63,6 +63,7 @@ import { DecisionsPart, leftAnswers } from "./decisions.js";
 import { TeamPart, leftMembers } from "./team.js";
 import { A2aPart } from "./a2a.js";
 import { readA2a, waitsOf } from "./a2a-model.js";
+import { followTimers, releaseTimers, stopTimer } from "./awake.js";
 import { WorkflowsPart, wakeBridge } from "./workflows.js";
 import { EditorPart } from "./editor.js";
 import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, LOCAL_MODEL, MOD, MODULE, PASS_ON, PROJECT, PR_OPEN, RESTART_IDLE_MS, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, forgeTrouble, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectKeys, projectTag, readLeads, readNotes, redraw, restartQueued, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
@@ -881,6 +882,7 @@ export default class Director extends View {
       if (!this.ready) return;
       if (!this.releasePicture && /^director-[a-f0-9]{12}$/.test(shared("layout"))) registerBar(this);
       this.pollAway(cx);
+      followTimers(this.live, cx);
       this.followAcpLead(cx);
       this.nameLead();
       this.sayLeadTrouble(cx);
@@ -975,6 +977,7 @@ export default class Director extends View {
   async close(cx) {
     if (this.part === "settings") await finishSettings(this, cx);
     this.closed = true;
+    const timers = releaseTimers(this.live);
     this.releasePicture?.();
     this.notesPart?.close();
     if (this.directorFocus) releaseControls(this);
@@ -998,6 +1001,7 @@ export default class Director extends View {
     this.closeLoader();
     endCover(this);
     await this.sub?.close?.(cx);
+    await timers;
   }
 
   // ── Settings: config.json (hand-written defaults) + state.json (this popup's choices, per project) ──
@@ -1960,6 +1964,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       this.notice = "Restart cancelled. The lead changed projects.";
     }
     this.wanted = this.asked = null;
+    if (this.live.awakeAway || this.live.awakeFlows) cx.spawn(() => releaseTimers(this.live));
     this.live.away = this.awayStamp = null;
     this.awayPending = this.returnPending = false;
     this.nextAway = 0;
@@ -3389,6 +3394,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     cx.spawn(async cx => {
       try {
         await readProposal(this);
+        const timer = this.live.awakeAway;
         const queue = JSON.parse(await readTextFile(`${settingsDir()}/ticket-queue.json`) || "{}");
         const { wakes, waits } = await chatBox(root).catch(() => ({ wakes: [], waits: this.live.chatWaits || 0 })), outside = waitsOf(await readA2a(root));
         if (this.closed || root !== this.project) return;
@@ -3399,6 +3405,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
           cx.notify();
         }
         const records = queue.away?.[root] || [], m = records[records.length - 1];
+        if (timer && (timer.mandate !== m?.id || !awayActive(m))) cx.spawn(() => stopTimer(this.live, "awakeAway", timer));
         const stamp = JSON.stringify([root, m, awayActive(m)]);
         if (this.notice === noMandates) { this.notice = null; cx.notify(); }
         this.awayPending = queue.events?.some(e => e.root === root && ["away", "back"].includes(e.kind));
@@ -3998,7 +4005,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     this.decisions = new DecisionsPart(this.board, this);
     const open = (id, cx) => this.openItem({ id, folder: this.boardFolder }, cx);
     this.team = new TeamPart(root, this, { openTicket: open });
-    this.workflows = new WorkflowsPart(root, { openTicket: open, openConnections: () => this.openSettings("connections"),
+    this.workflows = new WorkflowsPart(root, { live: this.live, openTicket: open, openConnections: () => this.openSettings("connections"),
       openDecision: (id, cx) => this.showDecision(id, cx) });
     this.a2a = new A2aPart(root, this, { openTicket: open });
     this.workflows.init(cx); // it reads nothing before its page is shown

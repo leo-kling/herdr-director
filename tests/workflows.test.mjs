@@ -45,7 +45,7 @@ class State {
 }
 let page;
 
-function open(t, { fail = () => null } = {}) {
+function open(t, { fail = () => null, timer } = {}) {
   const data = mkdtempSync(join(tmpdir(), "director-flows-")), calls = [], went = [];
   let pending = 0;
   t.after(() => rmSync(data, { recursive: true, force: true }));
@@ -53,6 +53,7 @@ function open(t, { fail = () => null } = {}) {
     InputState: State, TextareaState: State, ticketQueue: () => "/queue.json", saveArgs: (root, id, changes) => ["add", changes],
     ticketCommand: async args => { calls.push(["ticket", args[1]]); return JSON.stringify({ id: "T-31" }); },
     exec: async (_env, argv) => {
+      if (argv[1]?.endsWith("/awake.py")) return { code: 0, stdout: JSON.stringify(timer(...argv.slice(3))) };
       const at = argv.indexOf("--root"), args = argv.slice(at + 2, -1);
       assert.equal(argv[at + 1], "/work/acme-shop");
       assert.equal(argv.at(-1), "--json");
@@ -67,7 +68,7 @@ function open(t, { fail = () => null } = {}) {
     focus_handle: () => ({ focus() { this.focused = true; }, is_focused() { return this.focused; }, release() { this.released = true; } }),
     write_to_clipboard: text => went.push(text), spawn: run => { run(cx); },
     new(View, props) { const view = new View(); view.init(props, cx); return entity({ view, set_props(next) { view.update(next); page.drawn++; }, release() { view.released = true; } }); } };
-  const theme = palette("dark"), owner = { openTicket: id => went.push(id), openDecision: id => went.push(id), openConnections: () => went.push("connections") };
+  const theme = palette("dark"), owner = { live: { folder: "/work/acme-shop" }, openTicket: id => went.push(id), openDecision: id => went.push(id), openConnections: () => went.push("connections") };
   const part = new host.WorkflowsPart("/work/acme-shop", owner);
   const settle = async () => { do { for (let i = 0; i < 6; i++) await new Promise(setImmediate); } while (pending); };
   page = { host, part, cx, calls, went, data, settle, drawn: 0,
@@ -794,4 +795,34 @@ test("Tab brings each control of the Workflows pages into view: its row is a dir
   const runs = part.open.runs.map(run => "flow-run-" + run.id);
   assert.ok(runs.length > 1);
   assert.equal(follows(area, part.panelScroll, runs), runs.length);
+});
+
+test("the workflow timer has its own end, reports a refusal and never changes a schedule", async t => {
+  const calls = [];
+  let denied = true;
+  const p = open(t, { timer: (...args) => {
+    calls.push(args);
+    if (args[0] === "battery") return { battery: true };
+    return denied ? { error: "Cannot prevent sleep." } : { id: "request" };
+  } });
+  await p.read("status");
+  assert.deepEqual(calls, []);
+  const before = p.calls.length;
+  await p.click("flows-awake");
+  assert.match(texts(p.draw()).join("|"), /On battery/);
+  p.part.awakeEnd.type("2000-01-01 09:00");
+  await p.click("flows-start-timer");
+  assert.match(texts(p.draw()).join("|"), /future local time/);
+  assert.deepEqual(calls, [["battery"]]);
+  p.part.awakeEnd.type("2090-02-14 08:15");
+  await p.click("flows-start-timer");
+  assert.match(texts(p.draw()).join("|"), /Cannot prevent sleep/);
+  denied = false;
+  await p.click("flows-start-timer");
+  assert.match(texts(p.draw()).join("|"), /Awake until Feb 14, 08:15/);
+  assert.deepEqual(calls.at(-1), ["start", String(new Date(2090, 1, 14, 8, 15).getTime() / 1000)]);
+  await p.click("flows-stop-timer");
+  assert.deepEqual(calls.at(-1), ["stop", "request"]);
+  assert.ok(byId(p.draw(), "flows-awake"));
+  assert.equal(p.calls.length, before);
 });
