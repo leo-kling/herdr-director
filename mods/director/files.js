@@ -966,7 +966,7 @@ export class FilesPart {
     const warnings = tags.map(tag => `${tag.name} uses this worktree`);
     body.child(this.worktreeLine(t, w, byWt,
       segmented(t, this, "director-files-filter", { label: "Show", value: this.filter, onChange: (filter, cx) => this.setFilter(filter, cx),
-        options: [{ value: "changed", label: "Changed", tip: "Changed files only" }, { value: "all", label: "All", tip: "Every file, with the counts of the changed ones" }] }),
+        options: [{ value: "changed", label: "Changed", tip: "Changed files only" }, { value: "all", label: "All", tip: "Browse files, including unchanged ones" }] }),
       iconButton(t, this, "director-files-new", uiIcon(t, "plus"), [`New file in ${this.worktreeName(w)}`, ...warnings].join("\n"), (_, cx) => this.beginFile(cx), { quiet: true, active: Boolean(this.newFile) })));
     if (agent) body.child(this.devLine(t, w, agent));
     if (this.newFile) list.child(this.newFileRow(t, this.newFile, warnings));
@@ -977,10 +977,12 @@ export class FilesPart {
       .child(rowText(t, plural(S.sum.files, "changed file")).flex_1().min_w(0))
       .child(rowText(t, `+${thousands(S.sum.a)}`, t.working).flex_none()).child(rowText(t, `−${thousands(S.sum.d)}`, t.danger).flex_none()));
     const unborn = /^No commits/.test(S.label || "");
-    if (unborn ? S.items.length : /^No common/.test(S.label || "")) body.child(note(S.label, t.attention));
+    const firstCommit = "A dev needs a first commit to make its copy.";
+    if (unborn && (S.items.length || this.filter === "all")) body.child(note("No commits yet. " + firstCommit, t.attention));
+    else if (/^No common/.test(S.label || "")) body.child(note(S.label, t.attention));
     if (this.filter === "all") return this.renderTree(body, list, note, t);
     if (S.items.length) list.child(this.fileList(t, false, S, S.items.slice(0, MAX_ROWS).map(it => ({ id: (it.code === "D" || it.dir ? "x" : "f") + it.rel, it }))));
-    else if (unborn) list.child(emptyState(t, { icon: "file", title: "No files yet", text: "This project has no commit. Its files show here." }));
+    else if (unborn) list.child(emptyState(t, { icon: "file", title: "No files yet", text: firstCommit }));
     else list.child(emptyState(t, { icon: "check", title: "No changes", text: S.isMain || this.baseMode === "head" ? "Everything is committed." : S.label?.startsWith("Since") ? `Nothing changed since ${cut(this.worktrees[0]?.branch || "main", 24)}.` : "" }));
     return body.child(list
       .when(Boolean(S.unread), (el) => el.child(note(`New files cannot be listed: ${S.unread}`, t.attention)))

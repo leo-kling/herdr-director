@@ -67,7 +67,7 @@ If you only see the dev's name, your Herdr cannot show its screen: open the dev 
 
 The Inspector, on the right, has three tabs.
 
-- **Files** shows what changed. The menu at the top picks whose files you see: yours or a dev's. **Changed** lists the changed files only, **All** lists every file. Click a file to read or edit it. A Markdown file (`.md`) has two views at the top of the editor: **Edit** for its text, **Read** for the page. In the editor, ⌘S saves, ⌘F finds and ⌘G goes to a line. **+** creates a file in the copy you are looking at. If your project is a Git submodule, **All** lists its own files.
+- **Files** shows what changed. The menu at the top picks whose files you see: yours or a dev's. **Changed** lists the changed files only. **All** shows up to 500 entries per folder and 5,000 in all. If the list stops early, open the same copy in your file manager. Click a file to read or edit it. A Markdown file (`.md`) has two views at the top of the editor: **Edit** for its text, **Read** for the page. In the editor, ⌘S saves, ⌘F finds and ⌘G goes to a line. **+** creates a file in the copy you are looking at. If your project is a Git submodule, **All** lists its own files.
 - **Tickets** lists open tickets. Click one to open it. Right-click it for the same [actions as on the Board](tickets.md#change-your-mind).
 - **Notes** holds the notes for the dev whose files you are looking at.
 

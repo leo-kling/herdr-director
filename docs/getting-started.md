@@ -159,6 +159,7 @@ A space is Herdr's place for one project: it keeps a folder, its terminals and i
 
 Choose a project that is a Git repository, on this computer. Director does not work in Herdr's remote spaces.
 For a first try, take a project you know well, with your own work committed.
+**A dev needs a first commit to make its copy.** If you just ran `git init`, you can talk to the lead now. Make the first commit yourself before asking for a dev.
 
 1. In Herdr, click **+** beside **Spaces**, at the top left. A terminal opens. Type `cd` and the path of your project, such as `cd ~/code/acme-shop`, and press Enter.
    The space takes the name of the folder.
