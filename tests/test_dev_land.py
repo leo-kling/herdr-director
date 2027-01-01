@@ -571,6 +571,31 @@ def test_a_commit_made_during_the_merge_is_not_merged(w, monkeypatch):
     assert w.git("log", "-1", "--format=%s") == "Merge branch 'director/cart'"
 
 
+@pytest.mark.parametrize("path", ["notes/ideas.md", "__pycache__/draft.py", ".pytest_cache/report.md", ".env"])
+def test_land_names_the_local_file_that_keeps_the_copy(w, path):
+    w.write(".gitignore", "notes/\n.env\n")
+    w.git("commit", "-qam", "Ignore local files")
+    w.write(".env", "FIRST=1")
+    w.give()
+    (w.copy() / path).parent.mkdir(exist_ok=True)
+    w.write(path, "only here", w.copy())
+    code, said = w.reviewed()
+    assert code == 0 and "Its copy stays" in said and path in said and "only here" not in said, said
+    assert (w.copy() / path).read_text() == "only here" and "director/cart" in w.git("branch")
+
+
+def test_land_removes_a_copy_with_only_caches_and_an_unchanged_local_file(w):
+    w.write(".gitignore", ".env\nnode_modules/\n")
+    w.git("commit", "-qam", "Ignore dependencies")
+    w.write(".env", "FIRST=1")
+    w.give()
+    for path in ("node_modules/shop/index.js", "__pycache__/shop.pyc", ".pytest_cache/v/cache/nodeids"):
+        (w.copy() / path).parent.mkdir(exist_ok=True, parents=True)
+        w.write(path, "generated", w.copy())
+    assert w.reviewed()[0] == 0
+    assert not w.copy().exists()
+
+
 @pytest.mark.parametrize("late", ["file", "edit", "commit", "tests"])
 def test_what_is_saved_in_the_copy_at_the_last_moment_is_kept(w, monkeypatch, late):
     """The last look at Herdr is slow: an editor can save in the copy meanwhile."""
@@ -594,7 +619,8 @@ def test_what_is_saved_in_the_copy_at_the_last_moment_is_kept(w, monkeypatch, la
     if late == "tests":
         assert not w.copy().exists() and "Its copy stays" not in said
         return
-    assert f"Its copy stays: {w.copy()}. It changed after the merge. Tell the user." in said
+    assert f"Its copy stays: {w.copy()}." in said and "Tell the user." in said
+    assert saved[0] in said or late == "commit"
     assert (w.copy() / saved[0]).read_text() == "only here" and "director/cart" in w.git("branch")
 
 

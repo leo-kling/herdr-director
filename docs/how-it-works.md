@@ -86,6 +86,9 @@ when the work started. A failed check stops the merge.
 
 The lead then removes each dev's copy and branch. The command it uses refuses while a dev still runs there, also after you moved the project's folder, or when work would be lost.
 
+If you leave a note in a copy or edit a local file such as `.env`, the lead tells you which file kept the copy, even if Git ignores it. Move the file somewhere safe before removing the copy.
+Installed dependencies in `node_modules`, recognized build caches and unchanged local files that Director copied can go with the copy.
+
 After a cherry-pick, the dev’s branch can stay. Director checks that the destination has the actual commit. A similar patch can miss a difference in indentation.
 
 ### 7. The push

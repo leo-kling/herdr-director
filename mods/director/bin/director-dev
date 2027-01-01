@@ -2904,7 +2904,7 @@ def git_out(cwd: Path | str, *args: str, stdin: str | None = None, ok: tuple[int
 
 def unfinished_step(folder: Path) -> str:
     """The merge, rebase or like that a checkout is in the middle of."""
-    git_dir = Path(git_out(folder, "rev-parse", "--absolute-git-dir").rstrip("\n"))
+    git_dir = copy_metadata(folder)
     return next((step for name, step in UNFINISHED.items() if (git_dir / name).exists()), "")
 
 
@@ -3025,7 +3025,21 @@ def local_files(root: Path) -> dict[str, str]:
     return found
 
 
-def copy_file(source: Path, dest: Path, change: Callable[[bytes], bytes] | None = None) -> None:
+def file_stamp(src, mode: int, dst=None) -> str:
+    """Hash the bytes actually written, including any filtering, without a second read at startup."""
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: src.read(128 * 1024), b""):
+        digest.update(chunk)
+        if dst is not None:
+            dst.write(chunk)
+    return f"{mode & 0o777}:{digest.hexdigest()}"
+
+
+def link_stamp(target: str) -> str:
+    return "link:" + hashlib.sha256(os.fsencode(target)).hexdigest()
+
+
+def copy_file(source: Path, dest: Path, change: Callable[[bytes], bytes] | None = None) -> str:
     fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as src:
         mode = os.fstat(fd).st_mode
@@ -3035,17 +3049,15 @@ def copy_file(source: Path, dest: Path, change: Callable[[bytes], bytes] | None 
         out = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
             with os.fdopen(out, "wb") as dst:
-                if filtered is not None:
-                    dst.write(filtered)
-                else:
-                    shutil.copyfileobj(src, dst)
+                stamp = file_stamp(io.BytesIO(filtered) if filtered is not None else src, mode, dst)
                 os.fchmod(dst.fileno(), mode & 0o777)
+                return stamp
         except OSError:
             dest.unlink()  # half a file
             raise
 
 
-def copy_link(root: Path, work: Path, path: str, change: Callable[[bytes], bytes] | None = None) -> None:
+def copy_link(root: Path, work: Path, path: str, change: Callable[[bytes], bytes] | None = None) -> str:
     source, dest = root / path, work / path
     points_to = os.readlink(source)
     real = source.resolve()
@@ -3055,10 +3067,14 @@ def copy_link(root: Path, work: Path, path: str, change: Callable[[bytes], bytes
     own = dest.parent / points_to
     if not os.path.isabs(points_to) and own.exists() and own.resolve().is_relative_to(work):
         os.symlink(points_to, dest)
-    elif real.is_file():
-        copy_file(real, dest, change)
-    else:
-        raise ValueError("a link to a folder" if real.is_dir() else "a broken link")
+        return link_stamp(points_to)
+    if real.is_file():
+        return copy_file(real, dest, change)
+    raise ValueError("a link to a folder" if real.is_dir() else "a broken link")
+
+
+def copy_metadata(work: Path) -> Path:
+    return Path(git_out(work, "rev-parse", "--absolute-git-dir").rstrip("\n"))
 
 
 def copy_local_files(root: Path, work: Path) -> tuple[list[str], list[dict]]:
@@ -3078,7 +3094,7 @@ def copy_local_files(root: Path, work: Path) -> tuple[list[str], list[dict]]:
             waiting.append(path)
     # The base branch can have other ignore rules: there, a copied secret would show up as a file to commit.
     ignored = ignored_paths(work, waiting)
-    copied = {}
+    copied, stamps = {}, {}
 
     def change(raw: bytes) -> bytes:
         # Read the names after the file. director-a2a saves a new name before writing its token.
@@ -3098,14 +3114,17 @@ def copy_local_files(root: Path, work: Path) -> tuple[list[str], list[dict]]:
         try:
             (work / path).parent.mkdir(parents=True, exist_ok=True)
             if (root / path).is_symlink():
-                copy_link(root, work, path, change if env else None)
+                stamps[path] = copy_link(root, work, path, change if env else None)
             else:
-                copy_file(root / path, work / path, change if env else None)
+                stamps[path] = copy_file(root / path, work / path, change if env else None)
             copied[found[path]] = True
         except OSError as exc:
             skipped[path] = exc.strerror or str(exc)
         except ValueError as exc:
             skipped[path] = str(exc)
+    if stamps:  # Git removes this private record with this copy. A reused slug never inherits it.
+        with ticket_folder(copy_metadata(work)) as folder:
+            folder.write("director-local.json", json.dumps(stamps))
     return list(copied), [{"name": name, "reason": reason} for name, reason in skipped.items()]
 
 
@@ -3232,6 +3251,57 @@ def changed_files(work: Path) -> list[str]:
     return os.fsencode(said).decode("utf-8", "replace").rstrip("\n").split("\n") if said else []
 
 
+def unchanged_local(path: Path, stamp: str) -> bool:
+    try:
+        if path.is_symlink():
+            return stamp == link_stamp(os.readlink(path))
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as src:
+            mode = os.fstat(src.fileno()).st_mode
+            return stat.S_ISREG(mode) and stamp == file_stamp(src, mode)
+    except OSError:
+        return False
+
+
+def local_work(work: Path) -> list[str]:
+    """Git removes ignored files too. List every path, including those inside ignored directories."""
+    code, paths, err = git_run(work, "ls-files", "-z", "--others")
+    if code or err:  # An unreadable directory can be a warning with exit 0.
+        raise ValueError(f"Cannot check local files in {work}: {err or f'exit {code}'}")
+    if not paths:
+        return []
+    try:
+        with ticket_folder(copy_metadata(work)) as folder:
+            stamps = json.loads(folder.read("director-local.json", limit=64 * 1024 * 1024) or "{}")
+    except (OSError, ValueError, RecursionError):
+        stamps = {}
+
+    @lru_cache(maxsize=None)
+    def cache(folder: Path) -> bool:
+        return disk().tagged(folder)
+
+    keep = []
+    for name in paths.split("\0")[:-1]:
+        path = Path(name)
+        if isinstance(stamps, dict) and name in stamps:
+            if unchanged_local(work / path, stamps[name]):
+                continue
+        elif not name.endswith("/"):  # A nested repository always stays.
+            if "node_modules" in path.parts[:-1] or any(cache(work / parent) for parent in path.parents if parent.parts):
+                continue
+        keep.append(printable_text(os.fsencode(name).decode("utf-8", "replace")))
+    return keep
+
+
+def check_local_work(work: Path) -> None:
+    keep = []
+    if (work / ".gitmodules").exists():
+        for path in git_out(work, "submodule", "foreach", "--quiet", "--recursive", 'printf "%s\\0" "$displaypath"').split("\0")[:-1]:
+            keep.extend(f"{path}/{file}" for file in local_work(work / path))
+    keep.extend(local_work(work))
+    if keep:
+        raise ValueError(f"Save these local files before removing the copy: {some(keep)}.")
+
+
 def submodule_commits(work: Path) -> list[str]:
     """Submodules with commits or a stash their remote does not have. Git keeps them in the copy, and removes them with it.
 
@@ -3322,8 +3392,10 @@ def remove_copy(root: Path, name: str, into: str, force: bool, landed: str) -> d
         if git_run(root, "merge-base", "--is-ancestor", landed, target or record["base"])[0]:
             raise ValueError("The destination no longer has the reviewed commit.")
         nested = work.is_dir() and (unfinished_step(work) or submodule_commits(work))
-        leftovers = changed_files(work) if work.is_dir() else []  # last, just before Git removes the copy
-        if nested or real_changes(leftovers) or tip not in ("", landed) or (listed or {}).get("HEAD", landed) != landed:
+        leftovers = changed_files(work) if work.is_dir() else []
+        if changes := [line[3:] for line in leftovers if not line.startswith("??")]:
+            raise ValueError(f"It changed after the merge: {some(changes)}.")
+        if nested or tip not in ("", landed) or (listed or {}).get("HEAD", landed) != landed:
             raise ValueError("It changed after the merge.")
     elif not force:
         tips = [] if keep else [tip]
@@ -3332,6 +3404,8 @@ def remove_copy(root: Path, name: str, into: str, force: bool, landed: str) -> d
         refs = [found for found in dict.fromkeys((record["base"], target)) if found and (keep or found != ref) and commit_of(root, found)]
         refuse_lost_work(root, work, tips, refs)
     if listed:
+        if not force and work.is_dir():
+            check_local_work(work)
         # Git wants --force for a copy with submodules, even a clean one. Its work was checked above.
         forced = force or bool(leftovers) or (work / ".gitmodules").exists()
         git_out(root, "worktree", "remove", *["--force"] * forced, str(work))
@@ -5105,8 +5179,8 @@ CHECK_S = 1800
 DIFF_LINES = 250
 LAND_WAIT_S = 10.0  # a small model sends two land at once: the second waits this long for the first
 SEND_BACKS = 2  # how often land itself gives failing tests back to the dev, for one task
-# What tests leave behind in a project without a .gitignore is nobody's change.
-LEFTOVERS = re.compile(r"(^|/)(__pycache__|\.(pytest_cache|mypy_cache|ruff_cache|coverage|DS_Store))(/|$)")
+# Common output may pass review. Removal checks what these folders actually hold.
+LEFTOVERS = re.compile(r"(^|/)(node_modules|__pycache__|\.(pytest_cache|mypy_cache|ruff_cache|coverage|DS_Store))(/|$)")
 
 
 class NotReady(ValueError):

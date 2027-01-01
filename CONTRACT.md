@@ -2148,6 +2148,7 @@ reason on stderr, 2 for a wrong option. Outside Git and beside a bare repository
   a current token of `director-a2a` anywhere on the line, or assign a current or former token name. This includes tokens stored in Director. If a connection or a token cannot be read, it is not copied and the reason is in `skipped`.
 - Never overwrites. Never copies through a link that leads out of the project, nor a file the copy's branch does not
   ignore. A relative link stays a link if its target is in the copy. Otherwise the file it leads to is copied. File modes are kept.
+- When it copies local files it writes `director-local.json` in the worktree’s own Git directory (mode 0600). It records each path with its mode and SHA-256 of the bytes written, or the hash of its link target. Git removes this record with the copy.
 - Prints names and reasons, never contents. JSON: `slug`, `path`, `branch`, `base`, `commit`, `run`, `run_holds` (files already
   in the run folder), `copied` (a whole folder is one entry ending in `/`), `skipped` (`{name, reason}`) and
   `missing` (`{name, command}`): submodules, `node_modules`, `.venv`. For the last two, `command` is the
@@ -2161,6 +2162,7 @@ reason on stderr, 2 for a wrong option. Outside Git and beside a bare repository
 - Without `--force`, also refuses if Herdr cannot say so, with a merge or the like in progress, with uncommitted or untracked files, with
   submodule commits or a stash there on no remote (a tag is not enough for a commit made in the copy), and with commits that are neither in the base of `worktree.json` (else the main
   checkout's branch) nor in `--into`. The commit must be reachable from the ref. A cherry-pick with a different ID does not count.
+- Both removal without `--force` and cleanup after `land` check ignored files too, including in open submodules. They name local files that keep the copy. A file Director copied must still match its record. Installed `node_modules`, tagged caches and Python caches with only recognized contents can go. Without the record, local files outside caches stay.
 - Then removes the copy and its branch. `--into` naming that same branch keeps it. Another branch checked out in the copy is
   kept too. Never removes the run folder.
 

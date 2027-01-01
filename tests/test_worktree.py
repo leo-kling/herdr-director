@@ -305,6 +305,34 @@ def test_missing_parts_come_with_a_command(lab):
 # ---------------------------------------------------------------- remove and ls
 
 
+def test_remove_keeps_ignored_files_and_changes_to_copied_files(lab):
+    put(lab.root / ".env", "FIRST=1")
+    lab.add("one")
+    work = lab.copies / "one"
+    put(work / "secrets/notes.txt", "only here")
+    assert "secrets/notes.txt" in lab.cli("worktree", "remove", "one", code=1)
+    (work / "secrets/notes.txt").unlink()
+    put(work / ".env", "OTHER=2")
+    said = lab.cli("worktree", "remove", "one", code=1)
+    assert ".env" in said and "OTHER" not in said
+    assert (work / ".env").read_text() == "OTHER=2"
+    lab.cli("worktree", "remove", "one", "--force")
+
+
+def test_remove_recognizes_the_original_copy_including_links(lab):
+    put(lab.root / ".env", "FIRST=1")
+    (lab.root / ".env.local").symlink_to(".env")
+    lab.add("one")
+    put(lab.root / ".env", "SECOND=2")
+    link = lab.copies / "one/.env.local"
+    link.unlink()
+    link.symlink_to("readme")
+    assert ".env.local" in lab.cli("worktree", "remove", "one", code=1)
+    link.unlink()
+    link.symlink_to(".env")
+    lab.cli("worktree", "remove", "one")
+
+
 def test_remove_waits_for_the_work_to_be_merged(lab):
     lab.add("one")
     work = lab.copies / "one"
@@ -476,6 +504,10 @@ def test_submodules(lab):
     lab.git("merge", "-q", "--ff-only", "director/one")
     assert "exist only in this copy: libs/pay" in lab.cli("worktree", "remove", "one", code=1)
     lab.git("push", "-q", "origin", "HEAD:refs/heads/newer", cwd=work / "libs/pay")
+    note = put(work / "libs/pay/notes/draft.md")
+    lab.git("config", "core.excludesFile", put(lab.base / "ignored", "notes/\n"), cwd=work / "libs/pay")
+    assert "libs/pay/notes/draft.md" in lab.cli("worktree", "remove", "one", code=1)
+    note.unlink()
     lab.cli("worktree", "remove", "one")
     lab.add("draft")
     lab.git("submodule", "update", "-q", "--init", cwd=lab.copies / "draft")
