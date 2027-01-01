@@ -217,3 +217,22 @@ def test_refuse_links_and_skip_non_regular_instructions(project):
     p.cli("memory", "add", "bad", code=1)
     p.cli("state", "--file", target, code=1)
     assert target.read_text() == "sensitive-content"
+
+
+def test_quick_start_sharing_choice_before_opening_the_tab(project):
+    guide = (DEV.parents[3] / "docs/getting-started.md").read_text()
+    before = guide.split("## 2. Open Director")[0]
+    assert "only reads its own instructions" not in before
+    for word in ("handoff", "project memory", "tickets", "devs", "decisions", "away", "other agents", "provider", "MEMORY.md"):
+        assert word in before
+    config = before.split("```json\n", 1)[1].split("```")[0]
+    p = project
+    put(p.root / "CLAUDE.md", "Project instructions")
+    put(p.home / ".claude/CLAUDE.md", "Other instructions")
+    put(p.home / ".claude/projects" / re.sub("[^A-Za-z0-9]", "-", str(p.root)) / "memory/MEMORY.md", "Index")
+    put(p.meta / "memory.md", "Project memory")
+    put(p.data / "config.json", config)
+    data = json.loads(p.cli("context", "--engine", "codex", "--json"))
+    assert not data["instructions"]
+    assert data["memory"]["text"] == "Project memory"
+    assert [entry["text"] for entry in data["claude_memory"]] == ["Index"]

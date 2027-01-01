@@ -8,9 +8,8 @@ what Director reads, and what leaves your computer.
 By default, the lead and the devs run **without asking and without a sandbox**. They can read and change any file you can, use the network and
 run any command. Use this on projects you trust, on a computer where that is acceptable.
 
-To change it, open **Settings**. **Tech lead** has the lead's permissions, and **Agents** has those of each agent. A new dev can run on Codex or Claude Code, so
-set both. **Then restart the lead:** until it
-restarts, it still runs with the old choice. [Step by step](getting-started.md#to-be-asked-first).
+In **Settings → Tech lead**, choose the lead's permissions. In **Settings → Agents**, set permissions for each agent allowed to run as a dev.
+**Restart the lead** for the change to take effect. [Step by step](getting-started.md#to-be-asked-first).
 
 | Choice | What happens |
 | --- | --- |
@@ -111,7 +110,7 @@ your `~/.claude/CLAUDE.md` to Google. When it starts, each lead runs `director-d
 - The list of what Claude Code remembers about this project, `MEMORY.md`.
 
 To stop it for the first two, write `"shared_instructions": []` in `~/.config/herdr-app/data/director/config.json`. You can also list the files to give instead. The
-lead still gets `MEMORY.md`, and nothing stops an agent from opening a file by itself.
+lead still gets project memory (`.director/memory.md`) and `MEMORY.md` when present. An agent can also open a file by itself.
 
 **What uses the network:**
 

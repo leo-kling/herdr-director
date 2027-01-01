@@ -28,9 +28,8 @@ It first looks at what your computer has. Then it says what it will install and 
 - **Director**, in the folder `~/.local/share/herdr-director`. Keep this folder: updates go through it.
 
 > [!IMPORTANT]
-> **By default, agents run commands without asking and without a sandbox.** The lead, the agent you talk to, starts that way as soon as you open the
-> Director tab in step 2. You can only change it once the tab is open. Until your first request, the lead only reads its own instructions, so
-> [choose to be asked first](#to-be-asked-first) before you type one.
+> **By default, agents run commands without asking and without a sandbox.** The lead, the agent you talk to, starts that way when you open the tab in step 2.
+> [Choose what to share before opening the tab](#before-you-open-the-tab). You can change [command permissions](#to-be-asked-first) in the tab.
 
 **You should see** `Director … is installed`, then what to do next. It offers to open Herdr.
 
@@ -54,7 +53,7 @@ Read ~/.config/herdr-app/AGENTS.md, then add this mod: herdr.dev/mods/leo-kling/
 ```
 
 1. The agent reads Director's files, then **should ask you before it installs anything**. It tells you that Director's agents run commands without asking and without a sandbox
-   by default, and what it adds to your computer. If you want to be asked before each command, say yes, then follow [To be asked first](#to-be-asked-first) before your first request.
+   by default, and what it adds to your computer. Read [what the lead checks at startup](#before-you-open-the-tab) before you open Director.
 2. After your yes, it runs the line above with `--yes`, which means that you have already answered. Your agent may ask if it can run this command.
 
 **You should see** `Director … is installed` in what the agent did, and **Director** in **New tab**. If you already had Director, it says `updated` or `up to date`. If **Director** is not there, the agent may have copied the files without running the installer.
@@ -139,6 +138,21 @@ same line again. The file is not signed. Its checksum is in `SHA256SUMS`, on [th
 
 To see what is there and what is missing at any time, run `~/.local/bin/herdr-director doctor`. It changes nothing.
 
+### Before you open the tab
+
+Open Director only on a project you trust. Before you type, a lead on Claude Code or Codex reads the handoff, project memory and lessons from earlier work.
+It checks the team, tickets, active devs, pending decisions and whether you're away.
+It can send what it reads to its provider, including instructions you wrote for other agents and Claude Code's memory index (`MEMORY.md`).
+
+To stop Director from including other agents' instructions and the project's instruction files, add `"shared_instructions": []` to `~/.config/herdr-app/data/director/config.json` before you open Director.
+If the file does not exist, create it with this content.
+
+```json
+{"shared_instructions": []}
+```
+
+This still shares project memory and `MEMORY.md` when present. An agent can also read files itself. [Safety](safety.md#privacy) lists the files.
+
 ## 2. Open Director
 
 A space is Herdr's place for one project: it keeps a folder, its terminals and its agents together.
@@ -159,7 +173,7 @@ For a first try, take a project you know well, with your own work committed.
 - **Inspector**, on the right: the files that changed in your project.
 
 Claude Code may ask if you trust the folder. Say yes only if you trust what is in the project.
-The lead then reads its instructions and greets you in one line.
+After the [startup checks](#before-you-open-the-tab), Claude Code or Codex greets you and waits for your request.
 
 About a minute later, the bar may offer to **put the Director logo on this tab**. It is optional: [Appearance](settings.md#appearance) says what it changes in Herdr.
 After your answer, it may ask once if you want to [open Director with each project](#open-director-with-each-project).
@@ -209,10 +223,10 @@ Director keeps your earlier choices. To change one, click the sliders at the rig
 
 ### To be asked first
 
-The lead started by itself in step 2, and **it runs commands without asking you**. So do the devs. To change that before your first request:
+By default, the lead and devs run commands without asking you. **Ask first** applies to the lead after a restart. The first startup checks have already run.
 
 1. Click the sliders at the right of the bar. In **Settings → Tech lead**, choose **Ask first**.
-2. In **Settings → Agents**, open **Claude Code**, then **Codex**, and choose **Ask first** in both. A new dev can run on either one.
+2. In **Settings → Agents**, choose **Ask first** for each agent allowed to run as a dev.
 3. Close Settings, click the project's name at the left of the bar and choose **Restart lead**. Keep the tab visible. Director waits up to 30 minutes for the lead to be idle. You can cancel from **Restart queued** in the bar.
 
 **Until it restarts, the lead still runs without asking.** To check, look at the top of **Tech lead**: two arrows to the right, or **Auto-approve**, mean that the lead runs without asking. They must be gone.

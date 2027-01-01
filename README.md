@@ -58,8 +58,9 @@ If you installed Director under its earlier name, read [the upgrade guide](docs/
 ## Your first request
 
 > [!IMPORTANT]
-> **By default, agents run commands without asking and without a sandbox.** Use Director on projects you trust, or
-> [choose to be asked first](https://leok.dev/director/docs/getting-started/#to-be-asked-first) before your first request.
+> **By default, agents run commands without asking and without a sandbox.** Open Director only on projects you trust.
+> The lead starts when you open the tab. It can send project memory and other agents' instructions to its provider before you type.
+> [Choose what to share before opening the tab](docs/getting-started.md#before-you-open-the-tab), then [set command permissions](docs/getting-started.md#to-be-asked-first).
 >
 > **Every session uses your own plan** or API key. Several devs reach its limits sooner than one agent.
 
