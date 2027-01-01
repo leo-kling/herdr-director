@@ -1,0 +1,88 @@
+name: Mac tests
+
+'on':
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Keep this independent of release.yml until it has run on a Mac.
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14'
+          python-version: '3.12'
+          enable-cache: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Check the Mac and prepare a private home
+        shell: /bin/bash -eo pipefail {0}
+        run: |
+          sw_vers
+          uname -m
+          test "$(uname -m)" = arm64
+          git --version
+          node --version
+          /bin/bash -n install.sh
+          /bin/sh -n get.sh
+          mkdir -p "$RUNNER_TEMP/home" "$RUNNER_TEMP/tmp"
+          echo "HOME=$RUNNER_TEMP/home" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
+          echo "DIRECTOR_SECRETS=file" >> "$GITHUB_ENV"
+
+      - name: Install, update and recover with Apple tools
+        shell: /bin/bash -eo pipefail {0}
+        run: |
+          git config --global user.name "Director Tests"
+          git config --global user.email "you@example.com"
+          uv run --no-project --with pytest python --version
+          uv run --no-project --with pytest python -m pytest -q -rs --basetemp "$TMPDIR/Shop été" \
+            tests/test_get.py::test_from_nothing_one_yes_installs_herdr_then_director \
+            tests/test_get.py::test_a_mac_with_an_apple_chip_under_rosetta_goes_on \
+            tests/test_get.py::test_a_mac_herdr_never_opened_is_not_installed_twice \
+            tests/test_get.py::test_a_mac_without_git_opens_apples_window_then_goes_on \
+            tests/test_get.py::test_the_line_never_installs_what_no_release_has \
+            tests/test_get.py::test_doctor_reports_a_refused_update_until_it_succeeds \
+            tests/test_get.py::test_the_installed_command_updates_checks_and_removes_the_clone \
+            tests/test_install.py::test_live_exchange_rerun_and_rollback \
+            tests/test_install.py::test_killed_update_is_finished_by_the_next_install \
+            tests/test_install.py::test_apply_inherits_lock_and_preserves_legacy_destinations \
+            tests/test_update.py
+          uv run --no-project --with pytest python -m pytest -q -rs \
+            tests/migration/test_project.py::test_exclusive_rename_race \
+            tests/migration/test_upgrade.py::test_gate_serializes_updates_and_preserves_old_lock_inode \
+            tests/test_disk.py::test_a_program_in_the_copy_keeps_it \
+            tests/test_disk.py::test_a_lock_that_is_held_keeps_the_cache
+
+      - name: Power, Keychain, certificates, processes and local models
+        run: |
+          uv run --no-project --with pytest python -m pytest -q -rs \
+            tests/test_macos.py tests/test_awake.py \
+            tests/test_net.py::test_macos_gives_its_roots \
+            tests/test_connect.py::test_the_keychain_gets_values_on_its_input_only \
+            tests/test_local_catalog.py::test_this_computer \
+            tests/test_local_server.py::test_start_answer_sleep_and_stop \
+            tests/test_local_server.py::test_a_pid_used_again_is_never_stopped
+
+      - name: Files, editor, keys and add-ons
+        run: node --test --test-concurrency=1 tests/editor_files.test.mjs tests/ui.test.mjs tests/addons.test.mjs

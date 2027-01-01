@@ -1,6 +1,7 @@
 """Run director-update with a local bare origin and a stub installer."""
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import time
@@ -499,9 +500,9 @@ def test_check_uses_the_ssh_command_git_would_use(clone, ssh, tmp_path, monkeypa
     git(clone.repo, "config", "core.sshCommand", f"'{tmp_path / 'my ssh'}'")
     assert used()[0] == "my ssh"
     # A program without OpenSSH's options never receives one.
-    monkeypatch.setenv("GIT_SSH_COMMAND", str(tmp_path / "plink"))
+    monkeypatch.setenv("GIT_SSH_COMMAND", shlex.quote(str(tmp_path / "plink")))
     assert used() == ("plink", False)
-    monkeypatch.setenv("GIT_SSH_COMMAND", str(tmp_path / "ssh"))
+    monkeypatch.setenv("GIT_SSH_COMMAND", shlex.quote(str(tmp_path / "ssh")))
     monkeypatch.setenv("GIT_SSH_VARIANT", "simple")
     assert used() == ("ssh", False)
 

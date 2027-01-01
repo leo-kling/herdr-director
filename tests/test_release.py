@@ -358,3 +358,19 @@ def test_github_mise_and_the_contributing_guide_use_the_same_tools_and_commands(
     # `mise run ready` has everything GitHub runs.
     everything = " ".join(line for name in ready for line in commands.get(name, []))
     assert all(script in everything for script in ("check-release", "check-docs", "check-push", python, node))
+
+
+def test_mac_checks_run_independently_on_apple_silicon():
+    text, flow = every_workflow()["macos.yml"]
+    assert flow["on"] == {"pull_request": None, "push": {"branches": ["main"]}, "workflow_dispatch": None}
+    assert "macos.yml" not in json.dumps(workflow("release.yml"))
+    assert "secrets." not in text and "github.token" not in text
+    job, = flow["jobs"].values()
+    assert job["runs-on"] == "macos-15" and job["timeout-minutes"] <= 15 and "permissions" not in job
+    setup = {step["uses"].split("@")[0]: step["with"] for step in job["steps"] if "uses" in step}
+    assert setup["actions/checkout"]["fetch-depth"] == 0
+    assert setup["astral-sh/setup-uv"]["enable-cache"] is False
+    assert setup["actions/setup-node"]["package-manager-cache"] is False
+    for required in ("uname -m", "arm64", "RUNNER_TEMP", "HOME", "TMPDIR", "test_macos.py", "test_update.py",
+                     "test_live_exchange_rerun_and_rollback", "test_macos_gives_its_roots", "editor_files.test.mjs"):
+        assert required in text
