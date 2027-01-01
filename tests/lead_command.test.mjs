@@ -402,3 +402,50 @@ test("a lead whose agent is not installed says what to do next, and keeps quiet 
   rmSync(f.env.HOME + "/claude");
   assert.match(f.ok(...v.leadArgv()), missing);
 });
+
+test("one installed agent starts both roles and keeps its settings after Ask first", async t => {
+  for (const [only, missing, name] of [["codex", "claude", "Codex"], ["claude", "codex", "Claude Code"]]) {
+    const f = fixture(t), v = f.view();
+    rmSync(f.env.HOME + "/" + missing);
+    assert.ok(await v.loadSettings());
+    assert.equal(v.roles().lead.engine, only);
+    assert.equal(v.roles().dev.engine, only);
+    assert.equal(v.leadBase.argv[0], only);
+    assert.match(v.notice, new RegExp(name + ".*lead.*devs.*sign in", "i"));
+    await v.loadPrompts();
+    f.ok(...v.leadArgv());
+    assert.equal(f.records().length, 1);
+    const settings = f.view("settings");
+    assert.ok(await settings.loadSettings());
+    assert.equal(settings.roles().dev.engine, only);
+    assert.equal(settings.roles().lead.engine, only);
+    await settings.saveRoles({ lead: { mode: "safe" } });
+    assert.ok(await v.loadSettings());
+    assert.equal(v.roles().lead.mode, "safe");
+    await settings.saveRoles({ lead: { model: "custom" } });
+    assert.ok(await v.loadSettings());
+    assert.equal(v.roles().lead.model, "custom");
+    assert.equal(v.roles().lead.engine, only);
+    assert.equal(v.roles().dev.engine, only);
+  }
+});
+
+test("one installed agent leaves explicit choices and custom launchers alone", async t => {
+  const f = fixture(t), v = f.view();
+  rmSync(f.env.HOME + "/claude");
+  for (const config of [{ roles: { lead: "claude" } }, { claude: "my-wrapper" }, { rules: [{ prefix: f.root, claude: "my-wrapper" }] }]) {
+    writeFileSync(f.config, JSON.stringify(config));
+    assert.ok(await v.loadSettings());
+    assert.equal(v.roles().lead.engine, "claude");
+    assert.equal(v.leadBase.argv[0], config.roles ? "claude" : "my-wrapper");
+  }
+  rmSync(f.config);
+  f.env.DIRECTOR_CLAUDE = "other-wrapper";
+  assert.ok(await v.loadSettings());
+  assert.equal(v.leadBase.argv[0], "other-wrapper");
+  delete f.env.DIRECTOR_CLAUDE;
+  f.save({ lead: { engine: "claude" } });
+  assert.ok(await v.loadSettings());
+  assert.equal(v.roles().lead.engine, "claude");
+  assert.equal(v.notice, undefined);
+});

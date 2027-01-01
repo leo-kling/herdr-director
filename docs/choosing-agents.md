@@ -14,9 +14,8 @@ You have one or two coding agents installed and wonder which can do what. One of
 
 You choose the model and effort of Claude Code, Codex and Antigravity, and Director shows how much of their plan is used. An agent you add offers its own models, or none, and its usage is not shown. Only Claude Code and Codex can use several accounts.
 
-By default, Claude Code leads. Codex is the first choice for devs, and Claude Code is allowed too: each new dev goes to the one with the most plan left. To use only one, turn off **Allowed** for the other in **Settings → Agents**.
-
-One agent is enough: use the same one for the lead and the devs.
+If Director finds only one of Claude Code and Codex, that agent leads and does the tickets in a new project. Sign in to it separately.
+With both installed, Claude Code leads and Codex is the first choice for devs. Director [shares the work](#usage-limits) between them. To use only one, make it the default for devs and turn off **Allowed** for the other in **Settings → Agents**.
 
 The last line of the table is **Basic support**. Director starts these agents and follows their activity, no more. They cannot lead, because they tell Director too little about their work. Some versions never tell Herdr what they are doing. Those cannot take a ticket. If the same agent exists in the list of agents to add, prefer that one.
 

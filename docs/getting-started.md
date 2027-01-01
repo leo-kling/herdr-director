@@ -169,7 +169,7 @@ After your answer, it may ask once if you want to [open Director with each proje
 | What you see | What to do |
 | --- | --- |
 | **Start anyway** in the bar | The folder is not a Git repository. Close the tab, go to your project's folder in the terminal and open Director again. **Start anyway** runs the lead there without Git. |
-| **Start lead** in the bar | The lead is not running. **If you have only Codex, this is expected: go to [step 3](#3-choose-your-agents).** Otherwise click it. If it stops again, read the message in the left terminal: the agent may be missing or signed out. |
+| **Start lead** in the bar | The lead is not running. Click it. If it stops again, read the message in the left terminal: the agent may be missing or signed out. |
 | No **Director** in **New tab** | Search for `Director` in Herdr's command palette. |
 
 ### Open Director with each project
@@ -199,12 +199,13 @@ When you turn this off, and when you uninstall Director, what it added to Herdr 
 
 ## 3. Choose your agents
 
-Claude Code leads. Devs run on Codex or Claude Code, whichever has more of your plan left. If you have both, you have nothing to change here.
+**One agent is enough.** If Director finds only one of Claude Code and Codex, it uses that agent for both the lead and the devs in a new project.
+The bar tells you which one. Open the agent on its own to sign in. If you have both, Claude Code leads and Director shares the work between them.
 
-To open **Settings**, click the sliders, the last icon at the right of the bar. Each change is saved at once.
+Director keeps your earlier choices. To change one, click the sliders at the right of the bar. Each change is saved at once.
 
-- **You have only Claude Code.** Open **Agents**, click **Claude Code**, then **Use by default**.
-- **You have only Codex.** Open **Tech lead** and choose **Codex** beside **Agent**. Close Settings, then click **Start lead** in the bar.
+- **Lead** — In **Settings → Tech lead**, choose the **Agent**. Close Settings and click **Start lead** if it stopped. If it is running, choose **Restart lead** in the project menu.
+- **Devs** — In **Settings → Agents**, open the agent you want and click **Use by default**.
 
 ### To be asked first
 

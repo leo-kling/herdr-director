@@ -1444,3 +1444,16 @@ esac''')
         terminal.wait(timeout=5)
         if shell:
             shell.communicate(timeout=5)
+
+
+@pytest.mark.parametrize("tools,only", [(("claude",), "Claude Code"), (("codex",), "Codex"), (("codex", "claude"), None)])
+def test_setup_explains_one_agent_without_running_it(computer, tools, only):
+    c = computer
+    for tool in tools:
+        script(c.tools / tool, 'touch "$HOME/ran"')
+    done = c.get("y")
+    assert done.returncode == 0 and not (c.home / "ran").exists()
+    if only:
+        assert f"New projects use {only} for the lead and devs. Open {only} to sign in." in done.said
+    else:
+        assert "New projects use" not in done.said

@@ -224,8 +224,12 @@ def setup(args) -> None:
         flags.append("--no-bin")
     install(folder, *flags)
     print(f"\nDirector {version} is installed.\n")
-    if not agents():
+    found = agents()
+    if not found:
         print(NO_AGENT + "\n")
+    elif ("Claude Code" in found) != ("Codex" in found):
+        agent = "Claude Code" if "Claude Code" in found else "Codex"
+        print(f"New projects use {agent} for the lead and devs. Open {agent} to sign in.\n")
     print("""What to do next:
   1. Open Herdr. Beside Spaces, click +, then type cd and the folder of your project.
   2. Click + at the end of the tabs and choose Director.

@@ -63,8 +63,8 @@ If you installed Director under its earlier name, read [the upgrade guide](docs/
 >
 > **Every session uses your own plan** or API key. Several devs reach its limits sooner than one agent.
 
-1. In Herdr, click **+** beside **Spaces** and go to your project's folder with `cd`. Then choose **New tab → Director**.
-2. If you have only one of Claude Code and Codex, [change one setting](https://leok.dev/director/docs/getting-started/#3-choose-your-agents).
+1. Open Claude Code or Codex on its own and sign in. If Director finds only one of the two, it uses that agent for both the lead and the devs in a new project.
+2. In Herdr, click **+** beside **Spaces** and go to your project's folder with `cd`. Then choose **New tab → Director**.
 3. Ask for something small, in the terminal on the left:
 
    > Have a dev add a short overview to README.md. Check it against the code, and don't merge it until I've read it.

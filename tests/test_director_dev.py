@@ -350,7 +350,8 @@ KEEP_GEMINI = {"gemini": {}}  # config.json "engines" entry that brings the supe
 
 
 @pytest.mark.parametrize("data", [None, "{oops", "[]", '{"agents": {}}', '{"agents": [false, {"key":"x"}]}'])
-def test_catalog_fallback(settings, data):
+def test_catalog_fallback(settings, data, monkeypatch):
+    monkeypatch.setenv("PATH", str(settings.tmp))
     if data is not None:
         cd.AGENTS.write_text(data)
     rows = cd.list_engines(settings.root)
@@ -382,7 +383,9 @@ def test_gemini_is_superseded_by_antigravity(settings):
 @pytest.mark.parametrize("engine,flag", [("claude", cd.CLAUDE_YOLO), ("codex", cd.CODEX_YOLO)])
 def test_catalog_full_engine_keeps_builtin_command(settings, monkeypatch, engine, flag):
     monkeypatch.setattr(cd.shutil, "which", lambda *a, **kw: "/bin/tool")
-    settings.write(agents=[{"key": engine, "name": "Work", "run": ["mise", engine], "installed": False}])
+    # Explicitly choose the missing engine to check its launch flags despite discovery.
+    settings.write(config={"roles": {"dev": engine}},
+                   agents=[{"key": engine, "name": "Work", "run": ["mise", engine], "installed": False}])
     row = next(r for r in cd.list_engines(settings.root) if r["key"] == engine)
     assert row["name"] == "Work" and row["installed"] is False
     assert row["support"] == "full" and row["command"] == [engine]
@@ -4982,3 +4985,34 @@ def test_mac_memory_accepts_zero_and_ignores_missing_values(monkeypatch):
     for reading, waits in (("8589934592\n0", True), ("8589934592\n20", False), ("8589934592", False), ("bad", False)):
         monkeypatch.setattr(subprocess, "run", lambda *_, **kw: types.SimpleNamespace(stdout=reading))
         assert bool(check()) == waits
+
+
+@pytest.mark.parametrize("found,lead,dev", [
+    ((), "claude", "codex"), (("codex",), "codex", "codex"),
+    (("claude",), "claude", "claude"), (("claude", "codex"), "claude", "codex"),
+])
+def test_first_agents(settings, monkeypatch, found, lead, dev):
+    monkeypatch.setenv("PATH", str(settings.tmp))
+    for key in found:
+        (settings.tmp / key).touch(mode=0o755)
+    for agents in [[], [{"key": k, "run": [k], "installed": k in found} for k in cd.LEAD_ENGINES]]:
+        settings.write(agents=agents)
+        choice = cd.DevSettings(settings.root)
+        assert (choice.lead_engine, choice.default) == (lead, dev)
+        assert choice.allowed == {lead, dev}
+        assert cd.resolve_spec(settings.root).engine == dev
+
+
+def test_first_agent_preserves_choices(settings, monkeypatch):
+    settings.write(agents=[{"key": k, "run": [k], "installed": k == "claude"} for k in cd.LEAD_ENGINES])
+    for project, config in [
+        ({"dev": {"engine": "codex"}}, {}), ({"dev": {"engines": []}}, {}),
+        ({"dev": {"model": "legacy"}}, {}), ({}, {"roles": {"dev": "codex"}}),
+        ({}, {"projects": {settings.root: {"codex": "my-wrapper"}}}),
+        ({}, {"rules": [{"prefix": settings.root, "codex": "my-wrapper"}]}),
+    ]:
+        settings.write(state={"projects": {settings.root: project}}, config=config)
+        assert cd.DevSettings(settings.root).default == "codex"
+    settings.write(state={}, config={})
+    monkeypatch.setenv("DIRECTOR_CODEX", "other-wrapper")
+    assert cd.resolve_spec(settings.root).base == ["other-wrapper"]

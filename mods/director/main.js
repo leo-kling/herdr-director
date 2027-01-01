@@ -132,6 +132,9 @@ function learnAcp(rows) {
 }
 let nextAgentCheck = 0;
 const lookups = new Map(); // the agents and the hourly update check, see shareWork
+// Match DevSettings. In particular, keep legacy models and accounts with the original defaults.
+const agentChosen = project => ["engine", "engines", "model", "effort", "account", "agents", "multi_account", "lead_as_dev"]
+  .some(k => k in (project?.lead || {}) || k in (project?.dev || {}));
 // Claude Code and Codex always can, even without lead/engines.json. The others are its rows, see readLeads.
 const canLead = (key) => leadEngine(key) || Boolean(leadRow(key));
 const leadTools = ["director-dev", "director-ticket", "director-restart-lead", "director-issue"];
@@ -1260,7 +1263,13 @@ export default class Director extends View {
       lead.integration = "push";
       lead.decisions = { product: true, repo_changes: true, ...(object(lead.decisions) ? lead.decisions : {}) };
     }
-    return { config, stateFile, stateText, stateKey, commands };
+    const snapshot = { config, stateFile, stateText, stateKey, commands };
+    snapshot.detect = !config.roles?.lead && !config.roles?.dev
+      && !agentChosen(project)
+      && LEAD_ENGINES.every(key => !this.engineBase(key, snapshot, null));
+    const bar = live.get(this.spaceId)?.view;
+    snapshot.firstEngine = snapshot.detect && bar?.project === root ? bar.firstEngine : null;
+    return snapshot;
   }
   // True once the newest settings are in place, false when they cannot be read. A load overtaken by
   // another one answers for that one, so a start or a restart waiting for its settings is not lost. A load
@@ -1309,13 +1318,13 @@ export default class Director extends View {
   }
   roles(snapshot = this) {
     const saved = snapshot.stateFile.projects?.[snapshot.stateKey] || {};
-    const def = snapshot.config.roles || {};
-    const lead = { engine: def.lead || "claude", model: "", effort: "", mode: "yolo", account: "", ...saved.lead };
+    const def = snapshot.config.roles || {}, first = snapshot.firstEngine;
+    const lead = { engine: def.lead || first || "claude", model: "", effort: "", mode: "yolo", account: "", ...saved.lead };
     if (!INTEGRATIONS.some(i => i.value === lead.integration)) lead.integration = "ask";
     for (const k of ["branches", "merge_requests", "pr_incoming", "issues_incoming"]) if (lead[k] !== true) delete lead[k];
     if (lead.pr_follow !== false) delete lead.pr_follow;
     if (!PR_OPEN.some(o => o.value === lead.pr_open)) delete lead.pr_open;
-    const dev = { engine: def.dev || "codex", lead_as_dev: true, ...saved.dev };
+    const dev = { engine: def.dev || first || "codex", lead_as_dev: true, ...saved.dev };
     if (!dev.max_concurrent) delete dev.max_concurrent;
     if (dev.check_memory !== false) delete dev.check_memory;
     if (dev.spread_load !== false) delete dev.spread_load;
@@ -1427,6 +1436,11 @@ export default class Director extends View {
     const kept = this.part === "settings" && !roles.dev && follows && (project.lead?.engine ?? lead.engine) !== lead.engine
       ? [...new Set([dev.engine, lead.engine])] : null;
     if (kept) project.dev = { ...project.dev, engines: kept };
+    // A model or account chosen for the detected agent must stay with it after the first edit.
+    if (latest.firstEngine && agentChosen(project)) {
+      project.lead = { engine: latest.firstEngine, ...project.lead };
+      project.dev = { engine: latest.firstEngine, ...project.dev };
+    }
     const next = { ...stateFile, projects: { ...stateFile.projects, [stateKey]: project } };
     const dir = settingsDir(), text = JSON.stringify(next, null, 2) + "\n";
     await exec("mkdir", ["-p", dir]);
@@ -1467,34 +1481,44 @@ export default class Director extends View {
     setShared("director.settings.rev", rev);
   }
   // The environment takes precedence over this configured fallback (see prepareLead).
-  engineBase(engine, { config: c, commands }) {
+  engineBase(engine, { config: c, commands }, fallback = engine) {
     const f = this.project;
     if (acpEngine(engine)) return `${interpreter()} ${quote(toolPath("director-acp"))} run ${quote(engine.slice(4))}`;
     if (commands?.[engine]?.trim()) return commands[engine];
     const rule = (c.rules || [])
       .filter((r) => r.prefix && r[engine]?.trim() && (f === r.prefix || f.startsWith(`${norm(r.prefix)}/`)))
       .sort((a, b) => b.prefix.length - a.prefix.length)[0];
-    return rule?.[engine] || (c[engine]?.trim() ? c[engine] : engine);
+    return rule?.[engine] || (c[engine]?.trim() ? c[engine] : fallback);
   }
   async prepareLead(snapshot) {
+    snapshot.firstEngine = null; // Start lead checks again, even if the previous launch found only one.
     const { lead } = this.roles(snapshot);
+    const installed = snapshot.detect ? JSON.stringify(Object.fromEntries(LEAD_ENGINES.map(k => [k, programs.get(k)?.installed]))) : "";
     // Use the bundled dev resolver for both launches. Only the selected command enters the view.
     // The leads that are not Claude Code or Codex also take their model, effort and mode from it, as devs do.
     const { engine, model, effort, mode } = lead, native = leadEngine(engine);
     const result = await exec("python3", ["-I", "-c", `import json, os, runpy, shlex, sys
-engine, fallback, selected, root, spec, *tools = sys.argv[1:]
+engine, fallback, selected, root, spec, installed, *tools = sys.argv[1:]
 missing = [os.path.basename(t) for t in tools if not os.path.isfile(t) or not os.access(t, os.R_OK)]
 dev = runpy.run_path(tools[0])
+first = dev["sole_engine"](json.loads(installed)) if installed else ""
+if first:
+    engine = fallback = first
 words = dev["_envify"](shlex.split(os.environ.get("DIRECTOR_" + engine.upper()) or fallback))
 directory, absent = dev["lead_account"](engine, selected, words, root)
 if spec:
     words = dev["build_argv"](dev["DevSpec"](base=words, **json.loads(spec)))
-print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", absent]))
+print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", absent, first]))
 `, lead.engine, this.engineBase(lead.engine, snapshot), lead.account, this.project,
-      native ? "" : JSON.stringify({ engine, model, effort, mode }), ...[...leadTools, "director-status", "director-accounts", "director-statusline"].map(toolPath)])
+      native ? "" : JSON.stringify({ engine, model, effort, mode }), installed, ...[...leadTools, "director-status", "director-accounts", "director-statusline"].map(toolPath)])
       .catch(() => { throw new Error("Cannot run python3 to prepare the lead"); });
     if (result.code !== 0) throw new Error(`Cannot parse the ${lead.engine} command. Check config.json and DIRECTOR_${lead.engine.toUpperCase()}.`);
-    const [words, dir, missing, shell, absent] = JSON.parse(result.stdout);
+    const [words, dir, missing, shell, absent, first] = JSON.parse(result.stdout);
+    if (first) {
+      snapshot.firstEngine = lead.engine = first;
+      if (!this.opened && !this.notice) snapshot.notice = snapshot.agentNotice = `${first === "claude" ? "Claude Code" : "Codex"} for the lead and devs. Sign in separately.`;
+    }
+    if (this.agentNotice && this.notice === this.agentNotice && first !== this.firstEngine) snapshot.notice = null;
     snapshot.leadShellName = base(shell || "bash");
     snapshot.toolError = missing.length ? `Missing ${missing.join(", ")} in ${modDir()}/bin` : null;
     if (absent) snapshot.notice = `Lead account folder not found: ${absent} (the default is used).`;

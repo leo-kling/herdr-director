@@ -103,7 +103,8 @@ $HERDR_APP_HOME/data/director/ (default ~/.config/herdr-app/data/director/):
     decisions    project lead.decisions only. Unset keys are off after legacy conversion.
     max_concurrent  state dev.max_concurrent (per project only), empty = unlimited.
     spread_load     state dev.spread_load (per project only), only false disables it.
-    engine  state dev.engine > config roles.dev > codex. The default is always allowed. dev.engines lists
+    engine  With no agent settings or custom commands, a sole Claude Code or Codex serves both roles.
+            Otherwise state dev.engine > config roles.dev > codex. The default is always allowed. dev.engines lists
             other permitted keys (Settings > Agents). Without it, dev.lead_as_dev
             (on by default) also permits the lead engine (state lead.engine > config roles.lead
             > claude). Each engine has its own settings in dev.agents[<key>].
@@ -729,6 +730,15 @@ def _canon_dev(dev: dict) -> dict:
     return dev
 
 
+def sole_engine(installed: dict) -> str:
+    """Use Herdr's discovery, or PATH before the first catalog. Never run either program here."""
+    if any(os.environ.get("DIRECTOR_" + key.upper()) for key in LEAD_ENGINES):
+        return ""
+    found = [key for key in LEAD_ENGINES
+             if (installed[key] if installed.get(key) is not None else shutil.which(key))]
+    return found[0] if len(found) == 1 else ""
+
+
 class DevSettings:
     """One project snapshot shared by engine discovery and dispatch."""
 
@@ -742,10 +752,17 @@ class DevSettings:
         self.dev = _canon_dev(project["dev"]) if isinstance(project.get("dev"), dict) else {}
         self.lead = project["lead"] if isinstance(project.get("lead"), dict) else {}
         roles = self.cfg.get("roles") if isinstance(self.cfg.get("roles"), dict) else {}
+        # Match readSettings in main.js. Legacy models and accounts belong to the original defaults.
+        chosen = {"engine", "engines", "model", "effort", "account", "agents", "multi_account", "lead_as_dev"}
+        first = ""
+        if (self.accounts_known and "lead" not in roles and "dev" not in roles
+                and chosen.isdisjoint(self.lead) and chosen.isdisjoint(self.dev)
+                and not any(_command_override(k, root, self.cfg, "") for k in LEAD_ENGINES)):
+            first = sole_engine({k: self.engines[k].installed for k in LEAD_ENGINES})
         self.default = next((e for e in (self.dev.get("engine"), canon(roles.get("dev")))
-                             if _text(e) in self.engines and e != LOCAL), "codex")
+                             if _text(e) in self.engines and e != LOCAL), first or "codex")
         self.lead_engine = next((e for e in (self.lead.get("engine"), roles.get("lead"))
-                                 if _text(e) in self.engines and can_lead(e)), "claude")
+                                 if _text(e) in self.engines and can_lead(e)), first or "claude")
         self.multi = _multi_account_enabled(self.dev.get("multi_account"))
         self.allowed = {self.default}
         if "engines" in self.dev:

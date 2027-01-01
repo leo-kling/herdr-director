@@ -45,6 +45,8 @@ The list on the left has five categories:
 
 ## What you start with
 
+If Director finds only one of Claude Code and Codex, that agent takes both roles in a new project. With both installed, you start with these settings.
+
 | Setting | Default |
 | --- | --- |
 | The lead's agent | Claude Code |

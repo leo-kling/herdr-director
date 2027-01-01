@@ -550,8 +550,8 @@ def test_help(clone):
 
 @pytest.mark.parametrize("engines, advice", [
     ((), "Install one and sign in to it"),
-    (("claude",), "Codex CLI not found. Claude Code is enough: in Settings -> Agents, open Claude Code and click Use by default."),
-    (("codex",), "Claude Code not found. Codex is enough: in Settings -> Tech lead, choose Codex beside Agent, then click Start lead."),
+    (("claude",), "New projects use Claude Code for the lead and devs. Open Claude Code to sign in."),
+    (("codex",), "New projects use Codex for the lead and devs. Open Codex to sign in."),
     (("claude", "codex"), None),
 ])
 def test_engine_advice_and_opening_instructions(clone, engines, advice):

@@ -139,7 +139,11 @@ once and alone: it merges that field into the current project, keeps unknown key
 }
 ```
 
-- Lead and dev engines default independently to Claude and Codex. Both roles can use the same engine.
+- If exactly one of Claude Code and Codex is installed, that agent defaults to both roles on an unconfigured project.
+  Use Herdr's installed flags, falling back to PATH for unknown entries. This checks installation only. Sign-in is separate.
+  A configured role, saved engine, allowed list, per-agent settings, legacy model, effort or account, multi-account or
+  `lead_as_dev` setting, or a command override for either agent keeps the previous defaults (Claude Code leads, Codex for devs).
+  Neither opening a project nor listing agents saves the choice. When an agent setting is saved, keep the detected engines with it.
   Selecting the current engine leaves both roles untouched. **Swap lead and devs** (project menu) exchanges the engines, accounts, models,
   effort and mode even when the engines match. Dev permissions stay with the dev role.
 - `lead.integration` controls delivery of reviewed work. Every level merges reviewed, green work
@@ -159,7 +163,7 @@ once and alone: it merges that field into the current project, keeps unknown key
   Read a project's legacy `auto` as `push` with missing `product` and `repo_changes` set to true.
   Preserve explicit values and other keys. Write the converted values on the project's
   next save, even for an unrelated edit. Leave other projects untouched.
-- Optional `dev.engines` lists the allowed dev keys. The default (`dev.engine` > `roles.dev` > `codex`)
+- Optional `dev.engines` lists the allowed dev keys. The default (`dev.engine` > `roles.dev` > sole agent or `codex`)
   is always allowed, even with an empty list. With a list, only the default and listed known keys
   are allowed, regardless of `lead_as_dev` or `multi_account`. A refusal exits 2 and lists the allowed
   keys with a pointer to Settings > Agents. Without a list the legacy engine selection and refusal
@@ -2083,7 +2087,7 @@ started in another one, or in none. `lead_terminal(root)` in `director-dev` find
 
 Use the same main checkout as `director-ticket`. Outside Git use the current folder.
 `director-dev context [--engine KEY] [--json]` only reads local files, and asks mise for the project's tasks. The engine is the explicit
-key (`claude`, `codex`, `agy` or `acp:<id>`), the active terminal's registered lead, the project's lead, `roles.lead`, then `claude`.
+key (`claude`, `codex`, `agy` or `acp:<id>`), the active terminal's registered lead, the project's lead, `roles.lead`, then the sole agent or `claude`.
 This selection also stamps `state`. It doesn't change which engines can launch.
 
 Text headings and JSON fields follow this order. Each file has an absolute `path`, `text` (up to
@@ -2564,7 +2568,7 @@ keeps the pick (`account`), the mod and `director-dev` apply it.
   own folder. Other engines keep their settings. With multiple accounts off, they permit the engine
   default or `dev.account` on the default dev engine. Warn and ignore other saved accounts.
   Without `dev.engines` and with multiple accounts off, `--engine` can select a different engine only when
-  `dev.lead_as_dev` is on and the engine matches the lead (`lead.engine` > `config.roles.lead` > `claude`).
+  `dev.lead_as_dev` is on and the engine matches the lead (`lead.engine` > `config.roles.lead` > sole agent or `claude`).
   A disallowed engine exits 2, names the allowed ones and points to **Settings > Agents**. A refused `--account`
   identifies the lead or dev account and points to **Settings > Dev team**.
   With multiple account devs on, a saved agent account or `--account DIR|default` can select any
