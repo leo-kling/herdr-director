@@ -683,3 +683,58 @@ def test_a_brief_that_did_not_leave_is_sent_again(w, monkeypatch):
         assert w.give()[0] == 1
     assert not w.sent and w.terminal()
     assert w.give()[0] == 0 and len(w.sent) == 1
+
+
+@pytest.mark.parametrize("when", ["send", "poll", "late", "resumed", "replaced", "next", "never"])
+def test_a_pause_during_delivery_follows_only_the_sent_turn(w, monkeypatch, when):
+    api = dd.ticket_api()
+    monkeypatch.setattr(api, "dev_tool", lambda: vars(dd))
+    queue = w.data / "ticket-queue.json"
+    paused, interrupted = [], []
+
+    def pause(value):
+        assert api.main(["set", "T-1", "--paused", value, "--by", "user", "--json", "--queue", str(queue)]) == 0
+        paused.append(value)
+
+    def send(command, *args, **kw):
+        if command == "send":
+            if when != "poll":
+                pause("yes")
+            ans = w.hc(command, *args, **kw)
+            if when in ("late", "resumed", "never", "poll"):
+                w.terminal().update(status={"state": "starting"})
+            if when == "replaced":
+                w.terminal()["labels"]["director.instance"] = "new"
+            if when == "next":
+                w.terminal()["turn"] += 1
+            return ans
+        if command == "interrupt":
+            interrupted.append(w.terminal()["turn"])
+            w.finish()
+            return subprocess.CompletedProcess(["hc"], 0, '{"outcome":"stopped"}', "")
+        return w.hc(command, *args, **kw)
+
+    slept = []
+
+    def tick(seconds):
+        if w.sent and not slept:
+            slept.append(seconds)
+            if when == "poll":
+                pause("yes")
+            if when == "resumed":
+                pause("no")
+            if when in ("late", "resumed", "poll"):
+                w.terminal().update(status={"state": "working"})
+    monkeypatch.setattr(dd, "hc_call", send)
+    monkeypatch.setattr(dd.time, "sleep", tick)
+    code, text = w.give()
+    event = json.loads(queue.read_text())["events"][0]
+    if when in ("send", "late", "poll"):
+        assert code == 5 and interrupted == [0] and dd.state(w.terminal()) == "idle", text
+        assert event["outcome"] == "interrupted"
+    else:
+        assert not interrupted
+        if when == "never":
+            assert code != 0 and event["outcome"] == "failed" and "may still" in text
+        if when == "resumed":
+            assert event["kind"] == "resume"

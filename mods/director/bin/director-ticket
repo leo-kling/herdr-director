@@ -1491,7 +1491,7 @@ def dev_to_stop(tickets: list[dict], ticket: dict, before: str | None, args: arg
         return None
     if not ticket.get("dev"):
         return "not-running"
-    if cancel and before != "doing" and any(t.get("dev") == ticket["dev"] and t.get("status") == "doing" and not t.get("paused_at")
+    if before != "doing" and any(t.get("dev") == ticket["dev"] and t.get("status") == "doing" and not t.get("paused_at")
                                             for t in tickets if t is not ticket):
         return "other-work"
     return "stopping"

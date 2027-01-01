@@ -97,7 +97,8 @@ It leaves other programs alone, including a shell you opened in the same folder.
 
 Check the message after your click or point to the dev on the ticket. If commands may still run, the lead hears that too.
 Check any work the dev handed to a service or a container separately. Director cannot always see or stop it.
-A dev that has moved on to another ticket is left alone when you cancel the first one.
+Pausing or canceling a waiting ticket leaves the dev on its current ticket. If a turn is just starting,
+Director checks again for up to five seconds. If it cannot confirm the interruption, check the dev's terminal.
 
 After a change, a message offers **Undo** for 5 seconds. It is not there when Director cannot put everything back,
 such as the finished steps of a ticket. ⌘Z does the same on the Board and the list.

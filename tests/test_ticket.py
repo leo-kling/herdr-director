@@ -2807,3 +2807,19 @@ def test_view_checks_the_team_beside_its_queue(tmp_path, team, tmp_path_factory)
     home = Path(os.environ["HERDR_APP_HOME"]) / "data/director/ticket-queue.json"
     ticket(tmp_path, "add", "Menu", "--by", "user", "--member", "mia", "--queue", home)
     assert stored(tmp_path)[0]["history"][0]["by"] == "user"
+
+
+def test_pause_of_a_waiting_ticket_leaves_the_active_dev_alone(dev_at_work):
+    w = dev_at_work
+    ticket(w.project, "add", "Later", "--assignee", "dev", "--dev", "worker")
+    assert view(w.project, w.queue, "set", "T-2", "--paused", "yes")["dev_stop"] == "other-work"
+    assert w.interrupts() == [] and pending(w.project, w.queue)["outcome"] == "other-work"
+
+
+def test_missing_hc_is_a_failure_not_an_absent_dev(dev_at_work, monkeypatch):
+    w = dev_at_work
+    (w.tools / "hc").unlink()
+    (w.tools / "git").symlink_to(shutil.which("git"))
+    monkeypatch.setenv("PATH", str(w.tools))
+    assert view(w.project, w.queue, "set", "T-1", "--paused", "yes")["dev_stop"] == "failed"
+    assert pending(w.project, w.queue)["outcome"] == "failed"

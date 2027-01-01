@@ -1811,7 +1811,7 @@ def stop_held(data: Path) -> None:
 
 
 def stop_turn(name: str, root: str, address: str = "", *, action: str = "pause", result: dict | None = None,
-              instance: str = "") -> str:
+              instance: str = "", turn: int | None = None) -> str:
     """The turn and its background commands are independent. Report both, including an idle turn."""
     if address.startswith("-") or "/" in address:
         return "unverified"
@@ -1820,6 +1820,17 @@ def stop_turn(name: str, root: str, address: str = "", *, action: str = "pause",
     try:
         info = dev.lookup()
         outcome = "not-running" if not info else "not-working"
+        if turn is not None and info:
+            if (info.get("turn") or 0) != turn:
+                return "unverified"
+            if state(info) != "working":
+                return "not-working"
+        if action != "resume" and turn is None and info and state(info) != "working":
+            try:
+                with sole_sender(dev):
+                    pass
+            except SenderBusy:
+                outcome = "stopping"  # the sender rechecks the ticket while it owns this lock
         if action != "resume" and state(info) == "working":
             try:
                 said = hc("interrupt", "--timeout", str(STOP_WAIT_S), dev.address, timeout=STOP_WAIT_S + 3)
@@ -4938,7 +4949,7 @@ def observe_turn(dev: DevTerminal, info: dict | None, *, stopped: bool = False) 
 
 
 def await_turn(dev: DevTerminal, turn0: int | None, timeout: float, log_path: str = "", before: str = "",
-               landed: Callable[[], None] = lambda: None) -> int:
+               landed: Callable[[dict | None], bool] | None = None) -> int:
     """Poll until the dev's turn ends: 0 done, 2 timeout, 3 blocked/error, 4 gone.
 
     turn0=None: any idle state ends the wait (the caller saw the dev busy). Otherwise the turn counter must move
@@ -4953,7 +4964,8 @@ def await_turn(dev: DevTerminal, turn0: int | None, timeout: float, log_path: st
     while True:
         time.sleep(POLL_S)
         info = dev.poll()
-        landed()
+        if landed and landed(info):
+            return 5
         st = state(info)
         if answered and st in STUCK and ((info or {}).get("turn") or 0) == turn0:
             answered = False
@@ -4988,9 +5000,11 @@ def paused_ticket(dev: DevTerminal) -> str | None:
     """Find an open pause by the verified project and full dev slug."""
     tickets = _read_json(Path(dev.root) / ".director" / "tickets.json").get("tickets")
     if isinstance(tickets, list):
-        for ticket in tickets:
-            if (isinstance(ticket, dict) and ticket.get("dev") == dev.name and ticket.get("paused_at")
-                    and ticket.get("status") in ("todo", "doing", "review") and ticket.get("id")):
+        mine = [t for t in tickets if isinstance(t, dict) and t.get("dev") == dev.name]
+        busy = any(t.get("status") == "doing" and not t.get("paused_at") for t in mine)
+        for ticket in mine:
+            if (ticket.get("paused_at") and ticket.get("id") and ticket.get("status") in ("todo", "doing", "review")
+                    and (not busy or ticket["status"] == "doing")):
                 return ticket["id"]
     return None
 
@@ -5014,16 +5028,55 @@ def canceled_ticket(dev: DevTerminal) -> str | None:
     return None
 
 
-def stop_if_canceled(dev: DevTerminal, items: list[dict]) -> None:
-    """A cancel that came between the last check and the send saw an idle dev and stopped nothing. The dev has just started on it."""
-    ident = canceled_ticket(dev)
-    if ident not in [item.get("id") for item in items]:
-        return
-    dev.canceled = ident
-    for _ in range(5):
-        if stop_turn(dev.name, dev.root, dev.address) != "not-working":
-            return
-        time.sleep(1)
+def stop_if_held(dev: DevTerminal, items: list[dict], turn: int, ticket_id: str = "", data: Path | None = None) -> bool:
+    """Catch the pause or cancel that found the terminal idle during send. The sender still owns its lock."""
+    sent = {item["id"]: item.get("status") for item in items if not item.get("paused_at") and (not ticket_id or item["id"] == ticket_id)}
+    if not sent:
+        return False
+
+    def request():
+        rows = _read_json(Path(dev.root) / ".director/tickets.json").get("tickets") or []
+        mine = [t for t in rows if isinstance(t, dict) and t.get("dev") == dev.name]
+        busy = any(t.get("status") == "doing" and not t.get("paused_at") for t in mine)
+        for t in mine:
+            if t.get("id") not in sent or t.get("assignee") != "dev":
+                continue
+            if busy and sent[t["id"]] != "doing":
+                continue
+            if t.get("status") == "canceled":
+                return t["id"], "stop"
+            if t.get("paused_at"):
+                return t["id"], "pause"
+        return None
+
+    wanted = request()
+    if not wanted:
+        return False
+    ident, action = wanted
+    out = dict(id=ident, dev=dev.name)
+    for attempt in range(6):
+        if attempt:
+            time.sleep(1)
+            change = request()
+            if not change:
+                return False
+            ident, action = change
+            out["id"] = ident
+        outcome = stop_turn(dev.name, dev.root, dev.address, action=action, result=out, instance=dev.instance, turn=turn)
+        if outcome != "not-working":
+            break
+    if outcome == "not-working":
+        outcome = "failed"
+    if outcome in ("failed", "unverified"):
+        log.warning("%s may still be working on %s. Check director-dev ls.", dev.display(), ident)
+    if action == "stop":
+        dev.canceled = ident
+    try:
+        ticket_api().record_control(dev.root, (data or SETTINGS_DIR) / "ticket-queue.json", dict(out, dev_stop=outcome), action)
+    except (OSError, ValueError) as exc:
+        log.warning("cannot update %s after the send: %s", ident, exc)
+    log.info("%s: %s after delivery of %s. %s", dev.display(), outcome, ident, out.get("background", ""))
+    return True
 
 
 def update_bound_ticket(dev: DevTerminal, item: dict, *changes: str) -> None:
@@ -5202,20 +5255,39 @@ def send_turn(dev: DevTerminal, info: dict, text: str, expect: str, log_path: st
             still_given(items, ticket_id)
 
     def send():
-        if keys:
-            check()
-            hc("keys", dev.address, *keys)
-        else:
-            send_line(dev.address, text, force=state(info) in STUCK, seen=info, check=check)
+        try:
+            if keys:
+                check()
+                hc("keys", dev.address, *keys)
+            else:
+                send_line(dev.address, text, force=state(info) in STUCK, seen=info, check=check)
+        except HcTimeout:
+            stop_if_held(dev, items, turn, ticket_id)
+            raise
+
+    def landed(current):
+        if lock.closed:
+            return False
+        if current and (current.get("turn") or 0) == turn:
+            if stop_if_held(dev, items, turn, ticket_id):
+                return True
+            if state(current) in IDLE or state(current) == "starting":
+                return False
+        lock.close()
+        return False
 
     def finish():
-        if accepted:
-            accepted()
-        if role:
-            mark_briefed(dev)
-        handoff_tickets(dev, items)
-        stop_if_canceled(dev, items)
-        code = await_turn(dev, info.get("turn") or 0, timeout, log_path, before=state(info), landed=lock.close)
+        try:
+            if accepted:
+                accepted()
+            if role:
+                mark_briefed(dev)
+            handoff_tickets(dev, items)
+        finally:
+            held = stop_if_held(dev, items, turn, ticket_id)
+        if held:
+            return 5
+        code = await_turn(dev, turn, timeout, log_path, before=state(info), landed=landed)
         return finish_turn(dev, code, expect, since=began)
 
     turn = info.get("turn") or 0
@@ -5501,7 +5573,7 @@ class Inbox:
         # The user may also have paused the ticket meanwhile, and a mandate may have ended.
         try:
             now_is = self.eligible() and ready()
-            check_dispatch(dev, mandate, data=self.data)
+            items = check_dispatch(dev, mandate, data=self.data)
         except (HcTimeout, OSError, ValueError):
             now_is = ""
         mismatch = not now_is
@@ -5509,6 +5581,7 @@ class Inbox:
             guard = ["--if", "idle"] if now_is == "idle" else []
             result = hc_call("send", "--json", dev.address, *guard, line, timeout=SEND_TIMEOUT_S)
             if not result.returncode:
+                stop_if_held(dev, items, target["turn"], data=self.data)
                 return True
             mismatch = "status_mismatch" in (result.stdout + result.stderr)
         if claimed:

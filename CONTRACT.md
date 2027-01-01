@@ -2643,7 +2643,7 @@ engine, working directory and launch settings.
   Stop, a replacement launch and uninstall also collect suspended commands after the dev has gone. A service or container may run work outside this tree.
 - `ask` accepts only idle or done devs. A busy or starting dev receives no input and keeps its report.
   One command types into a dev at a time: `ask`, `reply`, `run` and the inbox reminder hold `inboxes/<key>/<slug>.lock`
-  from the send to the first poll. A second one exits 1 and sends nothing (the reminder waits for its next pass).
+  through the first sign of a reaction or the end of the wait. A second one exits 1 and sends nothing (the reminder waits for its next pass).
   For every engine, `hc send` submits a single line pointing to the brief with Enter. A timed-out send to an
   idle dev is repeated (3 attempts, under 30 s) only while it stays idle on the same turn without the text on
   its last screen lines; a reaction counts as delivery, anything else exits 1. Herdr reports state via OSC 7501.
@@ -3157,9 +3157,13 @@ current folder). Outside Git, that folder is the root.
   files stay. The ticket is saved and the lock released first, so a dev whose turn ends finds it canceled. `--terminal ADDRESS` limits an
   interrupt to this terminal. Both go through `stop_turn` of `director-dev`: the terminal must be live, `working` and carry the
   role, project, slug and task of that dev. Then `hc interrupt --timeout 5`, whose `outcome` says if the turn ended (its exit code is 0 either way).
-  `--json` adds `dev_stop`: `interrupted`, `not-working`, `not-running`, `other-work` (a cancel only: the ticket was not in `doing` and the dev has
+  `--json` adds `dev_stop`: `interrupted`, `not-working`, `not-running`, `other-work` (the ticket was outside `doing` and the dev has
   another one there, so nothing was interrupted), `unverified` (another terminal has its name or address) or `failed` (it may still be
   working). Without `--json`, a line says it, on stderr for the last two. The exit code is 0: the ticket is changed in every case.
+  A missing hc executable means `failed`. Only a verified absence means `not-running`.
+  A pause or cancel during input can see `stopping` while the sender holds the lock. After delivery the sender checks the same
+  ticket, terminal instance and turn. While the dev still looks idle or starting, it checks for up to five seconds.
+  A resume withdraws the interruption. If the turn cannot be stopped, the sender reports the failure and updates the pending event.
   The same command again on a canceled ticket tries again.
   A separate `background` field on the ticket, command result and private event reports paused, resumed or stopped background commands.
   If ownership or the result is uncertain, it warns that background commands may still run, with a count and process IDs when known.

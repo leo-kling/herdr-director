@@ -262,6 +262,7 @@ function changeWords(view, count, id, patch) {
 // A stopped turn alone says nothing about the commands it left running.
 function stoppedWords(results) {
   const details = new Set(results.map(r => r.change.out.background).filter(Boolean));
+  if (results.some(r => r.change.out.dev_stop === "stopping")) details.add("Checking a turn that is starting");
   if (results.some(r => r.change.out.dev_stop === "other-work")) details.add("Dev working on another ticket");
   return [...details].map(text => " · " + text).join("");
 }
