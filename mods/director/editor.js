@@ -90,33 +90,45 @@ function lineOf(starts, off) {
 // lets close() write immediately even if Herdr cancels an earlier task. A late cleanup
 // can only remove older revisions. Read via exec because base + text can exceed 1 MiB.
 const DRAFT = String.raw`
-import hashlib, os, stat, sys
-folder, file, action, revision = sys.argv[1:]
+import hashlib, json, os, re, stat, sys
+folder, file, action, owner, revision, source = sys.argv[1:]
 os.makedirs(folder, mode=0o700, exist_ok=True)
 info = os.lstat(folder)
 if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
     sys.exit("Unsafe draft directory")
 os.chmod(folder, 0o700)
 prefix = hashlib.sha256(os.fsencode(file)).hexdigest() + "."
-latest = 0
-for name in os.listdir(folder):
-    if not name.startswith(prefix) or not name[len(prefix):].isdigit():
+latest = {}
+for name in ([source] if action == "load" and source else os.listdir(folder)):
+    if not name.startswith(prefix) or not re.fullmatch(r"(?:[a-f0-9]{24}\.)?[0-9]+", name[len(prefix):]):
         continue
-    n = int(name[len(prefix):])
+    group, number = name.rsplit(".", 1)
+    n = int(number)
     path = os.path.join(folder, name)
-    if not stat.S_ISREG(os.lstat(path).st_mode):
-        sys.exit("Unsafe draft file")
-    if action == "load":
-        latest = max(latest, n)
-    elif n < int(revision) or (action == "clear" and n == int(revision)):
-        os.unlink(path)
-    elif n == int(revision):
-        os.chmod(path, 0o600)
+    try:
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode):
+            sys.exit("Unsafe draft file")
+        if action == "load":
+            latest[group] = max(latest.get(group, (0,)), (n, info.st_mtime_ns, name))
+        elif group == owner:
+            if n < int(revision) or (action == "clear" and n == int(revision)):
+                os.unlink(path)
+            elif n == int(revision):
+                os.chmod(path, 0o600)
+        elif source and group == source.rsplit(".", 1)[0] and n <= int(source.rsplit(".", 1)[1]):
+            os.unlink(path)  # Only the revision explicitly recovered or discarded, never a later one.
+    except FileNotFoundError:
+        pass  # Another editor just trimmed its own draft.
 if action == "load":
-    sys.stdout.buffer.write((prefix + str(latest) + "\n").encode())
-    if latest:
-        with open(os.path.join(folder, prefix + str(latest)), "rb") as f:
-            sys.stdout.buffer.write(f.read())
+    names = [name for n, stamp, name in sorted(latest.values(), key=lambda row: row[1:], reverse=True)]
+    print(json.dumps([prefix + os.urandom(12).hex(), names]), flush=True)
+    if names:
+        try:
+            with open(os.path.join(folder, names[0]), "rb") as f:
+                sys.stdout.buffer.write(f.read())
+        except FileNotFoundError:
+            pass
 `;
 
 // Herdr saves by replacing the file: links, mode and text survive, extended attributes (Finder tags) do not.
@@ -174,32 +186,36 @@ async function pythonFor(timeout, script, ...args) {
 // As JSON, "" when there are none, null when they cannot be read.
 const readAttributes = (file) => python(ATTRIBUTES, file).then(out => out.trim(), () => null);
 
-async function loadDraft(file) {
+async function loadDraft(file, disk, index) {
   const folder = `${appHome()}/data/director/drafts`;
-  const raw = await python(DRAFT, folder, file, "load", "0");
-  const header = /^([a-f0-9]{64}\.)(\d+)\n/.exec(raw);
-  if (!header) throw new Error("Cannot read draft header");
-  const revision = Number(header[2]);
-  let saved = null, damaged = false;
-  if (revision) {
-    try { saved = JSON.parse(raw.slice(header[0].length)); } catch {}
-    damaged = saved?.file !== file || typeof saved.base !== "string" || typeof saved.text !== "string";
+  // One checkpoint at a time: even a single base and edit together can exceed 1 MiB.
+  const read = name => python(DRAFT, folder, file, "load", "", "0", name);
+  let raw = await read("");
+  const [owner, names] = JSON.parse(raw.slice(0, raw.indexOf("\n")));
+  const choices = [];
+  let damaged = false;
+  for (const name of names) {
+    if (name !== names[0]) raw = await read(name);
+    const body = raw.slice(raw.indexOf("\n") + 1);
+    if (!body) continue;
+    let saved;
+    try { saved = JSON.parse(body); } catch {}
+    if (saved?.file !== file || typeof saved.base !== "string" || typeof saved.text !== "string") damaged = true;
+    else if (saved.text !== saved.base && saved.text !== disk) choices.push({ source: name, saved });
   }
-  return { folder, prefix: header[1], file, revision, damaged, saved: damaged || saved?.text === saved?.base ? null : saved }; // the next draft takes its place
+  const count = choices.length, at = count ? index % count : 0;
+  return { folder, owner, file, revision: 0, damaged, at, count, source: "", saved: null, ...choices[at] };
 }
 
 async function checkpoint(draft, base, text, last = false) {
-  const { folder, prefix, file } = draft;
-  if (text === base && !(last && draft.writing)) { // a write on its way would land after the clear: a newer one stands over it
-    if (draft.revision) await python(DRAFT, folder, file, "clear", String(draft.revision));
-    draft.saved = null;
-    return;
-  }
-  if (!draft.writing && draft.saved?.text === text && draft.saved.base === base) return;
-  const revision = ++draft.revision;
-  const saved = { file, base, text };
-  await writeTextFile(`${folder}/${prefix}${revision}`, JSON.stringify(saved), null);
-  await python(DRAFT, folder, file, "trim", String(revision));
+  const { folder, owner, file, source } = draft;
+  const clear = text === base && !(last && draft.writing); // a late write needs a newer revision over it
+  if (!clear && !draft.writing && draft.saved?.text === text && draft.saved.base === base) return;
+  const revision = clear ? draft.revision : ++draft.revision;
+  const saved = clear ? null : { file, base, text };
+  if (saved) await writeTextFile(`${folder}/${owner}.${revision}`, JSON.stringify(saved), null);
+  if (revision || source) await python(DRAFT, folder, file, clear ? "clear" : "trim", owner, String(revision), source);
+  draft.source = "";
   draft.saved = saved;
 }
 
@@ -214,7 +230,7 @@ export class EditorPart {
   }
 
   init(cx) {
-    initControls(this, cx, ["save", "close", "recover", "discard", "reload", "force", "pend-save", "pend-drop", "pend-keep",
+    initControls(this, cx, ["save", "close", "recover", "discard", "next-draft", "reload", "force", "pend-save", "pend-drop", "pend-keep",
       "case", "prev", "next", "find-close", "goto-close", "st-find", "st-goto", "st-wrap", "page"].map(id => "director-editor-" + id), true);
     this.scroll = own(this, ScrollHandle.new());
     const P = props() || {};
@@ -329,7 +345,7 @@ export class EditorPart {
   }
 
   // ── File ──
-  open(file, cx, root, { folder, read } = {}) {
+  open(file, cx, root, { folder, read, draftIndex = 0 } = {}) {
     const reading = Boolean(read ?? (file === this.file && this.reading)); // a reload keeps the view
     if (this.copies && file !== this.file) this.dropCopies(cx);
     this.watch?.cancel(); this.watch = null;
@@ -356,11 +372,11 @@ export class EditorPart {
         if (this.gen !== gen) return;
         if (disk?.includes("\0")) { this.error = "Binary file: not editable here"; return; }
         let draft;
-        try { draft = await loadDraft(file); }
+        try { draft = await loadDraft(file, disk, draftIndex); }
         catch (e) { if (this.gen === gen) this.draftError = `Draft unavailable: ${String(e).slice(0, 120)}`; }
         if (this.gen !== gen) return; // reopened meanwhile (another file, or Reload): that open owns the editor
         this.draft = draft;
-        if (draft?.damaged) this.draftError = "The draft kept for this file is damaged and cannot be recovered. Your next edits are kept as usual.";
+        if (draft?.damaged) this.draftError = "A draft for this file is damaged. It stays on disk. Your next edits are kept separately.";
         const saved = draft?.saved;
         if (disk === null && !saved) { this.error = "File not found"; return; }
         this.recovery = Boolean(saved && saved.text !== disk);
@@ -968,7 +984,10 @@ except FileNotFoundError:
         .map(text => div().flex_none().px(16).py(8).text_size(13).text_color(t.attention).border_b_1().border_color(t.divider).child(text)))
       .when(Boolean(this.saveError), el => el.child(div().flex_none().px(16).py(8).text_size(13).text_color(t.danger).child(this.saveError)))
       .when(Boolean(this.draftError), (el) => el.child(div().flex_none().p(8).text_size(12).text_color(t.danger).child(this.draftError)))
-      .when(this.recovery, (el) => el.child(banner(this.conflict ? "Unsaved draft. The file changed on disk." : "Unsaved draft for this file.",
+      .when(this.recovery, (el) => el.child(banner(
+        (this.draft.count > 1 ? `Draft ${this.draft.at + 1} of ${this.draft.count}.` : "Unsaved draft for this file.") + (this.conflict ? " The file changed on disk." : ""),
+        ...(this.draft.count > 1 ? [this.btn(t, "director-editor-next-draft", "Next draft",
+          (cx) => this.open(this.file, cx, null, { draftIndex: this.draft.at + 1 }))] : []),
         this.btn(t, "director-editor-recover", "Recover draft", (cx) => { this.recovery = false; this.makePage(cx); cx.notify(); }, true),
         this.btn(t, "director-editor-discard", "Discard draft", (cx) => this.discard(cx, { file: this.file })))))
       .when(this.conflict && !this.recovery, (el) => el.child(banner("The file changed on disk (a dev or the lead?) while you were editing it.",
@@ -980,7 +999,8 @@ except FileNotFoundError:
         this.btn(t, "director-editor-pend-keep", "Stay here", (cx) => { this.pending = null; cx.notify(); }))))
       .when(Boolean(this.code && this.findOpen && this.findInput), (el) => el.child(this.findBar(t)))
       .when(Boolean(this.code && this.gotoOpen && this.gotoInput), (el) => el.child(this.gotoBar(t)))
-      .child(this.recovery || this.discarding ? div().flex_1() : this.reading && this.canRead() ? this.readView(t) : this.code
+      .child(this.recovery ? div().flex_1().min_h(0).overflow_hidden().p(16).text_size(s.font_size).text_color(t.text)
+        .child(cut(this.text, 4000)) : this.discarding ? div().flex_1() : this.reading && this.canRead() ? this.readView(t) : this.code
         ? div().flex_1().min_h(0).on_mouse_down("left", stop)
             .child(Editor.new(this.code).font_family(t.type.data).text_size(s.font_size).text_color(t.text).size_full())
         : div().flex_1().p(12).text_size(12.5).text_color(this.error ? t.danger : t.muted).child(this.error || "Loading…"))

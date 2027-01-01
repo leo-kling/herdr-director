@@ -3037,7 +3037,9 @@ The editor checks file size with Python 3 and distinguishes missing files from r
 files, text that is not UTF-8 and files over 1,000,000 bytes. Herdr saves by replacing the file, so Save sets the
 file's extended attributes again. Lines typed in a file that only has CRLF endings are saved with CRLF. While editing, it keeps a private local draft under
 `$HERDR_APP_HOME/data/director/drafts/` (mode 0700). Each draft records the absolute path, original disk text
-and edited text. Herdr closing the window or reloading the mod leaves the draft available on reopen.
+and edited text. Each editor writes `<path SHA-256>.<editor ID>.<revision>` (0600) and trims only its own older revisions.
+The latest revision for each editor is available on reopen, including older drafts named `<path SHA-256>.<revision>`. **Next draft** cycles through previews.
+Saving, replacing or discarding a recovered draft clears only the selected draft through the revision seen. A newer revision and other editors’ drafts stay.
 Recovering against a changed disk version requires Reload or explicit Overwrite. A failed save keeps the edits
 and shows the error until a successful retry. Saving, undoing all edits or explicitly discarding clears the draft.
 Checkpoints during typing and a best-effort final write on close cannot guarantee the last edits after a crash.

@@ -184,6 +184,73 @@ test("checkpoint while dirty, final edit on host close, recovery, failed save an
   assert.deepEqual(names(), []);
 });
 
+test("saving one of two editors leaves the other editor's draft available on reopen", async t => {
+  const { open, cx, flush, names, read, file, click } = fixture(t);
+  const a = await open(), b = await open();
+  a.code.type("alpha");
+  await flush();
+  b.code.type("beta");
+  await flush();
+  b.backup(cx);
+  await flush();
+  b.save(cx);
+  await flush();
+  await a.close();
+  await b.close();
+  const c = await open();
+  assert.equal(read(file), "beta");
+  assert.ok(c.recovery && c.conflict);
+  assert.equal(c.code.value(), "alpha");
+  await click(c, "director-editor-recover");
+  c.save(cx);
+  await flush();
+  assert.equal(read(file), "beta");
+  assert.equal(names().length, 1);
+});
+
+test("recovery lets me see both drafts and discard just the selected one", async t => {
+  const { open, flush, names, drafts, click, view } = fixture(t);
+  const a = await open(), b = await open();
+  a.code.type("alpha");
+  await flush();
+  await a.close();
+  const [name] = names();
+  // A checkpoint from before editors had their own IDs.
+  renameSync(drafts + "/" + name, drafts + "/" + name.split(".")[0] + ".7");
+  b.code.type("beta");
+  await flush();
+  await b.close();
+  const c = await open();
+  const first = c.code.value();
+  await click(c, "director-editor-next-draft");
+  assert.deepEqual([first, c.code.value()].sort(), ["alpha", "beta"]);
+  assert.ok(view.labels.some(label => String(label).includes(first)));
+  await click(c, "director-editor-discard");
+  assert.equal(names().length, 1);
+  assert.equal(c.recovery, true);
+  assert.equal(c.code.value(), first);
+  await click(c, "director-editor-recover");
+  c.code.type("updated");
+  await flush();
+  await c.close();
+  assert.equal(names().length, 1);
+  assert.equal((await open()).code.value(), "updated");
+});
+
+test("discarding a recovered revision leaves a newer edit in the original window", async t => {
+  const { open, flush, cx, click } = fixture(t);
+  const a = await open();
+  a.code.type("alpha");
+  await flush();
+  const b = await open();
+  a.code.type("alpha and more");
+  a.backup(cx);
+  await flush();
+  await click(b, "director-editor-discard");
+  assert.equal(b.code.value(), "alpha and more");
+  assert.ok(b.recovery);
+});
+
 test("changed disk on reopen requires explicit overwrite, even with Ctrl+S", async t => {
   const { open, file, names, cx, read, flush, click } = fixture(t);
   const a = await open();
@@ -828,7 +895,7 @@ test("a damaged draft is said, and the next edits are kept again", async t => {
   await flush();
   assert.equal(editor.draftError, null);
   await editor.close();
-  assert.equal(names().length, 1);
+  assert.equal(names().length, 2); // keep the damaged revision for manual recovery
   editor = await open();
   await click(editor, "director-editor-recover");
   assert.equal(editor.code.value(), "an hour of work");
