@@ -513,6 +513,13 @@ class Unconfirmed(Paused):
     """Keep the reservation when a POST may have succeeded despite a lost response."""
 
 
+def inactive_cli(stderr, tool):
+    """A mise shim is on PATH, but no version is selected. Never repeat a command from stderr."""
+    if re.search(rf"mise.*No version is set for shim: {tool}\b", stderr, re.I):
+        site = {"gh": "GitHub", "glab": "GitLab"}[tool]
+        return f"{site} CLI is installed but not active, so run mise use -g {tool}."
+
+
 def api(endpoint, *, payload=None, identity=False):
     args = ["gh", "api", "--hostname", "github.com", endpoint]
     if identity:
@@ -531,6 +538,8 @@ def api(endpoint, *, payload=None, identity=False):
     except OSError:
         raise Paused(OFFLINE)
     if result.returncode:
+        if message := inactive_cli(result.stderr, "gh"):
+            raise Paused("Paused · " + message)
         reason = result.stderr.lower()
         if "rate limit" in reason or "http 429" in reason:
             raise Paused("Temporary · GitHub rate limit. Retrying automatically.")

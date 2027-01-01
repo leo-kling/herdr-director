@@ -148,14 +148,23 @@ Someone opened an issue on your repository. Paste its link to the lead, or ask i
 
 You need the [GitHub CLI](https://cli.github.com) (`gh`), signed in. For a project on GitLab, you need `glab`. The lead looks once, when you ask.
 
+If Director says the tool is installed but not active, mise needs a version. Run `mise use -g gh` or `mise use -g glab` in a terminal to set your personal default. If you are signed out, run `gh auth login` or `glab auth login`.
+
 Asking it to handle an issue also allows it to reply there and to set labels, assignees and milestones, in public, from your GitHub account. What it writes there [says that it is automated](integration.md#what-your-team-signs). It does not allow a push: that follows your [Integration](integration.md) setting.
 
 **To have new issues handled as they come,** go to **Settings → Pull requests and issues** and turn on **Handle new issues**. It is off at first.
 
 - The lead reads each new issue and answers it, **in public, from your account**, without showing you the text first.
 - If there is something to change, it makes a ticket. Before it starts any work, it asks you in [Decisions](decisions.md). To let it start alone, turn on **Start work on issues**. For a new feature, the lead must also be allowed to make [product choices](decisions.md#choose-what-the-lead-decides-alone).
-- Issues that were already open are not handled one by one: the lead tells you how many there are, and asks which ones to take.
+- The first time, the lead tells you how many issues were already open, including your own, and asks which ones to take.
+- A comment you write yourself can wake the lead, even when the issue says `waiting`. Director ignores its own replies.
 - To stop, turn it off. [The same limits](integration.md#what-keeps-it-quiet) keep the lead from writing too much.
+
+On GitHub, the lead can announce a fix only once GitHub confirms the commit is on the default branch. Closing the ticket alone does not publish an answer.
+
+**What we tried.** On a private GitHub repository with one account, we opened a bug, a question, a feature request, a duplicate and two thank-you notes. We checked replies, labels, both ways to close an issue, and the alerts for open issues, a new issue and a comment. Director refused to announce a local commit. After a push to the default branch, it accepted both the short and full SHA.
+
+We used a stand-in for a comment by someone without write access. We tested the limits on replies and alerts locally. We did not try GitLab on a live project.
 
 Another way is the triage example in [Workflows](workflows.md#the-ready-made-examples), where you choose for each issue. Use one or the other, not both.
 
@@ -178,6 +187,8 @@ You pushed, and want to know if the checks fail. Director follows them by itself
 2. The lead links the pushed commit to the ticket. You can do it yourself: open the ticket and choose **Set a commit**. It takes the full commit SHA.
 
 Director then checks every 2 minutes, for up to 24 hours. The card says when CI passes. When it fails, the lead is told, and the ticket links to the failed checks.
+
+We followed a push to the default branch of a private GitHub repository until its check passed. With a stand-in, we checked the alerts for a failed check, a draft that passes its checks and a rerun that fails on the same commit.
 
 ## If something goes wrong
 

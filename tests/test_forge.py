@@ -388,6 +388,15 @@ def test_a_ticked_box_says_once_how_many_are_open_then_each_new_one(site):
     assert site.poll() == []
 
 
+def test_issues_from_the_signed_in_account_count_both_before_and_after_enabling(site):
+    site.settings(issues_incoming=True)
+    site.put(site.issue(author="you"), site.issue(8, "helper[bot]"))
+    assert [event["count"] for event in site.poll()] == [1]
+    site.put(*site.now(), site.issue(9, "you", created=at(2), updated=at(2)))
+    assert brief(site.poll()) == [("issue-new", 9, [])]
+    assert site.poll() == []
+
+
 def test_what_happens_on_a_request_wakes_with_its_reason(site):
     site.settings(pr_incoming=True)
     site.put(site.request(checks="pending"))
@@ -424,9 +433,10 @@ def test_a_draft_of_somebody_else_wakes_when_it_is_ready(site):
     assert brief(site.poll()) == [("request-new", 15, [])]
 
 
-def test_somebody_without_rights_wakes_five_times_a_day_and_the_limit_is_said_once(site):
-    site.settings(pr_incoming=True)
-    site.put(site.request())
+@pytest.mark.parametrize("kind", ["issue", "request"])
+def test_somebody_without_rights_wakes_five_times_a_day_and_the_limit_is_said_once(site, kind):
+    site.settings(pr_incoming=True, issues_incoming=True)
+    site.put(getattr(site, kind)(12))
     site.poll()
     found = []
     for minute in range(1, 9):
@@ -435,7 +445,7 @@ def test_somebody_without_rights_wakes_five_times_a_day_and_the_limit_is_said_on
     assert [len(f) for f in found] == [1, 1, 1, 1, 1, 1, 0, 0]
     assert found[5][0]["limit"] == "person" and found[5][0]["why"] == []
     site.say(12, 20, "ada", "From a maintainer", role="COLLABORATOR")
-    assert brief(site.poll()) == [("request-update", 12, ["comment"])]
+    assert brief(site.poll()) == [(f"{kind}-update", 12, ["comment"])]
 
 
 def test_director_stays_silent_after_three_answers_without_a_person(site):
@@ -476,6 +486,27 @@ def test_own_request_is_followed_and_its_merge_ends_the_ticket(site):
     assert (row["status"], row["request"]["state"]) == ("done", "merged")
     before = len(site.calls())
     assert site.poll() == [] and len(site.calls()) == before
+
+
+def test_follow_ci_does_not_hide_a_draft_that_passes(hub):
+    hub.settings(follow_ci=True)
+    ident = hub.add(status="review", detail=hub.url(12))
+    hub.put(hub.mine(state="draft", checks="pending"))
+    hub.run("show", 12)
+    hub.ticket("ci", ident, "--revision", SHA, "--pr", hub.url(12))
+    hub.change(12, checks="failed", updated=at(2))
+    assert hub.poll() == []  # ci-failed carries the check and its link
+    hub.change(12, checks="passed", updated=at(3))
+    assert brief(hub.poll()) == [("request-update", 12, ["checks"])]
+
+
+def test_another_run_can_fail_after_ci_stopped_following_the_same_commit(hub):
+    hub.settings(follow_ci=True)
+    hub.add(status="review", detail=hub.url(12), ci=dict(revision=SHA, pr=hub.url(12), state="passed", final=True, failures=[]))
+    hub.put(hub.mine(checks="passed"))
+    hub.run("show", 12)
+    hub.change(12, checks="failed", updated=at(2))
+    assert brief(hub.poll()) == [("request-update", 12, ["checks"])]
 
 
 def test_own_request_closed_without_a_merge_is_told_and_its_ticket_stays(site):
@@ -1124,11 +1155,16 @@ def test_a_comment_to_somebody_else_says_the_same(hub, settings, wakes):
     ({"pr_incoming": True}, True), ({"issues_incoming": True}, True), ({"branches": True, "merge_requests": True}, True),
     ({}, False), ({"merge_requests": True}, False), ({"pr_incoming": True, "watch": False}, False),
 ])
-@pytest.mark.parametrize("why", ["missing", "signed-out"])
+@pytest.mark.parametrize("why", ["missing", "signed-out", "inactive"])
 def test_a_missing_tool_is_said_when_a_setting_needs_it(site, lead, needed, why):
     tool = {"github": "gh", "gitlab": "glab"}[site.host]
     site.settings(**lead)
     site.put(say=f"To get started, please run: {tool} auth login")
+    if why == "inactive":
+        site.put(say=f"mise ERROR No version is set for shim: {tool}. Run something.\nmise ERROR Version: 1")
+        title = "GitHub" if tool == "gh" else "GitLab"
+        message = site.run("list", code=1).stderr
+        assert f"{title} CLI is installed but not active, so run mise use -g {tool}." in message and "ERROR" not in message
     if why == "missing":
         (site.tmp / "tools" / tool).unlink()
     assert "forge_trouble" not in site.watch("scan")

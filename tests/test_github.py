@@ -25,7 +25,7 @@ assert os.environ["GH_PROMPT_DISABLED"] == "1"
 store = home / "github"
 db = json.loads(store.read_text())
 if db.get("offline"):
-    sys.exit("gh auth login")
+    sys.exit(db["offline"])
 if sys.argv[1] == "repo":
     assert sys.argv[2:] == ["view", "--json", "nameWithOwner"]
     print(json.dumps({"nameWithOwner": "sample/project"}))
@@ -361,6 +361,21 @@ def test_forward_only_without_fresh_activity(app, previous, stage, code):
     assert not app.writes()
 
 
+def test_direct_reply_obeys_the_same_three_answer_limit_as_the_watcher(app):
+    banner = runpy.run_path(str(BIN / "director-sign"))["BANNER"]
+
+    def posted(by, day):
+        return dict(comment(by, days=day), body=banner + "\nThanks!\n" + marker("ack"))
+
+    thread = [posted("viewer", 7), posted("visitor", 6), posted("viewer", 5), comment("robot", days=4),
+              posted("viewer", 3), posted("visitor", 2)]
+    app.set(issue(1, *thread))
+    assert "stays silent" in app.reply("answer", "--dry-run", code=4).stderr
+    app.set(issue(1, *thread, comment(days=1)))
+    app.reply("answer", "--dry-run")
+    assert not app.writes()
+
+
 def test_force_and_fresh_activity(app):
     app.set(issue(1, comment("viewer", stage="fixed")), label=True)
     app.reply("ack", "--force", "--dry-run")
@@ -438,6 +453,13 @@ def test_concurrent_replies_refetch_under_shared_lock(app):
     assert sum(path.endswith("/comments") for path, _ in app.writes()) == 1
 
 
+def test_mise_without_an_active_version(app):
+    app.set(issue(), offline="mise ERROR No version is set for shim: gh. Run `mise use -g gh@2.97.0` to set a default, "
+            "or `mise x gh@2.97.0 -- gh` to run it once.\nmise ERROR Version: 1\nmise ERROR Run with --verbose for more information")
+    for args in [("list",), ("show", "1", "--repo", REPO)]:
+        assert app.run(*args, code=1).stderr.strip() == "director-github: GitHub CLI is installed but not active, so run mise use -g gh."
+
+
 def test_invalid_inputs_and_gh_failures(app):
     for body in (" ", "hello\033[31m", marker("answer"), "> [!IMPORTANT]\n> 🤖 **AI reply: written and posted by [Director]"):
         app.body.write_text(body)
@@ -447,7 +469,7 @@ def test_invalid_inputs_and_gh_failures(app):
     app.run("show", "https://github.com/sample/project/pull/1", code=1)
     app.run("skip", "0", code=1)
     app.run("list", "--repo", "../project", code=1)
-    app.set(issue(), offline=True)
-    assert "gh auth login" in app.run("list", code=1).stderr
+    app.set(issue(), offline="To get started with GitHub CLI, please run: gh auth login\nOr use a token.")
+    assert app.run("list", code=1).stderr.strip() == "director-github: Sign in to GitHub with gh auth login."
     app.gh.unlink()
     assert "gh" in app.run("list", code=1).stderr

@@ -1,7 +1,7 @@
 # Issues
 
 Use `director-github` from the project, with GitHub CLI (`gh`) signed in. Work when the user asks or an event names an issue, in one pass.
-Never poll, and never plan another pass unless the user asks.
+Never poll or plan another pass unless the user asks. If the CLI is missing, inactive or signed out, pass on the remedy. Never change the user's setup.
 
 **On GitLab**, the same rules apply with other commands: `director-forge list`, `director-forge show N --issue` and
 `director-forge comment N --issue --file F`. It has no `--stage`: once you may close, use `glab issue close`.
@@ -37,8 +37,9 @@ milestones still need their request, and closing needs `closures`.
   it puts the issue on the ticket.
 - **Before any work starts, a diagnosis included**, check `issues`, and `product` too for a feature. On: go on. Off: ask once on the Board,
   with `--category issues` (or `issues,product`) and `--wait`. Say what you would do and how long it takes.
-- An update: read what is new, and answer only if it needs you. A limit: tell the user once.
-- `REQUESTS.md` says when to stay silent.
+- An update: `director-forge show N --issue`. Read comments marked `new` even on a `waiting` issue. The user's own comment can wake you
+  without lifting the duplicate guard. Answer only if needed. A limit: tell the user once.
+- After three replies without a person in between, wait for a person to write. Another Director does not count (`REQUESTS.md`).
 
 ## Handle each issue
 
@@ -81,7 +82,7 @@ director-github reply "$issue" --stage fixed --commit SHA --close completed --fi
 ```
 
 1. Check the destination, the text and the actions. Then run it once without `--dry-run`.
-2. On exit 4, stop for that issue. Use `--force` only if the user asks for it.
+2. On exit 4, including a commit that GitHub cannot verify, stop for that issue. Use `--force` only if the user asks for it.
 3. If you do not know whether it was posted, look at the thread. Never post again to repair a close or a label that failed.
 
 Use `gh issue edit` for labels, assignee and milestone, as far as the account may. Reuse the labels that exist. Assign the person who is

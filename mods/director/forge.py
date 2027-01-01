@@ -15,7 +15,9 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 HERE = Path(__file__).resolve().parent
-_mark = runpy.run_path(str(HERE / "cached.py"))["load"](str(HERE / "bin/director-sign"))
+load = runpy.run_path(str(HERE / "cached.py"))["load"]
+_mark = load(str(HERE / "bin/director-sign"))
+inactive_cli = load(str(HERE / "bin/director-issue")).inactive_cli
 marked, signed, with_trailer = _mark.marked, _mark.signed, _mark.with_trailer
 
 KINDS = ("request", "issue")
@@ -37,7 +39,7 @@ GUARDED = {"repo_changes": re.compile(
 
 
 class Trouble(ValueError):
-    """The host did not answer as expected. why: missing, signed-out, rate, network, none or error."""
+    """The host did not answer as expected. why: missing, inactive, signed-out, rate, network, none or error."""
 
     def __init__(self, text, why="error", tool=""):
         super().__init__(text)
@@ -143,6 +145,8 @@ class Host:
         return done.returncode, data, done.stderr.strip()
 
     def failure(self, said, data=None):
+        if message := inactive_cli(said, self.tool):
+            return Trouble(message, "inactive", self.tool)
         text = said or (json.dumps(data) if data else "") or f"{self.title} refused."
         low = text.lower()
         if "rate limit" in low or "rate_limited" in low or re.search(r"\b429\b", low):
@@ -812,7 +816,8 @@ def observe(state, seen, items, wants, linked, viewer, ours, now, can_push=True)
         if kind in refused and on.get(kind) != "rights":
             tell(f"{kind}-new", limit="rights")
         elif kind in fresh:
-            listed = [row for (k, n), row in seen["items"].items() if k == kind and row["listed"] and not row["bot"] and not row["mine"] and (k, n) not in linked]
+            listed = [row for (k, n), row in seen["items"].items() if k == kind and row["listed"] and not row["bot"]
+                      and (kind == "issue" or not row["mine"]) and (k, n) not in linked]
             number = len(listed) if seen["complete"].get(kind) else seen["total"].get(kind, 0)
             if number:
                 tell(f"{kind}-new", count=number)

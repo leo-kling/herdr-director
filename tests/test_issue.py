@@ -27,6 +27,8 @@ if mode == "slow" and endpoint.startswith("search/"):
     (root / "search").touch()
     while (root / "mode").read_text() == "slow":
         time.sleep(.02)
+if mode == "mise":
+    sys.exit("mise ERROR No version is set for shim: gh. Run something.")
 if mode in ("HTTP 401", "gh auth login", "offline"):
     sys.exit(mode + " private-error")
 if endpoint == "user":
@@ -289,7 +291,7 @@ def test_a_damaged_private_file_refuses_the_report(app, file, damage):
 
 @pytest.mark.parametrize(("mode", "status"), [
     ("HTTP 401", "expired"), ("gh auth login", "Sign in"), ("scope", "Grant"), ("disabled", "unavailable"),
-    ("unknown", "unverified"), ("offline", "Temporary"),
+    ("unknown", "unverified"), ("offline", "Temporary"), ("mise", "GitHub CLI is installed but not active, so run mise use -g gh."),
 ])
 def test_access_and_recovery(app, mode, status):
     app.enable(mode, status)

@@ -144,7 +144,9 @@ export const tool = (name, args, timeout) => REPEATED.includes(name) ? cachedPyt
 // The program that a setting needs for GitHub or GitLab and that does not answer: one line for Settings and the bar.
 export function forgeTrouble(found) {
   const site = { gh: "GitHub", glab: "GitLab" }[found?.tool], why = { missing: "is not installed", "signed-out": "is not signed in" }[found?.why];
-  return site && why ? `${found.tool} ${why}, so Director cannot follow ${site}. ${found.why === "missing" ? "Install it, then run" : "Run"} ${found.tool} auth login in a terminal.` : null;
+  if (typeof site !== "string") return null;
+  if (found.why === "inactive") return `${site} CLI is installed but not active, so run mise use -g ${found.tool}.`;
+  return typeof why === "string" ? `${found.tool} ${why}, so Director cannot follow ${site}. ${found.why === "missing" ? "Install it, then run" : "Run"} ${found.tool} auth login in a terminal.` : null;
 }
 
 export const issueTool = (...args) => exec("env", [`HERDR_APP_HOME=${appHome()}`, "python3", "-I",

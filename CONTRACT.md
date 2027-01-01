@@ -2308,6 +2308,7 @@ Help exits 0 and invalid options exit 2. JSON and statusline output guarantees a
 
 Use `ISSUES.md` alongside `LEAD.md` for the lead's procedure. The command uses the signed-in
 GitHub CLI (`gh`). Default to the current directory's repository from `gh repo view`.
+If mise has no active version, the commands suggest `mise use -g gh` (`mise use -g glab` for GitLab). They never run it.
 An issue URL selects its own repository.
 
 ```text
@@ -2328,8 +2329,8 @@ or a comment. `show --json` returns one issue with its `body` and `comments`.
 current GitHub login before the body and `<!-- director:issue-reply stage=<stage> -->` after it.
 Supply only the body in the file.
 Only markers from the current login or an OWNER, MEMBER or COLLABORATOR count. Fresh activity
-means a comment without a trusted marker or an issue body edit by a non-maintainer, non-bot
-after the last trusted marker or local skip. `skip` records the latest activity in
+means a comment or issue body edit by a non-maintainer who is not a bot after the last trusted marker or local skip.
+An unmarked comment by the signed-in user can wake the lead without changing this status. `skip` records the latest activity in
 `<main checkout>/.director/github.json` locally. Never commit it.
 
 Each issue has one status. Only the first three appear without `--all`.
@@ -2344,7 +2345,8 @@ Each issue has one status. Only the first three appear without `--all`.
 
 `reply` checks fresh data under a local lock. Without fresh activity after a trusted marker,
 allow only `ack` or `question` to advance to `answer` or `fixed`, and `answer` to `fixed`.
-Only an explicit user request permits `--force` to override this guard. `fixed` requires
+Only an explicit user request permits `--force` to override this guard. After three Director replies from this account,
+even with `--force`, wait for a person to write. A bot or another Director does not reset the count. `fixed` requires
 `--commit SHA` reachable from the default branch on GitHub. Append a commit link if the
 body omits the short SHA. Only `answer` and `fixed` accept `--close`. `--dry-run` checks the
 same guards and prints the exact comment and actions without making changes.
@@ -3705,12 +3707,15 @@ on, or when an open ticket has a `request` or an `issue`. With only `branches` a
 - One GraphQL query reads the open requests and issues that are followed, without their texts. When nothing changed it is the only call: 30 an hour for a project. A second one reads the texts of
   what changed (20 in a call). A list of more than 50 is read further only while its page is newer than the last look, 5 pages at most.
 - `watch.forge` in the private event file keeps `{next_at, delay, remote, repo, on, items, handled, people, latest, complete, trouble, tool}`: numbers, states, SHAs, addresses, logins and IDs, never a title or a text.
-  Reserve the look under the lock and release it before `gh` or `glab` runs. After a failure wait twice as long, up to 30 minutes, and 30 minutes at once after a rate limit. For `missing` and `signed-out`, 4 minutes at most. `trouble` is
-  `missing`, `signed-out`, `rate`, `network`, `none` or `error`, also in `board` as `watch.forge`. For the first two `tool` is `gh` or `glab`, and `scan` returns `forge_trouble: {tool, why}` while a setting needs it: `pr_incoming`, `issues_incoming`,
+  Reserve the look under the lock and release it before `gh` or `glab` runs. After a failure wait twice as long, up to 30 minutes, and 30 minutes at once after a rate limit. For `missing`, `inactive` (mise) and `signed-out`, 4 minutes at most. `trouble` is
+  `missing`, `inactive`, `signed-out`, `rate`, `network`, `none` or `error`, also in `board` as `watch.forge`. For the first three `tool` is `gh` or `glab`, and `scan` returns `forge_trouble: {tool, why}` while a setting needs it: `pr_incoming`, `issues_incoming`,
   `branches` with `merge_requests`, or `pr_follow` with an open ticket that has Director's request. **Settings → Pull requests and issues** shows it in Director's own words, and the bar once. What happened meanwhile is found at the next look.
 - Kinds: `request-new`, `request-update`, `request-merged`, `request-closed`, `issue-new`, `issue-update`. Fields: `host`, `number`, `url`, `own`, `ticket` when one is linked, `why` (`checks`, `closed`, `comment`,
   `commits`, `conflict`, `reopened`, `review`, `text`), `count` for the one hint after a box is ticked, `limit` (`person`, `thread`, `rights`). `id` is empty and `instance` is `host:request:12`. The lead receives
   a fixed hint with the numbers only.
+- The first count of open issues includes the user's own issues. As with requests, leave out bots and items linked to open tickets.
+- While CI is pending or failed for the same SHA, `ci-failed` replaces a checks-only hint for a failure on Director's own PR.
+  Passing checks on a draft or a failed rerun after CI passed still wake the lead.
 - Bots and Director's own marked words never wake the lead. The user's own comments without the mark do. A mark counts as Director's own only from the signed-in account. A paused ticket and a box turned off drop the hint.
 - Somebody without write access wakes the lead five times in 24 hours at most. An account that cannot write in the repository leaves the requests of others alone. Each limit is said once.
 - Two projects on one repository: one of them follows the requests of others, noted in `data/director/forge/<sha256 of host/repo>.json`. The other takes over when that box is off or its project was closed for an hour.

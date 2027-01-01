@@ -70,7 +70,7 @@ CLOCK_SLACK = 60  # a clock set back by less than this keeps the reservation in 
 CI_BACKOFF = 1800
 KINDS = {"a2a", "chat", "ci-failed", "dev-ended", "dev-asking", "dev-gone", "run-ended", "unblocked", "ready", "late"}
 APART = ("chat", "a2a")  # their reminder is a line of its own
-FORGE_LOCAL = ("missing", "signed-out")  # what the user corrects on this computer
+FORGE_LOCAL = ("missing", "inactive", "signed-out")  # what the user corrects on this computer
 FORGE_KINDS = {"request-new", "request-update", "request-merged", "request-closed", "issue-new", "issue-update"}
 FORGE_EVERY = 120
 FORGE_HOLD = 3600  # a project that is not open leaves the requests of others to another one on the same repository
@@ -743,7 +743,7 @@ def forge_wants(settings, items):
 
 
 def forge_trouble(data, settings, items):
-    """The tool that is missing or signed out, for the settings page and the bar. None when no setting needs it."""
+    """The tool that is missing, inactive or signed out, for the settings page and the bar. None when no setting needs it."""
     state, wants = data["watch"].get("forge", {}), forge_boxes(settings)
     own = wants["own"] and any((ticket.forge_of(item, "request") or {}).get("own") for item in items if item.get("status") not in ticket.CLOSED)
     if state.get("trouble") in FORGE_LOCAL and state.get("tool") and (wants["request"] or wants["issue"] or own or forge_opens(settings)):
@@ -927,8 +927,10 @@ def apply_forge(data, state, items, found, wants, settings, save, meta, store):
             continue
         ci = item.get("ci")
         if (kind == "request-update" and event["own"] and event["why"] == ["checks"] and settings.get("follow_ci") is True
-                and isinstance(ci, dict) and ci.get("revision") == things["request", event["number"]]["head"]):
-            continue  # ci-failed says it, with the name of the check
+                and isinstance(ci, dict) and ci.get("state") in ("pending", "failed")):
+            request = things["request", event["number"]]
+            if request["checks"] == "failed" and ci.get("revision") == request["head"]:
+                continue  # ci-failed says it. After CI passed, only the request sees a rerun fail.
         instance = f"{host.name}:{kind.partition('-')[0]}:{event.get('number', '')}"
         old = next((e for e in data["events"] if (e["kind"], e["instance"]) == (kind, instance)), {})
         if old.get("why"):

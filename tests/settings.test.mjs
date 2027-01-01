@@ -956,6 +956,12 @@ test("a gh or glab that does not answer is said on the page and once in the bar,
   view.notice = null; // dismissed
   await main();
   assert.deepEqual([onPage(SIGNED_OUT), view.notice ?? null], [1, null], "once in the bar, and the page keeps it");
+  for (const [tool, site] of [["gh", "GitHub"], ["glab", "GitLab"]]) {
+    found = { tool, why: "inactive" };
+    await main();
+    const tip = `${site} CLI is installed but not active, so run mise use -g ${tool}.`;
+    assert.deepEqual([onPage(tip), view.notice], [1, tip]);
+  }
   found = { tool: "glab", why: "missing" };
   await main();
   assert.deepEqual([onPage(MISSING), onPage(SIGNED_OUT), view.notice], [1, 0, MISSING]);

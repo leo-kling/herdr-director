@@ -26,7 +26,8 @@ def sibling(name):
 
 
 ticket = sibling("director-ticket")
-DIRECTOR = "https://github.com/" + sibling("director-issue").REPO
+reporter = sibling("director-issue")
+DIRECTOR = "https://github.com/" + reporter.REPO
 REPO = r"[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9_.-]+"
 LABEL = "🤖 Director (AI)"
 STAGES = {"ack": 0, "question": 0, "answer": 1, "fixed": 2}
@@ -51,6 +52,10 @@ def gh(*args, payload=None):
     except FileNotFoundError:
         raise ValueError("Install GitHub CLI (gh).")
     if result.returncode:
+        if message := reporter.inactive_cli(result.stderr, "gh"):
+            raise ValueError(message)
+        if re.search(r"gh auth login|not logged|bad credentials|HTTP 401\b", result.stderr, re.I):
+            raise ValueError("Sign in to GitHub with gh auth login.")
         raise ValueError(result.stderr.strip() or "GitHub request failed.")
     return json.loads(result.stdout)
 
@@ -350,7 +355,20 @@ def check_commit(repo, branch, sha):
     return full
 
 
+def check_silence(item):
+    """Use the watcher's rule on the complete thread, including replies by another Director."""
+    forge = sibling("director-watch").forge_api()
+    talk = []
+    for comment in item.issue["comments"]:
+        marked = forge.marked(comment["body"])
+        talk.append(dict(marked=marked, ours=marked and login_of(comment) == item.login, bot=bot(comment["author"])))
+    if forge.streak(dict(talk=talk)) >= forge.SILENCE:
+        raise Refused(f"Director answered {forge.SILENCE} times without a person in between, so it stays silent until somebody writes.")
+
+
 def build_reply(args, repo, item, data):
+    if item.comments:
+        check_silence(item)
     if args.close and args.stage not in ("answer", "fixed"):
         raise Refused("--close requires --stage answer or fixed.")
     if item.marker and not item.fresh and not args.force:
