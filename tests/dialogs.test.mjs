@@ -769,6 +769,11 @@ test("Remove everything leaves unfinished copies out and asks separately before 
   draw();
   assert.ok(calls[0].includes("--dry-run") && calls[0].includes("--short") && !dialog.selection.size);
   assert.ok(h.labels.includes("abcd Fix totals") && h.labels.includes(" M cart.js"));
+  const timer = "Director will stop keeping this computer awake.";
+  assert.ok(!h.labels.includes(timer));
+  dialog.removal.awake = true;
+  draw();
+  assert.equal(h.labels.filter(label => label === timer).length, 1);
   h.clicks["remove-all"]({}, h.cx);
   draw();
   assert.deepEqual([...dialog.selection], ["cache"]);

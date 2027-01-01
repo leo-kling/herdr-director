@@ -630,6 +630,7 @@ export function renderRemoval(view, t) {
       const install = plan.groups.find(g => g.required);
       body.push(dialogBlock(words(`Remove ${install.title} (${removalSize(install.bytes)}). Herdr stays installed.`),
         ...plan.agents.map(a => words(`Stop ${a.role} · ${a.owner}`)),
+        plan.awake && words("Director will stop keeping this computer awake."),
         plan.groups.some(g => g.container) && words("Director’s n8n stops. Select Workflows to delete its Docker volume too. Its size is unknown."),
         line(8).flex_wrap().child(button(t, view, "remove-default", "Remove Director, keep my data", (_, cx) => pick([], cx), chosen.size ? "ghost" : "secondary"))
           .child(button(t, view, "remove-all", "Remove everything", (_, cx) => pick(normal, cx), "ghost"))));

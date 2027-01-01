@@ -1,4 +1,5 @@
 """get.sh, herdr-director and Director from a package: a private home, stand-ins for Herdr and curl, no network."""
+import fcntl
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import select
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -949,6 +951,60 @@ def leaving(computer):
     c.before = c.exclude.read_bytes()
     c.exclude.write_bytes(c.before + b"/.director/\n")
     return c
+
+
+@pytest.mark.parametrize("everything", [False, True])
+def test_removal_releases_all_live_timers_despite_pulses(leaving, everything):
+    c = leaving
+    for tool in ("systemd-inhibit", "caffeinate"):
+        script(c.tools / tool, "exec /bin/cat")
+    helper = ("python3", "-IS", str(c.app / "mods/director/awake.py"), str(c.data))
+    stale = c.data / ("awake-" + "0" * 32 + ".lock")
+    stale.touch()
+    unknown = c.data / ("awake-" + "F" * 32 + ".lock")
+    unknown.touch()
+    link = c.data / ("awake-" + "a" * 32 + ".lock")
+    link.symlink_to(unknown)
+    line = "Director will stop keeping this computer awake."
+    assert line not in c.exit("--dry-run").stdout
+    files = []
+    done = threading.Event()
+
+    def pulses():
+        while not done.wait(0.01):
+            for file in files:
+                os.utime(file.fileno())
+
+    thread = threading.Thread(target=pulses)
+    try:
+        for _ in range(2):
+            reply = c.run(*helper, "start", str(int(time.time()) + 90), PATH=str(c.tools))
+            files.append((c.data / json.loads(reply.stdout)["id"]).open("rb"))
+        assert c.exit("--dry-run").stdout.count(line) == 1
+        plan = json.loads(c.exit("--json", "--dry-run", "--short").stdout)
+        assert plan["awake"]
+        full = json.loads(c.exit("--json").stdout)
+        settings = next(g for g in full["groups"] if g["id"] == "settings")
+        assert {str(stale), *(str(file.name) for file in files)} <= set(settings["items"])
+        assert not {str(unknown), str(link)}.intersection(settings["items"])
+        for file in files:
+            assert json.loads(c.run(*helper, "pulse", Path(file.name).name).stdout) == {}
+        thread.start()
+        flags = ["--everything"] if everything else []
+        result = c.exit("--yes", "--preview", plan["preview"], *flags)
+        assert result.returncode == 0, result.stderr
+        for file in files:
+            assert not Path(file.name).exists()
+            fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        assert stale.exists() == (not everything)
+        assert unknown.exists() and link.is_symlink()
+    finally:
+        done.set()
+        if thread.is_alive():
+            thread.join()
+        for file in files:
+            file.close()
+            Path(file.name).unlink(missing_ok=True)
 
 
 def test_preview_then_remove_clean_work_only(leaving):

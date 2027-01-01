@@ -1747,7 +1747,10 @@ The screen passes the preview digest back with `--preview` and, after that secon
 `--detach` starts a new session and returns `{result}`, the private log path. The command also detaches if it will stop its own `HC_TERMINAL_ID`.
 `--yes --json` and the detached report include `{removed, groups, agents, selected, kept, reasons, package}` on success.
 
-Stop the verified local terminals, model server, workflow bridge, managed n8n and A2A listeners before removing data.
+Stop the verified local terminals, [keep-awake timers](#keep-awake-timers), model server, workflow bridge, managed n8n and A2A listeners before removing data.
+Both previews include `awake: true` only while a timer holds its lock. Only empty, single-link files matching `awake-[0-9a-f]{32}\.lock` directly in the data directory
+belong to **Settings, team and history** as timer files. Even when keeping data, unlink active timers and wait up to three seconds for their original locks to clear.
+Check file identity, ignoring the timestamps changed by a pulse.
 The preview discounts the processes of those terminals and their descendants. After stopping them, wait up to two seconds for a copy to become idle and check all processes again.
 Check the main checkout, worktree registration, run record and branch creation again before removal. Without proof of creation, protect
 a lone `director/<slug>` branch or its matching registered copy in `.director/worktrees/<slug>`. Locked, moved and busy copies stay.

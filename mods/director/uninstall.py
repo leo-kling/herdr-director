@@ -25,6 +25,7 @@ HOME = Path.home()
 APP = Path(os.environ.get("HERDR_APP_HOME") or HOME / ".config/herdr-app").absolute()
 DATA = APP / "data/director"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "director"
+AWAKE = re.compile(r"awake-[0-9a-f]{32}\.lock")
 SETTINGS = set("""acp-queue.json addons.json agents.json auto-issue.json chat config.json disk.json events forge
     icon-offer.json inboxes issue-queue.json layout.lock lead-prompts lead-sessions leads.json pins reader side.json sign startup.json
     state.json tasks team team-drafts ticket-queue.json update.json""".split())
@@ -618,9 +619,20 @@ class Inventory:
                 self.paths["workflows"][password] = stamp
                 workflow["bytes"] += size
         prefs = []
+        self.timers, self.awake = {}, False
         managed = {p.name for g in self.groups if g["owner"] == "Computer" for p in self.paths[g["id"]] if p.parent == DATA}
         for path in children(DATA):
-            if (path.name in SETTINGS or path.name.removesuffix(".lock") in SETTINGS
+            if AWAKE.fullmatch(path.name):
+                try:
+                    with directory(DATA) as parent, timer_file(parent, path) as file:
+                        self.timers[path] = os.fstat(file.fileno())
+                        self.awake |= locked(file)
+                    prefs.append(path)
+                except FileNotFoundError:
+                    continue
+                except (Refused, OSError) as exc:
+                    self.keep(path, exc)
+            elif (path.name in SETTINGS or path.name.removesuffix(".lock") in SETTINGS
                     or re.fullmatch(r"(restart(-t[0-9a-f]+)?|store(-[a-f0-9]{16})?)\.json", path.name)):
                 prefs.append(path)
             elif path.name not in {"install.json", "install.lock", "layout.json", "lead", "migration", "startup-window.json",
@@ -644,6 +656,8 @@ class Inventory:
     def preview(self):
         rows = [g for g in self.groups if g["items"] or g["id"] == "backups" or g.get("branch") or g["bytes"] or g.get("required")]
         value = dict(groups=rows, agents=self.running, kept=self.kept, reasons=self.reasons, projects=list(map(str, self.roots)), package=self.package)
+        if self.awake:
+            value["awake"] = True
         value["preview"] = digest([value, {key: list(paths.values()) for key, paths in self.paths.items()
                                           if key not in ("cache", "settings")}])
         name = f".director-removal-{value['preview'][:12]}"
@@ -719,15 +733,56 @@ def keychain(plan, selected):
         run("/usr/bin/security", "delete-generic-password", "-s", "director", "-a", account, ok=(0, 44))
 
 
+def locked(file):
+    """Try the same inode again after unlink, even if a new file now has its name."""
+    try:
+        fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+
+
+@contextmanager
+def timer_file(parent, path):
+    with open(os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent), "rb") as file:
+        info = os.fstat(file.fileno())
+        if not info.st_nlink:
+            raise FileNotFoundError(path)
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and not info.st_size
+                and info.st_uid == os.geteuid() and info.st_dev == os.fstat(parent).st_dev, f"Unexpected timer file at {path}")
+        yield file
+
+
+def stop_timers(plan):
+    # A pulse changes both times. Check the original file instead, and never signal a PID.
+    with directory(DATA) as parent, ExitStack() as opened:
+        pending = []
+        for path, before in plan.timers.items():
+            try:
+                file = opened.enter_context(timer_file(parent, path))
+                require(os.path.samestat(before, os.fstat(file.fileno())), f"Timer changed at {path}. Check the list again.")
+                if not locked(file):
+                    continue  # An inactive file goes with Settings if selected.
+                require(os.path.samestat(before, os.stat(path.name, dir_fd=parent, follow_symlinks=False)),
+                        f"Timer changed at {path}. Check the list again.")
+                os.unlink(path.name, dir_fd=parent)
+                pending.append(file)
+            except FileNotFoundError:
+                pass  # The timer expired during removal.
+            plan.paths["settings"].pop(path, None)
+        end = time.monotonic() + 3
+        while any(locked(file) for file in pending):
+            require(time.monotonic() < end, "Still waiting for the keep-awake timer. Try again.")
+            time.sleep(0.05)
+
+
 def holder(path):
     """Which process holds this helper's exclusive lock? Refuse an ambiguous answer."""
     with directory(path.parent) as parent:
         with open(os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent), "rb") as file:
-            try:
-                fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            if not locked(file):
                 return None
-            except BlockingIOError:
-                info = os.fstat(file.fileno())
+            info = os.fstat(file.fileno())
     if sys.platform == "darwin":
         candidates = run("lsof", "-t", str(path)).stdout.decode().split()
     else:
@@ -759,6 +814,7 @@ def stop(plan, selected):
     for key in selected & {"connections", "a2a", "workflows"}:
         for path, stamp in plan.paths[key].items():
             require(inspect(path)[1] == stamp, f"{path} changed. Check the list again.")
+    stop_timers(plan)
     for terminal in sorted(plan.running, key=lambda a: a["role"] != "Lead"):
         require(terminal in agents(), "An agent changed. Check the list again.")
         run("hc", "kill", terminal["address"], ok=(0, 3))
@@ -940,6 +996,8 @@ def stays(value):
 
 def describe(value, selected):
     print("Remove Director from Herdr. Herdr stays installed.")
+    if value.get("awake"):
+        print("Director will stop keeping this computer awake.")
     for agent in value["agents"]:
         print(f"  Stop {agent['role']} ({agent['address']}) in {agent['owner']}")
     for row in value["groups"]:
