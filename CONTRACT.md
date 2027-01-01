@@ -1730,7 +1730,7 @@ its real path is in, else `source` of `install.json`. Exit codes: 0 done, 1 refu
 | `setup [--yes]` | checks Git, Python and Herdr, says what it will do and that agents run commands without asking, asks once, installs Herdr if it is missing, runs `install.sh` with the options of the last install, says what to do next and offers to open Herdr. `--asked`, for `get.sh`: the question was answered |
 | `update [--release \| --upstream]` | `director-update apply`, in words. For a package, the command to type, exit 1. `--release`, for `get.sh`: latest release on the branch. `--upstream` includes unreleased commits |
 | `uninstall [--dry-run] [--json] [--project ROOT] [--everything] [--remove ID] [--discard ID] [--yes]` | preview, choose and remove Director. Keeps data by default. Prints the package command without running it |
-| `doctor` | what is there and what is missing, one line each. Changes nothing. Exit 1 when something Director needs is missing |
+| `doctor` | what is there and what is missing, one line each. Changes nothing. Exit 1 when something Director needs is missing or an update was refused or interrupted |
 | `open` | opens Herdr, or brings its window to the front |
 
 Without a terminal, changes by `setup` and `uninstall` need `--yes`.
@@ -1830,14 +1830,16 @@ need one reinstall to record the path. Commands print one JSON object on success
 - `check [--max-age SECONDS] [--json]` compares the installed version with the highest numeric `vX.Y.Z`
   tag on origin. It returns and atomically caches
   `{"checked_at":1797497030,"current":"0.1.1","latest":"0.1.3","available":true,"commit":"0123456789abcdef0123456789abcdef01234567","source":"/abs/clone","error":null}`
-  in `data/director/update.json`. An offer includes the full commit ID (peeled for annotated tags). A result for the same source and version is reused for 86400 seconds
+  in `data/director/update.json`. An offer includes the full commit ID (peeled for annotated tags). A result for the same source and version is reused for 3600 seconds
   by default, a failed lookup for 600 at most. Use `--max-age 0` to refresh.
   Missing source, invalid clone or failed lookup still exit 0 with `available: false`, `latest: null` and an error string.
   Git runs without prompts. Each call gets 15 s except the fetch in `apply`.
   Git uses the SSH command configured for the clone (`GIT_SSH_COMMAND`, `core.sshCommand` or `GIT_SSH`).
-  In link mode the clone shows its new version even if `install.sh` then fails. `apply` records that install
-  as `install_pending: true` with `install_base` (the `commit` and `installed_at` of the manifest) before running it.
-  While both still match, a successful `check` returns `available: true`, with `latest` equal to `current` when
+  Before the merge, `apply` records `install_pending: true` with `install_base` (the `commit` and `installed_at` of the manifest).
+  In link mode it first runs the target's `./install.sh --check` in a temporary tree with a private Git index.
+  A refusal there adds `install_refused: true` and leaves HEAD alone. After a merge the link shows the new version even if the install fails.
+  `doctor` reads these flags and checks for interrupted publications based on this same install, excluding the saved rollback copy.
+  While the source, version and install base still match, a successful `check` returns `available: true`, with `latest` equal to `current` when
   nothing newer exists. A completed install, by `apply` or by hand, ends it. A manual pull never sets it.
 - `changelog` returns `{current, latest, releases: [{version, date, entries, installed, new}]}`, newest first.
   Entries are bullet text from the clone's `CHANGELOG.md`. When the cache shows a newer release, a quiet

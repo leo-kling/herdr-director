@@ -206,6 +206,32 @@ def test_someone_who_has_herdr_only_gets_director(computer):
     assert not (c.home / "downloads").exists()
 
 
+@pytest.mark.parametrize("linked", [True, False])
+def test_doctor_reports_a_refused_update_until_it_succeeds(computer, published, linked):
+    c = computer
+    c.give_herdr()
+    c.run("git", "clone", "-q", str(published), str(c.folder)).check_returncode()
+    c.run("git", "-C", str(c.folder), "reset", "-q", "--hard", "v1.0.0").check_returncode()
+    path = f"{c.home}/.local/bin:{c.tools}:/usr/bin:/bin"
+    c.run(str(c.folder / "install.sh"), *(["--link"] if linked else []), PATH=path).check_returncode()
+    before = c.manifest()
+    host = c.home / ".local/bin/herdr-app"
+    script(host, HERDR_APP.replace('test -f "$2/mod.json"', 'echo "unsupported mod" >&2; exit 1'))
+    failed = c.run("herdr-director", "update", PATH=path)
+    assert failed.returncode == 1 and "unsupported mod" in failed.stderr
+    assert c.manifest() == before
+    if linked:
+        assert c.run("git", "-C", str(c.folder), "rev-parse", "HEAD").stdout.strip() == before["commit"]
+        assert (c.app / "mods/director").is_symlink()
+    updater(c, "check", "--max-age", "0").check_returncode()
+    doctor = c.run("herdr-director", "doctor", PATH=path)
+    assert doctor.returncode == 1 and ("refused" if linked else "did not finish") in doctor.stdout
+    script(host, HERDR_APP)
+    c.run("herdr-director", "update", PATH=path).check_returncode()
+    assert c.manifest()["version"] == "1.0.1"
+    assert c.run("herdr-director", "doctor", PATH=path).returncode == 0
+
+
 def test_a_director_already_there_is_updated_where_it_is(computer, published):
     c = computer
     c.give_herdr()

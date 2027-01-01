@@ -1387,6 +1387,8 @@ def test_killed_update_is_finished_by_the_next_install(clone, point):
     original = payload(c)
     change_every_tool(c)
     interrupt(c, "SIGKILL", point)
+    doctor = c.run(c.repo / "mods/director/bin/herdr-director", "doctor", check=False, HERDR_APP_HOME=str(c.app))
+    assert doctor.returncode == 1 and "did not finish" in doctor.stdout
     result = c.install()
     assert "skipped" not in result.stderr
     assert {p: v for p, v in payload(c).items() if p.parent == c.tools} == {

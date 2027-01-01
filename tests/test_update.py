@@ -65,6 +65,7 @@ def repositories(tmp_path_factory):
         (seed / "CHANGELOG.md").write_text(INITIAL)
         installer = seed / "install.sh"
         installer.write_text("""#!/bin/sh
+[ "$1" != --check ] || exit 0
 echo "installer output"
 echo "$*" >> "$HERDR_APP_HOME/calls"
 """)
@@ -328,7 +329,7 @@ def test_apply_reports_installer_failure(clone):
     (c.seed / "install.sh").write_text("#!/bin/sh\necho 'install stopped' >&2\nexit 1\n")
     release(c)
     assert "install stopped" in update("apply", exit_code=1)
-    assert not c.cache.exists()
+    assert json.loads(c.cache.read_text())["install_pending"]
 
 
 def terminal(address, argv, *, front=None, status=None, **labels):
@@ -685,7 +686,7 @@ def broken(clone):
     info = json.loads(c.manifest.read_text())
     c.manifest.write_text(json.dumps({**info, "mode": "link", "installed_at": 100}))
     (c.repo.parent / "broken").touch()
-    (c.seed / "install.sh").write_text(f"#!/bin/sh\n[ ! -e '{c.repo.parent}/broken' ] || {{ echo boom >&2; exit 3; }}\n"
+    (c.seed / "install.sh").write_text(f"#!/bin/sh\n[ \"$1\" != --check ] || exit 0\n[ ! -e '{c.repo.parent}/broken' ] || {{ echo boom >&2; exit 3; }}\n"
                                        'echo "$*" >> "$HERDR_APP_HOME/calls"\n')
     release(c)
     return c
@@ -754,9 +755,12 @@ def test_a_failed_check_is_retried_after_ten_minutes(clone):
     clone.cache.write_text(json.dumps({**failed, "checked_at": int(time.time()) - 601}))
     fresh = update("check")
     assert fresh["available"] is True and fresh["error"] is None
-    old = {**fresh, "checked_at": int(time.time()) - 80000}  # a real answer still lasts a day
+    old = {**fresh, "checked_at": int(time.time()) - 3500}  # other windows share an answer for an hour
     clone.cache.write_text(json.dumps(old))
     assert update("check") == old
+    release(clone, "1.0.11")
+    clone.cache.write_text(json.dumps({**old, "checked_at": int(time.time()) - 3601}))
+    assert update("check")["latest"] == "1.0.11"
 
 
 def test_apply_says_what_blocks_it(clone):

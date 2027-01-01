@@ -22,7 +22,7 @@ HEADING = re.compile(rf"## \[({VERSION})\] - (\d{{4}}-\d{{2}}-\d{{2}})")
 COMMIT_PREFIX = re.compile(r"(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(?:\([^)]+\))?!?:\s+", re.I)
 COMMIT_SUFFIX = re.compile(r"(?:^|\s+)\([0-9a-f]{7,64}\)$", re.I)
 REPOSITORY = "https://github.com/leo-kling/herdr-director.git"  # for a package, which has no remote of its own
-ERROR_MAX_AGE = 600  # a failed check (offline, asleep) must not hide a release for a day
+ERROR_MAX_AGE = 600  # a failed check (offline, asleep) must not hide a release for an hour
 ERRORS = (OSError, ValueError, subprocess.TimeoutExpired)
 
 
@@ -98,10 +98,12 @@ class TimedOut(ValueError):
     """Git was stopped at its time limit: it refused nothing, and may have done part of the work."""
 
 
-def git(source: str, *args: str, timeout: int = 15) -> str:
+def git(source: str, *args: str, timeout: int = 15, index: Path | None = None) -> str:
     # No credential dialogs in Settings, and no second install via post-merge.
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="false", GCM_INTERACTIVE="never", GIT_OPTIONAL_LOCKS="0",
                DIRECTOR_NO_AUTO_UPDATE="1", SSH_ASKPASS="false", SSH_ASKPASS_REQUIRE="force")
+    if index is not None:
+        env["GIT_INDEX_FILE"] = str(index)
     if args[0] in ("ls-remote", "fetch"):
         env["GIT_SSH_COMMAND"] = ssh_command(source)
     try:
@@ -123,9 +125,9 @@ def require_clone(source: str) -> None:
         raise ValueError(f"Not a Git clone: {source}")
 
 
-def install_base(manifest: dict) -> list | None:
-    """The install a linked checkout runs on. A linked clone shows its new VERSION even when install.sh then failed."""
-    return [manifest.get("commit"), manifest.get("installed_at")] if manifest.get("mode") == "link" else None
+def install_base(manifest: dict) -> list:
+    """Identify an installation across retries, even when the version stays the same."""
+    return [manifest.get("commit"), manifest.get("installed_at")]
 
 
 def unfinished(result: dict, source: str, current: str, base: list | None) -> bool:
@@ -172,7 +174,8 @@ def release_commits(refs: str) -> dict[str, str]:
 
 def check(path: Path, source: str, current: str, max_age: int, base: list | None = None, package: str | None = None) -> dict:
     """package: the command that updates it, when Director comes from a package. Then nothing here can."""
-    pending = unfinished(read_json(path), source, current, base)
+    saved = read_json(path)
+    pending = unfinished(saved, source, current, base)
     if max_age > 0:
         previous = cached(path, source, current, base, package)
         if previous.get("error"):
@@ -185,6 +188,8 @@ def check(path: Path, source: str, current: str, max_age: int, base: list | None
               "available": False, "source": source, "error": None}
     if pending:
         result.update(install_pending=True, install_base=base)
+        if saved.get("install_refused"):
+            result["install_refused"] = True
     if package:
         result["command"] = None
     try:
@@ -540,6 +545,18 @@ def namespace_change(source, previous, target):
     return has_mod(previous) != has_mod(target)
 
 
+def check_link(source: str, target: str) -> None:
+    """Check the target with Herdr before the live symlink can see it. Use a private Git index."""
+    with tempfile.TemporaryDirectory(prefix="director-check-") as folder:
+        index, tree = Path(folder) / "index", Path(folder) / "tree"
+        git(source, "read-tree", target, index=index)
+        git(source, "checkout-index", "-a", f"--prefix={tree}/", index=index)
+        result = subprocess.run(["./install.sh", "--check"], cwd=tree, stdin=subprocess.DEVNULL,
+                                capture_output=True, encoding="utf-8", errors="replace", timeout=30)
+        if result.returncode:
+            raise ValueError(f"Update refused. {result.stderr.strip() or result.stdout.strip() or 'The mod check failed.'}")
+
+
 def apply(path: Path, source: str, current: str, manifest: dict, gate_fd: int, lock_fd: int, *,
           upstream: bool = False, release: bool = False, offer: tuple | None = None) -> dict:
     require_clone(source)
@@ -569,9 +586,6 @@ def apply(path: Path, source: str, current: str, manifest: dict, gate_fd: int, l
         if preview.get("available"):
             offer = (preview["latest"], preview.get("commit"))
     target, tag = target_commit(source, upstream=upstream, offer=offer)
-    if (branch != git(source, "branch", "--show-current") or head != git(source, "rev-parse", "HEAD")
-            or git(source, "status", "--porcelain", "--untracked-files=no")):
-        raise ValueError("Checkout changed while fetching")
     ahead = target != head and contains(source, head, target)
     env = dict(os.environ, _DIRECTOR_GATE_FD=str(gate_fd), _DIRECTOR_LOCK_FD=str(lock_fd),
                HERDR_APP_HOME=str(path.parents[2]))
@@ -580,8 +594,26 @@ def apply(path: Path, source: str, current: str, manifest: dict, gate_fd: int, l
     if ahead:
         return {"from": current, "to": current, "installer_changed": False, "restart_lead": False,
                 "ahead": tag}
-    if "--link" in flags:
+    linked = "--link" in flags
+    version = tag[1:] if tag else git(source, "show", f"{target}:VERSION")
+    if not re.fullmatch(VERSION, version):
+        raise ValueError("Invalid VERSION in the update")
+    reminder = {"checked_at": int(time.time()), "current": current, "latest": version, "available": True,
+                "source": source, "error": None, "install_pending": True, "commit": target,
+                "install_base": install_base(manifest)}
+    if linked:
+        if head != target:
+            try:
+                check_link(source, target)
+            except ERRORS:
+                write_cache(path, dict(reminder, install_refused=True))
+                raise
         require_idle(path.parent)
+        reminder["current"] = version  # the link will show the new VERSION before install.sh finishes
+    if (branch != git(source, "branch", "--show-current") or head != git(source, "rev-parse", "HEAD")
+            or git(source, "status", "--porcelain", "--untracked-files=no")):
+        raise ValueError("Checkout changed while fetching")
+    write_cache(path, reminder)
     try:
         git(source, "merge", "--ff-only", "--no-overwrite-ignore", target)
     except ValueError as exc:
@@ -591,17 +623,6 @@ def apply(path: Path, source: str, current: str, manifest: dict, gate_fd: int, l
     if not at_commit(source, target) or git(source, "status", "--porcelain", "--untracked-files=no"):
         raise ValueError("Checkout changed while applying the update.")
     changed = bool(git(source, "diff", "--name-only", previous, "HEAD", "--", "install.sh", "hooks", "migration"))
-    version = (Path(source) / "VERSION").read_text(encoding="utf-8").strip()
-    if not re.fullmatch(VERSION, version):
-        raise ValueError("Invalid VERSION after git pull")
-    if "--link" in flags:
-        # Until this install completes, a later check must keep offering it.
-        try:
-            write_cache(path, {"checked_at": int(time.time()), "current": version, "latest": version, "available": True,
-                               "source": source, "error": None, "install_pending": True, "commit": target,
-                               "install_base": install_base(manifest)})
-        except OSError:
-            pass  # A lost reminder must not stop the install.
     # A GUI or shell may carry unrelated overrides. Use the installer's recorded destinations.
     if manifest.get("files") or manifest.get("destinations"):
         for key in ("DIRECTOR_BIN", "CLAUDE_SKILLS"):
@@ -621,7 +642,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("check", help="compare the installed version with tags on origin")
-    p.add_argument("--max-age", type=int, default=86400, metavar="SECONDS", help="cache lifetime (default 86400)")
+    p.add_argument("--max-age", type=int, default=3600, metavar="SECONDS", help="cache lifetime (default 3600)")
     p.add_argument("--json", action="store_true", help="JSON is the default")
     sub.add_parser("changelog", help="list installed and available release notes")
     p = sub.add_parser("apply", help="fast-forward the clone and reinstall with the saved options")

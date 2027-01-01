@@ -289,7 +289,25 @@ def doctor(args) -> None:
         lines.append((False, "Director's files are missing in Herdr. Run: herdr-director setup"))
     else:
         origin = saved.get("source") or ""
-        lines.append((True, f"Director {runpy.run_path(str(tool))['installed_version'](DATA, saved)}, from {origin}"))
+        updater = runpy.run_path(str(tool))
+        version = updater["installed_version"](DATA, saved)
+        last = updater["read_json"](DATA / "update.json")
+        base = updater["install_base"](saved)
+        # A migration can leave an older publication beside the new installation.
+        interrupted = False
+        for path in DATA.glob(".publish-*/previous.json"):
+            if path.parent.name == saved.get("rollback") or path.parent.is_symlink():
+                continue
+            before = updater["read_json"](path).get("release")
+            if isinstance(before, dict) and updater["install_base"](before) == base:
+                interrupted = True
+                break
+        if interrupted or updater["unfinished"](last, origin, version, base):
+            problem = "was refused" if last.get("install_refused") and not interrupted else "did not finish"
+            lines.append((False, f"Director update {problem}. Last completed install: {saved.get('version') or 'unknown'}. "
+                                 "Fix the problem and retry the update."))
+        else:
+            lines.append((True, f"Director {version}, from {origin}"))
         if saved.get("package"):
             lines.append((True, f"Updates: {saved['package']}"))
         elif not (Path(origin) / ".git").exists():
