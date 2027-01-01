@@ -21,7 +21,8 @@ To look for a version yourself, click the project's name in the bar and choose *
 
 ## If the update does not go through
 
-The bar says why. Run `~/.local/bin/herdr-director doctor` to see whether an update was refused or interrupted. It shows the last completed version. Fix the problem the update reported, then try again.
+The bar says why. Run `~/.local/bin/herdr-director doctor` to see whether an update was refused or interrupted.
+Look for **failed** and the last completed version. Fix the problem the update reported, then try again.
 If you installed with `--link`, Director checks the new release in a temporary folder first. If Herdr refuses it there, your clone stays on its previous commit.
 
 The clone below is the `herdr-director` folder you installed from.

@@ -224,8 +224,15 @@ def test_doctor_reports_a_refused_update_until_it_succeeds(computer, published, 
         assert c.run("git", "-C", str(c.folder), "rev-parse", "HEAD").stdout.strip() == before["commit"]
         assert (c.app / "mods/director").is_symlink()
     updater(c, "check", "--max-age", "0").check_returncode()
+    tool = c.app / "mods/director/bin/director-update"
+    original = tool.read_text()
+    if linked:  # an older release can lack the new updater helpers
+        tool.write_text(original.replace("def install_base(", "def old_base(").replace("def unfinished(", "def old_pending("))
     doctor = c.run("herdr-director", "doctor", PATH=path)
-    assert doctor.returncode == 1 and ("refused" if linked else "did not finish") in doctor.stdout
+    assert doctor.returncode == 1 and "failed   Director update" in doctor.stdout
+    assert ("refused" if linked else "did not finish") in doctor.stdout
+    if linked:
+        tool.write_text(original)
     script(host, HERDR_APP)
     c.run("herdr-director", "update", PATH=path).check_returncode()
     assert c.manifest()["version"] == "1.0.1"

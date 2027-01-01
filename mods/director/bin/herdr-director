@@ -292,17 +292,20 @@ def doctor(args) -> None:
         updater = runpy.run_path(str(tool))
         version = updater["installed_version"](DATA, saved)
         last = updater["read_json"](DATA / "update.json")
-        base = updater["install_base"](saved)
+        # A refused link can still point at an updater from before install_base and unfinished.
+        base = [saved.get("commit"), saved.get("installed_at")]
+        pending = (last.get("install_pending") is True and last.get("install_base") == base
+                   and last.get("source") == origin and last.get("current") == version)
         # A migration can leave an older publication beside the new installation.
         interrupted = False
         for path in DATA.glob(".publish-*/previous.json"):
             if path.parent.name == saved.get("rollback") or path.parent.is_symlink():
                 continue
             before = updater["read_json"](path).get("release")
-            if isinstance(before, dict) and updater["install_base"](before) == base:
+            if isinstance(before, dict) and [before.get("commit"), before.get("installed_at")] == base:
                 interrupted = True
                 break
-        if interrupted or updater["unfinished"](last, origin, version, base):
+        if interrupted or pending:
             problem = "was refused" if last.get("install_refused") and not interrupted else "did not finish"
             lines.append((False, f"Director update {problem}. Last completed install: {saved.get('version') or 'unknown'}. "
                                  "Fix the problem and retry the update."))
@@ -313,7 +316,8 @@ def doctor(args) -> None:
         elif not (Path(origin) / ".git").exists():
             lines.append((False, f"Updates: {origin or 'its folder'} is not a clone, or is gone. Install Director again: {GUIDE}"))
     for there, line in lines:
-        print(f"{'ok     ' if there else 'missing'}  {line}")
+        label = "ok" if there else "failed" if line.startswith("Director update ") else "missing"
+        print(f"{label:<7}  {line}")
     found = agents()
     print("ok       Agents: " + ", ".join(found) if found else "note     No coding agent. Add one in Director: Settings -> Agents -> Add agent.")
     if not all(there for there, _ in lines):
