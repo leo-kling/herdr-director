@@ -663,7 +663,7 @@ def test_who_stays_asleep(sleeping, change):
                                   "waiting": {"depends_on": ["T-2"]}}[change]}, dict(status="todo"))
     elif change == "away":
         world.tickets(item)
-        (world.data / "ticket-queue.json").write_text(json.dumps({"away": {str(world.root): [
+        (world.data / "ticket-queue.json").write_text(json.dumps({"version": 1, "events": [], "away": {str(world.root): [
             dict(id="M-1", stopped_at=None, until=9e9, tickets=[], scope={})]}}))
         with pytest.raises(ValueError, match="on hold"):
             box.deliver(target)
