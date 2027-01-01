@@ -109,7 +109,7 @@ This installs a copy. With `--link` it installs a link, and adds [the two Git ho
 After a copy, the sandbox shows that copy: a file saved in the clone changes nothing until you install again. The views of `scripts/ui-sandbox open` keep
 the code they had at `start`. Stop the sandbox and start it again to see a change there.
 
-- `start --empty --up-to-date` shows a first start: a folder without Git and no ticket.
+- `start --empty --up-to-date` shows a first start in a folder without Git or tickets. It refuses a sandbox inside a Git checkout.
 - To use another folder, set `DIRECTOR_UI_SANDBOX` to a path that does not exist yet, and keep it set until `stop`.
 - Run one sandbox at a time, with the desktop unlocked. On a Mac the window opens behind yours. Leave a part of it visible, or the Director tab waits.
 - `scripts/ui-sandbox --help` lists every view and option.

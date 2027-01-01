@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -230,3 +231,26 @@ def test_view_reaches_the_side_panel_and_the_pages(started):
         view = json.loads(data[f"director.tickets.view.{root}"])
         assert view["showDone"] and not view["board"] and "done" in view["columns"]
     assert json.loads(bar.read_text()) == {"director.layout": "x"}
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_empty_refuses_a_git_ancestor_before_creating_anything(tmp_path, linked):
+    repo = tmp_path / "outer"
+    repo.mkdir()
+    if linked:
+        (repo / ".git").write_text("gitdir: ../elsewhere\n")
+    else:
+        subprocess.run(["git", "init", "-q", repo], check=True)
+    alias = tmp_path / "alias"
+    alias.symlink_to(repo, target_is_directory=True)
+    folder = alias / "new" / "sandbox"
+    # No app or installer can run even if the guard disappears.
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    for name in ("bash", "dirname", "python3"):
+        (tools / name).symlink_to(shutil.which(name))
+    env = dict(os.environ, DIRECTOR_UI_SANDBOX=str(folder), GIT_CEILING_DIRECTORIES=str(repo), PATH=str(tools))
+    result = subprocess.run([SCRIPT, "start", "--up-to-date", "--empty"], env=env, capture_output=True, text=True)
+    assert result.returncode == 1
+    assert "--empty" in result.stderr and "outside a Git checkout" in result.stderr
+    assert not folder.parent.exists()
