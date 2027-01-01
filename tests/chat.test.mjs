@@ -708,7 +708,8 @@ test("the band says who waits for whom, on what they work, and how it ended", as
 // The cells of one row of the list: the column of its icon, then its words from top to bottom.
 const rowOf = (root, id) => { const [mark, lines] = byId(root, "chat-rows-r-" + id).kids.slice(-2); return { mark, lines: lines.kids.filter(Boolean).map(texts) }; };
 
-test("a row has its icon in a column, and one line when nobody waits and there is nothing else to say", async () => {
+test("a row has its icon in a column, and one line when nobody waits and there is nothing else to say", async t => {
+  t.mock.method(Date, "now", () => T0 + 10 * 86400000); // the same year: after it, the date shows its year
   const logs = Object.fromEntries(["C-1", "C-2", "C-3", "C-4", "C-5", "C-6"].map(id => [id, talk()["C-1"]])), long = "Which format do we give to the dates of the export for the accountants?";
   const h = host(logs, { "C-1": { updated_at: T0 + 3 }, "C-2": { ticket: "T-4", updated_at: T0 + 2 }, "C-3": { status: waiting([two]) }, "C-4": { title: long, ticket: "T-5" },
     "C-5": { unread: 2, held: { reason: "agents", limit: 20, ids: ["dev:auth"] } }, "C-6": { unread: 1, ticket: "T-6" } });
