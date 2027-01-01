@@ -2375,6 +2375,26 @@ function queuedEvent(h, event, { ack = () => true } = {}) {
 }
 const told = (h, id) => h.keys.filter((k) => k[0] === "send" && k.join(" ").includes(id)).map((k) => k[1]);
 
+test("setting the clock back preserves receipts and bounds the wait for the next turn", async () => {
+  const h = host(), { view } = await settledTab(h);
+  let ok = false;
+  const queue = queuedEvent(h, { id: "T-7", kind: "new", revision: 3 }, { ack: () => ok });
+  await elapse(h, 4000);
+  assert.deepEqual(told(h, "T-7"), ["t-lead"]);
+  h.now -= 3600000;
+  for (const timer of h.timers) if (timer.next != null) timer.next -= 3600000; // timers keep ticking
+  view.clockBack();
+  ok = true;
+  await elapse(h, 20000);
+  assert.equal(h.cli.filter(c => c === "next").length, 1);
+  await elapse(h, 15000);
+  assert.deepEqual(told(h, "T-7"), ["t-lead"]);
+  assert.deepEqual(JSON.parse(h.files["/app/data/director/ticket-queue.json"]).events, []);
+  queue.replace({ id: "T-8", kind: "new", revision: 1 });
+  await elapse(h, 4000);
+  assert.deepEqual(told(h, "T-8"), ["t-lead"]);
+});
+
 test("a request whose acknowledgement fails is typed once, and only the acknowledgement is retried", async () => {
   const h = host(), { lead } = await settledTab(h);
   h.hc = (a) => { if (a[0] === "send") lead.term.turn++; return { code: 0 }; };

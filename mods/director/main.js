@@ -972,7 +972,8 @@ export default class Director extends View {
     this.nextAway = this.nextWatch = this.nextLeadSync = this.retryProjectAt = nextAgentCheck = nextUpdateCheck = 0;
     this.feedCheck = this.nextDisk = this.nextAcpRead = 0;
     if (this.builtAt) this.builtAt = Date.now();
-    this.profiles = this.eventIdle = this.ticketIdleSince = null;
+    this.profiles = this.eventIdle = this.ticketIdleSince = this.ticketNothing = null;
+    if (this.ticketSent) this.ticketSent.at = Math.min(this.ticketSent.at, Date.now());
     if (this.live) this.live.inboxes = null;
     for (const part of [this.board, this.chat, this.team, this.a2a, this.sub, this.sub?.tickets]) if (part) part.lastAt = null;
   }

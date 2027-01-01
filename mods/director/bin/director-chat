@@ -270,13 +270,25 @@ class Store:
         except FileNotFoundError:
             return None
 
-    def _index(self, folder) -> dict:
+    def _index(self, folder, *, repair=False) -> dict:
         raw = folder.read("index.json") if folder else None
+        published = raw
+        pending = folder.read("pending.json") if folder else None
+        if pending is not None:
+            # wake.json is the commit point, also for readers outside director-chat.
+            # A killed writer may have replaced the index but not yet the reminders.
+            prior = json.loads(pending)
+            if json.loads(folder.read("wake.json") or "{}").get("commit") != prior["commit"]:
+                raw = prior["index"]
         index = json.loads(raw) if raw is not None else {"version": 1, "root": self.root, "next": 1, "chats": [],
                                                          "opened": {}}
         if (not isinstance(index, dict) or index.get("version") != 1 or index.get("root") != self.root
                 or not isinstance(index.get("chats"), list) or type(index.get("next")) is not int):
             raise ValueError("invalid conversations file")
+        if repair and pending is not None:
+            if raw != published:
+                folder.write("index.json", raw + "\n", durable=True)
+            os.unlink("pending.json", dir_fd=folder.fd)
         return index
 
     def _wakes(self, folder) -> list[dict]:
@@ -288,9 +300,11 @@ class Store:
         return box["wakes"]
 
     def load(self) -> dict:
-        """A complete snapshot without a lock: every file is replaced or only grows past the size noted here."""
+        """Read the committed index while no writer can change the recovery record."""
         folder = self.open()
         try:
+            if folder:
+                folder.lock(exclusive=False)
             return self._index(folder)
         finally:
             if folder:
@@ -318,32 +332,40 @@ class Store:
         folder = self.open(create=True)
         try:
             folder.lock()
-            index, wakes = self._index(folder), self._wakes(folder)
+            index, wakes = self._index(folder, repair=True), self._wakes(folder)
             before = json.dumps(index), json.dumps([wakes, waiting(index)])
             self.added = {}
             box = SimpleNamespace(index=index, wakes=wakes)
             yield box
             for id_, messages in self.added.items():
                 self._append(folder, find_chat(index, id_), messages)
-            after = json.dumps(index), json.dumps([box.wakes, waiting(index)])
+            waits = waiting(index)
+            after = json.dumps(index), json.dumps([box.wakes, waits])
 
-            def wake(text):
-                wakes, waits = json.loads(text)
-                folder.write("wake.json", json.dumps({"version": 1, "root": self.root, "wakes": wakes, "waiting": waits}) + "\n")
-
-            def wake_first():  # a wake without its message would keep a dev waiting, a message without its wake would reach nobody
-                if after[1] != before[1]:
-                    wake(after[1])
-            if after[0] == before[0]:
-                wake_first()
+            if after[1] == before[1]:
+                if after[0] != before[0]:
+                    folder.write("index.json", after[0] + "\n", durable=True)
                 return
+            wake = {"version": 1, "root": self.root, "wakes": box.wakes, "waiting": waits}
+            if after[0] == before[0]:
+                folder.write("wake.json", json.dumps(wake) + "\n")
+                return
+
+            wake["commit"] = uuid.uuid4().hex
+
+            def publish_index():
+                rollback = {"commit": wake["commit"], "index": before[0]}
+                folder.write("pending.json", json.dumps(rollback), durable=True)
+                folder.write("index.json", after[0] + "\n", durable=True)
+
             try:
-                folder.write("index.json", after[0] + "\n", durable=True, ready=wake_first)
+                folder.write("wake.json", json.dumps(wake) + "\n", durable=True, ready=publish_index)
             except BaseException:
-                if after[1] != before[1]:
-                    with suppress(OSError):
-                        wake(before[1])
+                with suppress(OSError):
+                    self._index(folder, repair=True)
                 raise
+            with suppress(OSError):
+                os.unlink("pending.json", dir_fd=folder.fd)
         finally:
             folder.close()
 
@@ -884,7 +906,7 @@ def upkeep(data: Path, root: str, slugs: list[str]) -> int:
                 settle(Turn(store, box, chat, {"id": DIRECTOR}, People(list(live.values()), {})))
         return json.dumps([box.index["chats"], box.wakes]) != before
 
-    # Most looks change nothing: try on a copy first, without the lock and without writing.
+    # Most looks change nothing: try on a copy first, without writing.
     trial = SimpleNamespace(index=store.load(), wakes=[])
     if look(trial):
         store.added = {}

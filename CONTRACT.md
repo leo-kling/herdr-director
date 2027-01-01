@@ -840,7 +840,7 @@ Private storage under `<data>/chat/<key>/` (0700, files 0600), never in the chec
 | `C-n.jsonl` | messages, one per line. Only the first `size` bytes count, so a killed writer leaves no half message |
 | `wake.json` | `{version: 1, root, wakes: [{to: "dev:auth"\|"lead", chat, n, at, user?, anyone?, reminded?, attempts?}], waiting?: ["C-2"]}`, read by the mod and `director-watch`. No text. `waiting` lists the open conversations with something the user has not read that asks for them, a question or poll that waits for them, or that are `held`. The app reads it with the wakes for the dot of **Chat**, so it costs no other read |
 
-`index.json` and `wake.json` are saved together: when the disk has no room for one, neither changes. Writers hold a lock on the folder. Text at most 8000 characters. Exit codes: 0 done, 1 error, 2 usage or invalid value, 3 unknown id, 4 refused by its state or by who is asking, 75 nothing new yet.
+`index.json` and `wake.json` are saved together: when the disk has no room for one, neither changes. Writers hold a lock on the folder. When both files change, `pending.json` holds the previous index and a unique commit ID. Director replaces the index first. Replacing `wake.json` with that `commit` makes both changes visible. Index readers hold a shared lock and use the previous index if the IDs differ. The next writer finishes recovery. Text at most 8000 characters. Exit codes: 0 done, 1 error, 2 usage or invalid value, 3 unknown id, 4 refused by its state or by who is asking, 75 nothing new yet.
 
 **JSON.** `show`, `read` and `wait` print `{chat, notice, messages}`, `list` an array of `chat`, and a write `{chat, message, woken, asleep}`.
 `chat` is `{id, contextId, title, ticket, state, by, opened_at, updated_at, closed_at, closed_by, messages, people: [{id, name, label, number, member, left, unread}], held: {reason: "conversation"|"agents", limit, ids}|null, unread, asks}`.
@@ -3464,7 +3464,7 @@ a decision. Its revision starts at 1 and increases on every change.
   `{title, status}` for the List and Board tooltips. **Hide waiting** filters only the Board.
 - Delivery (main.js): the lead's turn must be observed over for 1.5 s (blocked, working or unknown
   restarts the wait), with the layout settled and the tab on screen. After a send, the next one waits for
-  that message's turn: the lead seen at work, the terminal's `turn` counter changed, or 30 s at most. It rechecks
+  that message's turn: the lead seen at work, the terminal's `turn` counter changed, or 30 s at most. Setting the clock back restarts at most those 30 s and keeps receipts for sent requests. It rechecks
   readiness just before `hc send`. For pickup requests it rechecks the ticket revision, kind, status
   and assignee after `next` and names the assignee in the message. It asks the CLI for the next event
   only when the queue file changed (a failed answer is retried after 10 s).

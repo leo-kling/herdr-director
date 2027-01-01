@@ -125,6 +125,8 @@ What waits for you is at the top, what is settled at the bottom. Each conversati
 - **Paused**: the agents wrote a lot without you, 20 messages for one dev without you or the lead, or 200 in one conversation. Press **Let them go on**, or answer.
 - **Settled**: it is over. The line says how it ended.
 
+If Director stops while saving a message, the chat and its reminders return together. Check the conversation before sending again.
+
 A message shows its first paragraph. **Show details** opens the rest.
 
 | You want to | Do this |

@@ -577,6 +577,41 @@ def test_only_an_unread_mention_of_this_dev_counts(followed):
     assert followed.follow(["wait", "auth"])[0] == 1
 
 
+@pytest.mark.parametrize("cut", ["index.json", "wake.json"])
+@pytest.mark.parametrize("action", ["open", "read"])
+def test_a_killed_writer_leaves_only_the_previous_reminders(world, monkeypatch, cut, action):
+    world.ok("user", "open", "Existing", "--with", "mia,lead")
+    before = world.wakes()
+    assert before == {("dev:billing", "C-1"), ("lead", "C-1")}
+    # Reopen the exact files visible just before the rename. A killed writer runs no rollback.
+    folder = world.store().path
+    replace, snapshot = os.replace, {}
+
+    def capture(old, new, **kwargs):
+        if new == cut:
+            snapshot.update({p.name: p.read_bytes() for p in folder.iterdir() if not p.name.endswith(".tmp")})
+        return replace(old, new, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", capture)
+        if action == "open":
+            world.ok("user", "open", "Price", "--with", "auth,lead")
+        else:
+            world.ok("t3", "read", "C-1")
+    assert snapshot
+    for name, data in snapshot.items():
+        (folder / name).write_bytes(data)
+    assert world.wakes() == before
+    assert list(watch.lead_mentions(world.data, str(world.root))) == ["C-1"]
+    store = world.store()
+    assert len(store.load()["chats"]) == 1
+    assert store.waiting("billing") and not store.waiting("auth")
+    assert not store.claim("auth", 0)
+    assert len(store.claim("billing", 0)) == 1
+    assert world.ok("t3", "read", "C-1")["messages"]
+    assert world.ok("user", "open", "Retry", "--with", "auth")["chat"]["id"] == "C-2"
+
+
 @pytest.mark.parametrize("last", [False, True])
 def test_a_full_disk_saves_the_conversation_and_its_reminder_or_none(world, monkeypatch, last):
     """last: the room is missing for the very last step, once both files are ready."""
