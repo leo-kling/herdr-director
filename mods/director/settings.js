@@ -41,7 +41,7 @@ const findable = () => ({ // a function: common.js may load after this file
   lead: ["Agent", "Model", "Effort", "Permissions", "Account"],
   autonomy: ["When work is reviewed", "Branches", "Open PR/MR", "When to open it", "Start from", ...LEAD_DECISIONS.map(d => d.label)],
   automation: ["Wake on events", "Follow GitHub CI"],
-  dev: ["Max concurrent devs", "Spread load across providers", "I have read and understood", "Allow multiple account devs", "Folders your tools can build again"],
+  dev: ["Max concurrent devs", "Wait for memory", "Spread load across providers", "I have read and understood", "Allow multiple account devs", "Folders your tools can build again"],
   agents: ["Add agent", "Allowed", "Default agent", "Model", "Effort", "Permissions", "Account", "Command"],
   disk: ["Keep free (GB)"],
   a2a: ["Discord", "Slack", "Telegram"],
@@ -767,6 +767,8 @@ function devTeam(view, t) {
     group(t, null, [
       field(view, t, "s-dev-max", "Max concurrent devs", "Across all agents. Each live dev uses one slot until it exits. Leave it empty for no limit.",
         div().w(96).child(input(t, view, "s-dev-max", { label: "Max concurrent devs", error: Boolean(view.settingState?.get("s-dev-max")?.error) }))),
+      field(view, t, "s-dev-memory", "Wait for memory", "Wait before starting a dev if less than 1 GB is available, or 2 GB when Linux reports high memory pressure.",
+        toggle(t, "s-dev-memory", "Wait for memory", dev.check_memory !== false, (value, cx) => saveSetting(view, cx, "s-dev-memory", ({ dev }) => { dev.check_memory = value ? undefined : false; }), false, true)),
       field(view, t, "s-dev-spread-load", "Spread load across providers", "Each new dev goes to the allowed agent with the most plan left. It switches providers, never accounts.",
         toggle(t, "s-dev-spread-load", "Spread load across providers", dev.spread_load !== false, (value, cx) => saveSetting(view, cx, "s-dev-spread-load", ({ dev }) => { dev.spread_load = value ? undefined : false; }), false, true)),
     ]),

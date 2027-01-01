@@ -27,12 +27,18 @@ here = Path(__file__).resolve().parent
 fake = json.loads((here / "fake.json").read_text()) if (here / "fake.json").exists() else {}
 with open(here / "started.txt", "a") as f:
     f.write(json.dumps({"argv": sys.argv[1:], "pid": os.getpid(), "env": dict(os.environ)}) + "\\n")
-def log(text): print("0.01.002.003", text, file=sys.stderr, flush=True)
+def log(text):
+    level = {"I": "info", "E": "error"}[text[0]]
+    print(json.dumps({"type": "log", "time": 1002003, "level": level, "msg": text[2:] + "\\n"}), flush=True)
+for line in fake.get("messages", []): log("I " + line)
 class Answers(BaseHTTPRequestHandler):
     def do_GET(self):
         ours = self.headers.get("Authorization") == "Bearer " + os.environ["LLAMA_API_KEY"]
         code, body = 200, {"status": "ok"}
         if self.path == "/props": code, body = (200, {"is_sleeping": (here / "asleep").exists()}) if ours else (401, {})
+        elif self.path == "/wake":
+            log("I srv  handle_sleep: server is exiting sleeping state")
+            for line in fake.get("wake", []): log("I " + line)
         elif self.path == "/crash":
             log("E srv  update_slots: the graphics card gave up")
             log("I srv  update_slots: some detail")
@@ -194,7 +200,7 @@ def test_a_crash_is_said_and_the_next_ensure_starts_again(box):
     server.ask(box.note()["port"], "/crash")
     wait(lambda: box.state() == "failed")
     now = server.status(box.data)
-    assert now["problem"] == "The local model stopped. the graphics card gave up" and now["url"] is None and now["memory"] == 0
+    assert now["problem"] == "The local model stopped. The graphics card stopped responding." and now["url"] is None and now["memory"] == 0
     time.sleep(0.5)
     assert len(box.starts()) == 1  # nobody starts it again by itself
     box.ensure()
@@ -203,7 +209,7 @@ def test_a_crash_is_said_and_the_next_ensure_starts_again(box):
 
 def test_a_model_that_does_not_load_says_why(box):
     box.fake(broken=True)
-    with pytest.raises(ValueError, match="^The local model did not start. failed to load the model$"):
+    with pytest.raises(ValueError, match="^The local model did not start. The model could not be loaded.$"):
         box.ensure()
     assert box.state() == "failed" and len(box.starts()) == 1
 
@@ -340,3 +346,55 @@ def test_the_real_command(box, tmp_path):
     stopped = run("stop", "--force")
     started = json.loads((place / "started.txt").read_text().splitlines()[0])
     assert json.loads(stopped.stdout)["state"] == "stopped" and not local.started(started["pid"])
+
+
+# Start messages transcribed from the b13710 emitters. The stand-in supplies the
+# numbers and wraps each message as JSONL (common/log.cpp#L99-L112).
+# https://github.com/ggml-org/llama.cpp/blob/b13710/src/llama.cpp#L281-L287
+# https://github.com/ggml-org/llama.cpp/blob/b13710/src/llama-model.cpp#L2065-L2084
+# https://github.com/ggml-org/llama.cpp/blob/b13710/common/fit.cpp#L399-L465
+# https://github.com/ggml-org/llama.cpp/blob/b13710/tools/server/server-context.cpp#L1179-L1262
+VULKAN = "llama_prepare_model_devices: using device Vulkan0 (Example (RADV)) (0000:03:00.0) - 7168 MiB free"
+METAL = "llama_prepare_model_devices: using device MTL0 (Apple M2) (unknown id) - 10240 MiB free"
+SHORT = "common_params_fit_impl: cannot meet free memory target of 1024 MiB, need to reduce device memory by 3857 MiB"
+HOST = "common_params_fit_impl: projected to use 5200 MiB of host memory vs. 16384 MiB of total host memory"
+BUFFER = "load_tensors:          CPU model buffer size =   683.68 MiB"
+FULL = "load_tensors: offloaded 33/33 layers to GPU"
+PART = "load_tensors: offloaded 20/33 layers to GPU"
+ZERO = "load_tensors: offloaded 0/33 layers to GPU"
+
+
+@pytest.mark.parametrize("lines,kind", [
+    ([METAL, FULL, BUFFER], "gpu"), ([SHORT, VULKAN, PART], "partial"), ([VULKAN, ZERO], "cpu"),
+    ([HOST, BUFFER], "cpu"), ([BUFFER], "unknown"), ([HOST], "unknown"), ([VULKAN], "unknown"),
+    ([FULL], "unknown"), ([VULKAN.replace("Example", "llvmpipe"), FULL], "unknown"),
+    ([VULKAN, FULL, PART], "unknown"), ([VULKAN, PART.replace("20", "34")], "unknown"),
+    ([VULKAN, "load_tensors: offloading 20 repeating layers to GPU"], "unknown"),
+])
+def test_placement_needs_proof(lines, kind):
+    assert server.placement(lines)["kind"] == kind
+
+
+def test_new_evidence_after_wake_and_no_trace_on_disk(box):
+    box.fake(messages=["srv    load_model: loading model '/private/example.gguf'", SHORT, VULKAN, PART, BUFFER,
+                       "metadata\n" + FULL, "x" * 8000 + FULL], wake=[METAL, FULL])
+    box.ensure()
+    first = server.status(box.data)["placement"]
+    assert first == {"kind": "partial", "layers": 20, "total": 33, "short": True,
+                     "devices": [{"device": "Vulkan0", "backend": "Vulkan", "free": 7 * local.GB}]}
+    for path in ("server.log", "placement.json"):
+        text = (box.data / "local" / path).read_text()
+        assert "example.gguf" not in text and "Example" not in text and "metadata" not in text
+    asleep = box.program.parent / "asleep"
+    asleep.touch()
+    assert "placement" not in server.status(box.data)
+    server.ask(box.note()["port"], "/wake")
+    asleep.unlink()
+    wait(lambda: server.status(box.data).get("placement", {}).get("kind") == "gpu")
+    now = server.status(box.data)["placement"]
+    assert now["devices"] == [{"device": "MTL0", "backend": "Metal", "free": 10 * local.GB}]
+    assert now["short"] is False
+    box.fake(messages=[BUFFER])
+    server.stop(box.data)
+    box.ensure()
+    assert server.status(box.data)["placement"] == {"kind": "unknown"}

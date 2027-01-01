@@ -287,10 +287,17 @@ export class LocalPart {
       this.actions(this.act(t, "resume", label, cx => this.run(cx, "resume", ["resume"]), "primary"), this.act(t, "cancel", "Cancel and delete", cx => this.cancel(cx), "ghost"))];
   }
 
+  placement() {
+    const { state, mode, placement } = this.now;
+    if (mode !== "managed" || state !== "ready") return null;
+    return [placement?.label || "Unknown", placement?.details, placement?.advice].filter(Boolean).join(" · ");
+  }
+
   // Set up: what the small task said, then the agent, then the project.
   ready(t, intro) {
     const { page, now } = this, { trial } = now, busy = page.busy?.key === LOCAL ? page.busy : null, needs = this.agentPlan(), error = page.error?.key === LOCAL && page.error;
     const model = now.model ? this.row(now.model.id) || now.model : null, facts = model ? this.facts(t, model) : [page.fact(t, "Model", `Your own server, at ${now.url}`)];
+    if (this.placement()) facts.push(page.fact(t, "Runs on", this.placement()));
     if (!trial?.ok) return { body: [intro, ...facts], foot: [this.alert(t) || page.strip(t, trial ? t.danger : t.attention, trial ? "It did not pass the small task" : "Not tried yet",
       trial ? `${trial.problem || ""} Choose another model, or close some apps and try again.`.trim() : "A small example says whether it works on this computer."),
     ...this.error ? [page.strip(t, t.danger, "", this.error.text).role("alert")] : [],
@@ -329,6 +336,7 @@ export class LocalPart {
         .child(this.small(t, "stop-yes", "Stop anyway", cx => this.run(cx, "stop", ["stop", "--force"]), "danger")))
         : row(own ? "Your server" : word, own ? "Director never starts or stops it." : [about, users.length && `${names(users)} using it.`].filter(Boolean).join(" "),
           runs && this.small(t, "stop", this.busy === "stop" ? "Stopping…" : "Stop now", cx => { if (users.length) this.forcing = true; else this.run(cx, "stop", ["stop"]); })),
+      this.placement() && row("Runs on", this.placement()),
       trial && row(trial.ok ? "Speed" : "It did not pass the small task", trial.ok ? [`Fixed the small example in ${Math.round(trial.seconds)} s`, trial.read && `reads ${Math.round(trial.read)} and writes ${Math.round(trial.write)} tokens a second`].filter(Boolean).join(", ") + "."
         : trial.problem, this.small(t, "try", this.busy === "try" ? "Trying…" : "Try again", cx => this.wake(cx, "try", ["try"]))),
       now.disk > 0 && row("Disk", own ? `Director kept the previous model (${megabytes(now.disk)}), and Remove deletes it and forgets your server.` : `${megabytes(now.disk)} for the model.`),

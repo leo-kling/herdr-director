@@ -32,6 +32,19 @@ Your computer will differ. After the small task, the agent's page shows your own
 
 **Not tested by us** means that we have not put this model through our own series of tasks. The small task then tells you more than we can.
 
+## Where the model runs
+
+While the model runs, open **Settings → Agents → Local model** or run `director-local status`. **Runs on** says where llama.cpp put the model’s layers. It chooses again each time the model wakes.
+
+- **On the graphics card** means all the layers fit there. The processor can still do some work.
+- **Partly on the graphics card** shows how many layers went there. If there was too little free memory, Director suggests a smaller model when one looks likely to fit.
+- **On the processor** means no layer went to the card.
+- **Unknown** means the server did not give enough information.
+
+The number beside Metal or Vulkan is how much memory was free **when the model loaded**. On a Mac the graphics card shares memory with your apps. Director shows these details only for a server it starts itself.
+
+![The Local model page in the demo, with layer count, free memory at load time and speed on the small task](screenshots/local-model-running.png)
+
 ## What we tried
 
 On Dec 26, 2026, on that Mac, we set up MiMo-V2.6 9B as this page says, then gave it five tickets in a very small Python project. We read the code each time.

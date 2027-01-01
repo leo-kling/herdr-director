@@ -1255,7 +1255,8 @@ Private folder `<appHome>/data/director/local/` (0700, files 0600). Writers hold
 | `server.json` | `{watcher: {pid, started, mark}, server: {pid, started, mark}, port, model, context, ready, problem}`. `model` is the path of its file | `server.py` |
 | `server.lock` | locked while the server is being started or stopped | `server.py` |
 | `users.json` | `{users: [{name, pid, started, mark}]}` | `server.py` |
-| `server.log` | what llama-server writes, replaced at each start. It holds no text of the conversations | `server.py` |
+| `placement.json` | The server pid and the latest placement facts. Replaced on each load and cleared on sleep | `server.py` |
+| `server.log` | Watcher errors and short explanations of known server errors. Replaced at each start. No trace or conversation text | `server.py` |
 | `try/`, `try.lock` | the example, deleted at the end, and the lock of the one try at a time | `trial.py` |
 
 #### The list
@@ -1293,8 +1294,10 @@ A change of `revision` or `files` empties `tested`. `local.listed()` refuses the
 
 `work` and `watch` are the processes that `setup` and `ensure` start, not commands for people.
 
-`status`: `{state, mode, model, context, url, memory, disk, users, trial, setup, problem, experimental, revision}`.
+`status`: `{state, mode, model, context, url, memory, disk, users, trial, setup, problem, experimental, revision, placement?}`.
 
+- Only a ready managed server has `placement`. Its `kind` is `gpu`, `partial`, `cpu` or `unknown`. Where known, `layers` of `total` went to the card and `devices` lists `{device, backend, free}`, e.g. `Vulkan0`, `Vulkan` and bytes free at load time. Metal uses shared memory.
+- `label`, `details` and `advice` (or null) are for people. On one card, `short` means llama.cpp had to reduce device memory use. For partial or zero offload, suggest a smaller model that fits the computer and disk and leaves the server’s 1 GB margin on the card. Prefer one already tested.
 - `state` is `none`, `stopped`, `starting`, `ready`, `asleep` (it gave its memory back and wakes by itself in a few seconds) or `failed`, with `problem`.
 - `model` is null, also for a server of the user, or `{id, title, source, made_by, size, tested}`. `memory` is what it uses now, `disk` what `models/` holds, in bytes. `users` are names, such as `Dev #2`.
 - `setup` is null or `{state, step, done, total, rate, problem, model}`: `state` is `running`, `paused` or `failed`, `step` is `runtime`, `model` or `try`, `rate` in bytes a second or null. It stands beside `state`: the model before
@@ -1371,23 +1374,24 @@ Errors: `Invalid` (exit 2), `Unknown` (3), `Refused` (4), `CannotRun` (5), `NotA
 |---|---|
 | `server.ensure(data, watcher, user, wait)` | the connection `{url, model, context, key_file}`, started if needed. `watcher` is the command to run, `user` `{name, pid}` or None, `wait` in seconds |
 | `server.watch(data, program)` | what that command does, until the server has ended. `program` is the path of `llama-server` |
-| `server.status(data)` | `{state, memory, url, problem}`, with the states of `status` except `none` |
+| `server.status(data)` | `{state, memory, url, problem, placement?}`, with the states of `status` except `none` |
 | `server.users(data)` | the names whose process still runs |
 | `server.stop(data)` | ends both processes and returns when they have. Nothing to stop is not an error |
 
-The command, as measured. `-c` is `context` and `-m` is `local.weights()`:
+The command Director starts. `-c` is `context` and `-m` is `local.weights()`:
 
 ```text
 llama-server -m FILE --host 127.0.0.1 --port PORT --alias local -c 65536 -np 1 -ctk q8_0 -ctv q8_0 --reasoning off
-  --cache-ram 512 --ctx-checkpoints 8 --cors-origins localhost --no-ui --offline --sleep-idle-seconds 300
+  --cache-ram 512 --ctx-checkpoints 8 --cors-origins localhost --no-ui --offline --verbosity 4 --log-jsonl --sleep-idle-seconds 300
 ```
 
 - **What it gives and gets.** `url` is `http://127.0.0.1:PORT/v1` and `model` is `local`. The key goes in `LLAMA_API_KEY`. No variable of the user starting with `LLAMA_`, `HF_` or `GGML_` is passed: they change these settings.
+- **Placement.** Leave llama.cpp’s automatic fit on. At verbosity 4 the watcher reads JSON lines up to 4 KiB and keeps at most 24 facts from the current load. Only a final offload count with a recognized hardware device confirms graphics use. Zero layers, or a host-only fit with a CPU model buffer, confirms processor use. A device listing or a CPU buffer alone proves neither. Sleep and reload start a fresh reading.
 - **Ready** when `GET /health` answers 200. Then only `GET /props` with the key says more: `is_sleeping`, and that this server is ours. Both leave a sleeping model asleep. Anything else wakes it.
 - **Two processes.** `ensure` starts `watcher` in a session of its own, so closing Herdr or a dev does not end it. The watcher starts llama-server as its child and records both in `server.json`. Two `ensure` at once start one server.
 - **The port** is a free one, tried again first the next time so that a running agent finds the server again. When another program has it, the watcher takes another one, three times at most.
 - **Idle.** After 5 minutes without a request it gives its memory back by itself. The next request loads it again and reads the whole conversation: 70 seconds for 10,000 tokens on an M2. After 15 minutes without a user, the watcher stops it. A user is a process: it stops counting when it ends, even killed. Each `ensure` starts the 15 minutes again, also without a user.
-- **It ends by itself during work**: `state` is `failed` and `problem` is "The local model stopped." with the last useful line of `server.log`. The next `ensure` starts it again. The watcher does not, so a fault never loops. The agent tries again for about a minute, then `director-acp` says that the model stopped answering and that a message starts it again. The conversation is kept.
+- **It ends by itself during work**: `state` is `failed` and `problem` is "The local model stopped." with a short explanation when the watcher recognizes the error. The next `ensure` starts it again. The watcher does not, so a fault never loops. The agent tries again for about a minute, then `director-acp` says that the model stopped answering and that a message starts it again. The conversation is kept.
 - **A watcher that was killed** leaves the server, which then never stops by itself. `status` and `stop` know it from `server.json`. `ensure` keeps it while somebody else uses it, else starts a new one with a watcher.
 - **Another model or context** than the one that runs: `ensure` ends that one first.
 - **`stop`** asks with SIGTERM and insists with SIGKILL after 5 seconds, on recorded processes only.
@@ -1453,6 +1457,12 @@ unpaused `todo` tickets assigned to a dev with no `waiting_on` and no live dev o
 **waiting for a dev slot**. Imported, unsent requests keep **not sent**. This hint is computed
 from current capacity. The lead records the refusal in a comment and rechecks ready tickets
 when a dev exits. Neither the hint nor the comment authorizes work.
+
+### Waiting for memory
+
+**Settings → Dev team → Wait for memory** is on unless `projects[<root>].dev.check_memory` is `false`. Under the same lock, after the slot check, a new launch needs 1,024 MiB available. A dev takes about 0.5 to 1 GB before tests. Linux uses `MemAvailable` and raises the minimum to 2,048 MiB only when `/proc/pressure/memory` reports `full avg10` of at least 10%. macOS uses `sysctl` for `hw.memsize` and the available percentage from `kern.memorystatus_level`. Missing readings never prevent a launch.
+
+Exit **75** gives the numbers and asks the user to close some apps. The lead keeps the ticket in `todo`. Each refusal replaces the private reminder `events/<sha256(root)>.memory`. With **Wake on events** on, an idle lead and no other batch, the tab checks at most once every 15 seconds. Once the check passes or is turned off, it sends a fixed event asking the lead to recheck authorized work in **To do**. Only a successful send clears the same reminder. No dev has to exit, and the next launch checks again.
 
 ### Spread load across providers
 
@@ -2179,9 +2189,9 @@ engine options of `start`. Repeat `--check` for each command.
   with the `worktree remove` command to run first: nobody can say which branch it came from.
 - It keeps every rule of `run`: assignment, waits, pauses, mandates, the rule of the team and the limit of devs. These refusals come before
   anything is made, and before the ticket gets the slug: the teammate of the ticket counts too. A ticket that changed since `give` read it is left as it is, exit 2. Steps that the ticket would refuse are refused there too. A pause that comes while the dev starts, or a ticket
-  that is closed or given to another dev meanwhile, is seen before each try to send the brief. With no free slot the ticket and its copy are made, the ticket stays in `todo` with one comment, and the same command starts
+  that is closed or given to another dev meanwhile, is seen before each try to send the brief. With no free slot or too little memory the ticket and its copy are made, the ticket stays in `todo` with one comment, and the same command starts
   it later.
-- Exit 0 given or already given, 1 failed, 2 refused, 3 the dev waits for an answer, 75 no free slot.
+- Exit 0 given or already given, 1 failed, 2 refused, 3 the dev waits for an answer, 75 no free slot or too little memory.
 
 `director-dev land <slug> [--check CMD] [--reviewed HASH] [--mandate M-N]`
 

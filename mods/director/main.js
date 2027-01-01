@@ -41,6 +41,7 @@
 // Layout rules learnt the hard way: one pane action per timer turn; pane.resize moves the NEAREST border, so only
 // the bar (top), the lead and the feed (their top border = their header) and the lead's right border are resized;
 // missing panes are split off their neighbour and swapped into place; nothing is done to a tab that is not on screen.
+import { createHash } from "crypto";
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, InputState, ScrollHandle } from "gpui-base";
 import { claudePermission, codexAccess, engineReview, engineTint, fmtReset, limitTip, usageAge, usageLimits, usagePaceText, usageStatus, dateTime } from "./terms.js";
@@ -545,7 +546,7 @@ const keepKnown = (now, before) => {
 const FIELD_NAMES = { engine: "Agent", model: "Model", account: "Account", integration: "Integration", branches: "Branches",
   merge_requests: "Open PR/MR", pr_open: "When to open it", pr_follow: "Answer and correct on its own PR/MR", pr_incoming: "Handle PR/MR from others",
   issues_incoming: "Handle new issues", watch: "Wake on events", follow_ci: "Follow GitHub CI", engines: "Allowed agents",
-  multi_account: "Multiple account devs", max_concurrent: "Max concurrent devs", spread_load: "Spread load across providers",
+  multi_account: "Multiple account devs", max_concurrent: "Max concurrent devs", check_memory: "Wait for memory", spread_load: "Spread load across providers",
   caches: "Folders your tools can build again", command: "Command" };
 // Ending the pane's command would close the pane, and the repair would split a new one, forever.
 const missingFolder = `{ [ -t 0 ] || exit 1; printf '%s\\n' 'Director: cannot open this project folder. Restore it, then use Start lead.'; exec "\${SHELL:-bash}" -i; }`;
@@ -1309,6 +1310,7 @@ export default class Director extends View {
     if (!PR_OPEN.some(o => o.value === lead.pr_open)) delete lead.pr_open;
     const dev = { engine: def.dev || "codex", lead_as_dev: true, ...saved.dev };
     if (!dev.max_concurrent) delete dev.max_concurrent;
+    if (dev.check_memory !== false) delete dev.check_memory;
     if (dev.spread_load !== false) delete dev.spread_load;
     if (!Array.isArray(dev.caches) || !dev.caches.length || dev.caches.some(name => typeof name !== "string")) delete dev.caches;
     // Herdr's `antigravity` key is the `agy` engine (director-dev reads it the same way); the canonical entry wins.
@@ -1383,7 +1385,7 @@ export default class Director extends View {
       const fields = name === "lead" && (barEdit || this.part === "settings") ? Object.keys(edit)
         : name === "dev" ? ["engine"] : ["engine", "model", "effort", "account", "mode"];
       const devSettings = name === "dev" && this.part === "settings";
-      if (devSettings) fields.push("engines", "multi_account", "max_concurrent", "spread_load", "caches");
+      if (devSettings) fields.push("engines", "multi_account", "max_concurrent", "check_memory", "spread_load", "caches");
       for (const k of fields) {
         if (k === "decisions") {
           // A checkbox edits one key. Presets set every known key.
@@ -2784,6 +2786,22 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     });
   }
 
+  // No dev needs to exit for memory to come back. Only probe while a refused
+  // launch waits. Acknowledge just the refusal we read, after a successful send.
+  async wakeForMemory(root, idle) {
+    if (this.roles().lead.watch === false || Date.now() < this.nextMemoryCheck) return;
+    this.nextMemoryCheck = Date.now() + 15000;
+    const path = `${settingsDir()}/events/${createHash("sha256").update(root).digest("hex")}.memory`;
+    const waiting = await readTextFile(path);
+    if (!waiting) return;
+    if (this.roles().dev.check_memory !== false) {
+      const probe = await exec("python3", ["-IB", modDir() + "/local/memory.py"], { timeout: 2500 });
+      if (probe.code !== 0) return;
+    }
+    const message = "Director: event — re-check To do after the memory wait. Retry ready, authorized dev tickets only. No new authorization.";
+    if (await this.sendIdleLead(idle, message)) await writeTextFile(path, "", waiting).catch(() => {});
+  }
+
   watchProject(cx) {
     const idle = this.eventLead(true), root = this.project;
     this.syncPlaybook(cx, idle);
@@ -2856,7 +2874,8 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
           });
         }
         token = batch.token;
-        if (!token || !idle || this.eventLead() !== idle || this.deliveringTickets) return;
+        if (!idle || this.eventLead() !== idle || this.deliveringTickets) return;
+        if (!token) { await this.wakeForMemory(root, idle); return; }
         const message = eventMessage(batch.events);
         if (!message) return;
         sent = await this.sendIdleLead(idle, message);

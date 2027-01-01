@@ -58,7 +58,7 @@ inbox  list notes. From a director/<slug> branch --mine marks pending notes read
 start  sends no brief: it prints the ask command to run next on stderr. start and run exit 2 for a --cwd in the project's main
        folder when the slug has a copy.
 give   returns at once: Director wakes the lead when the dev has finished. Called twice, nothing is made or sent twice.
-       Exit 0 given, 1 failed, 2 refused, 3 the dev asks something, 75 no free slot (the ticket waits in todo).
+       Exit 0 given, 1 failed, 2 refused, 3 the dev asks something, 75 no free slot or low memory (the ticket waits in todo).
        For a lead whose row of lead/engines.json has a playbook, worktree add, start and run exit 2 and print the give command
        to use, except for an investigation.
 land   runs the checks in the copy, then prints the diff and its hash. --reviewed HASH merges it, runs the checks again and
@@ -72,7 +72,7 @@ start, run, ask and reply refuse dispatch (exit 2) for open tickets assigned to 
 Use a slug of 1-29 lowercase letters, digits, underscores or hyphens, without outer hyphens.
 Pass the full slug, even when it begins with dr-. For example, dr-x names the terminal dr-dr-x.
 start and run exit 2 for disallowed engines, accounts or unsupported options, including on --dry-run.
-New launches exit 75 when all dev slots are taken. Retry when a dev exits.
+New launches exit 75 when all dev slots are taken or memory is low. Retry when a dev exits or memory returns.
 start --dry-run defaults to the current directory when --cwd is omitted. It previews Dev #1 without querying hc
 (when Spread load has a choice to make, hc is read to count the live devs).
 
@@ -3867,6 +3867,42 @@ def check_dispatch(dev: DevTerminal, mandate: str, used: int | None = None, *,
     return items
 
 
+class LowMemory(DevSlotsFull):
+    """Retry after memory returns, even if this would be the first dev."""
+
+
+@lru_cache(maxsize=1)
+def memory_probe() -> ModuleType | None:
+    # A copy of director-dev in ~/.local/bin uses the installed mod.
+    for folder in (Path(__file__).resolve().parents[1], SETTINGS_DIR.parents[1] / "mods/director"):
+        path = folder / "local/memory.py"
+        if path.is_file():
+            return runpy.run_path(str(folder / "cached.py"))["load"](str(path))
+    return None
+
+
+def check_dev_memory(root: str) -> None:
+    probe = memory_probe()
+    problem = probe and probe.shortage()
+    if not problem:
+        return
+    # A project may have no live dev to exit. Leave one wake-up for all its
+    # waiting tickets. A later refusal must survive an earlier wake-up's ack.
+    api = ticket_api()
+    path = api.event_path(SETTINGS_DIR, root).with_suffix(".memory")
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if path.parent.is_symlink():
+            raise ValueError("Invalid events directory.")
+        with api.Queue(path) as queue:
+            queue.dir.write(path.name, str(time.time_ns()))
+        retry = ("Director will remind the lead when memory is available." if api.watch_enabled(SETTINGS_DIR, root)
+                 else "Wake on events is off. Ask the lead to retry when memory is available.")
+    except (OSError, ValueError):
+        retry = "Director could not save a reminder. Ask the lead to retry when memory is available."
+    raise LowMemory(f"Waiting for memory. {problem} {retry}")
+
+
 def check_dev_slots(root: str, used: int) -> None:
     """Read the current limit after acquiring number_lock, even if Settings changed while waiting."""
     state = _load_json(STATE)
@@ -3877,12 +3913,14 @@ def check_dev_slots(root: str, used: int) -> None:
         raise ValueError("Cannot check dev slots. Check project settings in state.json.")
     limit = dev.get("max_concurrent")
     if limit is None or limit == "":
-        return
-    if type(limit) not in (int, float) or not 1 <= limit <= 2**53 - 1 or int(limit) != limit:
+        limit = None
+    elif type(limit) not in (int, float) or not 1 <= limit <= 2**53 - 1 or int(limit) != limit:
         raise ValueError("Invalid dev.max_concurrent in state.json. Use a positive integer or leave it empty.")
-    if used >= limit:
+    if limit is not None and used >= limit:
         raise DevSlotsFull(f"{used}/{int(limit)} devs in {root}: waiting for a dev slot. "
                            "Retry when a dev exits (Settings > Dev team > Max concurrent devs).")
+    if dev.get("check_memory") is not False:
+        check_dev_memory(root)
 
 
 def choose_number(dev: DevTerminal, peers: list[dict], items: list[dict]) -> int:
@@ -5413,7 +5451,9 @@ def give(a: argparse.Namespace) -> int:
             if not record.get("waited"):
                 record["waited"] = True
                 save()
-                change_ticket(root, "comment", item["id"], "Waiting for a dev slot. I'll retry when a dev exits.")
+                change_ticket(root, "comment", item["id"], str(exc) if isinstance(exc, LowMemory) else "Waiting for a dev slot. I'll retry when a dev exits.")
+            if isinstance(exc, LowMemory):
+                raise LowMemory(f"{exc} {item['id']} waits in todo. Retry the same command when memory is available.") from exc
             raise DevSlotsFull(f"{exc} {item['id']} waits in todo. When another task has landed, run the same command again.") from exc
         change_ticket(root, "set", item["id"], "--status", "doing", "--if-ready", "--if-assignee", "dev", "--if-dev", name)
         if a.step:  # after the move, which drops the steps of the round before

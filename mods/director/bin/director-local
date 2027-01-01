@@ -71,8 +71,36 @@ def setup_row(data: Path) -> dict | None:
 def short(model: dict | None) -> dict | None:
     if model is None:
         return None
-    return {"id": model["id"], "title": model["title"], "source": model["source"], "made_by": model.get("made_by"), "size": local.size(model),
+    return {"id": model["id"], "title": "Your GGUF model" if model["source"] == "file" else model["title"], "source": model["source"], "made_by": model.get("made_by"), "size": local.size(model),
             "tested": model.get("tested")}
+
+
+def placement(data: Path, now: dict) -> dict:
+    """One description for the command and Settings. Free memory was measured before the load."""
+    place = now.get("placement") or {"kind": "unknown"}
+    kind = place["kind"]
+    layers = f"{place['layers']} of {place['total']} layers" if place.get("total") else ""
+    label = {"gpu": "On the graphics card", "cpu": "On the processor", "unknown": "Unknown",
+             "partial": f"Partly on the graphics card ({layers})"}[kind]
+    details = [layers] if layers and kind != "partial" else []
+    cards = place.get("devices", [])
+    for card in cards:
+        free = card["free"] / local.GB
+        details.append(f"{card['backend']} ({card['device']}), {free:.1f} GB free at load time")
+    advice = None
+    if len(cards) == 1 and kind in ("partial", "cpu") and place.get("short"):
+        advice = "The graphics card had too little free memory for the whole model"
+        try:
+            rows = choose(data, catalog.computer(data), local.listed())["models"]
+            smaller = [m for m in rows if m["fit"] == "yes" and local.size(m) < now["model"]["size"]
+                       and m["memory"][str(m["context"])] + local.GB <= cards[0]["free"]]
+            if smaller:
+                best = max(smaller, key=lambda m: (bool(m["tested"]), local.size(m)))
+                advice += f", so try {best['title']}"
+        except (OSError, ValueError):
+            pass  # a missing catalog must not hide a running model
+        advice += "."
+    return {**place, "label": label, "details": " · ".join(details), "advice": advice}
 
 
 def status(data: Path) -> dict:
@@ -83,6 +111,8 @@ def status(data: Path) -> dict:
         out["disk"] = sum(p.stat().st_size for p in (local.home(data) / "models").rglob("*") if p.is_file())
     if saved["mode"] == "managed":
         out.update(server.status(data), users=server.users(data))
+        if out["state"] == "ready":
+            out["placement"] = placement(data, out)
     elif saved["mode"] == "yours":
         yours = saved["yours"]
         out.update(url=yours["url"], state="ready")
@@ -348,6 +378,9 @@ def describe(now: dict) -> str:
     """status, for people."""
     model = now["model"]["title"] if now["model"] else now["url"]
     lines = [{"none": "No local model.", "failed": f"{model}: failed."}.get(now["state"], f"{model}: {now['state']}, {now['memory'] / 1e9:.1f} GB of memory.")]
+    if place := now.get("placement"):
+        lines.append(" · ".join(filter(None, [place["label"], place["details"]])))
+        lines.append(place["advice"])
     if now["setup"]:
         lines.append(f"Setup of {now['setup']['model']['title']}: {now['setup']['state']}.")
     return "\n".join(filter(None, [*lines, now["problem"], (now["setup"] or {}).get("problem")]))

@@ -314,3 +314,20 @@ test("removing waits for the dev that uses it, then takes the model and its agen
   await click("agents-remove-yes");
   assert.deepEqual([h.calls, h.agents], [["rm"], ["rm local-model"]]);
 });
+
+test("the placement follows the current load beside the trial rates, only for a managed model", async () => {
+  const label = "Partly on the graphics card (20 of 33 layers)", details = "Vulkan (Vulkan0), 7.0 GB free at load time";
+  const advice = "The graphics card had too little free memory for the whole model, so try Little 4B.";
+  const h = host({ now: { ...ready, placement: { label, details, advice } } });
+  const page = await h.open();
+  for (const text of [label, details, advice]) assert.ok(page.includes(text) && h.rows().includes(text));
+  assert.match(h.rows(), /Runs on.*Speed/s);
+  for (const change of [{ state: "asleep" }, { mode: "yours", model: null }]) {
+    h.now = { ...ready, ...change, placement: { label } };
+    await h.look();
+    assert.ok(!h.rows().includes("Runs on"));
+  }
+  h.now = ready;
+  await h.look();
+  assert.match(h.rows(), /Runs on \| Unknown/);
+});

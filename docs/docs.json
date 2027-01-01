@@ -124,6 +124,7 @@
     "docs/screenshots/away.png": ["mods/director/dialogs.js"],
     "docs/screenshots/settings.png": ["mods/director/settings.js"],
     "docs/screenshots/add-agent.png": ["mods/director/agents.js"],
+    "docs/screenshots/local-model-running.png": ["mods/director/local.js", "mods/director/bin/director-local"],
     "docs/screenshots/local-model.png": ["mods/director/local.js", "mods/director/local-models.json"],
     "docs/screenshots/autonomy.png": ["mods/director/settings.js"],
     "docs/screenshots/power.png": ["mods/director/power.js"],

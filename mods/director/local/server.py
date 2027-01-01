@@ -10,7 +10,9 @@ import re
 import signal
 import socket
 import subprocess
+import threading
 import time
+from contextlib import suppress
 from pathlib import Path
 
 import local
@@ -61,6 +63,95 @@ def problem(data: Path, what: str) -> str:
     return " ".join(filter(None, [what, said(data)]))
 
 
+# llama.cpp b13710 sends device selection and actual layer counts at verbosity 4.
+# Keep only these facts. In particular, never persist trace text, GGUF metadata or
+# the device description. The fit probes themselves are silent at this level.
+DEVICE = re.compile(r"llama_prepare_model_devices: using device (Vulkan\d{1,2}|MTL\d{1,2}) \((.+)\) \(.*\) - (\d{1,9}) MiB free")
+LAYERS = re.compile(r"load_tensors: offloaded (\d{1,5})/(\d{1,5}) layers to GPU")
+HOST = re.compile(r"common_params_fit_impl: projected to use \d+ MiB of host memory vs\. \d+ MiB of total host memory")
+CPU = re.compile(r"load_tensors:\s+CPU(?:_Mapped)? model buffer size =\s+\d+\.\d+ MiB")
+SHORT = re.compile(r"common_params_fit_impl: cannot meet free memory target of \d+ MiB, need to reduce device memory by \d+ MiB")
+
+
+def placement(lines) -> dict:
+    """Evidence from one load only. Even a CPU buffer can accompany full offload."""
+    devices, counts = {}, []
+    host = cpu = short = unsupported = False
+    for line in lines:
+        if line.startswith("llama_prepare_model_devices: using device "):
+            card = DEVICE.fullmatch(line)
+            if not card or re.search("llvmpipe|lavapipe|swiftshader|software|cpu", card[2], re.I):
+                unsupported = True
+            else:
+                devices[card[1]] = int(card[3]) << 20
+        elif line.startswith("load_tensors: offloaded "):
+            layers = LAYERS.fullmatch(line)
+            if not layers or counts:
+                return {"kind": "unknown"}
+            counts = [int(layers[1]), int(layers[2])]
+        elif HOST.fullmatch(line):
+            host = True  # common/fit.cpp prints this only with zero devices
+        elif CPU.fullmatch(line):
+            cpu = True
+        elif SHORT.fullmatch(line):
+            short = True
+    if unsupported or host and devices:
+        return {"kind": "unknown"}
+    if not counts:
+        return {"kind": "cpu" if host and cpu else "unknown"}
+    used, total = counts
+    if not total or used > total or used and not devices:
+        return {"kind": "unknown"}
+    result = {"kind": "gpu" if used == total else "partial" if used else "cpu", "layers": used, "total": total}
+    if devices:
+        result["devices"] = [{"device": name, "backend": "Metal" if name.startswith("MTL") else "Vulkan", "free": free}
+                             for name, free in devices.items()]
+        result["short"] = short
+    return result
+
+
+def diagnostics(data: Path, child: subprocess.Popen, log) -> None:
+    """Drain trace output throughout sleep and wake. Only a small, fixed vocabulary reaches disk."""
+    facts = []
+    with child.stdout, log:
+        cut = False
+        while raw := child.stdout.readline(4096):
+            skip, cut = cut, not raw.endswith(b"\n")
+            if skip or cut:
+                continue
+            try:
+                entry = json.loads(raw)
+            except (ValueError, RecursionError):
+                continue
+            if not isinstance(entry, dict) or entry.get("type") != "log" or not isinstance(entry.get("msg"), str):
+                continue
+            line = entry["msg"].rstrip()
+            if entry.get("level") == "error":
+                message = line.lower()
+                for word, reason in (("bind", "Could not bind the server port."), ("out of memory", "There was not enough memory."),
+                                     ("failed to load", "The model could not be loaded."), ("graphics card", "The graphics card stopped responding.")):
+                    if word in message:
+                        with suppress(OSError):
+                            log.write((reason + "\n").encode())
+                        break
+                continue
+            if entry.get("level") != "info":
+                continue
+            if re.match(r"srv\s+(load_model: loading model |handle_sleep: server is )", line):
+                facts = []
+            elif line.startswith(("llama_prepare_model_devices: using device ", "load_tensors: offloaded ")) or any(
+                    pattern.fullmatch(line) for pattern in (HOST, CPU, SHORT)):
+                if len(facts) <= 24:
+                    facts.append(line)
+            else:
+                continue
+            try:
+                result = placement(facts) if len(facts) <= 24 else {"kind": "unknown"}
+                local.write_note(data, "placement.json", {"pid": child.pid, **result})
+            except OSError:
+                pass  # never block the server if saving a diagnostic fails
+
+
 # ---------------------------------------------------------------- what runs
 
 
@@ -79,7 +170,7 @@ def ask(port: int, path: str, key: str | None = None) -> dict | None:
 
 
 def status(data: Path) -> dict:
-    """{state, memory, url, problem}. `state` is `stopped`, `starting`, `ready`, `asleep` or `failed`, `memory` the bytes it holds now.
+    """{state, memory, url, problem, placement?}. `state` is `stopped`, `starting`, `ready`, `asleep` or `failed`, `memory` the bytes it holds now.
     It never wakes the model."""
     note = local.read_note(data, NOTE) or {}
     out = {"state": "failed" if note.get("problem") else "stopped", "memory": 0, "url": None, "problem": note.get("problem")}
@@ -89,6 +180,10 @@ def status(data: Path) -> dict:
         if note.get("ready"):
             now = ask(note["port"], "/props", local.key(data)) or {}
             out.update(state="asleep" if now.get("is_sleeping") else "ready", url=url(note))
+            if now.get("is_sleeping") is False:
+                found = local.read_note(data, "placement.json") or {}
+                if found.pop("pid", None) == process["pid"]:
+                    out["placement"] = found
     elif local.alive(note.get("watcher")):
         out.update(state="starting", problem=None)
     return out
@@ -248,10 +343,19 @@ def launched(data: Path, program: Path, note: dict) -> subprocess.Popen | None:
 def start(data: Path, program: Path, note: dict) -> subprocess.Popen:
     argv = [str(program), "-m", note["model"], "--host", "127.0.0.1", "--port", str(note["port"]), "--alias", "local", "-c", str(note["context"]),
             "-np", "1", "-ctk", "q8_0", "-ctv", "q8_0", "--reasoning", "off", "--cache-ram", "512", "--ctx-checkpoints", "8",
-            "--cors-origins", "localhost", "--no-ui", "--offline", "--sleep-idle-seconds", str(local.SLEEP)]
+            "--cors-origins", "localhost", "--no-ui", "--offline", "--verbosity", "4", "--log-jsonl", "--sleep-idle-seconds", str(local.SLEEP)]
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LLAMA_", "HF_", "GGML_"))}
-    with open(local.home(data) / "server.log", "wb", opener=private) as log:
-        return subprocess.Popen(argv, env={**env, "LLAMA_API_KEY": local.key(data)}, stdin=subprocess.DEVNULL, stdout=log, stderr=log, cwd="/")
+    (local.home(data) / "placement.json").unlink(missing_ok=True)
+    log = open(local.home(data) / "server.log", "wb", buffering=0, opener=private)
+    try:
+        child = subprocess.Popen(argv, env={**env, "LLAMA_API_KEY": local.key(data)}, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd="/")
+    except BaseException:
+        log.close()
+        raise
+    child.reader = threading.Thread(target=diagnostics, args=(data, child, log), daemon=True)
+    child.reader.start()
+    return child
 
 
 def live(data: Path, child: subprocess.Popen) -> str | None:
@@ -282,6 +386,7 @@ def close(child: subprocess.Popen) -> None:
         except subprocess.TimeoutExpired:
             child.kill()
             child.wait()
+    child.reader.join(timeout=1)
 
 
 def taken(port: int) -> bool:

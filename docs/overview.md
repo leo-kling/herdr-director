@@ -126,6 +126,8 @@ The two arrows at the top of **Tech lead** (**Auto-approve**) are something else
 
 Open each project in its own Herdr space, with its own Director tab. Each one has its own lead, devs, tickets and team. The limit on devs is also set for each project, but your plan is shared: two projects use it faster.
 
+The projects also share the computer’s memory. When it runs low, [new devs wait](choosing-agents.md#when-memory-runs-low).
+
 The devs' news reaches a lead even when its tab is hidden. What you change on a ticket reaches it only while its tab is on screen.
 
 ## If something goes wrong

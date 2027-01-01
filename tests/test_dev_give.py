@@ -194,6 +194,20 @@ def test_a_ticket_changed_while_the_agents_are_looked_at_is_left(w, monkeypatch,
     assert w.tickets()["T-1"] == seen[0] and not w.sent and not w.copy().exists() and len(w.terminals) == 1
 
 
+def test_memory_wait_keeps_the_first_ticket_and_retries_without_an_exit(w, monkeypatch):
+    probe = dd.memory_probe()
+    monkeypatch.setattr(probe, "available", lambda: 512 * probe.MIB)
+    for _ in range(2):
+        code, said = w.give()
+        assert code == 75 and "Close some apps" in said and "another task" not in said
+    row = w.tickets()["T-1"]
+    assert row["status"] == "todo" and len(row["comments"]) == 1 and not w.sent
+    assert "Waiting for memory" in str(row["comments"]) and "dev exits" not in str(row["comments"])
+    monkeypatch.setattr(probe, "available", lambda: 3 * 1024 * probe.MIB)
+    assert w.give()[0] == 0 and w.tickets()["T-1"]["status"] == "doing"
+    assert len(w.tickets()) == len(w.sent) == 1
+
+
 def test_no_free_slot(w):
     w.settings(dev={"max_concurrent": 1})
     w.give("one")

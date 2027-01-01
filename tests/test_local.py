@@ -71,7 +71,7 @@ def ensure(data, watcher, user=None, wait=180):
     if fake("dies"): raise RuntimeError("The local model stopped.")
     return {"url": "http://127.0.0.1:5/v1", "model": "local", "context": local.read(data)["context"], "key_file": str(local.home(data) / "key")}
 def watch(data, program): note("watch", program)
-def status(data): return {"state": "ready", "memory": 7, "url": "http://127.0.0.1:5/v1", "problem": None}
+def status(data): return {"placement": fake("placement"), "state": "ready", "memory": 7, "url": "http://127.0.0.1:5/v1", "problem": None}
 def users(data): return fake("users", [])
 def stop(data): note("stop")
 LOCK, finish = "server.lock", stop
@@ -438,6 +438,7 @@ def test_a_server_of_the_user_is_never_stopped(box):
 def test_a_file_of_the_user_is_not_downloaded(box, tmp_path):
     (tmp_path / "mine.gguf").write_text("GGUF")
     now = box.setup("--file", str(tmp_path / "mine.gguf"))
+    assert "mine.gguf" not in json.dumps(now)
     assert now["model"]["source"] == "file" and not [c for c in box.calls() if c.startswith("fetch")]
     assert box.calls()[-1] == "remove, keep" and (tmp_path / "mine.gguf").exists()
 
@@ -458,3 +459,22 @@ def test_the_key_is_never_in_an_answer(box):
     for args in (["status"], ["ensure"], ["plan"], ["models"]):
         assert secret not in json.dumps(box.run(*args))
     assert secret not in (box.data / "local/setup.log").read_text()
+
+
+def test_status_names_a_smaller_model_only_when_it_fits(box):
+    box.setup(OTHER)
+    place = {"kind": "partial", "layers": 20, "total": 33, "short": True,
+             "devices": [{"device": "Vulkan0", "backend": "Vulkan", "free": 7 * local.GB}]}
+    box.fake(placement=place)
+    shown = box.run("status")["placement"]
+    assert shown["label"] == "Partly on the graphics card (20 of 33 layers)"
+    assert "Vulkan" in shown["details"] and "7.0 GB free at load time" in shown["details"]
+    assert "Qwen3.5 4B" in shown["advice"]
+    text = subprocess.check_output([sys.executable, str(box.mod / "bin/director-local"), "--data", str(box.data), "status"], text=True)
+    assert all(shown[k] in text for k in ("label", "details", "advice"))
+    box.fake(placement={**place, "short": False})
+    assert box.run("status")["placement"]["advice"] is None
+    place["devices"][0]["free"] = 4 * local.GB
+    box.fake(placement={**place, "kind": "cpu", "layers": 0})
+    shown = box.run("status")["placement"]
+    assert shown["label"] == "On the processor" and "too little" in shown["advice"] and "try" not in shown["advice"]

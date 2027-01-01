@@ -4923,3 +4923,62 @@ def test_engines_says_who_is_signed_out(spread, monkeypatch, capsys):
     assert lines[0].endswith("\taccount\tsign-in")
     assert next(line for line in lines if line.startswith("codex\t")).endswith("\tsigned out: codex login")
     assert next(line for line in lines if line.startswith("claude\t")).endswith("\t-")
+
+
+def test_memory_wait_without_a_running_dev(started, settings, monkeypatch, caplog):
+    hc = started([None])
+    monkeypatch.setattr(cd.memory_probe(), "PROC", settings.tmp)
+    monkeypatch.setattr(sys, "platform", "linux")
+    info = settings.tmp / "meminfo"
+    info.write_text("MemAvailable: 524288 kB\n")
+    args = ["start", "next", "--cwd", settings.root]
+    wait = cd.ticket_api().event_path(cd.SETTINGS_DIR, settings.root).with_suffix(".memory")
+    assert cd.main([*args, "--dry-run"]) == 0 and not wait.exists()
+    assert cd.main(args) == 75
+    assert "512 MiB available, 1024 MiB needed. Close some apps" in caplog.text
+    first = wait.read_text()
+    assert first and cd.main(args) == 75 and wait.read_text() != first
+    assert not (hc.sent("run") or hc.sent("rm") or hc.sent("send"))
+    info.write_text("MemAvailable: 1048576 kB\n")
+    hc.states = [None, ("idle", 0)]
+    assert cd.start("next", settings.root).fresh
+
+
+def test_reuse_and_memory_opt_out_skip_the_check(started, settings, monkeypatch):
+    hc = started([("idle", 0)])
+    hc.launched(cd.run_args("fix", settings.root, _spec("codex"), "Task", settings.root))
+    monkeypatch.setattr(cd, "check_dev_memory", lambda *_: pytest.fail("unexpected check"))
+    assert not cd.start("fix", settings.root).fresh
+    settings.write(state={"projects": {settings.root: {"dev": {"check_memory": False}}}})
+    hc.live = False
+    hc.states = [None, ("idle", 0)]
+    assert cd.start("fix", settings.root).fresh
+
+
+def test_linux_memory_and_pressure_are_independent(tmp_path, monkeypatch):
+    check = cd.memory_probe().shortage
+    monkeypatch.setattr(cd.memory_probe(), "PROC", tmp_path)
+    monkeypatch.setattr(sys, "platform", "linux")
+    (tmp_path / "pressure").mkdir()
+    pressure = tmp_path / "pressure/memory"
+    pressure.write_text("some avg10=95.00 avg60=65.20\nfull avg10=10.00 avg60=1.50\n")
+    info = tmp_path / "meminfo"
+    for text in ("", "MemFree: 0 kB", "MemAvailable: ? kB", "MemAvailable: 2097152 kB"):
+        info.write_text(text)
+        assert check() is None
+    info.write_text("MemAvailable: 1572864 kB\n")
+    assert "2048 MiB needed" in check()
+    pressure.write_text("some avg10=95.00 avg60=65.20\nfull avg10=9.99 avg60=1.50\n")
+    assert check() is None
+    pressure.unlink()
+    assert check() is None
+    info.write_text("MemAvailable: 0 kB\n")
+    assert "0 MiB available" in check()
+
+
+def test_mac_memory_accepts_zero_and_ignores_missing_values(monkeypatch):
+    check = cd.memory_probe().shortage
+    monkeypatch.setattr(sys, "platform", "darwin")
+    for reading, waits in (("8589934592\n0", True), ("8589934592\n20", False), ("8589934592", False), ("bad", False)):
+        monkeypatch.setattr(subprocess, "run", lambda *_, **kw: types.SimpleNamespace(stdout=reading))
+        assert bool(check()) == waits

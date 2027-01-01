@@ -2131,3 +2131,46 @@ test("Tab brings each setting into view: its row is a direct child of what scrol
     assert.deepEqual(went, went.map((_, i) => i), section);
   }
 });
+
+test("Wait for memory defaults on and the switch belongs to the project", async () => {
+  const s = await settingsHost({ project: { dev: { max_concurrent: 2 } }, section: "dev" });
+  assert.equal(s.h.controls["s-dev-memory"].checked, true);
+  s.set("s-dev-memory", false);
+  assert.equal((await s.done()).dev.check_memory, false);
+  s.set("s-dev-memory", true);
+  const { dev } = await s.done();
+  assert.equal(dev.check_memory, undefined);
+  assert.equal(dev.max_concurrent, 2);
+});
+
+test("memory returns with no dev to exit, a failed wake waits, a delivered wake clears the reminder", async () => {
+  const { h, view, tick } = await watchHost();
+  let marker, low = true, probes = 0;
+  h.exec = (_, args) => {
+    if (args[1]?.endsWith("/local/memory.py")) {
+      probes++;
+      return { code: low ? 75 : 0 };
+    }
+    return { code: 0, stdout: "{}" }; // no event, including no dev exit
+  };
+  h.read = path => {
+    if (path.endsWith(".memory")) marker = path;
+  };
+  await tick(16);
+  assert.ok(marker && !h.keys.length && !probes);
+  h.files[marker] = "private data must never reach the lead";
+  await tick(36);
+  assert.ok(probes && h.files[marker] && !h.keys.length);
+  low = false;
+  h.hc = () => ({ code: 1 });
+  await tick(36);
+  assert.ok(h.files[marker]);
+  assert.equal(h.keys.length, 1);
+  h.hc = () => ({ code: 0 });
+  await tick(36);
+  assert.equal(h.keys.length, 2);
+  assert.match(h.keys[1][2], /To do after the memory wait.*No new authorization/);
+  assert.ok(!h.keys[1][2].includes("private"));
+  assert.equal(h.files[marker], "");
+  assert.equal(view.watching, false);
+});

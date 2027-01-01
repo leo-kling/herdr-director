@@ -58,6 +58,7 @@ The list on the left has five categories:
 | **Wake on events** | On |
 | **Follow GitHub CI** | Off |
 | **Max concurrent devs** | Empty: no limit |
+| [**Wait for memory**](choosing-agents.md#when-memory-runs-low) | On |
 | **Spread load across providers** | On |
 | **Auto issue** | Off |
 | **Open Director with each project** | Off |

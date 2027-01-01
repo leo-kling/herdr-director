@@ -137,6 +137,14 @@ Every agent uses your own plan, and several devs use it faster than one. The las
 
 If a dev stops because its agent reached its limit, its work stays in its copy of the project. Tell the lead whether to wait or to use another agent.
 
+### When memory runs low
+
+A new dev takes about 0.5 to 1 GB before it runs any tests. **Wait for memory** in **Settings → Dev team** keeps the ticket in **To do** if less than 1 GB is available. On Linux the minimum rises to 2 GB when all active tasks spent at least 10% of the last ten seconds waiting for memory.
+
+Close some apps. With **Wake on events** on, Director reminds the lead to retry when memory is available, even if no dev has finished. With it off, ask the lead to retry. The lead checks that the ticket is still ready and authorized.
+
+The check applies to all agents in this project. It never stops a dev or reserves memory for tests. You can turn it off. If the computer cannot report available memory, Director lets the dev start.
+
 ### Accounts
 
 If you have two accounts for Claude Code or Codex, choose the lead's in **Settings → Tech lead**. Devs on the same agent use the same account: their page shows **Same as lead**.
