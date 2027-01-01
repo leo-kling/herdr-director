@@ -360,7 +360,7 @@ def write_companion(pin, release, builds):
 def update(name, version):
     pin = next((p for p in pins() if p.name == name), None)
     if not pin or pin.where == MODELS:
-        raise Usage(f"{MODELS} is changed by hand: a new file must be tried first." if pin else
+        raise Usage(f"{MODELS} is changed by hand: clear tested when changing a file or revision." if pin else
                     f"Nothing pinned is called {name}. scripts/pinned lists the names.")
     if by_hand(pin) and not version:
         raise Usage(f"{name} is the version that was tried. Try the new one, then name it: scripts/pinned update {name} VERSION")
@@ -371,6 +371,13 @@ def update(name, version):
     with ThreadPoolExecutor(3) as pool:
         builds = dict(zip(pin.builds, pool.map(lambda platform: new_build(pin, release, platform), pin.builds)))
     (write_companion if pin.where == AGENTS else write_json)(pin, release, builds)
+    if name == "llama.cpp":
+        models = read(MODELS)
+        if any(row["tested"] for row in models["models"]):
+            for row in models["models"]:
+                row["tested"] = None
+            (ROOT / MODELS).write_text(laid_out(models), encoding="utf-8")
+            print(f"Cleared the results in {MODELS}. Test the models again with this version of llama.cpp.")
     print(f"{name} {pin.ours} -> {release.version}, published {(time.time() - release.at) / DAY:.0f} d ago, in {pin.where}")
     if pin.source[0] is npm and not builds:
         row = release.facts[pin.source[1]]

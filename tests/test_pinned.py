@@ -186,7 +186,15 @@ def test_a_version_is_taken_after_three_days_and_only_its_lines_change(run, name
     before = run.sites.texts()
     assert re.search(re.escape(f"{name} {pin.ours} -> {ripe}, published ") + "[56] d ago", run("update", name))  # nodejs.org gives a day, no hour
     now, file = run.sites.texts(), pin.where.replace("mods/director/", "")
-    assert {f for f in FILES if now[f] != before[f]} == {file}
+    changed = {file}
+    if name == "llama.cpp":
+        models = json.loads(before["local-models.json"])
+        for row in models["models"]:
+            if row["tested"]:
+                changed.add("local-models.json")
+                row["tested"] = None
+        assert json.loads(now["local-models.json"]) == models
+    assert {f for f in FILES if now[f] != before[f]} == changed
     lines = moved(before[file], now[file])
     assert lines and all(re.search(r'version|url|sha|download|disk|archive|cmd|package|darwin|linux', a) for a, _ in lines)
     new = next(p for p in run.pinned.pins() if p.name == name)

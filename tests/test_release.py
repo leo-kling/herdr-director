@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import runpy
 import shlex
 import struct
 import subprocess
@@ -374,3 +375,42 @@ def test_mac_checks_run_independently_on_apple_silicon():
     for required in ("uname -m", "arm64", "RUNNER_TEMP", "HOME", "TMPDIR", "test_macos.py", "test_update.py",
                      "test_live_exchange_rerun_and_rollback", "test_macos_gives_its_roots", "editor_files.test.mjs"):
         assert required in text
+
+
+@pytest.mark.parametrize("change", ["repo", "revision", "file", "runtime", "build"])
+def test_a_release_cannot_reuse_a_model_score_for_different_inputs(repo, change, monkeypatch):
+    monkeypatch.chdir(repo)
+    check = runpy.run_path(str(RELEASE.with_name("check-release")))["check_model_trials"]
+    models = repo / "mods/director/local-models.json"
+    models.parent.mkdir(parents=True)
+    pins = models.with_name("runtimes.json")
+    runtime = {"version": "b1", "platforms": {"macos-arm64": {"sha256": "a" * 64}}}
+    row = {"id": "sample", "repo": "acme-shop/sample", "revision": "b" * 40, "files": [{"sha256": "a" * 64}],
+           "tested": {"date": "2026-12-01", "runtime": "b1", "computer": "Mac", "passed": 10, "tries": 10}}
+
+    def write():
+        models.write_text(json.dumps({"models": [row]}))
+        pins.write_text(json.dumps({"llama.cpp": runtime}))
+
+    write()
+    git(repo, "add", ".")
+    commit(repo, "Publish the tested model")
+    git(repo, "tag", "v1.0.0")
+    check()
+    if change == "repo":
+        row["repo"] = "acme-shop/model"
+    elif change == "revision":
+        row["revision"] = "a" * 40
+    elif change == "file":
+        row["files"][0]["sha256"] = "b" * 64
+    elif change == "runtime":
+        runtime["version"] = "b99999"
+    else:
+        runtime["platforms"]["macos-arm64"]["sha256"] = "c" * 64
+    write()
+    commit(repo, "Change a model input")
+    with pytest.raises(SystemExit, match=row["id"]):
+        check()
+    row["tested"] = None
+    write()
+    check()

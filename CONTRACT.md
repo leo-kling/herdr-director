@@ -1277,7 +1277,10 @@ Private folder `<appHome>/data/director/local/` (0700, files 0600). Writers hold
 
 A row in use has also `source`, `list` or `file`. For a file of the user: `{id: "file", title, source: "file", path, files: [{name, size}], memory}`.
 
-A change of `revision` or `files` empties `tested`. `local.listed()` refuses the whole list when an entry lacks one of these.
+When `repo`, `revision`, `files` or a llama.cpp build changes, clear `tested` until a new trial.
+`scripts/check-release` compares the rows with the last release tag and rejects an unchanged result for changed inputs.
+The trial must name the pinned runtime version. `scripts/pinned update llama.cpp` clears the results when it changes the pin.
+`local.listed()` refuses the whole list when a row lacks `revision`, `files` or `tested`.
 
 #### `director-local [--data DIR] COMMAND` (`--json` everywhere)
 

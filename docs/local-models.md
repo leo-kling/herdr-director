@@ -33,7 +33,7 @@ We measured one Mac, an M2 with 16 GB of memory, while other work was running. T
 
 Your computer will differ. After the small task, the agent's page shows your own numbers.
 
-**Not tested by us** means that we have not put this model through our own series of tasks. The small task then tells you more than we can.
+**Not tested by us** means we have no result for this exact model file and version of llama.cpp. The small task then tells you more than we can.
 
 ## Where the model runs
 

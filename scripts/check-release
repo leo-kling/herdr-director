@@ -11,6 +11,37 @@ def require(condition, message):
         sys.exit(f"scripts/check-release: {message}")
 
 
+def check_model_trials():
+    """Compare with the last release, even if the change spans several commits."""
+    models = Path("mods/director/local-models.json")
+    pins = Path("mods/director/runtimes.json")
+    runtime = json.loads(pins.read_bytes())["llama.cpp"]
+    release = subprocess.run(["git", "describe", "--tags", "--match", "v[0-9]*", "--abbrev=0"],
+                             capture_output=True, text=True).stdout.strip()
+
+    def previous(path):
+        if not release:
+            return {}
+        result = subprocess.run(["git", "show", f"{release}:{path}"], capture_output=True)
+        return json.loads(result.stdout) if not result.returncode else {}  # before local models
+
+    def builds(entry):
+        return {platform: build["sha256"] for platform, build in entry.get("platforms", {}).items()}
+
+    old = {row["id"]: row for row in previous(models).get("models", [])}
+    changed_build = builds(previous(pins).get("llama.cpp", {})) != builds(runtime)
+    for row in json.loads(models.read_bytes())["models"]:
+        tested = row["tested"]
+        if tested is None:
+            continue
+        name = row["id"]
+        before = old.get(name)
+        require(tested["runtime"] == runtime["version"], f"{name}: clear tested or try it with the pinned llama.cpp")
+        if before and before["tested"] == tested:
+            changed = any(row[key] != before[key] for key in ("repo", "revision", "files"))
+            require(not changed and not changed_build, f"{name}: the model or llama.cpp changed since {release}. Clear tested or run the tests again.")
+
+
 def main():
     index = {}
     raw = subprocess.check_output(["git", "ls-files", "-sz"])
@@ -41,6 +72,7 @@ def main():
                  *(f"mods/director/brand/{name}.svg" for name in ("fast-forward", "shield", "merge", "push", "laptop", "ask", "auto-push", "hand", "box", "free",
                                                                   "checklist", "pin", "pinned", "thumb-up", "thumb-down", "reply", "poll", "picture", "chevron-left")), "mods/director/pins.js", "mods/director/chat-model.js"):
         require(index.get(path) in ("100644", "100755"), f"missing regular file {path}")
+    check_model_trials()
     manifest = json.loads(Path("mods/director/mod.json").read_bytes())
     require(manifest["id"] == "director" and manifest["title"] == "Director" and
             [entry["args"]["mod"] for entry in manifest["palette"]] == ["director"], "unexpected launcher")
