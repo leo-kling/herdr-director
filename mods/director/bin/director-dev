@@ -3227,7 +3227,7 @@ def keep_record(root: Path, slug: str, data: dict) -> Path:
     return run
 
 
-def copy_record(root: Path, slug: str) -> dict:
+def copy_record(root: Path, slug: str, *, head: str | None = None) -> dict:
     """What worktree add wrote. A copy made by hand has none: its base is the main checkout's branch, and kept is false."""
     try:
         with ticket_folder(root / ".director/runs" / slug) as folder:
@@ -3235,8 +3235,9 @@ def copy_record(root: Path, slug: str) -> dict:
     except (OSError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
+    base = _text(data.get("base"))
     return {"branch": _text(data.get("branch")) or f"director/{slug}",
-            "base": _text(data.get("base")) or full_ref(root, "HEAD"), "kept": bool(_text(data.get("base")))}
+            "base": base or (full_ref(root, "HEAD") if head is None else head), "kept": bool(base)}
 
 
 def commits_only_in(root: Path, tip: str, refs: list[str]) -> list[str]:
@@ -3424,15 +3425,27 @@ def worktree_rows(root: Path) -> list[dict]:
     except (RuntimeError, OSError) as exc:
         log.warning("Cannot tell which devs run: %s", exc)
         devs = None
-    rows = []
+
+    # Only this listing can share answers. Removal and landing must always ask Git again.
+    @lru_cache(maxsize=None)
+    def base_commit(ref: str) -> str:
+        return commit_of(root, ref) if ref else ""
+
+    @lru_cache(maxsize=None)
+    def count(tip: str, base: str) -> int:
+        return 0 if tip == base else int(git_out(root, "rev-list", "--count", f"{base}..{tip}", "--"))
+
+    rows, head = [], None
     for slug, listed in copies(root).items():
-        work, record = Path(listed["worktree"]), copy_record(root, slug)
+        work, record = Path(listed["worktree"]), copy_record(root, slug, head=head)
+        if not record["kept"]:
+            head = record["base"]
         dev = "unknown" if devs is None else state(devs[slug]) if slug in devs else "none"
-        base = record["base"] if record["base"] and commit_of(root, record["base"]) else ""
+        base = base_commit(record["base"])
         rows.append({"slug": slug, "path": str(work), "branch": short_ref(listed.get("branch", "")),
                      "base": short_ref(record["base"]), "dev": dev,
                      "changes": len(changed_files(work)) if work.exists() else None,
-                     "commits": len(commits_only_in(root, listed["HEAD"], [base])) if base else None})
+                     "commits": count(listed["HEAD"], base) if base else None})
     return rows
 
 

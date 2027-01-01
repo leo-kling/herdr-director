@@ -474,6 +474,23 @@ def test_remove_a_copy_made_by_hand_or_deleted_by_hand(lab):
     assert (lab.copies / "folder/file").exists()
 
 
+def test_ls_resolves_shared_branches_and_counts_once_per_listing(lab):
+    for name in ("a", "b", "c"):
+        lab.git("worktree", "add", "-q", "-b", "director/" + name, lab.copies / name)
+    lab.add("recorded")
+    calls = lab.base / "calls"
+    put(lab.bins / "git", f'#!/bin/sh\necho "$3 $4 $5" >> "{calls}"\nexec "{shutil.which("git")}" "$@"\n', 0o755)
+    first = json.loads(lab.cli("worktree", "ls", "--json"))
+    assert len(first) == 4 and all(row["commits"] == 0 for row in first)
+    assert calls.read_text().count("rev-parse --verify") <= 2
+    assert calls.read_text().count("rev-list") <= 1
+    lab.git("switch", "-qc", "next")
+    lab.commit(cwd=lab.copies / "a", new="1")
+    rows = {row["slug"]: row for row in json.loads(lab.cli("worktree", "ls", "--json"))}
+    assert rows["a"]["base"] == "next" and rows["a"]["commits"] == 1
+    assert rows["recorded"]["base"] == "trunk"
+
+
 def test_ls_shows_each_state(lab):
     lab.add("clean")
     lab.add("busy")

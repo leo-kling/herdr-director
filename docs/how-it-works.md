@@ -93,6 +93,8 @@ Installed dependencies in `node_modules`, recognized build caches and unchanged 
 
 After a cherry-pick, the dev’s branch can stay. Director checks that the destination has the actual commit. A similar patch can miss a difference in indentation.
 
+To see which copies remain, run `director-dev worktree ls`. Director checks each base branch once per list, even when many copies share it.
+
 ### 7. The push
 
 By default the lead merges without asking, then asks before it pushes. You can choose **Local**, where it never asks to push, or **Auto push**. If your

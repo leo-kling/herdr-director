@@ -2168,7 +2168,7 @@ reason on stderr, 2 for a wrong option. Outside Git and beside a bare repository
 
 `director-dev worktree ls [--size] [--json]` prints one line per copy: slug, state of its dev, uncommitted files, commits its base does not
 have, branch and path. JSON fields: `slug`, `path`, `branch`, `base`, `dev` (`none`, `unknown` or a dev state), `changes`
-(null when the folder is missing) and `commits` (null when the base is gone).
+(null when the folder is missing) and `commits` (null when the base is gone). Each listing resolves a shared base once and counts each pair of commits once. Removal and landing check Git again.
 
 `--size` measures each copy, three at a time, and adds two columns before the branch: the whole copy and its caches. This can take a minute. JSON fields: `size` in
 bytes (null when it could not be measured), `caches` (`[{path, size}]`) and `size_complete` (false when a folder could not be read). A file with several names counts
