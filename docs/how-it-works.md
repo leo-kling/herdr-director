@@ -80,7 +80,7 @@ something is wrong, it sends the dev back to work.
 ### 6. The merge
 
 Both tickets are good. The lead puts them together, runs the full checks on the result, and merges into the branch your project was on
-when the work started. A failed check stops the merge.
+when the work started. If a check fails after the merge, Director tries to undo it. If you staged changes while the checks ran, the merge stays and the lead tells you why. Your staged version and the file on disk both stay as you left them.
 
 *On screen:* the tickets become **Done** and leave the open tickets of the **Board**. The lead tells you what it merged and what it checked.
 

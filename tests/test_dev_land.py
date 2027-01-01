@@ -191,6 +191,33 @@ def test_a_closed_dev(w):
     assert w.land("cart", "--reviewed", re.search(r"--reviewed (\w+)", said)[1])[0] == 0
 
 
+@pytest.mark.parametrize("unreadable", [False, True])
+def test_rollback_requires_a_clean_readable_index(w, monkeypatch, unreadable):
+    w.give()
+    seen, git_run = shown(w), dd.git_run
+
+    def tests(folder, checks):
+        if unreadable:
+            def read(cwd, *args, **kwargs):
+                if args[:2] == ("diff", "--cached"):
+                    return 128, "", "Cannot read the index"
+                return git_run(cwd, *args, **kwargs)
+            monkeypatch.setattr(dd, "git_run", read)
+        else:
+            w.write("README.md", "A draft")
+            w.git("add", "README.md")
+            w.write("README.md", "Another draft")
+        return "Test failed"
+
+    monkeypatch.setattr(dd, "failed_check", tests)
+    code, said = w.land("cart", "--reviewed", seen)
+    assert code == 2 and "The merge stays" in said and "staged" in said, said
+    assert (w.root / "shop.py").read_text() == GOOD
+    if not unreadable:
+        assert w.git("show", ":README.md") == "A draft"
+        assert (w.root / "README.md").read_text() == "Another draft"
+
+
 def test_when_the_tests_fail_after_the_merge_it_is_undone(w):
     w.give()
     w.write("shop_rules.py", "")

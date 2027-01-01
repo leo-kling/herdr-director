@@ -6084,6 +6084,10 @@ def undo_merge(root: Path, merge: dict) -> str:
         return "something came after it"
     if there := in_the_way(root, merge["before"], undo=True):
         return f"undoing it would replace {some(there)}, which is not in Git"
+    # reset --keep also resets unrelated index entries, including a version absent from disk.
+    code, _, _ = git_run(root, "diff", "--cached", "--quiet", "--ignore-submodules=none", "--ita-visible-in-index", head, "--")
+    if code:
+        return "there are staged changes" if code == 1 else "Git cannot check for staged changes"
     return "files that changed since are in its way" if git_run(root, "reset", "--keep", merge["before"])[0] else ""
 
 

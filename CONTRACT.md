@@ -2249,7 +2249,7 @@ engine options of `start`. Repeat `--check` for each command.
 3. Without the right `--reviewed`, it prints the task, what the dev says, the files outside the scope, the diff (250 lines, then the command that
    shows the rest) and a hash of what would be merged. Nothing is merged. Exit 0, or 2 when a wrong hash was given. The hash changes with the code.
 4. With it, it merges the commit that was shown into the current branch, without a merge commit when it can, and runs the checks there. If they fail, the merge is undone
-   (`git reset --keep`), but only when it is still the last thing on the branch and brings back no file where one outside Git is now. Otherwise it stays, and the lead is told
+   (`git reset --keep`), but only when it is still the last thing on the branch, brings back no file where one outside Git is now and Git confirms that the index matches HEAD. Otherwise it stays, and the lead is told
    why and to tell the user. The assignment and the mandate are read once more just before the merge, or before the branch of `+branches`: once the mandate has ended, nothing is merged. A merge that began is finished. A conflict
    undoes the merge and follows **Merge conflicts** in Decisions. These checks count only on the branch that has the merge, and for the commit they started on. When the main folder is on another
    branch before or after them, also in a call that goes on after an interruption, or when the branch has a new commit after them, it refuses: the merge, the dev, the copy and the ticket stay as
