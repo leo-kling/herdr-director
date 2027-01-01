@@ -738,3 +738,21 @@ def test_a_pause_during_delivery_follows_only_the_sent_turn(w, monkeypatch, when
             assert code != 0 and event["outcome"] == "failed" and "may still" in text
         if when == "resumed":
             assert event["kind"] == "resume"
+
+
+def test_a_full_disk_after_the_terminal_took_the_line_never_sends_it_twice(w, monkeypatch):
+    monkeypatch.setattr(w, "turn", lambda *args: None)  # idle, unchanged turn
+    replace = dd.os.replace
+
+    def full(old, new, **kwargs):
+        if w.sent and new == "cart.json":
+            raise OSError(errno.ENOSPC, "Disk full")
+        return replace(old, new, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(dd.os, "replace", full)
+        assert w.give()[0] == 1
+    record = json.loads(next((w.data / "tasks").rglob("cart.json")).read_text())
+    assert record["sent"]["pending"] and record["sent"]["to"] == w.terminal()["labels"]["director.instance"]
+    code, text = w.give()
+    assert code == 2 and "check" in text.lower() and len(w.sent) == 1, text

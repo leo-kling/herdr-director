@@ -2001,7 +2001,7 @@ def send_outcome(term: str, text: str, seen: dict) -> str:
 
 
 def send_line(term: str, text: str, force: bool = False, seen: dict | None = None,
-              check: Callable[[], None] | None = None) -> None:
+              check: Callable[[], None] | None = None, delivery: Callable[[str, int], None] | None = None) -> None:
     """Paste text into the dev and press enter, retrying while hc says it is still starting.
 
     A send that timed out may still land. For a dev `seen` idle before the first send, the text is sent again
@@ -2016,16 +2016,23 @@ def send_line(term: str, text: str, force: bool = False, seen: dict | None = Non
     while True:
         if check:
             check()
+        turn = (seen or {}).get("turn") or 0
+        if delivery:
+            delivery("pending", turn)
         try:
             hc(*args, timeout=SEND_TIMEOUT_S)
             return
         except HcTimeout:
             timeouts += 1
-            if not checks:
+            if delivery or not checks:
                 raise HcTimeout(f"hc send timed out: read {term}'s screen (hc read {term}) before sending again")
         except RuntimeError as exc:
             # agents report idle before their screen settles: hc refuses until then, without typing
-            if "still starting" not in str(exc) or starting == 29:
+            if "still starting" not in str(exc):
+                raise
+            if delivery:
+                delivery("refused", turn)
+            if starting == 29:
                 raise
             starting += 1
             time.sleep(1)
@@ -5243,7 +5250,7 @@ def sole_sender(dev: DevTerminal, data: Path | None = None) -> Iterator[io.TextI
 
 def send_turn(dev: DevTerminal, info: dict, text: str, expect: str, log_path: str, timeout: float,
               mandate: str, keys: list[str] | None = None, *, role: bool = False, ticket_id: str = "",
-              accepted: Callable[[], None] | None = None) -> int:
+              delivery: Callable[[str, int], None] | None = None) -> int:
     """Use the last pre-send snapshot only after hc confirms delivery."""
     items = []
     began = int(time.time() * 1000)
@@ -5260,7 +5267,7 @@ def send_turn(dev: DevTerminal, info: dict, text: str, expect: str, log_path: st
                 check()
                 hc("keys", dev.address, *keys)
             else:
-                send_line(dev.address, text, force=state(info) in STUCK, seen=info, check=check)
+                send_line(dev.address, text, force=state(info) in STUCK, seen=info, check=check, delivery=delivery)
         except HcTimeout:
             stop_if_held(dev, items, turn, ticket_id)
             raise
@@ -5278,8 +5285,8 @@ def send_turn(dev: DevTerminal, info: dict, text: str, expect: str, log_path: st
 
     def finish():
         try:
-            if accepted:
-                accepted()
+            if delivery:
+                delivery("accepted", turn)
             if role:
                 mark_briefed(dev)
             handoff_tickets(dev, items)
@@ -5316,9 +5323,9 @@ def check_prompt(prompt_file: str) -> Path | None:
 
 def ask(name: str, prompt_file: str, expect: str = "", log_path: str = "", timeout: float = 3600,
         cwd: str = "", run_dev: DevTerminal | None = None, if_clean: str | None = None,
-        mandate: str = "", ticket_id: str = "", accepted: Callable[[], None] | None = None) -> int:
+        mandate: str = "", ticket_id: str = "", delivery: Callable[[str, int], None] | None = None) -> int:
     """Send the prompt file to the dev, wait for its turn to end, check the expected output. ticket_id: only while this ticket is the dev's and ready.
-    accepted: called as soon as the terminal has the line."""
+    delivery: record each give attempt before asking hc and again after its answer."""
     dev = run_dev or DevTerminal(name, project_root(cwd or os.getcwd()))
     items = assigned_tickets(dev, sending=not ticket_id)
     info = dev.poll()
@@ -5345,7 +5352,7 @@ def ask(name: str, prompt_file: str, expect: str = "", log_path: str = "", timeo
     role = write_role(dev) if dev.member and not dev.briefed else None
     if role:
         text = f"Read the file {role} first: it is your role in this team. Then r{text[1:]}"
-    return send_turn(dev, info, text, expect, log_path, timeout, mandate, role=bool(role), ticket_id=ticket_id, accepted=accepted)
+    return send_turn(dev, info, text, expect, log_path, timeout, mandate, role=bool(role), ticket_id=ticket_id, delivery=delivery)
 
 
 def wait(name: str, expect: str = "", log_path: str = "", timeout: float = 3600) -> int:
@@ -5788,7 +5795,7 @@ def task_record(root: Path, name: str, wait: float = 0) -> Iterator[tuple[dict, 
     busy = "Another land is at work in this project." if name == ".land" else f"Another command works on {name}."
     with only_one(home / f"{name}.lock", busy, wait), ticket_folder(home) as folder:
         record = json.loads(folder.read(f"{name}.json") or "{}")
-        yield record, lambda: folder.write(f"{name}.json", json.dumps(record) + "\n")
+        yield record, lambda: folder.write(f"{name}.json", json.dumps(record) + "\n", durable=bool(record.get("sent", {}).get("pending")))
 
 
 @contextmanager
@@ -6056,6 +6063,9 @@ def give(a: argparse.Namespace) -> int:
                 return 0
             raise NotReady(f"{called(dev)} is still at work. End your turn: Director wakes you when it has finished. Then run this again.")
         ran = sent and (report.exists() and report.stat().st_mtime >= sent["at"] or info and (info.get("turn") or 0) != sent["turn"])
+        if sent and sent.get("pending") and info and sent.get("to") == dev.instance and not ran:
+            raise NotReady(f"Delivery to {called(dev)} is uncertain. Check its terminal before trying again. Nothing was sent again. "
+                           f"If the brief never arrived, run director-dev stop {name}, then repeat the command.")
         if again and ran:
             if short:
                 replace_checks(root, record, a.check)
@@ -6125,23 +6135,27 @@ def give(a: argparse.Namespace) -> int:
         change_ticket(root, "set", item["id"], "--status", "doing", "--if-ready", "--if-assignee", "dev", "--if-dev", name)
         if a.step:  # after the move, which drops the steps of the round before
             change_ticket(root, "steps", item["id"], *a.step)
-        turn = ((dev.poll() if info is None else info) or {}).get("turn") or 0
         if not again:
             drop_question(root, record)  # it was about the code before this round
         still_given(assigned_tickets(dev), item["id"])
-        record["sent"] = {"at": time.time(), "turn": turn}
         if not again:  # only now: a round that waited for a slot or for the user is not sent yet
             record["goals"] = [*goals, key] if sent else [key]
         for old in ("tested", "left", "merge", "failing"):  # what was merged before this round says nothing of the new work
             record.pop(old, None)
-        save()
 
-        def accepted():
-            record["sent"]["to"] = dev.instance
+        def delivery(status, turn):
+            # A failed receipt write after hc took the line must leave the reservation in place.
+            if status == "pending":
+                record["sent"] = dict(at=time.time(), turn=turn, to=dev.instance, pending=True)
+            else:
+                record["sent"].pop("pending")
+                if status == "refused":  # hc explicitly said it was still starting and typed nothing
+                    record["sent"].pop("to")
             save()
+
         with held_warnings() as held:
-            code = ask(name, str(run / record["file"]), str(report), "", GIVE_S, str(work), dev if info is None else None, mandate=a.mandate,
-                       ticket_id=item["id"], accepted=accepted)
+            code = ask(name, str(run / record["file"]), str(report), "", GIVE_S, str(work), dev, mandate=a.mandate,
+                       ticket_id=item["id"], delivery=delivery)
         if code not in (0, 2):
             for said in held:
                 log.handle(said)

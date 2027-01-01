@@ -2232,6 +2232,9 @@ engine options of `start`. Repeat `--check` for each command.
   this dev took the brief and its turn has not started yet, it refuses, exit 2: `director-dev stop <slug>`, then `give`, sends it to a new dev. With another goal, once
   the dev has finished, it sends the next round (`round-N.md`) to the same dev, or to a new one if that dev is closed. `--title`, `--scope` and
   `--check` are kept.
+- Immediately before `hc send`, `give` saves the goal, instance and turn with `sent.pending` set. A positive receipt clears the flag.
+  An explicit refusal while starting clears the destination too. A timeout or a lost receipt leaves delivery uncertain.
+  If that terminal still shows the same idle turn without a report, another `give` exits 2 and asks the lead to check it first.
 - A dev that is already open outside the copy, as in the main folder, is refused: its commits would go to the user's branch.
 - A copy made by hand is taken, and the main checkout's branch of that moment is written as its base. A copy that an earlier `give` left without `worktree.json` is refused, exit 2,
   with the `worktree remove` command to run first: nobody can say which branch it came from.
@@ -2644,7 +2647,7 @@ engine, working directory and launch settings.
 - `ask` accepts only idle or done devs. A busy or starting dev receives no input and keeps its report.
   One command types into a dev at a time: `ask`, `reply`, `run` and the inbox reminder hold `inboxes/<key>/<slug>.lock`
   through the first sign of a reaction or the end of the wait. A second one exits 1 and sends nothing (the reminder waits for its next pass).
-  For every engine, `hc send` submits a single line pointing to the brief with Enter. A timed-out send to an
+  For every engine, `hc send` submits a single line pointing to the brief with Enter. Outside `give`, a timed-out send to an
   idle dev is repeated (3 attempts, under 30 s) only while it stays idle on the same turn without the text on
   its last screen lines; a reaction counts as delivery, anything else exits 1. Herdr reports state via OSC 7501.
   Without a status the terminal stays starting, startup times out after 90 seconds (for a basic engine the message says why and

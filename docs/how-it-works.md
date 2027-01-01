@@ -49,6 +49,7 @@ It reads the project and finds two pieces of work that do not touch the same fil
 For each ticket, the lead creates a worktree in `.director/worktrees/` and a branch named `director/…`. The copy also receives
 [a few local files](mise.md#files-that-git-does-not-hold) that Git ignores, such as `.env`. The lead writes a **brief**: a short
 file with the goal, the steps, the files the dev may change and the checks that must pass. Then it starts the devs together.
+If Director loses the receipt for a brief, it asks the lead to check the dev's terminal before trying again.
 
 Your own files do not change. You can keep working in them.
 
