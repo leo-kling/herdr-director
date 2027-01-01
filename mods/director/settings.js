@@ -962,6 +962,10 @@ function keyboard(_view, t) {
 }
 
 // ── Changelog ──
+// Release notes are plain text. Keep code literal and show only a link's label.
+const releaseText = entry => String(entry).replace(/`([^`]+)`|\*\*([^*]+)\*\*|\[([^\[\]]+)\]\([^)]+\)/g,
+  (_, code, bold, label) => code ?? bold ?? label);
+
 function changelog(view, t) {
   const releases = updates.releases || [], installed = releases.findIndex(release => release.installed), version = view.versionInfo(), parts = [];
   const notice = updates.space === view.spaceId && updates.notice;
@@ -969,7 +973,7 @@ function changelog(view, t) {
     .child(line(8).child(text(t, `v${release.version}`, "body", t.text).font_medium()).child(text(t, releaseDate(release.date), "small", t.muted))
       .when(release.installed || release.new, el => el.child(text(t, release.installed ? "Installed" : "New", "small", release.installed ? t.secondary : t.working))))
     .children(release.entries.map(entry => line(10).items_start().child(line(0).flex_none().h(22).child(div().size(4).rounded_full().bg(t.muted)))
-      .child(text(t, entry, "body", t.text).flex_1().min_w(0).whitespace_normal())));
+      .child(text(t, releaseText(entry), "body", t.text).flex_1().min_w(0).whitespace_normal())));
   parts.push(line(8).child(button(t, view, "s-remove", "Remove Director…", () => view.removeDirector(), "danger"))
     .child(text(t, "Review what to keep on this computer.", "small", t.muted).flex_1().min_w(0).whitespace_normal()));
   if (notice) parts.push(note(t, notice, updates.failed ? t.danger : t.secondary));

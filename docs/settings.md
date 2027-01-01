@@ -203,7 +203,7 @@ In Settings, Esc first closes an open menu, then leaves a page that says **Back*
 
 ### Changelog
 
-What changed in each version, with links to GitHub and **Report a problem**. To install a new version, see [Updating](updating.md).
+Read what changed in each version as plain text. Below the notes, choose **GitHub**, **Report a problem** or **MIT license**. To install a new version, see [Updating](updating.md).
 **Remove Director…** opens the [uninstall preview](updating.md#uninstall) for this computer. You can cancel while Director measures the files.
 For long lists the dialog shows a count and up to five names per row. The report includes all the names.
 

@@ -2208,3 +2208,17 @@ test("the shortcut list scrolls from the keyboard without taking keys from other
   s.go("general");
   assert.equal(press("pagedown"), false);
 });
+
+test("Changelog shows inline labels as plain text and leaves literal code intact", async () => {
+  const { h, open } = await changelogHost();
+  h.releases = [{ version: "0.1.5", date: "2026-12-21", installed: true, entries: [
+    "Open **Settings** or **I'm away**. Read [SECURITY.md](SECURITY.md) and [the guide](docs/guide.md#help).",
+    "Keep `**/*.js` and `[a](b)` as typed. Read [more](https://example.com/guide)."] }];
+  await h.poll(4000);
+  const s = await open();
+  s.go("changelog");
+  await h.drain();
+  const labels = s.render();
+  assert.ok(labels.includes("Open Settings or I'm away. Read SECURITY.md and the guide."));
+  assert.ok(labels.includes("Keep **/*.js and [a](b) as typed. Read more."));
+});
