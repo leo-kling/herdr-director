@@ -4,6 +4,7 @@ This guide takes you from nothing to a first finished ticket. After each step it
 do if you see something else.
 
 - [1. Install](#1-install)
+  - [Before you open the tab](#before-you-open-the-tab)
 - [2. Open Director](#2-open-director)
 - [3. Choose your agents](#3-choose-your-agents)
 - [4. Ask for something small](#4-ask-for-something-small)
@@ -36,7 +37,7 @@ It first looks at what your computer has. Then it says what it will install and 
 If it stops, read its last line: it says why. Then paste the same line again. It goes on from where it was.
 
 **You have no coding agent yet?** That is fine. Director can [add one](choosing-agents.md#add-another-agent) from its settings once it is open. To be the lead,
-[Claude Code](https://claude.com/claude-code) and the [Codex CLI](https://github.com/openai/codex) are the two we tested: one is enough. Open it once by itself to check that you are signed in.
+[Claude Code](https://claude.com/claude-code) and the [Codex CLI](https://github.com/openai/codex) are the two we tested: one is enough. In a terminal, run `claude` or `codex` once on its own to check that you are signed in.
 Director can also set up [a model that runs on your computer](local-models.md), for small tasks. That model cannot lead.
 
 Director is free. The lead and each dev are separate sessions that use the plans you already have, so several devs reach a limit sooner than one
@@ -244,8 +245,8 @@ Click the terminal on the left, type this and press Enter:
 
 **You should see,** within a few minutes:
 
-1. The lead writes a **ticket**: one piece of work, with an ID such as `T-1`. Open **Board** to see it.
-2. **Dev #1** appears in **Dev team**, under **Working**.
+1. The lead writes a **ticket**: one piece of work, with an ID such as `T-1`. You can find it on **Board**.
+2. On **Overview**, **Dev #1** appears in **Dev team**, under **Working**.
 3. Click its row to see its terminal. The arrow takes you back to the list.
 
 In a narrow tab, open the page menu under **More** or the current page's name to see the counts. A dot means another page needs you.
