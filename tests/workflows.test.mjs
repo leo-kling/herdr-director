@@ -826,3 +826,19 @@ test("the workflow timer has its own end, reports a refusal and never changes a 
   assert.ok(byId(p.draw(), "flows-awake"));
   assert.equal(p.calls.length, before);
 });
+
+test("in a narrow toolbar Test stays before Run and previews unsaved changes without saving", async t => {
+  const p = open(t);
+  await p.view("wNightly");
+  p.part.width = 420;
+  for (const dirty of [false, true]) {
+    if (dirty) p.part.edit([{ op: "move", node: "n1", x: 16, y: 160 }], null, p.cx);
+    const bar = byId(p.draw(), "flow-toolbar"), labels = texts(bar);
+    assert.ok(byId(bar, "flow-test"));
+    assert.deepEqual(labels.slice(-2), ["Test", dirty ? "Save and run" : "Run"]);
+  }
+  await p.click("flow-test");
+  assert.ok(last(p.calls, "test").includes("--ops"));
+  assert.equal(last(p.calls, "run"), undefined);
+  assert.equal(last(p.calls, "edit"), undefined);
+});

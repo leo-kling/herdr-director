@@ -12,12 +12,12 @@ n8n is free for your own use and inside your company, with [limits](https://docs
 ## Your first workflow
 
 1. Start Docker, open **Workflows** in the bar and press **Start n8n**.
-2. Choose **From an example**, then **Nightly tests, fixed by a dev**, then **Use this**. It is added turned off.
+2. Choose **From an example** (in **More** on a narrow screen) or press **E**. Select **Nightly tests, fixed by a dev**, then **Use this**. It is added turned off.
 3. A line shows what Director filled in, such as your test command. To change it, click **Run the tests**, then save with ⌘S.
 4. This workflow runs commands in your project. Press **Allow commands** if you agree.
 5. Press **Test** to see what each step would do. Nothing real happens: see [Test a workflow](#test-a-workflow).
 6. Press **Run** to do it now. If the tests fail, a ticket appears on the [Board](tickets.md) and a dev starts.
-7. If you like the result, turn on the switch at the top right. It then runs every night at 02:00. To change the hour, click **Every night**.
+7. If you like the result, turn on the switch at the top right. On a narrow screen, choose **More → Turn on**. It then runs every night at 02:00. To change the hour, click **Every night**.
 
 [![A workflow open in Director, its steps linked from left to right. In the video, a test fails, a dev fixes it, and the question about the merge waits for you](screenshots/workflows.png)](https://leok.dev/director/media/workflows.mp4)
 
@@ -86,7 +86,9 @@ director-workflow piece ask-you --into WORKFLOW_ID --after "Run the tests"
 
 ## Test a workflow
 
-Press **Test**, beside **Run**. Director shows each step and what it would do, such as "Would ask a dev: Fix the nightly test failures". No command runs, no message leaves, and no ticket, question or dev is made. Your workflow, its switch and your unsaved changes stay as they are.
+Press **Test** or **T**. The button comes just before **Run**, even on a narrow screen. With unsaved changes, **Save and run** saves them to n8n and runs the workflow for real.
+
+During a test, Director shows each step and what it would do, such as "Would ask a dev: Fix the nightly test failures". No command runs, no message leaves, and no ticket, question or dev is made. Your workflow, its switch and your unsaved changes stay as they are.
 
 ![A test of the nightly tests, with the branch "false" chosen. The panel lists each step and what it would do: run the tests, wait, ask a dev to fix them](screenshots/workflow-test.png)
 

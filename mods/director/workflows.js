@@ -824,13 +824,12 @@ export class WorkflowsPart {
     if (tiny) right.child(menu(t, this, "flow-more", { label: "More", anchor: "right", trigger: toggle => this.icon(t, "flow-more", "more", "More", toggle), items: [
       { id: "undo", label: "Undo", icon: "undo", keys: "mod-z", disabled: !undo, run: cx => this.undo(cx) }, { id: "redo", label: "Redo", icon: "redo", keys: "mod-shift-z", disabled: !redo, run: cx => this.undo(cx, false) }, "-",
       ...(row ? [{ id: "on", label: row.active ? "Turn off" : "Turn on", icon: "clock", tip: byItself(row), disabled: busy, run: cx => this.toggleActive(row, !row.active, cx) }] : []),
-      { id: "test", label: "Test", icon: "search", keys: "t", tip: TEST, disabled: !run, run: cx => this.test(o.id, cx) },
       { id: "runs", label: "Runs", icon: "history", keys: "h", run: cx => this.showRuns(cx) }, { id: "n8n", label: "Open in n8n", icon: "external", disabled: busy, run: cx => this.openIn(o.id, cx) }] }));
     else right.child((small ? this.icon(t, "flow-runs", "history", "Past runs (H)", (_, cx) => this.showRuns(cx), { active: o.panel === "runs" })
       : button(t, this, "flow-runs", "Runs", (_, cx) => this.showRuns(cx), "ghost", uiIcon(t, "history", buttonSize.smallIcon), { tip: "Past runs (H)" }).when(o.panel === "runs", el => el.bg(t.selected))))
       .child(this.icon(t, "flow-n8n", "external", dirty ? "Open in n8n. Save first: your changes are not there yet" : "Open in n8n", busy ? null : (_, cx) => this.openIn(o.id, cx)));
-    if (!tiny) right.child(button(t, this, "flow-test", "Test", run && ((_, cx) => this.test(o.id, cx)), "secondary", null, { loading: Boolean(this.saving?.startsWith?.("test")), tip: `${TEST} (T)` }));
-    return el.child(right.child(button(t, this, "flow-run", dirty && !tiny ? "Save and run" : "Run", run, this.variant("run"), uiIcon(t, "play", buttonSize.smallIcon, ink),
+    right.child(button(t, this, "flow-test", "Test", run && ((_, cx) => this.test(o.id, cx)), "secondary", null, { loading: Boolean(this.saving?.startsWith?.("test")), tip: `${TEST} (T)` }));
+    return el.child(right.child(button(t, this, "flow-run", dirty ? "Save and run" : "Run", run, this.variant("run"), uiIcon(t, "play", buttonSize.smallIcon, ink),
       { loading: starting, tip: `${dirty ? "Save your changes, then run it" : "Run it now"} (${keyText("mod-enter")})` })));
   }
 
