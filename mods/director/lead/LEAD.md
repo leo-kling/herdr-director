@@ -298,7 +298,7 @@ what the brief allows, and never a switch to bypass. An added agent's sign-in an
 | 3 | the dev waits for you in a chat | stderr names it. Read it, answer there with a mention, then `wait` with the same `--expect` |
 | 4 | dev gone | Read `<log>`. `start` again, same slug and worktree, with a brief that says what is done |
 | 5 | ticket paused or canceled | Paused: leave both alone until resumed. Canceled: §2 |
-| 75 | no free dev slot, or the teammate is busy | Leave the ticket in `todo`, comment once, and read “Waiting for a slot” in `DEVS.md`. Never raise the limit or loop |
+| 75 | no dev slot, low memory or a busy teammate | Leave the ticket in `todo`, comment once, and read “Waiting for a slot” in `DEVS.md`. Never raise the limit or loop |
 
 ## 7. Review: never trust a report alone
 

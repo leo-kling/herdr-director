@@ -14,6 +14,9 @@ After exit 75, read the ticket again (`director-ticket show <ID> --json`) and re
 
 A unique teammate who is busy also gives exit 75: see `TEAM.md`.
 
+"Waiting for memory" gives exit 75 too. Comment the numbers it gives, and tell the user once to close some apps. Retry on the event that
+says to re-check To do after the memory wait, or when a dev exits. Never turn the check off yourself.
+
 ## Notes for a busy dev
 
 `director-dev note <slug> "Check empty inputs"` (or `--file <path>`) leaves a correction for the dev's next milestone and returns at once.
