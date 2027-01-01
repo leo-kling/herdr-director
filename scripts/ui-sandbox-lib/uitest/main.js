@@ -166,6 +166,7 @@ export default class UiTest extends Director {
       await cx.sleep(600);
       if (u.edit) part.edit(u.edit, null, cx);
       if (u.runs) part.showRuns(cx);
+      if (u.test) { part.test(u.flow, cx, u.take); await until(() => part.open.run); }
       if (u.run) { part.run(u.flow, cx); await until(() => part.open.run); }
       if (u.step) part.select({ node: u.step }, cx);
       if (u.leave) part.leave(cx);

@@ -120,6 +120,7 @@
     "docs/screenshots/decision.png": ["mods/director/decisions.js"],
     "docs/screenshots/team.png": ["mods/director/team.js"],
     "docs/screenshots/workflows.png": ["mods/director/workflows.js", "mods/director/canvas.js"],
+    "docs/screenshots/workflow-test.png": ["mods/director/workflows.js", "mods/director/canvas.js"],
     "docs/screenshots/away.png": ["mods/director/dialogs.js"],
     "docs/screenshots/settings.png": ["mods/director/settings.js"],
     "docs/screenshots/add-agent.png": ["mods/director/agents.js"],

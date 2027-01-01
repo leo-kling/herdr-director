@@ -6,6 +6,7 @@
   director-workflow example nightly-tests --save
   director-workflow pieces                   ready chains of steps, to build your own
   director-workflow show ID                   the steps, their settings and problems
+  director-workflow test ID                   what each step would do: nothing real happens
   director-workflow run ID                    then run-show RUN to follow it
   director-workflow on ID                     let it run by itself
 
@@ -36,7 +37,7 @@ MOD = Path(__file__).resolve().parents[1]
 if not (MOD / "workflow/bridge.py").is_file():  # this is the copy in ~/.local/bin
     MOD = Path(os.environ.get("HERDR_APP_HOME") or Path.home() / ".config/herdr-app") / "mods/director"
 sys.path.insert(0, str(MOD))
-from workflow import bridge, graph, n8n, project, ready, store  # noqa: E402  pylint: disable=wrong-import-position
+from workflow import bridge, graph, n8n, project, ready, store, trial  # noqa: E402  pylint: disable=wrong-import-position
 
 log = logging.getLogger("director-workflow")
 
@@ -60,6 +61,13 @@ def load(path: str) -> str:
         return raw.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise graph.Invalid("This file is not UTF-8 text.") from exc
+
+
+def read_json(option: str, text: str) -> object:
+    try:
+        return json.loads(text)
+    except ValueError as exc:
+        raise graph.Invalid(f"{option} is not JSON: {exc}.") from exc
 
 
 class Flows:
@@ -281,7 +289,8 @@ class Flows:
 
     def workflows(self, every: bool) -> list[dict]:
         rows = self.api.pages("/workflows", tags=None if every else self.tag, isArchived="false", excludePinnedData="true")
-        return [w for w in rows if not w.get("isArchived") and (every or self.tag in self.tags(w))]
+        copies = {t["copy"] for t in self.store.tests() if t.get("copy")} if every else ()
+        return [w for w in rows if not w.get("isArchived") and str(w["id"]) not in copies and (every or self.tag in self.tags(w))]
 
     def executions(self, workflow: str | None = None, limit: int = RECENT) -> list[dict]:
         """Newest first. n8n leaves out the running ones unless they are asked for."""
@@ -510,10 +519,7 @@ class Flows:
             bridge.ensure(self.store, self.settings)
 
     def run(self, workflow_id: str, text: str | None) -> dict:
-        try:
-            given = None if text is None else json.loads(text)
-        except ValueError as exc:
-            raise graph.Invalid(f"--input is not JSON: {exc}.") from exc
+        given = None if text is None else read_json("--input", text)
         found = self.fetch(workflow_id)
         triggers = [n for n in graph.nodes_of(found) if graph.is_trigger(n) and not n.get("disabled")]
         return self.launch(found, *self.trigger(triggers, given))
@@ -548,7 +554,121 @@ class Flows:
             self.wake_bridge()
         return {"run": self.api.start(str(workflow["id"]), trigger, inputs)}
 
+    def test(self, workflow_id: str, text: str | None, ops: str | None, revision: str | None, samples: list[str], take: list[str]) -> dict:
+        """Run a copy in which nothing can leave n8n, tell what each step would do, and remove the copy."""
+        flow = self.fetch(workflow_id, revision)
+        if ops is not None:  # the changes on screen, which stay unsaved
+            flow = graph.apply(flow, read_json("--ops", ops), self.bridge_url)
+        given = {name: read_json("--sample", value) for name, value in self.by_step("--sample", flow, samples)}
+        if not all(isinstance(v, dict) or (isinstance(v, list) and all(isinstance(x, dict) for x in v)) for v in given.values()):
+            raise graph.Invalid("A sample is a JSON object, or a list of them.")
+        chosen = {name: self.output(flow, name, value) for name, value in self.by_step("--take", flow, take)}
+        self.drop_copies()
+        calls = graph.uses_bridge(flow, self.bridge_url)
+        test = {"id": secrets.token_hex(6), "root": self.root, "connection": self.settings["connection"], "workflow": str(flow["id"]), "at": time.time(),
+                "pid": os.getpid(), "copy": None, "calls": {}, "view": None}
+        body, steps = trial.build(flow, test["id"], bridge=self.bridge_url, credential=self.bridge_credential(self.api.credentials()) if calls else None,
+                                  given=given, take=chosen, inputs=None if text is None else read_json("--input", text), past=self.past_data(workflow_id))
+        test.update(name=body["name"], calls={str(i): {"kind": s["call"], "sample": s.get("reply")} for i, s in enumerate(steps) if s["how"] == "held" and s["call"]})
+        self.store.save_test(test)  # first: a copy that nobody knows would stay in n8n
+        try:
+            if calls:
+                self.wake_bridge()
+            test["copy"] = str(self.api.api("POST", "/workflows", body)["id"])
+            self.store.save_test(test)
+            found = self.follow_test(self.api.start(test["copy"], body["nodes"][-1]["name"], None))
+            test.update(view=trial.view(flow, test["id"], steps, found))
+        finally:
+            test["calls"] = {}  # its address answers no more
+            self.drop_copy(test)
+            self.store.save_test(test)
+            self.store.forget_tests()
+        return test["view"]
+
+    def follow_test(self, run: str) -> dict:
+        end, pause = time.monotonic() + trial.LIMIT + 5, 0.1
+        while graph.STATES.get(self.execution(run, data=False).get("status"), "error") in ("queued", "running", "waiting"):
+            if time.monotonic() > end:
+                self.api.api("POST", f"/executions/{run}/stop")
+                break
+            time.sleep(pause)
+            pause = min(pause * 1.5, 1)
+        return self.execution(run)
+
+    def drop_copy(self, test: dict) -> None:
+        """A copy is ours alone: no one else has its number. n8n deletes its run with it."""
+        try:
+            if not test["copy"]:  # n8n may have made it without having said so
+                test["copy"] = next((str(w["id"]) for w in self.api.pages("/workflows", name=test["name"]) if w.get("name") == test["name"]), None)
+            if test["copy"]:
+                self.api.api("DELETE", f"/workflows/{quote(test['copy'], safe='')}")
+            test.update(copy=None, name=None)
+        except graph.Unknown:
+            test.update(copy=None, name=None)
+        except graph.Failure as exc:  # the next test tries again
+            log.warning("The copy made for this test is still in n8n, turned off: %s", exc)
+
+    def drop_copies(self) -> None:
+        """What a test that was cut short left in n8n."""
+        for test in self.store.tests():
+            if test.get("name") and test.get("connection") == self.settings["connection"] and (not store.alive(test.get("pid")) or time.time() - test["at"] > 600):
+                self.drop_copy(test)
+                self.store.save_test(test)
+
+    def past_data(self, workflow_id: str) -> dict[str, list]:
+        """What each step gave in the last run that succeeded. Without one, a test has less to show."""
+        try:
+            last = self.api.pages("/executions", 1, workflowId=workflow_id, status="success")
+            ran = self.execution(str(last[0]["id"]))["data"]["resultData"]["runData"] if last else {}
+            return {name: [i["json"] for i in turns[-1]["data"]["main"][0] if isinstance(i.get("json"), dict)] for name, turns in ran.items()
+                    if turns and (turns[-1].get("data") or {}).get("main") and turns[-1]["data"]["main"][0]}
+        except (graph.Failure, LookupError, TypeError, AttributeError) as exc:
+            log.info("no earlier run to take data from: %s", exc)
+            return {}
+
+    @staticmethod
+    def by_step(option: str, flow: dict, rows: list[str]) -> list[tuple[str, str]]:
+        """STEP=VALUE, by the id or the name of the step. A name can hold an equals sign."""
+        out = []
+        for row in rows:
+            found = [(key, n["name"]) for n in graph.nodes_of(flow) if n.get("type") != graph.NOTE for key in (str(n.get("id")), str(n.get("name")))
+                     if row.startswith(key + "=")]
+            if not found:
+                raise graph.Invalid(f"{option} takes STEP=VALUE, with a step of this workflow: {graph.one_line(row, 60)}")
+            key, name = max(found, key=lambda f: len(f[0]))
+            out.append((name, row[len(key) + 1:]))
+        return out
+
+    @staticmethod
+    def output(flow: dict, name: str, value: str) -> int:
+        node = next(n for n in graph.nodes_of(flow) if n.get("name") == name)
+        labels = trial.choices(node, max((i + 1 for a, i, _, _, kind in graph.links(flow) if a == name and kind == "main"), default=0))
+        if not labels:
+            raise graph.Invalid(f"“{graph.one_line(name, 40)}” has no branch to choose.")
+        if value in labels:
+            return labels.index(value)
+        if value.isdigit() and int(value) < len(labels):
+            return int(value)
+        raise graph.Invalid(f"“{graph.one_line(name, 40)}” goes to {', '.join(labels)}.")
+
+    def test_rows(self, workflow_id: str | None, every: bool) -> list[dict]:
+        return [{k: v for k, v in t["view"].items() if k not in ("nodes", "error")} for t in self.store.tests()
+                if t.get("view") and t["connection"] == self.settings["connection"] and (every or t["root"] == self.root) and workflow_id in (None, t["workflow"])]
+
+    def test_view(self, run: str) -> dict | None:
+        """The test that a run number names, None for a run of n8n."""
+        if not run.startswith("test-"):
+            return None
+        found = self.store.read_test(run[5:])
+        if not found or not found.get("view") or found["connection"] != self.settings["connection"]:
+            raise graph.Unknown(f"Unknown run: {graph.one_line(run, 40)}")
+        return found["view"]
+
     def runs(self, workflow_id: str | None, limit: int, every: bool) -> list[dict]:
+        rows = [*self.real_runs(workflow_id, limit, every), *self.test_rows(workflow_id, every)]
+        return sorted(rows, key=lambda r: r["started_at"] or "9", reverse=True)[:limit]  # one that is queued is the newest
+
+    def real_runs(self, workflow_id: str | None, limit: int, every: bool) -> list[dict]:
         if workflow_id:
             found = self.fetch(workflow_id)
             return [graph.run_row(e, {str(found["id"]): found["name"]}) for e in self.executions(workflow_id, limit)[:limit]]
@@ -569,11 +689,16 @@ class Flows:
         return [c for c in self.store.open_calls() if c.get("run") == run and bridge.on_connection(c, self.settings["connection"])]
 
     def run_show(self, run: str) -> dict:
+        test = self.test_view(run)
+        if test:
+            return test
         found = self.execution(run)
         waits = [bridge.waiting(c) for c in self.run_calls(run) if c.get("resume")]
         return graph.run_view(found, waits)
 
     def cancel(self, run: str) -> dict:
+        if self.test_view(run):
+            raise graph.Refused("This test is over.")
         self.execution(run, data=False)
         self.api.api("POST", f"/executions/{run}/stop")
         calls = self.run_calls(run)
@@ -584,6 +709,8 @@ class Flows:
         return {"run": run}
 
     def retry(self, run: str) -> dict:
+        if self.test_view(run):  # a retry is real
+            raise graph.Refused("This was a test. Test the workflow again, or run it.")
         found = self.execution(run)
         status = graph.STATES.get(found.get("status"), "error")
         if status in ("queued", "running", "waiting"):
@@ -671,6 +798,8 @@ def offline(args: argparse.Namespace) -> object:
 # ---------------------------------------------------------------- the command line
 
 
+SAMPLES = {"none": "No sample data: the steps after it may fail. Give some with --sample", "given": "Your sample data", "pinned": "The data pinned in n8n",
+           "example": "Sample data of the example", "last run": "The data of the last run that succeeded"}
 MARKS = {"success": "ok", "error": "FAILED", "running": "running", "waiting": "waiting", "queued": "queued", "canceled": "canceled"}
 
 
@@ -703,12 +832,15 @@ def lines_of(cmd: str, out: object) -> str:
                 rows.append(f"      Problem: {n['problem']}")
             rows += [f"      → {names[e['to']]}" + (f" ({e['label']})" if e["label"] else "") for e in out["edges"] if e["from"] == n["id"]]
         return "\n".join(rows)
-    if cmd in ("runs", "run-show"):
-        rows = [f"{r['id']}  {MARKS[r['status']]}  {r['name'] or r['workflow']}  {r['started_at'] or ''}"
+    if cmd in ("runs", "run-show", "test"):
+        rows = [f"{r['id']}  {'TEST, nothing real happened: ' if r['test'] else ''}{MARKS[r['status']]}  {r['name'] or r['workflow']}  {r['started_at'] or ''}"
                 + (f"  {r['duration'] / 1000:.1f} s" if r["duration"] is not None else "") for r in (out if cmd == "runs" else [out])]
-        for n in out["nodes"] if cmd == "run-show" else []:
+        for n in out["nodes"] if cmd != "runs" else []:
             wait = n["waiting"]
             rows.append(f"  {n['state']:<8} {n['name']}" + (f"  waits for {' '.join(str(v) for v in wait.values() if v)}" if wait else ""))
+            rows += [f"      {n['would']}"] if n.get("would") else []
+            rows += [f"      {d['label']}: {d['value']}" for d in n.get("details") or []]
+            rows += [f"      {SAMPLES[n['sample']]}"] if n.get("sample") in SAMPLES and n["state"] in ("success", "error") else []
             if n["error"]:
                 rows += ["      " + x for x in n["error"].splitlines()]
         return "\n".join(rows) or "No runs."
@@ -782,6 +914,10 @@ def dispatch(flows: Flows, args: argparse.Namespace) -> object:
         return flows.copy(args.id)
     if cmd == "run":
         return flows.run(args.id, args.input)
+    if cmd == "test":
+        if args.ops is not None and not args.if_revision:
+            raise graph.Invalid("Give --if-revision with --ops: the revision these changes were made on.")
+        return flows.test(args.id, args.input, args.ops, args.if_revision, args.sample, args.take)
     if cmd == "runs":
         return flows.runs(args.id, args.limit, args.all)
     if cmd == "run-show":
@@ -821,7 +957,7 @@ def parser() -> argparse.ArgumentParser:
             ("list", "this project's workflows"), ("show", "one workflow as a graph"), ("save", "upload a workflow file"),
             ("edit", "apply small changes"), ("on", "let a workflow run by itself"), ("off", "stop it from running by itself"),
             ("rm", "archive a workflow"), ("copy", "duplicate a workflow"), ("export", "print a workflow in n8n's format"),
-            ("run", "run a workflow now"), ("runs", "past and current runs"), ("run-show", "one run, step by step"),
+            ("test", "show what a workflow would do, without doing it"), ("run", "run a workflow now"), ("runs", "past and current runs"), ("run-show", "one run, step by step"),
             ("cancel", "stop a run"), ("retry", "run a failed one again"), ("open", "open n8n in the browser"),
             ("examples", "ready-made workflows"), ("example", "print or add one of them"),
             ("pieces", "ready chains of steps to build a workflow"), ("piece", "print one of them, or add it to a workflow"),
@@ -840,7 +976,7 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--bridge-host", metavar="HOST", help="this machine's name as n8n sees it")
         if cmd in ("list", "runs"):
             p.add_argument("--all", action="store_true", help="also those of other projects")
-        if cmd in ("show", "edit", "on", "off", "rm", "copy", "export", "run"):
+        if cmd in ("show", "edit", "on", "off", "rm", "copy", "export", "run", "test"):
             p.add_argument("id", metavar="ID")
         if cmd in ("runs", "open"):
             p.add_argument("id", metavar="ID", nargs="?")
@@ -854,8 +990,13 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--if-revision", metavar="R", required=cmd == "edit", help="refuse if it changed since")
         if cmd == "save":
             p.add_argument("--id", metavar="ID", help="replace this workflow instead of adding one")
-        if cmd == "run":
+        if cmd in ("run", "test"):
             p.add_argument("--input", metavar="JSON", help="what a webhook, a form or another workflow would send")
+        if cmd == "test":
+            p.add_argument("--sample", metavar="STEP=JSON", action="append", default=[], help="what a step that is held back gives: an object, or a list of them")
+            p.add_argument("--take", metavar="STEP=OUTPUT", action="append", default=[], help="the branch to follow after a condition, such as false")
+            p.add_argument("--ops", metavar="JSON", help="also test these changes, as edit takes them, without saving them")
+            p.add_argument("--if-revision", metavar="R", help="refuse if it changed since")
         if cmd == "runs":
             p.add_argument("--limit", type=positive, default=20, metavar="N")
         if cmd == "open":

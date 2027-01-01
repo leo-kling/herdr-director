@@ -16,7 +16,10 @@ workflows run commands in the project (`commands on`), or to delete n8n's data.
 3. **`director-workflow save --file F`.** To replace one, add `--id ID --if-revision R`, with the revision that `show` printed. Exit 4 means
    the user changed it meanwhile: read it again. Fix every `unknown` step. For a `missing` credential, ask the user to add it in n8n
    (`open ID`). Never put a key in the JSON.
-4. **Try it**: `run ID` prints a run, and `run-show RUN` follows it. Its steps are real: ask first when one sends, pays or deletes something.
+4. **Test it**: `test ID` shows what each step would do, and nothing real happens. `--take 'STEP=false'` follows the other branch of a condition.
+   `--sample 'STEP={"ok": false}'` gives the data of a step that is held back. Test each branch, and read every “Would …”.
+   A test does not show that an account, an address or a command works.
+   **Then try it**: `run ID` prints a run, and `run-show RUN` follows it. Its steps are real: ask first when one sends, pays or deletes something.
    When a step fails, read its error and the output of the step before, fix it, save, then `retry RUN`.
 5. **Leave it off.** `on ID` only when the user asked for it to run by itself. Then tell them what it does, when, and what it needs.
 

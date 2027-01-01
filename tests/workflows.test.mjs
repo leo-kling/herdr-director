@@ -568,6 +568,54 @@ test("a failed run shows the step and its error, and can be retried", async t =>
   assert.equal(p.part.open.run.status, "canceled");
 });
 
+test("a test says what each step would do, and a branch can be taken instead", async t => {
+  const p = open(t);
+  await p.view("wNightly");
+  await p.click("flow-test");
+  assert.deepEqual(last(p.calls, "test"), ["test", "wNightly"]);
+  assert.equal(last(p.calls, "run"), undefined);
+  let said = texts(p.draw());
+  for (const words of ["Test: nothing real happened", "Would run: npm test", "Would ask a dev: Fix the nightly tests", "Not reached: Tell the team."]) assert.ok(said.includes(words), words);
+  assert.equal(byId(p.draw(), "flow-run-retry"), undefined);
+  assert.ok(texts(p.part.canvasView.render(p.cx)).includes("Would run: npm test"));
+  await p.click("flow-take-n3-0");
+  assert.deepEqual(last(p.calls, "test"), ["test", "wNightly", "--take", "n3=0"]);
+  said = texts(p.draw());
+  assert.ok(said.some(words => words.startsWith("Would run: Slack")) && !said.includes("Would run a dev: Fix the nightly tests"));
+  await p.click("flow-run-again");
+  assert.deepEqual(last(p.calls, "test"), ["test", "wNightly", "--take", "n3=0"]);
+  await p.click("flow-take-n3-data");
+  assert.deepEqual(last(p.calls, "test"), ["test", "wNightly"]);
+  await p.click("flow-runs");
+  await p.read("runs");
+  assert.ok(texts(p.draw()).includes("test"));
+  await p.click("flow-run-hide");
+  assert.equal(p.part.open.run, null);
+});
+
+test("a test takes the changes that are not saved, and leaves them so", async t => {
+  const p = open(t);
+  await p.view("wNightly");
+  p.part.edit([{ op: "move", node: "n1", x: 16, y: 160 }], null, p.cx);
+  await p.press("t");
+  assert.deepEqual(last(p.calls, "test"), ["test", "wNightly", "--ops", JSON.stringify(p.part.open.history.ops), "--if-revision", "r1"]);
+  assert.ok(p.part.open.history.dirty);
+  assert.equal(last(p.calls, "edit"), undefined);
+});
+
+test("a test from the list opens the workflow, and a refusal is said", async t => {
+  let refuse = false;
+  const p = open(t, { fail: args => args[0] === "test" && refuse && ["Nothing starts this workflow.", 4] });
+  await p.read("status", "list");
+  p.part.rows.cursor = "wReport";
+  await p.press("t");
+  assert.deepEqual([p.part.open.id, p.part.open.run.test, p.part.open.panel], ["wReport", true, "test"]);
+  refuse = true;
+  await p.read("flow");
+  await p.click("flow-test");
+  assert.ok(texts(p.draw()).some(words => /Nothing starts this workflow/.test(words)));
+});
+
 test("a run that starts late never shows on another workflow", async t => {
   const p = open(t);
   await p.view("wNightly");

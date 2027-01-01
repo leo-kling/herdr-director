@@ -22,7 +22,11 @@ const RUN_AT = 44, SWITCH_AT = [44, 84];
 export const LICENSE = "https://docs.n8n.io/sustainable-use-license/";
 const DOCKER = "https://www.docker.com/products/docker-desktop/";
 const message = e => String(e?.message ?? e).slice(0, 400);
+const TEST = "See what each step would do. Nothing real happens";
 const COMMAND = "Run a command"; // the step's label in director-workflow
+// Where a test took the data of a step from. See CONTRACT.md, "A test run".
+const SAMPLE = { none: "No sample data: the steps after it can miss something.", given: "Your sample data.", pinned: "The data pinned in n8n.", example: "Sample data of the example.",
+  "last run": "The data of the last run that succeeded." };
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export const when = (iso, now = Date.now()) => ago(iso, now) || "";
@@ -314,6 +318,21 @@ export class WorkflowsPart {
       this.showRun(run);
     });
   }
+  // Nothing real happens: each step says what it would do, and the edits stay unsaved. take: the branches the person chose, by step.
+  test(id, cx, take = {}) {
+    this.write(cx, "test " + id, async () => {
+      const o = this.open, history = o?.id === id && o.history;
+      if (history && this.wrong) throw new Error("Correct the marked setting first.");
+      const edits = history?.dirty ? ["--ops", JSON.stringify(history.ops), "--if-revision", String(history.base.revision)] : [];
+      const run = await this.command(["test", id, ...edits, ...Object.entries(take).flatMap(([step, out]) => ["--take", `${step}=${out}`])], { timeout: 120000 });
+      if (this.open !== o) return;
+      if (o?.id !== id) this.openFlow(id);
+      this.showRun(run.id);
+      Object.assign(this.open, { run, take, pinned: true });
+      if ((this.width || 960) >= NARROW) this.showTest();
+    });
+  }
+  showTest() { this.dropStep(); Object.assign(this.open, { panel: "test", sel: null }); }
   openIn(id, cx) { this.write(cx, "open", () => this.command(["open", ...(id ? [id] : [])])); }
   askLead(cx) {
     const wish = this.ask.value().trim();
@@ -492,7 +511,8 @@ export class WorkflowsPart {
   }
   showRun(id) {
     const o = this.open;
-    Object.assign(o, { shown: id, run: o.run?.id === id ? o.run : null });
+    Object.assign(o, { shown: id, run: o.run?.id === id ? o.run : null, take: {} });
+    if (o.panel === "test") o.panel = null;
     delete o.errors.run;
     this.due.run = this.due.runs = 0;
   }
@@ -549,11 +569,11 @@ export class WorkflowsPart {
   pageKeys() {
     const o = this.open;
     if (o) return { escape: cx => this.escape(cx), "mod-s": cx => this.save(cx), "mod-z": cx => this.undo(cx), "mod-shift-z": cx => this.undo(cx, false),
-      "mod-y": cx => this.undo(cx, false), "mod-enter": cx => this.canRun ? this.run(o.id, cx) : false, h: cx => this.showRuns(cx) };
+      "mod-y": cx => this.undo(cx, false), "mod-enter": cx => this.canRun ? this.run(o.id, cx) : false, t: cx => this.canRun ? this.test(o.id, cx) : false, h: cx => this.showRuns(cx) };
     if (this.examples) return { escape: cx => { this.examples = null; cx.notify(); } };
     if (!this.ready) return {};
     const at = this.list?.find(w => w.id === this.rows.cursor), on = act => cx => at && !this.saving ? act(cx) : false;
-    return { a: () => this.ask.focus(), u: cx => this.pick(cx), e: cx => this.showExamples(cx), o: on(cx => this.toggleActive(at, !at.active, cx)), n: on(cx => this.openIn(at.id, cx)),
+    return { a: () => this.ask.focus(), u: cx => this.pick(cx), e: cx => this.showExamples(cx), o: on(cx => this.toggleActive(at, !at.active, cx)), n: on(cx => this.openIn(at.id, cx)), t: on(cx => this.test(at.id, cx)),
       "mod-enter": cx => this.directorTyping === "flows-ask" ? this.askLead(cx) : on(cx => this.run(at.id, cx))(cx) };
   }
   get canRun() { const o = this.open; return !this.saving && this.ready && !o.conflict && !(o.run && liveRun(o.run)); }
@@ -695,6 +715,7 @@ export class WorkflowsPart {
       onMenu: (_, cx) => openMenu(this, "flow-menu", cx, { back: this.keys.handle }),
       menus: [menu(t, this, "flow-menu", { label: "Workflow", items: () => at ? [{ id: "open", label: "Open", icon: "workflow", keys: "enter", run: cx => show(at.id, cx) },
         { id: "run", label: "Run now", icon: "play", keys: "mod-enter", disabled: busy, run: cx => this.run(at.id, cx) },
+        { id: "test", label: "Test", icon: "search", keys: "t", tip: TEST, disabled: busy, run: cx => this.test(at.id, cx) },
         { id: "on", label: at.active ? "Turn off" : "Turn on", icon: "clock", keys: "o", tip: byItself(at), disabled: busy, run: cx => this.toggleActive(at, !at.active, cx) },
         { id: "n8n", label: "Open in n8n", icon: "external", keys: "n", disabled: busy, run: cx => this.openIn(at.id, cx) }] : [] })],
     }));
@@ -726,7 +747,7 @@ export class WorkflowsPart {
       action: button(t, this, "flow-again", "Try again", (_, cx) => { delete o.errors.flow; this.due.flow = 0; cx.notify(); }) })) : this.waits(t, "Reading the workflow…"));
     const panel = o.panel && v_flex().id("flow-panel").flex_none().min_h(0).min_w(0).bg(t.panel).when(narrow, el => el.size_full())
       .when(!narrow, el => el.w(PANEL).h_full().border_l_1().border_color(t.divider))
-      .child(o.panel === "step" && this.step ? this.stepPanel(t) : this.runsPanel(t));
+      .child(o.panel === "step" && this.step ? this.stepPanel(t) : o.panel === "test" && o.run?.test ? this.testPanel(t) : this.runsPanel(t));
     const drawing = !(panel && narrow) && div().relative().flex_1().min_w(0).h_full().child(this.canvas)
       .child(this.zoomBar(t)).when(o.shown, el => el.child(this.runStrip(t, width)));
     root.child(h_flex().flex_1().min_h(0).min_w(0).items_stretch().when(drawing, el => el.child(drawing)).when(panel, el => el.child(panel)));
@@ -757,10 +778,12 @@ export class WorkflowsPart {
     if (tiny) right.child(menu(t, this, "flow-more", { label: "More", anchor: "right", trigger: toggle => this.icon(t, "flow-more", "more", "More", toggle), items: [
       { id: "undo", label: "Undo", icon: "undo", keys: "mod-z", disabled: !undo, run: cx => this.undo(cx) }, { id: "redo", label: "Redo", icon: "redo", keys: "mod-shift-z", disabled: !redo, run: cx => this.undo(cx, false) }, "-",
       ...(row ? [{ id: "on", label: row.active ? "Turn off" : "Turn on", icon: "clock", tip: byItself(row), disabled: busy, run: cx => this.toggleActive(row, !row.active, cx) }] : []),
+      { id: "test", label: "Test", icon: "search", keys: "t", tip: TEST, disabled: !run, run: cx => this.test(o.id, cx) },
       { id: "runs", label: "Runs", icon: "history", keys: "h", run: cx => this.showRuns(cx) }, { id: "n8n", label: "Open in n8n", icon: "external", disabled: busy, run: cx => this.openIn(o.id, cx) }] }));
     else right.child((small ? this.icon(t, "flow-runs", "history", "Past runs (H)", (_, cx) => this.showRuns(cx), { active: o.panel === "runs" })
       : button(t, this, "flow-runs", "Runs", (_, cx) => this.showRuns(cx), "ghost", uiIcon(t, "history", buttonSize.smallIcon), { tip: "Past runs (H)" }).when(o.panel === "runs", el => el.bg(t.selected))))
       .child(this.icon(t, "flow-n8n", "external", dirty ? "Open in n8n. Save first: your changes are not there yet" : "Open in n8n", busy ? null : (_, cx) => this.openIn(o.id, cx)));
+    if (!tiny) right.child(button(t, this, "flow-test", "Test", run && ((_, cx) => this.test(o.id, cx)), "secondary", null, { loading: Boolean(this.saving?.startsWith?.("test")), tip: `${TEST} (T)` }));
     return el.child(right.child(button(t, this, "flow-run", dirty && !tiny ? "Save and run" : "Run", run, this.variant("run"), uiIcon(t, "play", buttonSize.smallIcon, ink),
       { loading: starting, tip: `${dirty ? "Save your changes, then run it" : "Run it now"} (${keyText("mod-enter")})` })));
   }
@@ -807,14 +830,17 @@ export class WorkflowsPart {
     const failed = run?.status === "error" && steps.find(n => n.state === "error"), wrong = failed && nodeById(this.graph, failed.id);
     const bad = o.errors.run && `This run cannot be read. ${o.errors.run}`, about = bad || (!run ? "Reading the run…" : next ? "" : live && step ? step.name : wrong ? `at ${wrong.name}` : run.error || "");
     const el = this.plate(t, "flow-run-strip").top(12).left(12).max_w(width < NARROW ? "92%" : "80%").min_h(size.row).pl(12).pr(6).py(5).gap(8).flex_wrap();
-    if (run) el.child(this.state(t, run.status, next?.text).max_w(420).min_w(0)).child(text(t, took(elapsed(run)), "small", t.muted).flex_none().min_w(36));
+    const words = run?.test ? run.status === "success" ? "Test: nothing real happened" : `Test: ${runName(run.status).toLowerCase()}` : next?.text;
+    if (run) el.child(this.state(t, run.status, words).max_w(420).min_w(0)).when(!run.test, el => el.child(text(t, took(elapsed(run)), "small", t.muted).flex_none().min_w(36)));
     if (about) el.child(text(t, about, "control", bad ? t.danger : run ? t.secondary : t.muted).id("flow-run-about").min_w(0).max_w(420)
       .when(bad, el => el.whitespace_normal()).when(!bad, el => el.truncate().tooltip(about)));
     if (next?.action) el.child(smallButton(t, this, "flow-run-next", next.action, (_, cx) => this.goto(next, cx), next.you ? this.variant("answer") : "secondary"));
     if (wrong) el.child(smallButton(t, this, "flow-run-error", "See the error", (_, cx) => this.select({ node: failed.id }, cx)));
     if (live) el.child(smallButton(t, this, "flow-run-cancel", "Cancel", this.saving ? null : (_, cx) => this.cancelRun(cx), "ghost", null, { loading: this.saving === "cancel" }));
+    else if (run?.test) el.when(o.panel !== "test", el => el.child(smallButton(t, this, "flow-run-steps", "See each step", (_, cx) => { this.showTest(); this.redraw(cx); })))
+      .child(smallButton(t, this, "flow-run-again", "Test again", this.canRun ? (_, cx) => this.test(o.id, cx, o.take) : null, "ghost", uiIcon(t, "retry", 12)));
     else if (run) el.child(smallButton(t, this, "flow-run-retry", "Retry", this.saving ? null : (_, cx) => this.retryRun(cx), "ghost", uiIcon(t, "retry", 12)));
-    return el.child(this.icon(t, "flow-run-hide", "close", "Hide this run", (_, cx) => { Object.assign(o, { shown: null, run: null, pinned: true }); this.redraw(cx); }, { small: true }));
+    return el.child(this.icon(t, "flow-run-hide", "close", "Hide this run", (_, cx) => { Object.assign(o, { shown: null, run: null, pinned: true, panel: o.panel === "test" ? null : o.panel }); this.redraw(cx); }, { small: true }));
   }
 
   // ── The panel on the right ──
@@ -828,9 +854,9 @@ export class WorkflowsPart {
     const o = this.open, rows = [];
     if (o.errors.runs) rows.push(text(t, o.errors.runs, "control", t.danger).px(16).py(8).whitespace_normal());
     else if (!o.runs) rows.push(this.waits(t, "Reading the runs…"));
-    else if (!o.runs.length) rows.push(emptyState(t, { icon: "history", title: "No run yet", text: "Press Run to try it now." }));
+    else if (!o.runs.length) rows.push(emptyState(t, { icon: "history", title: "No run yet", text: "Press Test to see what it would do, or Run to do it." }));
     for (const run of o.runs || []) {
-      const how = run.retry_of ? "retried" : ["trigger", "webhook"].includes(run.mode) ? "by its trigger" : "by hand";
+      const how = run.test ? "test" : run.retry_of ? "retried" : ["trigger", "webhook"].includes(run.mode) ? "by its trigger" : "by hand";
       rows.push(row(t, this, "flow-run-" + run.id, { selected: o.shown === run.id, label: `Run ${run.id}, ${runName(run.status)}, ${when(run.started_at)}, ${how}`, onOpen: (_, cx) => {
         o.pinned = true;
         this.showRun(run.id);
@@ -839,6 +865,29 @@ export class WorkflowsPart {
       } }).child(cell(16, "center").child(runIcon(t, run.status))).child(rowTitle(t, when(run.started_at))).child(rowText(t, how)).child(cell(76, "right").child(rowText(t, took(elapsed(run))))));
     }
     return v_flex().size_full().min_h(0).child(this.panelHead(t, "Runs", "history")).child(this.panelBody("flow-runs", rows).py(6));
+  }
+
+  // What each step of a test would do, in the order they ran, and the branches that can be taken instead.
+  testPanel(t) {
+    const o = this.open, { run } = o, busy = !this.canRun, say = (words, color = t.secondary) => text(t, words, "small", color).pl(40).pr(16).pb(6).whitespace_normal();
+    const ran = ranSteps(run).sort((a, b) => a.order - b.order), rows = [];
+    const missed = run.nodes.filter(n => n.how !== "off" && !ran.includes(n)).map(n => n.name);
+    for (const n of ran) {
+      const here = nodeById(this.graph, n.id);
+      rows.push(row(t, this, "flow-test-" + n.id, { label: [n.name, runName(n.state), n.would].filter(Boolean).join(", "), onOpen: here && ((_, cx) => { this.canvasView?.show(n.id); this.select({ node: n.id }, cx); }) })
+        .child(cell(16, "center").child(runIcon(t, n.state))).child(rowTitle(t, n.name)));
+      if (n.would) rows.push(say(n.would));
+      if (SAMPLE[n.sample]) rows.push(say(SAMPLE[n.sample], n.sample === "none" ? t.attention : t.muted));
+      if (n.error) rows.push(say(n.error, t.danger));
+      if (!n.choices || !here) continue;
+      const at = n.took ?? n.items.findIndex(count => count), { [n.id]: _, ...rest } = o.take || {};
+      rows.push(line(4).flex_wrap().pl(40).pr(16).pb(6).child(text(t, "Goes to", "small", t.muted))
+        .children(n.choices.map((label, i) => smallButton(t, this, `flow-take-${n.id}-${i}`, label || String(i + 1), busy || i === at ? null : (_, cx) => this.test(o.id, cx, { ...o.take, [n.id]: i }), i === at ? "secondary" : "ghost", null,
+          { tip: i === at ? n.took == null ? "Where the sample data leads" : "The branch you chose" : "Test again with this branch" })))
+        .when(n.took != null, el => el.child(smallButton(t, this, `flow-take-${n.id}-data`, "Let the data choose", busy ? null : (_, cx) => this.test(o.id, cx, rest), "ghost"))));
+    }
+    if (missed.length) rows.push(text(t, `Not reached: ${missed.join(", ")}.`, "small", t.muted).px(16).py(8).whitespace_normal());
+    return v_flex().size_full().min_h(0).child(this.panelHead(t, "Test: what would happen", "workflow")).child(this.panelBody("flow-test-steps", rows).py(6));
   }
 
   // A setting beside its name, as propertyRow draws one. A long name or a long value goes on two lines.
@@ -902,10 +951,12 @@ export class WorkflowsPart {
   }
   ranSection(t, ran, section) {
     const next = waitingFor(ran.waiting), said = ran.error || ran.output, items = (ran.items || []).reduce((a, b) => a + b, 0);
-    const more = [took(ran.duration), items > 1 && plural(items, "item"), ran.times > 1 && `ran ${ran.times} times`].filter(Boolean).join(" · ");
+    const more = [ran.how ? "" : took(ran.duration), items > 1 && plural(items, "item"), ran.times > 1 && `ran ${ran.times} times`].filter(Boolean).join(" · ");
     return section(null, [
       line(8).min_h(size.property).child(this.state(t, ran.state)).child(text(t, more, "small", t.muted).flex_1().min_w(0).truncate())
         .when(said, el => el.child(smallButton(t, this, "flow-step-copy", "Copy", (_, cx) => cx.write_to_clipboard(String(said)), "ghost"))),
+      ...[ran.would, ...(ran.details || []).map(d => `${d.label}: ${d.value}`)].filter(Boolean).map(words => text(t, words, "control", t.secondary).whitespace_normal()),
+      ...(SAMPLE[ran.sample] ? [text(t, SAMPLE[ran.sample], "small", ran.sample === "none" ? t.attention : t.muted).whitespace_normal()] : []),
       ...(next ? [text(t, next.text, "control", t.secondary).whitespace_normal(), ...(next.action ? [h_flex().child(smallButton(t, this, "flow-step-next", next.action, (_, cx) => this.goto(next, cx)))] : [])] : []),
       ...(said ? [v_flex().id("flow-step-output").max_h(260).min_h(0).overflow_y_scroll().p(8).rounded(radius.action).bg(t.tile)
         .font_family(t.type.data).text_size(type.small).line_height(lineHeight.small).text_color(ran.error ? t.danger : t.secondary)

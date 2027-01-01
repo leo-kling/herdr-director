@@ -8,7 +8,13 @@
       "needs": [
         "A tool that can call this computer. From the internet, that takes a tunnel"
       ],
-      "fill": []
+      "fill": [],
+      "samples": {
+        "When an error arrives": {
+          "title": "TypeError in cart.js",
+          "detail": "total is undefined"
+        }
+      }
     }
   },
   "nodes": [

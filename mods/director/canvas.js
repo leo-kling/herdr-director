@@ -304,7 +304,7 @@ export class FlowCanvas extends View {
       box.child(div().absolute().left(size - d / 2 - 1).top(size * (i + 1) / (outputs.length + 1) - d / 2 - 1).size(d).rounded_full()
         .bg(hot ? t.text : t.muted));
     });
-    const wide = Math.max(size, 208 * z), text = Math.max(10, Math.min(14, 13 * z)), note = ran?.waiting ? "Waiting" : ran && state !== "running" ? this.part.took(ran.duration) : n.disabled ? "Off" : n.summary;
+    const wide = Math.max(size, 208 * z), text = Math.max(10, Math.min(14, 13 * z)), note = ran?.would || (ran?.how ? n.summary : ran?.waiting ? "Waiting" : ran && state !== "running" ? this.part.took(ran.duration) : n.disabled ? "Off" : n.summary);
     const el = v_flex().id("flow-node-" + n.id).absolute().left(view.x + n.x * z).top(view.y + n.y * z).w(size).items_center().role("button")
       .accessibility_label([n.name, n.label, n.disabled && "off", state].filter(Boolean).join(", ")).child(box);
     if (z >= 0.3) el.child(v_flex().absolute().top(size + 6 * z).left((size - wide) / 2).w(wide).items_center()

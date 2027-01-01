@@ -6,7 +6,13 @@
       "group": "tool",
       "description": "Gives you an address that other tools can call. Each call adds a ticket, parked until you look at it.",
       "needs": [],
-      "fill": []
+      "fill": [],
+      "samples": {
+        "When it is called": {
+          "title": "Slow checkout",
+          "detail": "The page takes 4 seconds"
+        }
+      }
     }
   },
   "nodes": [

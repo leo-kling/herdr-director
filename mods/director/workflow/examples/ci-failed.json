@@ -17,7 +17,15 @@
           "as": "gh run list --branch {} --limit 50 --json databaseId,workflowName,status,conclusion,displayTitle,headSha,url",
           "label": "Main branch"
         }
-      ]
+      ],
+      "samples": {
+        "List the last runs": {
+          "output": "[{\"databaseId\": 101, \"workflowName\": \"Tests\", \"status\": \"completed\", \"conclusion\": \"failure\", \"displayTitle\": \"Round the cart total\", \"headSha\": \"0a1b2c3\", \"url\": \"https://github.com/acme/acme-shop/actions/runs/101\"}]"
+        },
+        "Read its log": {
+          "output": "FAIL cart.test.js: expected 12.10, received 12.1"
+        }
+      }
     }
   },
   "nodes": [

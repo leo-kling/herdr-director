@@ -931,7 +931,7 @@ const SHORTCUTS = [
     ["mod-a", "Check all that are shown"], ["f", "Add a filter"], ["shift-f", "Clear the filters"], ["shift-v", "Display options"], ["t", "Fold the group"], ["mod-z", "Undo the last change"]]],
   ["Ticket", [["s", "Status"], ["p", "Priority"], ["a", "Owner"], ["l", "Labels"], ["e", "Edit the title and the description"], ["m", "Comment"], ["j", "Next ticket"], ["k", "Previous ticket"]]],
   ["Decisions", [["1", "Choose an option, up to 9"], ["h", "Later"]]],
-  ["Workflows", [["a", "Write a request"], ["e", "Start from an example"], ["u", "Open a file"], ["o", "Turn on or off"], ["n", "Open in n8n"], ["mod-enter", "Run"], ["h", "Past runs"],
+  ["Workflows", [["a", "Write a request"], ["e", "Start from an example"], ["u", "Open a file"], ["o", "Turn on or off"], ["n", "Open in n8n"], ["mod-enter", "Run"], ["t", "Test"], ["h", "Past runs"],
     ["mod-s", "Save to n8n"], ["mod-z", "Undo"], ["mod-shift-z", "Redo"]]],
   ["Workflow drawing", [["left", "Choose a step, with any arrow"], ["shift-left", "Move the step, with any arrow"], ["enter", "Open the step"], ["c", "Connect the step to another"],
     ["d", "Turn the step off or on"], ["delete", "Remove the step or the link"], ["1", "Show everything"], ["0", "Actual size"], ["+", "Zoom in"], ["-", "Zoom out"]]],

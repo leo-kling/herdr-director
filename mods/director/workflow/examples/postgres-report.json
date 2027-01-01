@@ -8,7 +8,19 @@
       "needs": [
         "A Postgres credential in n8n, best with a user that can only read"
       ],
-      "fill": []
+      "fill": [],
+      "samples": {
+        "Query": [
+          {
+            "table": "orders",
+            "rows": 1200
+          },
+          {
+            "table": "customers",
+            "rows": 340
+          }
+        ]
+      }
     }
   },
   "nodes": [

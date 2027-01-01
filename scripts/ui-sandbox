@@ -28,7 +28,7 @@ Usage: scripts/ui-sandbox start [--no-devs] [--empty] [--wide|--demo] [--up-to-d
        scripts/ui-sandbox open exit [--devs N] [--clean] [--details]
        scripts/ui-sandbox open report [--file PATH] [--mode edit|picture|link] [--full] [--keys pagedown,end]   a report in the editor, on Read
        scripts/ui-sandbox open workflows [--n8n none|no-docker|starting|stopped|failed|ready] [--examples]
-                              [--flow ID [--step ID] [--runs] [--run] [--edit JSON [--clash]] [--leave] [--drag]] [--real]
+                              [--flow ID [--step ID] [--runs] [--run] [--test [STEP=OUTPUT]] [--edit JSON [--clash]] [--leave] [--drag]] [--real]
        scripts/ui-sandbox open decisions [--decision D-n|T-n] [--mode new|ask|later|drop|revert]
                               (board: [--form T-n]; any open: [--width PX] [--height FRACTION])
        scripts/ui-sandbox restart                  quit and reopen the sandbox window (terminals keep running)
@@ -625,6 +625,9 @@ while rest:
     elif flag == "--bottom": spec["scroll"] = True
     elif flag in ("--n8n", "--flow", "--step"): spec[flag[2:]] = rest.pop(0)
     elif flag in ("--examples", "--runs", "--run", "--clash", "--leave", "--drag", "--real"): spec[flag[2:]] = True
+    elif flag == "--test":  # the branch to take, by the number of its output
+        step, _, out = (rest.pop(0) if rest and not rest[0].startswith("--") else "").rpartition("=")
+        spec.update(test=True, take={step: int(out)} if step else {})
     elif flag == "--edit": spec["edit"] = json.loads(rest.pop(0))
     elif flag == "--set": spec.setdefault("set", {}).update(json.loads(rest.pop(0)))
     else: sys.exit(f"open: unknown option {flag}")

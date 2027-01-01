@@ -687,6 +687,7 @@ one they already have. Say it in one line on the setup screen, with a link to th
 | `edit ID (--file OPS.json \| --ops JSON) --if-revision R` | small changes from the page: `[{op: "move", node, x, y}, {op: "set", node, path, value}, {op: "rename", node, name}, {op: "disable", node, value}, {op: "delete", node}, {op: "connect"\|"disconnect", from, out, to, in}]`, all or nothing. Prints the new graph |
 | `on ID` · `off ID` · `rm ID` · `copy ID` · `export ID` | `rm` archives |
 | `run ID [--input JSON]` | runs the saved version now, on or off, and prints `{run}` |
+| `test ID [--input JSON] [--sample STEP=JSON]… [--take STEP=OUTPUT]… [--ops JSON --if-revision R]` | what each step would do: nothing real happens (see **A test run**). Waits for its end, then prints it like `run-show`. `STEP` is a name or an id, `OUTPUT` the label or the number of a branch. `--ops` also tests changes that stay unsaved |
 | `runs [ID] [--limit N]` · `run-show RUN` | runs, and one run with the state, duration, output (first 64 KB) and error of each node |
 | `cancel RUN` · `retry RUN` | print `{run}`. A failed run is retried from its failed step with the saved version. A canceled one starts over. If n8n refuses, exit 4 with its reason. If it does not answer in time, `run` is the one attempt whose number is above all those seen before, else exit 4: look at the runs. A list of runs that cannot be read is exit 4 too |
 | `open [ID] [--print\|--password]` | opens the n8n editor in the browser. `--print` only prints `{url, account}`, `--password` copies the local copy's password |
@@ -700,7 +701,7 @@ one they already have. Say it in one line on the setup screen, with a link to th
 - `status.local` is null or `{container, port, running}`, `bridge` is `{running, port, url, commands, problem}` (`url` is the address as seen from n8n, null when n8n cannot reach this machine),
   `docker` is `ready`, `stopped` or `missing`, and `progress` one line while a setup runs ("Downloading n8n").
 - `last_run` is null or `{id, status, started_at, duration}`. Of a workflow that is not among the 250 latest runs it is asked for apart, 20 workflows at a time, and remembered for 5 minutes in `quiet.json`, beside the settings. `live` is the id of a run that is running or waiting, else null. `mine` says it belongs to this project, `project` names the project it belongs to, when known.
-- A run in `runs` is `{id, workflow, name, status, mode, started_at, stopped_at, duration, retry_of}`. `status` is `queued`, `running`, `waiting`, `success`, `error` or `canceled`.
+- A run in `runs` is `{id, workflow, name, status, mode, started_at, stopped_at, duration, retry_of, test}`. `status` is `queued`, `running`, `waiting`, `success`, `error` or `canceled`.
 - `run-show` prints a run with `error` and `nodes: [{id, name, state, started_at, duration, times, items, output, truncated, error, waiting}]` in the workflow's order. `state` is `pending`, `running`, `waiting`, `success`,
   `error`, `canceled` or `skipped` (the run ended without it). `items` counts what left each output, `times` how often it ran, `output` is JSON text of the last time.
   `waiting` is null or `{for: "dev"|"lead"|"answer"|"command"|"call"|"time", ticket, dev, decision, until, detail}`.
@@ -708,7 +709,7 @@ one they already have. Say it in one line on the setup screen, with a link to th
 - `examples` is `[{name, title, description, group, ready, needs, filled, trigger, steps}]`, by group (`Every day`, `Every week`, `When something happens`, `From another tool`), the `ready` ones first in each. `needs` lists in words what is left to do.
   `filled` is `[{step, label, value}]`, with `step` null for the time zone. `commands_off` says the example runs commands and the project does not allow them yet. `pieces` is `[{name, title, description, steps}]`.
 
-**Examples and pieces** are files in `mods/director/workflow/examples` and `pieces`. `meta.director` holds their `order` and `description`, and for an example its `group`, its `needs` (`commands`, `gh`, or a sentence) and `fill`: `[{what, step, path, label, need?, as?}]`, where `what` is `test`, `repository` or `branch`.
+**Examples and pieces** are files in `mods/director/workflow/examples` and `pieces`. `meta.director` holds their `order` and `description`, and for an example its `group`, its `needs` (`commands`, `gh`, or a sentence) and `fill`: `[{what, step, path, label, need?, as?}]`, where `what` is `test`, `repository` or `branch`. `samples`, by step name, is the data a test uses.
 What Director fills in is read from files and Git, and nothing of the project is run: the test command from a `test` or `check` task of mise, else `package.json`, a `Makefile` or pytest; the GitHub repository from the remotes; the main branch; the time zone of the computer. What it does not find keeps its placeholder and is named in `needs`.
 A piece is a chain that is copied into the workflow, not an n8n sub-workflow. A sub-workflow runs as a run of its own: the parent would only show that it waits, without the ticket or the dev, and `run-ended` would come while the parent still uses the dev's branch.
 In an example, text written by a stranger reaches a `dev` step only after an `ask` step. No example merges, pushes or posts.
@@ -730,6 +731,20 @@ Credentials show by name only. `problem` is one sentence: an unknown node or a c
 - `versionId` is the revision. The API has no conditional write, so `save`, `edit` and `piece` read it again just before writing, one at a time on this machine, and exit 4 if it moved since they first read it. A save made in n8n itself in that instant can still be lost. Saving a published workflow publishes the new version.
 - An unknown node and a missing credential can be saved. n8n refuses them on publish, in a sentence that is shown as is.
 
+**A test run** never runs the saved workflow. `test` makes a copy of it in n8n, always off and without the project's tag, runs the copy, keeps what it showed and deletes the copy with its run. The guard is in that copy, before n8n sees it:
+
+- A step runs as it is only if it is on a short list (`trial.py`) of steps that look at their items and nothing else: If, Switch, Filter, Merge, the loop, Split Out, Limit, Edit Fields, Aggregate, Summarize, Sort, Remove Duplicates within the items, Date & Time,
+  Rename Keys, HTML, Markdown, XML, Compare Datasets, Stop and Error, No Operation. It must have no credential. A merge by SQL and a sort by code are not on it. A Code step runs only if its text is exactly one that comes with Director: n8n lets code call the network.
+- Any other step, known or not, is replaced before the run: commands, files, requests, databases, apps, AI agents, sub-workflows, waits, the answer to a webhook, and the memory of earlier runs. No such step is started. So none has to be refused: the copy gives sample data in its place.
+  `would` says what the step would do, with its settings worked out by a step beside it. A setting that is a secret is never read.
+- A step that calls the bridge calls `/v1/test/<test>/<step>` instead, with the same words. The bridge checks them as for a real call, writes nothing down, and answers `{…, would, test: true}`. That address works only for the project of the test, while it runs. The Wait step after it gets a plausible answer at once. A command that is not allowed in the project is not refused: `would` says that a real run stops there.
+- Sample data is, in order: `--sample`, the data pinned in n8n, the example's own, what the step gave in the last run that succeeded, else `{"test": true}`. An object is given for each item that comes in, a list once. `--input` stands for what the trigger hands over.
+- A step with `--take` follows that branch whatever its condition says. A loop cannot be chosen.
+- A test is a run with `test: true`, `mode: "test"` and an id `test-…`. Each of its nodes also has `how` (`start`, `runs`, `held`, `chosen` or `off`), `would`, `details: [{label, value}]`, `sample` (`given`, `pinned`, `example`, `last run`, `director`, `none` or null), `choices`, `took` and `order`. It is never the `last_run`, and `retry` and `cancel` refuse it (exit 4).
+- It stops after 60 s. `<data>/workflows/tests/<id>.json` (0600) keeps the last 10 of each workflow, for 7 days. A copy that could not be deleted is off, is left out of `list`, and is deleted by the next test.
+
+Why not n8n's own ways (read in the source of 3.7.6): pinned data replaces a step only when someone pinned it, and only in a run by hand. The `test_workflow` tool of n8n's MCP server pins triggers, steps with a credential and HTTP requests, but runs Code, commands and files for real, and reads the saved workflow when it starts.
+
 **The Director bridge** lets a workflow use the team. It is a small HTTP server on loopback, one per machine, started when Director opens a project (only once a workflow engine is set up), with the page, a run or a workflow turned on, and stopped when unused: no call for 30 minutes, nothing unfinished and no workflow that uses it turned on.
 Every call needs the token of one project, `Authorization: Bearer`, passed to n8n as a credential limited to the bridge's host. Director keeps only its SHA-256. Director's container uses the host gateway on Docker Desktop and the host network on Linux with Docker Engine.
 In a file, `http://director.bridge/v1/…` stands for its address and the credential `Director bridge` for the project's token: `save` puts the real ones in, only on a node that calls exactly that address, and `export` takes them out.
@@ -740,6 +755,7 @@ In a file, `http://director.bridge/v1/…` stands for its address and the creden
 | `POST /v1/lead` `{task, title, resume?}` | a ticket for the lead. With `resume`, answers `{ok, status, summary, ticket}` when it is closed |
 | `POST /v1/ask` `{question, options, recommend?, why?, resume}` | a question for the user in Decisions. Answers `{ok, answer, text, decision, ticket}` |
 | `POST /v1/ticket` `{title, detail?, assignee?, status?, member?}` · `GET /v1/tickets` | adds a ticket, parked in `backlog` unless `status` is `todo`, or lists open tickets: `{tickets: [{id, title, status, assignee, questions, updated_at}]}`, `questions` being how many wait for the user |
+| `POST /v1/test/<test>/<step>` · `GET` for a list of tickets | what one of the calls here would do, for a test run. Does nothing |
 | `POST /v1/command` `{run, branch?, timeout?, resume?}` | a command in the project folder, or in the worktree of the dev whose `branch` is given, split into arguments and never given to a shell. Off until the user allows it for the project. Answers `{ok, code, output}` with the last 64 KB |
 
 - Allowed agents, approvals, accounts, the concurrent limit, pauses, away mandates and decisions apply as for the lead. The work stays on its branch with its ticket in `review`: a workflow never merges or pushes.

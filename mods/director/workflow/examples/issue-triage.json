@@ -16,7 +16,18 @@
           "label": "Repository",
           "need": "Your repository in “Which repository”"
         }
-      ]
+      ],
+      "samples": {
+        "Read the issues": [
+          {
+            "id": 1001,
+            "number": 12,
+            "title": "The cart total is wrong",
+            "body": "12.1 is shown for 12.10",
+            "html_url": "https://github.com/acme/acme-shop/issues/12"
+          }
+        ]
+      }
     }
   },
   "nodes": [

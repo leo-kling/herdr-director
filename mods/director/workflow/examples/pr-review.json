@@ -9,7 +9,12 @@
         "commands",
         "gh"
       ],
-      "fill": []
+      "fill": [],
+      "samples": {
+        "List the pull requests": {
+          "output": "[{\"number\": 7, \"title\": \"Round the cart total\", \"url\": \"https://github.com/acme/acme-shop/pull/7\", \"isDraft\": false, \"isCrossRepository\": false}, {\"number\": 8, \"title\": \"Fix a typo\", \"url\": \"https://github.com/acme/acme-shop/pull/8\", \"isDraft\": false, \"isCrossRepository\": true}]"
+        }
+      }
     }
   },
   "nodes": [

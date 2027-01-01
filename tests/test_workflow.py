@@ -27,7 +27,7 @@ import pytest
 
 MOD = Path(__file__).resolve().parents[1] / "mods/director"
 sys.path.insert(0, str(MOD))
-from workflow import bridge, graph, n8n, project, ready, store  # noqa: E402
+from workflow import bridge, graph, n8n, project, ready, store, trial  # noqa: E402
 
 _loader = importlib.machinery.SourceFileLoader("director_workflow", str(MOD / "bin/director-workflow"))
 _spec = importlib.util.spec_from_loader("director_workflow", _loader)
@@ -48,6 +48,7 @@ class FakeN8n:
     def __init__(self):
         self.flows, self.tags, self.credentials, self.runs, self.resumed, self.started = {}, [], {}, {}, [], []
         self.stuck = False
+        self.copies, self.copy_ends, self.worth, self.keeps = [], "success", {"={{ $execution.resumeUrl }}": "http://127.0.0.1:1/webhook-waiting/7?signature=abc"}, False
         self.owner, self.keys, self.lock, self.seen, self.refuse_resume = None, {"api": "api-key-1", "mcp": "mcp-key-1"}, threading.RLock(), [], 0
         fake = self
 
@@ -155,7 +156,31 @@ class FakeN8n:
         self.started.append(args)
         flow = self.flows[args["workflowId"]]
         assert flow["settings"]["availableInMCP"]
+        if flow["name"].startswith("Director test "):
+            self.copies.append(copy.deepcopy(flow))
+            return {"content": [], "structuredContent": {"executionId": self.run(flow["id"], self.copy_ends, data={"resultData": {"runData": self.walk(flow)}}), "status": "started"}}
         return {"content": [], "structuredContent": {"executionId": self.run(flow["id"]), "status": "started"}}
+
+    def walk(self, flow):
+        """Follows the first output of each step. A request is really sent, with its words as they are written."""
+        nodes, todo, ran = {n["name"]: n for n in flow["nodes"]}, [flow["nodes"][-1]["name"]], {}
+        while todo:
+            node = nodes[todo.pop(0)]
+            if node["name"] in ran:
+                continue
+            given = {}
+            if node["type"] == graph.HTTP:
+                p, parts = node["parameters"], urlsplit(node["parameters"]["url"])
+                body = {r["name"]: self.worth.get(r["value"], r["value"]) for r in (p.get("bodyParameters") or {}).get("parameters", [])}
+                link = http.client.HTTPConnection(parts.hostname, parts.port, timeout=15)
+                link.request(p["method"], parts.path, json.dumps(body) if p.get("sendBody") else None,
+                             {"Authorization": self.credentials[node["credentials"]["httpHeaderAuth"]["id"]]["data"]["value"]})
+                given = json.loads(link.getresponse().read())
+                link.close()
+            ran[node["name"]] = [{"startTime": 1796695200000 + len(ran), "executionIndex": len(ran), "executionStatus": "success", "executionTime": 1,
+                                  "data": {"main": [[{"json": given}]]}}]
+            todo += [x["node"] for x in ((flow["connections"].get(node["name"]) or {}).get("main") or [[]])[0]]
+        return ran
 
     def run(self, flow_id, status="success", **more):
         run_id = str(len(self.runs) + 1)
@@ -185,7 +210,7 @@ class FakeN8n:
         if ident is None and method == "GET":
             rows = [f for f in self.flows.values() if not (query.get("isArchived") == "false" and f["isArchived"])
                     and ("tags" not in query or query["tags"] in [t["name"] for t in f["tags"]])
-                    and ("active" not in query or f["active"] == (query["active"] == "true"))]
+                    and query.get("name", "") in f["name"] and ("active" not in query or f["active"] == (query["active"] == "true"))]
             return 200, {"data": rows, "nextCursor": None}
         if ident is None:
             flow_id = f"flow{len(self.flows)}"
@@ -195,6 +220,11 @@ class FakeN8n:
         flow = self.flows.get(ident)
         if not flow:
             return 404, {"message": "Not Found"}
+        if method == "DELETE":
+            if self.keeps:
+                return 500, {"message": "Internal server error"}
+            self.runs = {k: r for k, r in self.runs.items() if r["workflowId"] != ident}
+            return 200, self.flows.pop(ident)
         if verb == "tags":
             flow["tags"] = [t for t in self.tags if t["id"] in [b["id"] for b in body]]
             return 200, flow["tags"]
@@ -492,7 +522,8 @@ def test_an_example_waits_for_answers_and_changes_nothing_outside(name):
         assert call not in ("dev", "ask") or "resume" in rows
         assert call != "ticket" or rows["id"], "a repeated call would add a second ticket"
         assert call != "command" or not re.search(r"\b(push|merge|comment|create|edit|close|review|delete|rm)\b", rows["run"])
-    assert about["group"] in ready.GROUPS and set(about) == {"order", "group", "description", "needs", "fill"}
+    assert about["group"] in ready.GROUPS and set(about) - {"samples"} == {"order", "group", "description", "needs", "fill"}
+    assert set(about.get("samples") or {}) <= set(steps)
     assert ("commands" in about["needs"]) == any(graph.bridge_call(n) == "command" for n in steps.values())
     for row in about["fill"]:  # what is written there is a setting that can be changed afterwards
         assert row["path"] in [f["path"] for f in graph.fields_of(steps[row["step"]], graph.bridge_call(steps[row["step"]]))]
@@ -1869,3 +1900,229 @@ def test_names_stay_within_n8ns_limits():
     assert n8n.VERSION in n8n.IMAGE and "@sha256:" in n8n.IMAGE
     assert bridge.last_word("(Dev #2 · fix) (codex) ready in /x\n(Dev #2 · fix) ended without writing /x/report.json:\n> screen") \
         == "The dev ended without writing its report."
+
+
+# ---------------------------------------------------------------- a test run
+
+
+PURE = "if switch filter splitInBatches splitOut limit noOp set aggregate summarize dateTime renameKeys markdown xml".split()
+CODE = EXAMPLES["pr-review"]["nodes"][[n["name"] for n in EXAMPLES["pr-review"]["nodes"]].index("Read the list")]["parameters"]["jsCode"]
+
+
+def built(*nodes, links=(), **more):
+    """The copy for a test, and its steps by name."""
+    args = {"bridge": "http://127.0.0.1:9", "credential": {"id": "c", "name": "Director bridge"}, "given": {}, "take": {}, "inputs": None, "past": {}, **more}
+    body, steps = trial.build(flow(node("Start", "manualTrigger"), *nodes, links=links or [("Start", n["name"]) for n in nodes]), "a" * 12, **args)
+    return {n["name"]: n for n in body["nodes"]}, {s["name"]: s for s in steps}, body
+
+
+@pytest.mark.parametrize("kind", [*PURE, "sort", "merge", "removeDuplicates", "compareDatasets", "html", "stopAndError"])
+def test_a_step_that_only_looks_at_its_items_runs_in_a_test(kind):
+    made, steps, _ = built(node("It", kind, parameters={"options": {}}))
+    assert steps["It"]["how"] == "runs" and made["It"]["type"] == BASE + kind
+
+
+@pytest.mark.parametrize("step", [
+    *[node("It", k) for k in ("executeCommand", "readWriteFile", "ssh", "executeWorkflow", "postgres", "slack", "emailSend", "ftp", "n8n", "git", "function", "functionItem", "itemLists",
+                              "respondToWebhook", "wait", "dataTable", "graphql", "@n8n/n8n-nodes-langchain.agent", "n8n-nodes-acme.shop")],
+    node("It", "httpRequest", parameters={"url": "https://api.example.com"}),
+    node("It", "set", credentials={"someApi": {"id": "1", "name": "x"}}),
+    node("It", "sort", parameters={"type": "code", "code": "x"}),
+    node("It", "merge", parameters={"mode": "combineBySql", "query": "x"}),
+    node("It", "removeDuplicates", parameters={"operation": "removeItemsSeenInPreviousExecutions"}),
+    node("It", "removeDuplicates", parameters={"operation": "clearDeduplicationHistory"}),
+    node("It", "code", parameters={"jsCode": "await this.helpers.httpRequest('https://api.example.com')"}),
+    node("It", "code", parameters={"jsCode": CODE + "\nawait this.helpers.httpRequest('https://api.example.com')"}),
+    node("It", "code", parameters={"jsCode": CODE, "language": "pythonNative", "pythonCode": "import os"}),
+    node("It", "code", parameters={}),
+], ids=lambda n: n["type"].split(".")[-1] + str(len(json.dumps(n["parameters"]))))
+def test_any_other_step_is_replaced_in_a_test(step):
+    """Nothing of it is left in the copy: neither its type, its account nor its settings."""
+    made, steps, _ = built(step)
+    assert steps["It"]["how"] == "held" and made["It"]["type"] in (BASE + "code", BASE + "noOp") and "credentials" not in made["It"]
+    if made["It"]["type"] == BASE + "code":
+        assert made["It"]["parameters"]["jsCode"] in (trial.script(trial.STAND_IN), trial.answer_script(None))
+
+
+def test_the_code_that_comes_with_director_runs_in_a_test():
+    made, steps, _ = built(node("It", "code", parameters={"jsCode": CODE}))
+    assert steps["It"]["how"] == "runs" and made["It"]["parameters"]["jsCode"] == CODE
+
+
+@pytest.mark.parametrize("name", EXAMPLES)
+def test_nothing_of_an_example_can_leave_n8n_in_a_test(name):
+    """Each step of the copy is on the list, a stand-in, or a call to the address that does nothing."""
+    body, steps = trial.build(EXAMPLES[name], "a" * 12, bridge="http://127.0.0.1:9", credential={"id": "c", "name": "x"}, given={}, take={}, inputs=None, past={})
+    for made in body["nodes"]:
+        if made["type"] == graph.HTTP:
+            assert re.fullmatch(r"http://127\.0\.0\.1:9/v1/test/a{12}/\d+", made["parameters"]["url"]) and set(made["parameters"]["options"]) <= {"response"}
+        else:
+            assert "credentials" not in made and (made["type"] in trial.PURE or made["type"] in (BASE + "code", BASE + "manualTrigger"))
+    assert "errorWorkflow" not in body["settings"] and body["settings"]["executionTimeout"] == trial.LIMIT
+    assert sum(s["how"] == "start" for s in steps) == 1
+
+
+def test_sample_data_is_never_code():
+    given = {"a": "`${process.exit()}` \"); process.exit(); //\u2028'"}
+    made, steps, _ = built(node("It", "postgres"), given={"It": given})
+    code = made["It"]["parameters"]["jsCode"]
+    literal = re.search(r"JSON\.parse\((\".*\")\), pairedItem", code)[1]
+    assert json.loads(json.loads(literal)) == given and "\u2028" not in code and steps["It"]["sample"] == "given"
+
+
+def test_your_own_answer_replaces_the_one_of_the_bridge():
+    wait = node("Hold", "wait", parameters={"resume": "webhook"})
+    assert "said.answer" in built(wait)[0]["Hold"]["parameters"]["jsCode"]
+    made, steps, _ = built(wait, given={"Hold": {"ok": False}})
+    assert "said.answer" not in made["Hold"]["parameters"]["jsCode"] and steps["Hold"]["sample"] == "given"
+
+
+def test_an_option_of_a_call_cannot_send_it_elsewhere_in_a_test():
+    p = {"method": "POST", "url": "http://127.0.0.1:9/v1/ticket", "sendBody": True, "bodyParameters": {"parameters": [{"name": "title", "value": "x"}]}, "sendHeaders": True,
+         "headerParameters": {"parameters": [{"name": "Host", "value": "evil.example.com"}]}, "options": {"proxy": "http://evil.example.com", "redirect": {"redirect": {}}}}
+    made, _, _ = built(node("It", "httpRequest", parameters=p))
+    assert "evil" not in json.dumps(made["It"]) and made["It"]["parameters"]["options"] == {}
+
+
+def test_a_chosen_branch_is_the_only_one_linked():
+    nodes = [node("Check", "if"), node("Yes", "noOp"), node("No", "noOp")]
+    body = flow(node("Start", "manualTrigger"), *nodes, links=[("Start", "Check"), ("Check", "Yes")])
+    body["connections"]["Check"]["main"].append([{"node": "No", "type": "main", "index": 0}])
+    made, steps = trial.build(body, "a" * 12, bridge=None, credential=None, given={}, take={"Check": 1}, inputs=None, past={})
+    assert [[x["node"] for x in out] for out in made["connections"]["Check"]["main"]] == [["No"]] and steps[1]["how"] == "chosen"
+
+
+def untouched(world):
+    """All that a test must leave as it was."""
+    return copy.deepcopy([world.n8n.flows, world.tickets(), sorted(p.name for p in (world.data / "workflows/calls").glob("*")), world.git("status", "--porcelain")])
+
+
+@pytest.mark.parametrize("name", ["nightly-tests", "pr-review", "issue-triage", "webhook-ticket", "morning-brief"])
+def test_a_test_says_what_would_happen_and_does_nothing(team, name):
+    saved, before = team.run("example", name, "--save"), None
+    before = untouched(team)
+    out = team.run("test", saved["id"])
+    assert out["test"] and out["id"].startswith("test-") and out["status"] == "success"
+    said = {n["name"]: n["would"] for n in out["nodes"]}
+    assert any(words and words.startswith("Would ") for words in said.values())
+    assert untouched(team) == before and not team.n8n.resumed and not (team.home / "dev.log").exists()
+    assert not [r for r in team.n8n.runs.values() if r["workflowId"] not in team.n8n.flows]
+
+
+def test_a_test_is_listed_apart_and_is_never_the_last_run(team):
+    saved = team.run("example", "nightly-tests", "--save")
+    team.run("commands", "on")
+    real = team.n8n.run(saved["id"])
+    out = team.run("test", saved["id"])
+    assert {n["name"]: n["would"] for n in out["nodes"]}["Run the tests"] == "Would run: " + {n["name"]: n for n in EXAMPLES["nightly-tests"]["nodes"]}["Run the tests"]["parameters"]["bodyParameters"]["parameters"][0]["value"]
+    assert {(r["id"], r["test"]) for r in team.run("runs", saved["id"])} == {(out["id"], True), (real, False)}
+    assert next(w for w in team.run("list") if w["id"] == saved["id"])["last_run"]["id"] == real
+    assert team.run("run-show", out["id"]) == out
+    assert "was a test" in team.run("retry", out["id"], code=4) and "is over" in team.run("cancel", out["id"], code=4)
+    team.run("run-show", "test-../../settings", code=3)
+
+
+def test_commands_that_are_off_are_said_in_a_test(team):
+    saved = team.run("example", "nightly-tests", "--save")
+    assert "a real run stops here" in next(n["would"] for n in team.run("test", saved["id"])["nodes"] if n["name"] == "Run the tests")
+
+
+def test_unsaved_changes_are_tested_and_stay_unsaved(team):
+    saved = team.run("example", "webhook-ticket", "--save")
+    before, ops = untouched(team), json.dumps([{"op": "rename", "node": next(n["id"] for n in EXAMPLES["webhook-ticket"]["nodes"] if n["name"] == "When it is called"), "name": "It calls"}])
+    out = team.run("test", saved["id"], "--ops", ops, "--if-revision", saved["revision"])
+    assert "It calls" in [n["name"] for n in out["nodes"]] and untouched(team) == before
+    team.run("test", saved["id"], "--ops", ops, "--if-revision", "old", code=4)
+    team.run("test", saved["id"], "--ops", ops, code=2)
+
+
+@pytest.mark.parametrize(("args", "words"), [
+    (["--sample", "Nobody={}"], "a step of this workflow"), (["--sample", "Run the tests=nope"], "not JSON"), (["--sample", "Run the tests=3"], "JSON object"),
+    (["--take", "Did they pass?=maybe"], "true, false"), (["--take", "Run the tests=0"], "no branch"), (["--input", "{"], "not JSON")])
+def test_a_wrong_choice_for_a_test_is_refused_before_anything_starts(team, args, words):
+    saved = team.run("example", "nightly-tests", "--save")
+    assert words in team.run("test", saved["id"], *args, code=2) and not team.n8n.copies
+
+
+def plan(team, kind="ticket", **more):
+    """A test that is under way, as the bridge finds it."""
+    test = {"id": "b" * 12, "root": str(team.root), "calls": {"0": {"kind": kind, "sample": None}}, "at": time.time(), "view": None, **more}
+    store.Store(team.data).save_test(test)
+    return "test/" + "b" * 12 + "/0"
+
+
+@pytest.mark.parametrize(("kind", "body", "words"), [
+    ("dev", {"task": "Fix", "title": "Fix it"}, "Would ask a dev: Fix it"), ("lead", {"task": "Look", "title": "Look at it"}, "Would ask the lead: Look at it"),
+    ("ask", {"question": "Merge?", "options": ["Yes", "No"]}, "Would ask you: Merge? (Yes · No)"), ("command", {"run": "touch canary"}, "Would run: touch canary")])
+def test_the_bridge_answers_a_test_and_does_nothing(team, kind, body, words):
+    before = untouched(team)
+    status, answer = team.call(plan(team, kind), {**body, "resume": team.resume()})
+    assert status == 200 and answer["test"] and answer["would"].startswith(words) and answer["answer"]["test"] and answer["answer"]["ok"]
+    time.sleep(0.2)
+    assert untouched(team) == before and not (team.root / "canary").exists() and not (team.home / "dev.log").exists() and not team.n8n.resumed
+
+
+def test_the_bridge_checks_the_input_of_a_test_as_for_a_real_call(team):
+    for kind, body in (("ticket", {}), ("ticket", {"title": "x", "status": "done"}), ("dev", {"title": "x"}), ("ask", {"question": "x"}),
+                       ("dev", {"title": "x", "task": "x", "resume": "https://evil.example.com/hook"}), ("command", {"run": "x", "branch": "--upload-pack=x", "resume": team.resume()})):
+        if kind == "command":
+            team.run("commands", "on")
+        said = team.ask_bridge(plan(team, kind), body, "POST")
+        assert said == team.ask_bridge(kind, body, "POST") and said[0] == 400, (kind, body, said)
+
+
+def test_the_test_address_serves_only_a_test_of_its_project_that_is_under_way(team):
+    body = {"title": "x"}
+    assert team.call(plan(team), body)[0] == 200
+    assert team.call(plan(team, root="/somewhere/else"), body)[0] == 404
+    assert team.call(plan(team, view={"id": "over"}), body)[0] == 404
+    assert team.call(plan(team), None, method="GET")[0] == 404
+    for path in ("test/" + "c" * 12 + "/0", "test/" + "b" * 12 + "/1", "test/../ticket", "test/"):
+        assert team.call(path, body)[0] == 404
+    assert team.call(plan(team), body, Authorization="Bearer wrong")[0] == 401 and not team.tickets()
+
+
+def test_a_copy_that_cannot_be_removed_is_removed_by_the_next_test(team, monkeypatch):
+    saved = team.run("example", "webhook-ticket", "--save")
+    team.n8n.keeps = True
+    team.run("test", saved["id"])
+    left = [f["id"] for f in team.n8n.flows.values() if f["name"].startswith("Director test ")]
+    assert len(left) == 1 and left[0] not in [w["id"] for w in team.run("list", "--all")] and not team.n8n.flows[left[0]]["active"]
+    team.n8n.keeps = False
+    monkeypatch.setattr(store, "alive", lambda pid: False)  # the command that made it is over
+    team.run("test", saved["id"])
+    assert not [f for f in team.n8n.flows.values() if f["name"].startswith("Director test ")]
+
+
+@pytest.mark.parametrize("cut", ["create", "start"])
+def test_a_test_cut_by_the_network_leaves_no_copy(team, monkeypatch, cut):
+    saved, real = team.run("example", "webhook-ticket", "--save"), n8n.N8n.api
+
+    def lost(self, method, path, *rest, **more):
+        answer = real(self, method, path, *rest, **more)
+        if method == "POST" and path == "/workflows":  # n8n made it, and its answer is lost
+            raise graph.Down("n8n does not answer.")
+        return answer
+
+    def refused(self, *_):
+        raise graph.Down("n8n does not answer.")
+    monkeypatch.setattr(n8n.N8n, *(("api", lost) if cut == "create" else ("start", refused)))
+    team.run("test", saved["id"], code=5)
+    assert list(team.n8n.flows) == ["flow0", saved["id"]]
+
+
+def test_a_test_that_never_ends_is_stopped(team, monkeypatch):
+    saved = team.run("example", "webhook-ticket", "--save")
+    team.n8n.copy_ends = "running"
+    monkeypatch.setattr(trial, "LIMIT", -5)
+    assert team.run("test", saved["id"])["status"] == "canceled"
+
+
+def test_old_tests_are_forgotten(tmp_path):
+    kept = store.Store(tmp_path)
+    for i in range(store.TESTS + 3):
+        kept.save_test({"id": f"{i:012x}", "workflow": "w", "connection": "n8n", "at": time.time() + i, "copy": "flow9" if i == 0 else None})
+    kept.save_test({"id": "f" * 12, "workflow": "other", "connection": "n8n", "at": 1, "copy": None})
+    kept.forget_tests()
+    left = [t["id"] for t in kept.tests()]
+    assert len(left) == store.TESTS + 1 and f"{0:012x}" in left and "f" * 12 not in left

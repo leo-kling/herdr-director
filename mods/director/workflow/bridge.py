@@ -25,7 +25,7 @@ from contextlib import suppress
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import graph, n8n
+from . import graph, n8n, trial
 from .store import CANCELED, KEEP, Store, project_key
 
 log = logging.getLogger("director-workflow")
@@ -287,6 +287,8 @@ class Bridge:
             return 200, {"tickets": [{**{k: t.get(k) for k in ("id", "title", "status", "assignee", "dev", "member", "updated_at")},
                                       "questions": sum(d.get("status") in ("open", "deferred") for d in t.get("decisions") or [])}
                                      for t in self.tickets(root) if t.get("status") not in CLOSED]}
+        if path.startswith("/v1/test/"):
+            return 200, self.rehearse(root, method, path, body)
         kind = path[4:] if path.startswith("/v1/") else ""
         if method != "POST" or kind not in ("dev", "lead", "ask", "ticket", "command"):
             raise graph.Unknown("There is no such call.")
@@ -304,6 +306,23 @@ class Bridge:
                 raise graph.Refused("This command is still running.")
             return 200, done["result"]
         return 202, {"id": call["id"], "status": "known" if known else "accepted"}
+
+    def rehearse(self, root: str, method: str, path: str, body: dict) -> dict:
+        """What a call of a test run would do, after the checks of a real one. Nothing is written down, asked or started: this
+        address has no way to accept()."""
+        match = re.fullmatch(r"/v1/test/([0-9a-f]{12})/(\d{1,3})", path)
+        test = self.store.read_test(match[1]) if match else None
+        step = ((test or {}).get("calls") or {}).get(match[2]) if match else None
+        if not step or test.get("root") != root or test.get("view"):  # another project's, or over
+            raise graph.Unknown("There is no such test.")
+        kind = step["kind"]
+        if method != ("GET" if kind == "tickets" else "POST"):
+            raise graph.Unknown("There is no such call.")
+        values = {} if kind == "tickets" else self.checked(root, kind, body, test=True)
+        return trial.reply(values, kind, bool(values.get("resume")), step.get("sample"), self.commands(root))
+
+    def commands(self, root: str) -> bool:
+        return bool((self.store.read()["projects"].get(project_key(root)) or {}).get("commands"))
 
     def accept(self, root: str, kind: str, body: dict) -> tuple[dict, bool]:
         """Check a call and write it down once."""
@@ -345,7 +364,8 @@ class Bridge:
                 return call_id, old
             turn += 1
 
-    def checked(self, root: str, kind: str, body: dict) -> dict:
+    def checked(self, root: str, kind: str, body: dict, test: bool = False) -> dict:
+        """The input of a call. A test may name a command before commands are allowed: it does not run it."""
         out: dict = {}
         if body.get("resume") not in (None, ""):
             out["resume"], out["run"] = resume_path(body["resume"])
@@ -369,7 +389,7 @@ class Bridge:
                 if out[key] not in allowed:
                     raise graph.Invalid(f"“{key}” is one of {', '.join(allowed)}.")
         if kind == "command":
-            if not (self.store.read()["projects"].get(project_key(root)) or {}).get("commands"):
+            if not test and not self.commands(root):
                 raise graph.Refused("Workflows may not run commands in this project. Allow it in Director, on the Workflows page.")
             out.update(self.command(body, bool(out.get("resume"))))
             branch = text_of(body, "branch", 100, need=False)

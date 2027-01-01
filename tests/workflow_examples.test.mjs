@@ -9,6 +9,7 @@ const run = (example, step, items, others = {}) => {
   const input = wrap(items), from = name => { const all = wrap(others[name]); return { all: () => all, first: () => all[0] }; };
   return new Function("$json", "$input", "$", code)(items[0], { all: () => input }, from).map(item => item.json);
 };
+const samples = example => JSON.parse(readFileSync(new URL(`../mods/director/workflow/examples/${example}.json`, import.meta.url))).meta.director.samples;
 const ticket = (id, more) => ({ id, title: `Ticket ${id}`, status: "todo", assignee: "lead", questions: 0, updated_at: new Date().toISOString(), ...more });
 
 test("the morning brief names what waits, once, and is silent when nothing does", () => {
@@ -85,4 +86,17 @@ test("the ticket of a piece has a title and a key after any step", () => {
   assert.deepEqual(of({ id: 0, title: "Slow" }), ["Slow", "9-0", "0"]);
   assert.deepEqual(of({ body: { ok: true, summary: "Seen.", ticket: "T-5" } }), ["Seen.", "9-T-5", "T-5"]); // the lead answered
   assert.deepEqual(of({ body: { ok: true, code: 0 } }), ["A title for the ticket", "9-9", "9"]);
+});
+
+test("the sample data of an example goes through its code, so a test shows the steps after it", () => {
+  const given = (example, step) => [].concat(samples(example)[step]).map(item => ({ ok: true, ...item }));
+  const ci = run("ci-failed", "Find what just failed", [{ tickets: [] }], { "List the last runs": given("ci-failed", "List the last runs") });
+  assert.deepEqual(ci.map(found => found.workflowName), ["Tests"]);
+  assert.deepEqual(run("pr-review", "Read the list", given("pr-review", "List the pull requests")).map(pr => pr.isCrossRepository), [false, true]);
+  assert.equal(run("issue-triage", "Only issues", given("issue-triage", "Read the issues")).length, 1);
+  assert.equal(run("linear-issues", "One item for each", given("linear-issues", "Read your issues"))[0].identifier, "SHOP-12");
+  assert.match(run("postgres-report", "Write the report", given("postgres-report", "Query"))[0].report, /orders/);
+  const links = run("broken-links", "List each one once", given("broken-links", "Find the addresses"));
+  assert.equal(run("broken-links", "Keep the dead ones", given("broken-links", "Open each address"), { "List each one once": links })[0].count, 1);
+  assert.match(run("error-ticket", "Read the error", [{ body: samples("error-ticket")["When an error arrives"] }])[0].title, /TypeError/);
 });

@@ -283,6 +283,7 @@ Outside macOS, use Ctrl in place of ⌘.
 | Workflows | `O` | Turn on or off |
 | Workflows | `N` | Open in n8n |
 | Workflows | `⌘Enter` | Run |
+| Workflows | `T` | Test |
 | Workflows | `H` | Past runs |
 | Workflows | `⌘S` | Save to n8n |
 | Workflows | `⌘Z` | Undo |

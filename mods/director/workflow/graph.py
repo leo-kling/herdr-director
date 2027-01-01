@@ -847,7 +847,7 @@ def run_row(execution: dict, names: dict[str, str]) -> dict:
             "status": status, "mode": execution.get("mode"), "started_at": stamp(execution.get("startedAt")),
             "stopped_at": None if live else stamp(execution.get("stoppedAt")),
             "duration": None if live else milliseconds(execution.get("startedAt"), execution.get("stoppedAt")),
-            "retry_of": str(retried) if retried else None}
+            "retry_of": str(retried) if retried else None, "test": False}
 
 
 def error_text(error: object) -> str | None:

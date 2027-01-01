@@ -6,7 +6,23 @@
       "group": "week",
       "description": "Your lead says what to do with the tickets nobody touched for 14 days. You decide.",
       "needs": [],
-      "fill": []
+      "fill": [],
+      "samples": {
+        "List the tickets": {
+          "tickets": [
+            {
+              "id": "T-3",
+              "title": "Export the invoices",
+              "status": "todo",
+              "assignee": "lead",
+              "dev": null,
+              "member": null,
+              "updated_at": "2026-01-01T09:00:00Z",
+              "questions": 0
+            }
+          ]
+        }
+      }
     }
   },
   "nodes": [

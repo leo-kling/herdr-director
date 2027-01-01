@@ -15,8 +15,9 @@ n8n is free for your own use and inside your company, with [limits](https://docs
 2. Choose **From an example**, then **Nightly tests, fixed by a dev**, then **Use this**. It is added turned off.
 3. A line shows what Director filled in, such as your test command. To change it, click **Run the tests**, then save with ⌘S.
 4. This workflow runs commands in your project. Press **Allow commands** if you agree.
-5. Press **Run** to try it now. If the tests fail, a ticket appears on the [Board](tickets.md) and a dev starts.
-6. If you like the result, turn on the switch at the top right. It then runs every night at 02:00. To change the hour, click **Every night**.
+5. Press **Test** to see what each step would do. Nothing real happens: see [Test a workflow](#test-a-workflow).
+6. Press **Run** to do it now. If the tests fail, a ticket appears on the [Board](tickets.md) and a dev starts.
+7. If you like the result, turn on the switch at the top right. It then runs every night at 02:00. To change the hour, click **Every night**.
 
 [![A workflow open in Director, its steps linked from left to right. In the video, a test fails, a dev fixes it, and the question about the merge waits for you](screenshots/workflows.png)](https://leok.dev/director/media/workflows.mp4)
 
@@ -71,6 +72,27 @@ director-workflow piece ask-you --into WORKFLOW_ID --after "Run the tests"
 
 `director-workflow list` gives the id. Without `--into`, it prints the piece, to paste in n8n.
 
+## Test a workflow
+
+Press **Test**, beside **Run**. Director shows each step and what it would do, such as "Would ask a dev: Fix the nightly test failures". No command runs, no message leaves, and no ticket, question or dev is made. Your workflow, its switch and your unsaved changes stay as they are.
+
+![A test of the nightly tests, with the branch "false" chosen. The panel lists each step and what it would do: run the tests, wait, ask a dev to fix them](screenshots/workflow-test.png)
+
+- **What really runs:** conditions, loops and steps that only reshape data.
+- **What is replaced:** every other step. It gives sample data to the next one. Code runs only if it is the code of a ready-made example: n8n lets code use the network.
+- **The other branch:** under a condition, press the branch to follow, such as **false**. The test starts again that way.
+- **The sample data** is what you pinned in n8n, else the example's own, else what the step gave in the last run that succeeded. When a step has none, the page says so, and a later step can fail for that reason alone.
+
+To give your own data, use a terminal. `STEP` is the name of a step:
+
+```sh
+director-workflow test WORKFLOW_ID --sample 'Run the tests={"ok": false, "output": "1 test failed"}'
+```
+
+A test shows the way through the workflow. It does not show that an account works, that an address answers or that a command succeeds.
+
+Director makes a copy of the workflow in n8n for the test, turned off, and deletes it at the end. If n8n stops in the middle, the next test deletes what is left.
+
 ## If you use your own n8n
 
 - **Before you switch to another n8n,** let the runs that wait for an answer finish: after the switch, the answer is not sent. To see or cancel a run, select the n8n that started it.
@@ -87,7 +109,7 @@ For the lead, these are instructions, not a lock.
 No example merges, pushes or posts anything. A dev's work stays on its branch, and the lead treats it like any other: see [Integration](integration.md).
 
 > [!WARNING]
-> There is no test mode: running a workflow does its steps for real. Once allowed, any workflow of the project can run commands, with your rights on this computer.
+> **Run** does the steps for real. To only look, press [**Test**](#test-a-workflow). Once allowed, any workflow of the project can run commands, with your rights on this computer.
 
 ## When a run waits
 
@@ -95,13 +117,15 @@ No example merges, pushes or posts anything. A dev's work stays on its branch, a
 
 If your answer cannot reach the run, Director says so in a ticket for you, with the reason. It sends an answer only when it knows which step waits for it: in a workflow you draw, put the Wait step right after the step that asks, and let that step ask one question at a time. When the run ends first, its question leaves the page.
 
-**Runs** shows past runs. On a failed one, press **See the error**, then **Retry**. If Director cannot tell whether n8n retried it, it says so: look at the runs before you retry again. **Cancel** ends a run. A dev already at work is left to the lead.
+**Runs** shows past runs, and your last tests, marked "test". On a failed one, press **See the error**, then **Retry**. If Director cannot tell whether n8n retried it, it says so: look at the runs before you retry again. **Cancel** ends a run. A dev already at work is left to the lead.
 
 ## What has been tried
 
 We ran fourteen of the examples on n8n 3.7.6, in Docker Desktop on macOS, with stand-ins for the agents, the `gh` command and Linear. Others ran with real Claude Code agents.
 
-Not tried for real: the database report, a Linear account, Docker on Linux, n8n Cloud, and an n8n on another machine.
+We tested all fifteen with **Test** on n8n 3.7.6, in Docker on Linux. We also tested a workflow made of steps with real effects, such as requests, code, a command, a file and a ticket. A server of ours counted what reached it: nothing during the test. The same workflow, started with **Run**, reached it four times and added a ticket.
+
+Not tried for real: the database report, a Linear account, a dev or a question from Docker on Linux, n8n Cloud, and an n8n on another machine.
 
 ## If something goes wrong
 

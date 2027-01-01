@@ -8,7 +8,15 @@
       "needs": [
         "commands"
       ],
-      "fill": []
+      "fill": [],
+      "samples": {
+        "Find the addresses": {
+          "output": "docs/guide.md:https://acme-shop.dev/old-page"
+        },
+        "Open each address": {
+          "statusCode": 404
+        }
+      }
     }
   },
   "nodes": [

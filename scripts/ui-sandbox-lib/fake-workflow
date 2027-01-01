@@ -130,9 +130,10 @@ class Demo:
         return dict({k: w[k] for k in ("id", "name", "active", "trigger", "nodes", "edges")}, notes=notes, revision=f"r{w['rev']}",
                     updated_at=iso(w["updated"]), archived=False, mine=True)
 
-    def start(self, id, at, mode="manual", fail=None, decided=False):
+    def start(self, id, at, mode="manual", fail=None, decided=False, take=None):
         w, order, seen = self.flow(id), [], set()
-        todo = [n["id"] for n in w["nodes"] if n["group"] == "trigger"][:1]
+        todo = [n["id"] for n in w["nodes"] if n["group"] == "trigger"]
+        todo = sorted(todo, key=lambda n: mode == "test" and "manualTrigger" not in next(x["type"] for x in w["nodes"] if x["id"] == n))[:1]
         while todo:  # the first output is taken, except at the test check, which fails
             here = todo.pop(0)
             if here in seen:
@@ -140,13 +141,33 @@ class Demo:
             seen.add(here)
             order.append(here)
             for e in w["edges"]:
-                if e["from"] == here and e["type"] == "main" and e["out"] == (1 if here == "n3" else 0):
+                if e["from"] == here and e["type"] == "main" and e["out"] == (take or {}).get(here, 1 if here == "n3" else 0):
                     todo.append(e["to"])
         self.db["next"] += 1
         steps = [[n, 6 if n == "n6" else 0.4 if len(order) > 20 else 1.6] for n in order]
         run = {"id": str(self.db["next"]), "workflow": id, "at": at, "mode": mode, "steps": steps, "fail": fail, "decided": decided, "canceled": None}
         self.db["runs"].insert(0, run)
         return run
+
+    def test(self, id, take):
+        """What each step would do: nothing waits, and nothing is done."""
+        run = self.start(id, time.time(), "test", decided=True, take=take)
+        run.update(id=f"test-{run['id']}", steps=[[step, 0] for step, _ in run["steps"]], take=take)
+        return self.show_run(run, True)
+
+    def would(self, run, w, item):
+        n = next(n for n in w["nodes"] if n["id"] == item["id"])
+        said = {"Ask a dev": "Would ask a dev", "Ask you": "Would ask you", "Add a ticket": "Would add a ticket for the lead", "Run a command": "Would run", "Wait": "Would wait for the answer"}
+        about = {"Ask a dev": "title", "Ask you": "question", "Add a ticket": "title", "Run a command": "run"}.get(n["label"])
+        value = next((f["value"] for f in n["fields"] if f["path"] == about), n["summary"] if about else None)
+        choices, real = n["outputs"] if n["group"] == "flow" and len(n["outputs"]) > 1 else None, item["state"] == "success"
+        took = (run["take"] or {}).get(n["id"])
+        if real and choices:
+            item["items"] = [int(i == (took if took is not None else n["id"] == "n3")) for i in range(len(choices))]
+        held = real and n["group"] not in ("trigger", "code") and not choices and not n["type"].endswith(".noOp")
+        item.update(how="chosen" if took is not None else "held" if held else "off" if n["group"] == "trigger" and not real else "runs", choices=choices, took=took, details=[], order=[step for step, _ in run["steps"]].index(n["id"]) if real else None,
+                    would=(said.get(n["label"], f"Would run: {n['label']}" + (f" · {n['summary']}" if n["summary"] else "")) + (f": {value}" if value else "")) if held else None,
+                    sample=("none" if n["group"] in ("app", "data") else "director") if held else None)
 
     def run(self, id):
         for run in self.db["runs"]:
@@ -187,6 +208,10 @@ class Demo:
         out = {"id": run["id"], "workflow": run["workflow"], "name": w["name"] if w else "Deleted workflow", "status": state, "mode": run["mode"],
                "started_at": iso(run["at"]), "stopped_at": iso(run["canceled"] or at) if done else None,
                "duration": int(((run["canceled"] or at) - run["at"]) * 1000) if done else None, "retry_of": run.get("of")}
+        out["test"] = run["mode"] == "test"
+        if out["test"] and full:
+            for item in nodes:
+                self.would(run, w, item)
         return dict(out, error=error, nodes=nodes) if full else out
 
     @staticmethod
@@ -265,7 +290,7 @@ def answer(demo, a):
     if verb == "list":
         out = []
         for w in db["flows"].values():
-            runs = [demo.show_run(r) for r in db["runs"] if r["workflow"] == w["id"]]
+            runs = [demo.show_run(r) for r in db["runs"] if r["workflow"] == w["id"] and r["mode"] != "test"]
             live = next((r["id"] for r in runs if r["status"] in ("running", "waiting")), None)
             out.append({"id": w["id"], "name": w["name"], "active": w["active"], "mine": True, "project": "acme-shop", "trigger": w["trigger"], "updated_at": iso(w["updated"]),
                         "last_run": {k: runs[0][k] for k in ("id", "status", "started_at", "duration")} if runs else None, "live": live})
@@ -287,6 +312,10 @@ def answer(demo, a):
         del db["flows"][id]
     elif verb == "copy":
         return demo.add(demo.flow(id), demo.flow(id)["name"] + " (copy)")
+    elif verb == "test":
+        if a.ops:
+            edit(copy.deepcopy(demo.flow(id)), json.loads(a.ops))
+        return demo.test(id, {step: int(out) for step, out in (row.rsplit("=", 1) for row in a.take)})
     elif verb == "run":
         return {"run": demo.start(id, time.time())["id"]}
     elif verb == "runs":
@@ -332,6 +361,7 @@ def main():
         p.add_argument(flag, action="store_true")
     for flag in ("--file", "--ops", "--if-revision"):
         p.add_argument(flag)
+    p.add_argument("--take", action="append", default=[])
     p.add_argument("--limit", type=int, default=20)
     a = p.parse_args()
     demo = Demo(a.data)

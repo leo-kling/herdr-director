@@ -18,6 +18,8 @@ from types import ModuleType
 from .n8n import BIN
 
 CALL_ID = re.compile(r"[0-9a-f]{24}")
+TEST_ID = re.compile(r"[0-9a-f]{12}")
+TESTS = 10  # kept for each workflow
 SETUP = 2400  # the longest step of a setup, the download, is given up after 30 minutes
 KEEP = 7 * 86400  # finished calls stay this long, so a late repeat is still recognised
 CANCELED = "The workflow run was canceled."
@@ -115,23 +117,52 @@ class Store:
         return self.path / "calls"
 
     def save_call(self, call: dict) -> None:
+        self.write(self.calls, call)
+
+    def write(self, place: Path, call: dict) -> None:
         self.folder().close()
-        self.calls.mkdir(mode=0o700, exist_ok=True)
-        tmp = self.calls / f".{call['id']}.{secrets.token_hex(6)}.tmp"
+        place.mkdir(mode=0o700, exist_ok=True)
+        tmp = place / f".{call['id']}.{secrets.token_hex(6)}.tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(call, f, ensure_ascii=False)
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(tmp, self.calls / f"{call['id']}.json")
+            os.replace(tmp, place / f"{call['id']}.json")
         except OSError:  # a full disk
             tmp.unlink(missing_ok=True)
             raise
 
-    def read_call(self, call_id: str) -> dict | None:
+    # ---- test runs: what the bridge answers for each, then what each one showed
+
+    @property
+    def trials(self) -> Path:
+        return self.path / "tests"
+
+    def save_test(self, test: dict) -> None:
+        self.write(self.trials, test)
+
+    def read_test(self, test_id: str) -> dict | None:
+        return self.read_call(test_id, self.trials) if TEST_ID.fullmatch(test_id) else None
+
+    def tests(self) -> list[dict]:
+        """Newest first."""
+        rows = (self.read_test(p.stem) for p in self.trials.glob("*.json"))
+        return sorted((r for r in rows if r), key=lambda r: r.get("at", 0), reverse=True)
+
+    def forget_tests(self) -> None:
+        """Keep the last ones of each workflow, for a week. One whose copy is still in n8n stays, so that it can be removed."""
+        count: dict[tuple, int] = {}
+        for test in self.tests():
+            key = test.get("connection"), test.get("workflow")
+            count[key] = count.get(key, 0) + 1
+            if not test.get("copy") and (count[key] > TESTS or time.time() - test.get("at", 0) > KEEP):
+                (self.trials / f"{test['id']}.json").unlink(missing_ok=True)
+
+    def read_call(self, call_id: str, place: Path | None = None) -> dict | None:
         try:
-            found = json.loads((self.calls / f"{call_id}.json").read_text(encoding="utf-8"))
+            found = json.loads(((place or self.calls) / f"{call_id}.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
         return found if isinstance(found, dict) and found.get("id") == call_id else None
