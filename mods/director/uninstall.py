@@ -14,6 +14,9 @@ import sys
 import time
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
+from types import SimpleNamespace
+
+disk = SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name("disk.py"))))
 
 FOLDER = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW
 HOME = Path.home()
@@ -21,10 +24,12 @@ APP = Path(os.environ.get("HERDR_APP_HOME") or HOME / ".config/herdr-app").absol
 DATA = APP / "data/director"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "director"
 SETTINGS = set("""acp-queue.json addons.json agents.json auto-issue.json chat config.json disk.json events forge
-    icon-offer.json inboxes issue-queue.json lead-prompts lead-sessions leads.json pins reader side.json sign startup.json
+    icon-offer.json inboxes issue-queue.json layout.lock lead-prompts lead-sessions leads.json pins reader side.json sign startup.json
     state.json tasks team team-drafts ticket-queue.json update.json""".split())
 NOTES = set("""tickets.json tickets.lock dev-number.lock lead-state.md learned.md memory.md github.json disk.json
     .gitignore""".split())
+RUN_NOTE = re.compile(r"(?:brief|role|implement|notes|goal|fix|(?:round|answer|tests)-[0-9]+)\.md|(?:worktree|report)\.json|log\.txt|(?:bridge|dev)\.log|.+\.out")
+TEMP = re.compile(r"\.(.+)\.[a-f0-9]{12}\.tmp")
 HOOKS = {"post-merge": "auto-update", "post-rewrite": "auto-update", "post-checkout": "auto-update",
          "commit-msg": "commit-msg-docs", "pre-push": "pre-push"}
 PACKAGE = {"mise": "mise unuse -g github:leo-kling/herdr-director && mise uninstall --all github:leo-kling/herdr-director",
@@ -45,21 +50,21 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def run(*args, ok=(0,), timeout=30):
+def run(*args, ok=(0,), timeout=30, data=None):
     """No command output in errors. Git must never inherit the caller's repository."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     try:
-        done = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
-                              cwd=HOME, env={**env, "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0"})
+        done = subprocess.run(args, input=data, stdin=subprocess.DEVNULL if data is None else None, capture_output=True, timeout=timeout,
+                              cwd=HOME, env={**env, "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0", "GIT_NO_REPLACE_OBJECTS": "1"})
     except (OSError, subprocess.TimeoutExpired):
         raise Refused(f"Cannot run {args[0]} {args[1]}.") from None
     require(done.returncode in ok, f"Could not verify or finish {args[0]} {args[1]}.")
     return done
 
 
-def git(root, *args):
+def git(root, *args, data=None):
     return os.fsdecode(run("git", "-C", root, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
-                           "-c", "core.untrackedCache=false", *args).stdout).rstrip("\n")
+                           "-c", "core.untrackedCache=false", *args, data=data).stdout).rstrip("\n")
 
 
 @contextmanager
@@ -241,12 +246,72 @@ def remove_volume(plan):
     run("docker", "volume", "rm", plan.name)
 
 
-def changes(work):
-    files = git(work, "-c", "core.quotePath=false", "status", "--porcelain", "--untracked-files=all", "--ignored",
-                "--ignore-submodules=none", "--no-renames").splitlines()
+def identical(work, root, name):
+    """Compare two regular files in place. Never follow a link or include bytes in a diagnostic."""
+    if Path(name).parts[0].casefold() in (".git", ".director"):
+        return False
+    try:
+        with ExitStack() as stack:
+            files = []
+            for path in (root / name, work / name):
+                parent = stack.enter_context(directory(path.parent))
+                info = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+                if not stat.S_ISREG(info.st_mode):
+                    return False
+                fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+                files.append(stack.enter_context(os.fdopen(fd, "rb")))
+                if not os.path.samestat(info, os.fstat(fd)):
+                    return False
+            while True:
+                block = files[0].read(65536)
+                if block != files[1].read(65536):
+                    return False
+                if not block:
+                    return True
+    except OSError:
+        return False
+
+
+def changes(work, root=None):
+    files = git(work, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored",
+                "--ignore-submodules=none", "--no-renames").split("\0")[:-1]
     require(all(line.startswith("H ") for line in git(work, "ls-files", "-v", "-z").split("\0") if line),
             "Git may be hiding changes.")
-    return files
+    if not root or not any(line.startswith("!! ") for line in files):
+        return files
+    dev = record(DATA / "state.json").get("projects", {}).get(str(root), {}).get("dev") or {}
+    names = dev.get("caches", [])
+    require(isinstance(names, list) and all(isinstance(n, str) for n in names), "Cannot read the project cache list.")
+    caches = tuple(name + "/" for name in disk.find(work, names)[0])
+    return [line for line in files if not line.startswith("!! ") or
+            not (line[3:].startswith(caches) or identical(work, root, line[3:]))]
+
+
+def history(root, tip):
+    """Keep the parents just beyond the unmerged commits for the final ref transaction."""
+    lines = git(root, "log", "--format=%H%x09%P%x09%h %s", tip, "--not", "--exclude=director/*",
+                "--branches", "--remotes").splitlines()
+    commits, covered = {}, {tip}
+    for line in lines:
+        commit, parents, title = line.split("\t", 2)
+        commits[commit] = title
+        covered.update(parents.split())
+    return list(commits.values()), covered - commits.keys()
+
+
+def delete_ref(root, ref, row):
+    commits, covered = history(root, row["tip"])
+    require(commits == row["commits"], "The list of unmerged commits changed.")
+    # Lock one surviving ref for each boundary commit in the same transaction as the deletion.
+    verify = set()
+    for commit in covered:
+        refs = git(root, "for-each-ref", "--contains=" + commit, "--format=%(refname) %(objectname) %(symref)",
+                   "refs/heads", "refs/remotes").splitlines()
+        witness = next((r.rstrip() for r in refs if r.endswith(" ") and not r.startswith("refs/heads/director/")), None)
+        require(witness, "A branch that held the work moved.")
+        verify.add("verify " + witness)
+    commands = [*sorted(verify), f"delete {ref} {row['tip']}", ""]
+    git(root, "update-ref", "--no-deref", "--stdin", data=os.fsencode("\n".join(commands)))
 
 
 def check_admin(root, work):
@@ -266,15 +331,20 @@ def copy_info(root, slug, trees, heads):
     ref = "refs/heads/" + branch
     tip = heads.get(ref)
     path = root / ".director/runs" / slug / "worktree.json"
-    saved = record(path)
-    start, base = saved.get("commit", ""), saved.get("base", "")
-    require(tip and saved.get("branch") == branch and re.fullmatch("[0-9a-f]{40,64}", start)
-            and base in heads and not base.startswith("refs/heads/director/"), "No matching Director record and local base.")
+    require(tip, "Missing branch.")
     require(not git(root, "for-each-ref", "--format=%(symref)", ref), "The branch is symbolic.")
-    born = git(root, "reflog", "show", "--format=%H %gs", ref).splitlines()
-    require(born and born[-1] == f"{start} branch: Created from {start}", "Cannot verify who created the branch.")
-    git(root, "merge-base", "--is-ancestor", start, tip)
-    commits = git(root, "log", "--format=%h %s", heads[base] + ".." + tip).splitlines()
+    saved = {}
+    with suppress(ValueError, OSError, Refused):
+        saved = record(path)
+    start, base = saved.get("commit"), saved.get("base")
+    verified = False
+    if (saved.get("branch") == branch and isinstance(base, str) and base
+            and isinstance(start, str) and re.fullmatch("[0-9a-f]{40,64}", start)):
+        with suppress(Refused):
+            born = git(root, "reflog", "show", "--format=%H %gs", ref).splitlines()
+            git(root, "merge-base", "--is-ancestor", start, tip)
+            verified = bool(born and born[-1] == f"{start} branch: Created from {start}")
+    commits, _ = history(root, tip)
     checkouts = [p for p, tree in trees.items() if tree.get("branch") == ref]
     require(not checkouts or checkouts == [work], "Checked out somewhere else.")
     files, size, stamp = [], 0, None
@@ -284,8 +354,9 @@ def copy_info(root, slug, trees, heads):
                 "The copy is locked, missing or on a different branch.")
         check_admin(root, work)
         size, stamp = inspect(work, copy=True)
-        files = changes(work)
-    return dict(branch=branch, tip=tip, base=base, into=heads[base], files=files, commits=commits,
+        disk.check_programs(work)
+        files = changes(work, root)
+    return dict(branch=branch, tip=tip, base=base, verified=verified, files=files, commits=commits,
                 bytes=size, revision=stamp, path=str(work) if stamp else None)
 
 
@@ -309,6 +380,7 @@ class Inventory:
     def __init__(self, source, saved, extra):
         self.source, self.saved = source, saved
         self.groups, self.kept, self.paths = [], [], {}
+        self.reasons = {}
         self.running, self.container, self.name = agents(), None, None
         self.roots = projects(extra, self.running)
         for root in self.roots:
@@ -320,6 +392,7 @@ class Inventory:
 
     def keep(self, path, why):
         self.kept.append(f"{path} · {why}")
+        self.reasons.setdefault(str(why), []).append(str(path))
 
     def group(self, key, title, paths=(), owner="Computer", **more):
         ident = key if owner == "Computer" else f"{key}-{digest(str(owner))[:12]}"
@@ -342,6 +415,31 @@ class Inventory:
         self.groups.append(row)
         return row
 
+    def run_files(self, runs, notes):
+        """Recognize Director's files only at the expected depth. A nested report may be a deliverable."""
+        others, pending = [], [runs]
+        while pending:
+            folder = pending.pop()
+            try:
+                info = folder.lstat()
+                require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
+                        and info.st_dev == runs.parent.lstat().st_dev and folder.name.casefold() != ".git",
+                        "Unknown run folder.")
+                for path in children(folder):
+                    entry = path.lstat()
+                    if stat.S_ISDIR(entry.st_mode):
+                        pending.append(path)
+                    elif not stat.S_ISREG(entry.st_mode):
+                        self.keep(path, "Link or special file in runs.")
+                    elif folder.parent == runs and (RUN_NOTE.fullmatch(path.name) or
+                            ((temp := TEMP.fullmatch(path.name)) and RUN_NOTE.fullmatch(temp[1]))):
+                        notes.append(path)
+                    else:
+                        others.append((entry.st_size, path))
+            except (OSError, Refused) as exc:
+                self.keep(folder, exc)
+        return [path for _, path in sorted(others, key=lambda pair: (-pair[0], pair[1]))]
+
     def project(self, root):
         private = root / ".director"
         entries = children(private)
@@ -354,47 +452,33 @@ class Inventory:
         for slug in sorted(slugs):
             branch = "director/" + slug
             if not re.fullmatch("[a-z0-9_-]+", slug):
-                self.keep(root, branch + " · unknown branch")
+                self.keep(f"{root} · {branch}", "Unknown branch.")
                 continue
             try:
                 info = copy_info(root, slug, trees, heads)
-            except (OSError, Refused, ValueError) as exc:
-                # A legacy copy can hold work too. Report it even though it cannot be selected.
-                details = []
-                if "refs/heads/" + branch in heads:
-                    with suppress(Refused):
-                        details.extend(git(root, "log", "--format=%h %s", "HEAD.." + heads["refs/heads/" + branch]).splitlines())
-                checkout = work / slug
-                if checkout in trees:
-                    with suppress(Refused, OSError):
-                        size, _ = inspect(checkout, copy=True)
-                        details.append(f"{size:,} bytes")
-                        check_admin(root, checkout)
-                        details.extend(changes(checkout))
-                self.keep(root, " · ".join([branch, str(exc), *details]))
+            except (OSError, Refused, ValueError, disk.Keep) as exc:
+                self.keep(f"{root} · {branch}", str(exc))
                 continue
-            verified = True
-            self.group("copy-" + slug, branch, owner=root, protected=bool(info["files"] or info["commits"]), **info)
-        notes = []
+            verified |= info["verified"]
+            protected = not info["verified"] or bool(info["files"] or info["commits"])
+            self.group("copy-" + slug, branch, owner=root, protected=protected, **info)
+        notes, others = [], []
         for entry in entries:
             if entry.name == "runs":
-                for run_dir in children(entry):
-                    if run_dir.is_symlink() or not run_dir.is_dir():
-                        self.keep(run_dir, "Unknown run file.")
-                        continue
-                    for file in children(run_dir):
-                        if file.name in ("brief.md", "report.json", "worktree.json", "role.md", "implement.md", "bridge.log", "dev.log", "notes.md"):
-                            notes.append(file)
-                        else:
-                            self.keep(file, "Unknown run file.")
+                others = self.run_files(entry, notes)
             elif entry.name == ".gitignore" and read(entry) != b"/.gitignore\n/lead-state.md\n/memory.md\n/.lead-state.md.*.tmp\n/.memory.md.*.tmp\n":
                 self.keep(entry, "Personal ignore rules.")
-            elif entry.name.removesuffix(".lock") in NOTES or entry.name in NOTES:
+            elif stat.S_ISREG(entry.lstat().st_mode) and (entry.name.removesuffix(".lock") in NOTES or entry.name in NOTES
+                    or ((temp := TEMP.fullmatch(entry.name)) and temp[1] in NOTES)):
                 notes.append(entry)
             elif entry != work:
                 self.keep(entry, "Unknown project file.")
         if notes:
             self.group("notes", "Tickets, runs and notes", notes, root)
+        if others:
+            row = self.group("runs", "Other files in runs", others, root, protected=True)
+            row["files"] = [str(path.relative_to(private / "runs")) for path in self.paths[row["id"]]]
+            row["count"] = len(row["files"])
         exclude = root / ".git/info/exclude"
         raw = read(exclude)
         if b"/.director/" in raw.splitlines():
@@ -480,14 +564,15 @@ class Inventory:
                 workflow["bytes"] += size
         prefs = []
         for path in children(DATA):
-            if path.name.removesuffix(".lock") in SETTINGS or re.fullmatch(r"(restart(-t[0-9a-f]+)?|store(-[a-f0-9]{16})?)\.json", path.name):
+            if (path.name in SETTINGS or path.name.removesuffix(".lock") in SETTINGS
+                    or re.fullmatch(r"(restart(-t[0-9a-f]+)?|store(-[a-f0-9]{16})?)\.json", path.name)):
                 prefs.append(path)
             elif path.name not in {"install.json", "install.lock", "layout.json", "lead", "migration", "startup-window.json",
                                   "removed", "secrets", *(p.name for paths in self.paths.values() for p in paths)} and path.name != self.saved.get("rollback"):
                 self.keep(path, "Draft or unknown file.")
         self.group("settings", "Settings, team and history", prefs)
-        self.group("cache", "Cache", [p for p in children(CACHE) if p.name in ("compiled", "claude") or
-                                       re.fullmatch(r"(status-cache|agy-path|agy-usage|agy-models|claude-limits)\.json(\.lock)?", p.name)])
+        self.group("cache", "Cache", [p for p in children(CACHE) if p.name in ("compiled", "claude", "status-cache.lock") or
+                                       re.fullmatch(r"(status-cache|agy-path|agy-usage|agy-models|claude-limits|codex-usage-[0-9a-f]{20})\.json(\.lock)?", p.name)])
         if self.saved.get("package"):
             self.package = next((v for k, v in PACKAGE.items() if re.search(r"\b" + k + r"\b", self.saved["package"])),
                                 "Use the tool that installed the package.")
@@ -502,7 +587,7 @@ class Inventory:
 
     def preview(self):
         rows = [g for g in self.groups if g["items"] or g["id"] == "backups" or g.get("branch") or g["bytes"] or g.get("required")]
-        value = dict(groups=rows, agents=self.running, kept=self.kept, projects=list(map(str, self.roots)), package=self.package)
+        value = dict(groups=rows, agents=self.running, kept=self.kept, reasons=self.reasons, projects=list(map(str, self.roots)), package=self.package)
         value["preview"] = digest([value, {key: list(paths.values()) for key, paths in self.paths.items()
                                           if key not in ("cache", "settings")}])
         name = f".director-removal-{value['preview'][:12]}"
@@ -618,9 +703,11 @@ def remove_copy(row):
         git(root, "worktree", "remove", *(["--force"] if row["files"] else []), "--", row["path"])
     trees, heads = repository(root)
     ref = "refs/heads/" + branch
-    require(not any(tree.get("branch") == ref for tree in trees.values()) and heads.get(row["base"]) == row["into"],
-            f"The branch or its base moved. Kept {branch}.")
-    git(root, "update-ref", "--no-deref", "-d", ref, row["tip"])
+    require(not any(tree.get("branch") == ref for tree in trees.values()) and heads.get(ref) == row["tip"],
+            f"The branch moved. Kept {branch}.")
+    delete_ref(root, ref, row)
+    if row["path"]:
+        rmdir(root / ".director/worktrees")
 
 
 def remove_line(root, row):
@@ -674,26 +761,34 @@ def remove_selected(plan, selected, gate, lock):
         key = row["id"]
         if key not in selected or key in ("clone", "install") or row.get("branch"):
             continue
-        if key.startswith(("notes-", "exclude-")):
+        project = key.startswith(("notes-", "runs-", "exclude-"))
+        if project:
             root = Path(row["owner"])
+            private = root / ".director"
             trees, heads = repository(root)
-            if children(root / ".director/worktrees") or any(p.parent == root / ".director/worktrees" for p in trees) or any(
-                    ref.startswith("refs/heads/director/") for ref in heads):
-                plan.keep(root, "Kept project records while copies or branches remain.")
-                continue
             if key.startswith("exclude-"):
-                if not children(root / ".director"):
+                if not children(private):
                     remove_line(root, row)
                 else:
                     plan.keep(root, "Kept the exclude line while project data remains.")
                 continue
+        folders = set()
         for path, stamp in plan.paths[key].items():
+            if path == DATA / "layout.lock":  # The installer still takes this lock.
+                continue
+            if key.startswith("notes-") and path.name == "worktree.json":
+                slug = path.parent.name
+                work = private / "worktrees" / slug
+                if work in trees or os.path.lexists(work) or "refs/heads/director/" + slug in heads:
+                    plan.keep(path, "The copy or branch remains.")
+                    continue
             inspect(path, erase=stamp)
-            if key.startswith("notes-") and path.parent.parent.name == "runs":
-                rmdir(path.parent)
-        if key.startswith("notes-"):
-            for name in ("worktrees", "runs", ""):
-                rmdir(root / ".director" / name)
+            if project:
+                folders.update(p for p in path.parents if p.is_relative_to(private))
+        if project:
+            folders.update([private / "worktrees", private / "runs", private])
+            for folder in sorted(folders, key=lambda p: -len(p.parts)):
+                rmdir(folder)
     if "cache" in selected:
         rmdir(CACHE)
     if selected & {"connections", "a2a", "workflows"}:
@@ -709,18 +804,40 @@ def remove_selected(plan, selected, gate, lock):
     if done.stderr:
         print(done.stderr, end="", file=sys.stderr)
     require(not done.returncode, "The installer stopped. Run the same command again.")
-    plan.kept.extend(line.strip() for line in done.stdout.splitlines() if "left in place" in line or "your changes" in line)
+    for line in done.stdout.splitlines():
+        if "left in place" in line or "your changes" in line:
+            plan.keep(line.strip(), "Edited installation file.")
     if "clone" in selected:
         _, stamp = clone_info(plan.source, plan.saved)
         inspect(plan.source, repo=True, erase=stamp)
     if "settings" in selected:
+        layout = DATA / "layout.lock"
         with suppress(FileNotFoundError):
+            if layout in plan.paths["settings"]:
+                inspect(layout, erase=plan.paths["settings"][layout])
             if children(DATA) == [DATA / "install.lock"]:
                 with directory(DATA) as parent:
                     os.unlink("install.lock", dir_fd=parent)
                 rmdir(DATA)
-    kept = [f"{g['owner']} · {g['title']}" for g in plan.preview()["groups"] if g["id"] not in selected]
-    return dict(removed=True, kept=plan.kept + kept, package=plan.package)
+    result = plan.preview()
+    for group in result["groups"]:
+        if group["id"] not in selected:
+            plan.keep(f"{group['owner']} · {group['title']}", "Not selected.")
+    return dict(removed=True, groups=result["groups"], agents=plan.running, selected=sorted(selected),
+                kept=plan.kept, reasons=plan.reasons, package=plan.package)
+
+
+def show(items):
+    for item in items[:5]:
+        print("    " + " ".join(item.splitlines()))
+    if len(items) > 5:
+        print(f"    and {len(items) - 5} more")
+
+
+def stays(value):
+    for reason, paths in value["reasons"].items():
+        print(f"Keep · {reason} ({len(paths)})")
+        show(paths)
 
 
 def describe(value, selected):
@@ -729,22 +846,19 @@ def describe(value, selected):
         print(f"  Stop {agent['role']} ({agent['address']}) in {agent['owner']}")
     for row in value["groups"]:
         mark = "x" if row["id"] in selected else " "
-        print(f"[{mark}] {row['owner']} · {row['title']} · {row['bytes']:,} bytes  ({row['id']})")
-        for name in row.get("names", []):
-            print("    " + name)
-        items = row["items"]
+        count = f" ({row['count']})" if "count" in row else ""
+        print(f"[{mark}] {row['owner']} · {row['title']}{count} · {row['bytes']:,} bytes  ({row['id']})")
+        items = row.get("names") or row["items"]
         if row["id"] == "install":
             items = [item for item in items if "/.git/hooks/" in item]
-        for item in items[:6]:
-            print("    " + item)
+        if row.get("verified") is False:
+            print("    Director cannot prove that it made this branch.")
+        show(row.get("commits", []) + row.get("files", []) if row.get("protected") else items)
         if row.get("container"):
             print("    Stop Director’s n8n even if you keep its data.")
         if row.get("protected"):
             print("    Separate confirmation required. Excluded from Remove everything.")
-        for line in row.get("commits", []) + row.get("files", []):
-            print("    " + line)
-    for item in value["kept"]:
-        print("Keep · " + item)
+    stays(value)
     print(flush=True)
 
 
@@ -778,14 +892,18 @@ def choose(value, args, agree):
     selected.update(args.discard)
     if selected & protected:
         confirmed = args.preview and args.confirm_work == value["preview"]
-        agree("Permanently discard the listed work in " + ", ".join(sorted(selected & protected)) + "?", confirmed)
+        agree("Permanently discard " + ", ".join(sorted(selected & protected)) + "?", confirmed)
     agree("Remove Director and the selected data?", args.yes)
     return selected | {"install"}
 
 
 def main(args, source, saved, agree):
     try:
-        extra = list(args.project)
+        for key in list(os.environ):
+            if key.startswith("GIT_"):
+                del os.environ[key]
+        os.environ["GIT_OPTIONAL_LOCKS"] = "0"
+        extra = [str(Path(project).absolute()) for project in args.project]
         if (Path.cwd() / ".director").is_dir():
             extra.append(str(Path.cwd()))
         plan = Inventory(source, saved, extra)
@@ -793,25 +911,36 @@ def main(args, source, saved, agree):
         selected = choose(value, args, agree)
         if selected is None:
             return
-        if args.detach:
-            require(args.preview and args.yes, "Preview and confirm first.")
+        own = any(agent["address"] == os.environ.get("HC_TERMINAL_ID") for agent in plan.running)
+        if args.detach or own:
+            if args.detach:
+                require(args.preview and args.yes, "Preview and confirm first.")
             path = HOME / value["report"]
+            command = [sys.executable, "-IB", str(source / "mods/director/bin/herdr-director"),
+                       "uninstall", "--json", "--yes", "--preview", value["preview"]]
+            for root in extra:
+                command.extend(["--project", root])
+            for group in value["groups"]:
+                if group["id"] in selected and not group.get("required"):
+                    command.extend(["--discard" if group.get("protected") else "--remove", group["id"]])
+            if "--discard" in command:
+                command.extend(["--confirm-work", value["preview"]])
+            env = os.environ.copy()
+            env.pop("HC_TERMINAL_ID", None)
             with directory(HOME) as home:
                 fd = os.open(path.name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=home)
             with os.fdopen(fd, "w") as out:
-                subprocess.Popen([sys.executable, "-IB", str(source / "mods/director/bin/herdr-director"),
-                                  *[arg for arg in sys.argv[1:] if arg != "--detach"]], stdin=subprocess.DEVNULL,
+                subprocess.Popen(command, cwd=HOME, env=env, stdin=subprocess.DEVNULL,
                                  stdout=out, stderr=out, start_new_session=True)
-            print(json.dumps({"result": str(path)}))
+            print(json.dumps({"result": str(path)}) if args.json else f"Removal continues. Read the report in {path}", flush=True)
             return
         result = apply(plan, selected)
         if args.json:
             print(json.dumps(result))
         else:
             print("Director is removed from Herdr.")
-            for line in result["kept"]:
-                print("Keep · " + line)
+            stays(result)
             if plan.package:
                 print("Now use the tool that installed the package. " + plan.package)
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, Refused) as exc:
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, Refused, disk.Keep) as exc:
         sys.exit(f"Removal stopped. {exc}")

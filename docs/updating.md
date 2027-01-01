@@ -145,9 +145,14 @@ Save your drafts first. Click the project's name in the bar and choose **Remove 
    The sizes are local estimates. Docker data can take more space.
 4. Review the selection and click **Remove Director**. Removal goes on after the tab closes. The dialog gives the name of a report in your home folder.
 
-**Unfinished work stays out of Remove everything.** Look for branch names, commits and files, including ignored files.
-To lose that work, select the copy yourself and confirm separately. If a copy or branch stays, Director keeps its project records.
-It leaves your project's code alone. A name starting with `director/` alone is never enough to delete a branch.
+**Remove everything leaves three kinds of items in place.** To discard any of them, select it yourself and confirm separately.
+
+- **Unfinished work.** A commit is safe if a local branch outside `director/*` or a remote-tracking branch contains it.
+  Changes and new files stay. Ignored files count too, except [build caches](settings.md#disk) and files identical to the ones at the same path in the main checkout.
+- **Older copies and branches** whose origin Director cannot verify. Check the branch name before you select one.
+  A locked, moved or busy copy stays. If a copy or branch stays, Director keeps its worktree record.
+- **Other files in runs.** Your only copy of a picture, film or report might be in `.director/runs/`. The list shows the largest files first.
+  Briefs, logs and Director's own records go with **Tickets, runs and notes**.
 
 Director keeps edited installation files and names them in the result. Unless you select backups, it also keeps removed files for a day in
 `data/director/removed/` in case an editor still has one open. The next install or uninstall after that day clears unchanged copies.
@@ -163,10 +168,11 @@ herdr-director uninstall
 
 With `--no-bin`, use `python3 ~/.config/herdr-app/mods/director/bin/herdr-director uninstall`.
 The list comes from Director's records and the current project. For a missing project, add `--project "$HOME/code/acme-shop"` with the full path of its main checkout.
-Use it again for another project. Add `--json` to see the list as JSON.
+Use it again for another project. The preview shows up to five names per row. Add `--json` for the full list.
 
 Press Enter to keep your data, type `all` or enter group IDs from the list. Confirm once. You can also start with `--everything` or repeat `--remove ID`.
-Only `--discard ID` or an explicit choice of that copy offers to discard unfinished work. Even with `--yes` it asks separately.
+Use `--discard ID` for an item that needs separate confirmation. Even with `--yes` it asks separately.
+If you ask a lead or dev to remove Director, the command prints the report path and continues after the agent stops.
 If removal stops, correct the problem it names and run the command again. If the command has already gone, run `./install.sh --uninstall` in the clone to finish removing the installed files.
 
 ### Remove the package last

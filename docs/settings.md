@@ -119,7 +119,8 @@ Each dev works in its own copy of the project. The files that tools build there 
 - **If there is still not enough room**, the dev starts anyway. The bar says how much is free and what takes the most room.
 - To turn it off, type 0.
 
-Some tools mark their folder, such as Rust with `target`: Director finds these alone. For another tool, go to **Dev team** and write the name of its folder in **Folders your tools can build again**, such as `build` or `web/.next`. Put a comma between two names. Name only folders that a command makes again: this list is for one project.
+Director recognizes folders that tools mark as caches, such as Rust's `target`. It also recognizes `__pycache__` and `.pytest_cache` when they hold only the usual cache files.
+For another tool, go to **Dev team** and write the name of its folder in **Folders your tools can build again**, such as `build` or `web/.next`. Put a comma between two names. Name only folders that a command makes again for this project.
 
 To see what each copy takes, or to make room now, ask the lead. It runs these, and so can you:
 

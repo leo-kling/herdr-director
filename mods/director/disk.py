@@ -1,7 +1,7 @@
 """Free space on the disk of the devs' copies: finds the build caches of a copy, measures them and deletes them. Never the code.
 
 A cache is a folder of the copy that Git ignores, without a tracked file, that its tool marked with a CACHEDIR.TAG (https://bford.info/cachedir/)
-or that the project names. In doubt it stays: `Keep` says why in a few words. director-dev chooses the copies, and when.
+or that Python or pytest filled with cache files, or that the project names. In doubt it stays: `Keep` says why in a few words.
 
 Deleting takes four steps: look, move the folder to .director/cleaning/ in the same copy, look again, delete. The folder that waits there is called
 `moved` until the second look and `delete` after it, so a cleaning that was stopped can be undone or finished.
@@ -178,21 +178,65 @@ def ignored_folders(work: Path) -> list[str]:
     return [path[:-1] for path in listed if path.endswith("/")]
 
 
-def check_git(work: Path, name: str, moved: bool = False) -> None:
+def check_git(work: Path, name: str, moved: bool | Path = False) -> None:
     """Git cannot show a file again inside a folder that it ignores itself, so the folder answers for all it holds."""
     want = fold(name)
     tracked = git(work, "ls-files", "-z")[1] + git(work, "ls-tree", "-r", "-z", "--name-only", "HEAD")[1]
     if any(path == want or path.startswith(want + "/") or want.startswith(path + "/") for path in map(fold, tracked.split("\0")) if path):
         raise Keep("it holds files of the project")
     # While the folder is away, only the last slash says that the name is one.
-    if git(work, "check-ignore", "-q", "--", f"./{name}" + "/" * moved, ok=(0, 1))[0]:
+    if git(work, "check-ignore", "-q", "--", f"./{name}" + "/" * bool(moved), ok=(0, 1))[0]:
+        # pytest normally ignores everything from inside the directory. Its rule moves with it.
+        if Path(name).name == ".pytest_cache" and pytest_ignored(moved if isinstance(moved, Path) else work / name):
+            return
         raise Keep("Git does not ignore it")
+
+
+def pytest_ignored(folder: Path) -> bool:
+    try:
+        with opened(folder, "") as fd:
+            with open(os.open(".gitignore", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd), "rb") as rules:
+                info = os.fstat(rules.fileno())
+                return stat.S_ISREG(info.st_mode) and info.st_size < 1024 and [
+                    line for line in rules.read(1024).splitlines() if line and not line.startswith(b"#")] == [b"*"]
+    except (Keep, OSError):
+        return False
+
+
+def python_cache(folder: Path) -> bool:
+    """A familiar directory name alone is not enough to discard its contents."""
+    def matches(fd, prefix=""):
+        for name in os.listdir(fd):
+            mode = os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode
+            path = prefix + name
+            if folder.name == "__pycache__":
+                if not stat.S_ISREG(mode) or not name.endswith((".pyc", ".pyo")):
+                    return False
+            elif stat.S_ISDIR(mode) and path in ("v", "v/cache"):
+                child = os.open(name, FOLDER, dir_fd=fd)
+                try:
+                    if not matches(child, path + "/"):
+                        return False
+                finally:
+                    os.close(child)
+            elif not stat.S_ISREG(mode) or path not in (
+                    "CACHEDIR.TAG", ".gitignore", "README.md", "v/cache/nodeids", "v/cache/lastfailed", "v/cache/stepwise"):
+                return False
+        return True
+
+    try:
+        with opened(folder, "") as fd:
+            return matches(fd)
+    except (Keep, OSError):
+        return False
 
 
 def tagged(folder: Path) -> bool:
     """Marked by its tool. Python and Node.js environments are not caches: a build does not make them again."""
     if folder.name == "node_modules" or os.path.lexists(folder / "pyvenv.cfg"):
         return False
+    if folder.name in ("__pycache__", ".pytest_cache"):
+        return python_cache(folder)
     try:
         with open(os.open(folder / "CACHEDIR.TAG", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as tag:
             return stat.S_ISREG(os.fstat(tag.fileno()).st_mode) and tag.read(len(SIGNATURE)) == SIGNATURE
@@ -313,7 +357,7 @@ def look_again(work: Path, name: str, moved: Path, before: Size, identity: tuple
     top, now = os.lstat(moved), measure(moved)
     if (top.st_dev, top.st_ino) != identity or now.trouble or (now.files, now.newest, now.size) != (before.files, before.newest, before.size):
         raise Keep("it changed meanwhile")
-    check_git(work, name, moved=True)
+    check_git(work, name, moved=moved)
     check_programs(work)
 
 

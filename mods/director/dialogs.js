@@ -568,6 +568,8 @@ function startRemoval(view, cx) {
 const removalSize = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1e6 ? `${Math.ceil(bytes / 1000)} KB`
   : bytes < 1e9 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
 
+const firstFive = items => items.length > 5 ? [...items.slice(0, 5), `and ${items.length - 5} more`] : items;
+
 export function renderRemoval(view, t) {
   const plan = view.removal, chosen = view.selection, busy = view.removing, review = view.discard;
   const words = (value, color = t.secondary) => text(t, value, "control", color).whitespace_normal();
@@ -577,20 +579,32 @@ export function renderRemoval(view, t) {
     const groups = plan.groups.filter(g => !g.required), normal = groups.filter(g => !g.protected), work = groups.filter(g => g.protected);
     const atRisk = work.filter(g => chosen.has(g.id));
     const pick = (items, cx) => { view.selection = new Set(items.map(g => g.id)); cx.notify(); };
-    const rows = items => {
+    const rows = (items, page) => {
+      if (page && items.length > 10) {
+        const start = view[page] || 0, end = Math.min(start + 5, items.length);
+        const turn = step => (_, cx) => { view[page] = start + step; cx.notify(); };
+        body.push(dialogBlock(line(8)
+          .child(words(`${start + 1}–${end} of ${items.length} · ${items.filter(g => chosen.has(g.id)).length} selected`))
+          .when(start > 0, el => el.child(smallButton(t, view, page + "-prev", "Previous", turn(-5), "ghost")))
+          .when(end < items.length, el => el.child(smallButton(t, view, page + "-next", "Next", turn(5), "ghost")))));
+        items = items.slice(start, end);
+      }
       let owner;
       for (const g of items) {
         if (owner !== g.owner) {
           owner = g.owner;
           body.push(dialogBlock(text(t, owner, "small", t.muted).truncate().tooltip(owner)).pb(2));
         }
-        const label = g.title, toggle = value => value ? chosen.add(g.id) : chosen.delete(g.id);
+        const label = g.count ? `${g.title} (${g.count})` : g.title;
+        const toggle = value => value ? chosen.add(g.id) : chosen.delete(g.id);
         const row = line(8).w_full().min_h(32).px(16)
           .when(!review, el => el.child(checkbox(t, view, "remove-" + g.id, { label, checked: chosen.has(g.id), bare: true, disabled: busy, onChange: toggle })))
-          .child(text(t, label, "control", t.text).flex_1().min_w(0).truncate().tooltip([label, ...(g.names || []), ...g.items].join("\n")))
+          .child(text(t, label, "control", t.text).flex_1().min_w(0).truncate().tooltip([label, ...firstFive(g.names || g.items)].join("\n")))
           .child(text(t, removalSize(g.bytes), "small", t.muted));
         body.push(row);
-        if (g.protected) body.push(dialogBlock(...[...g.commits, ...g.files].map(item => words(item))).pl(48).pt(0));
+        if (g.protected) body.push(dialogBlock(
+          g.verified === false && words("Director cannot prove that it made this branch.", t.attention),
+          ...firstFive([...(g.commits || []), ...(g.files || [])]).map(item => words(item))).pl(review ? 16 : 48).pt(0));
       }
     };
     if (!review) {
@@ -600,15 +614,17 @@ export function renderRemoval(view, t) {
         plan.groups.some(g => g.container) && words("Director’s n8n stops. Select Workflows to delete its Docker volume too. Its size is unknown."),
         line(8).flex_wrap().child(button(t, view, "remove-default", "Remove Director, keep my data", (_, cx) => pick([], cx), chosen.size ? "ghost" : "secondary"))
           .child(button(t, view, "remove-all", "Remove everything", (_, cx) => pick(normal, cx), "ghost"))));
-      rows(normal);
-      if (work.length) body.push(dialogBlock(words("Unfinished work stays unless you select it and confirm separately.", t.attention)));
-      rows(work);
+      rows(normal, "remove-normal");
+      if (work.length) body.push(dialogBlock(words("Separate confirmation required", t.attention),
+        words("Remove everything leaves these items in place.")));
+      rows(work, "remove-protected");
       if (plan.kept.length) body.push(dialogBlock(line(0).child(smallButton(t, view, "remove-kept", `Stays on this computer (${plan.kept.length})`,
         (_, cx) => { view.showKept = !view.showKept; cx.notify(); }, "ghost", uiIcon(t, view.showKept ? "chevron-down" : "chevron-right", 12, t.muted))),
-      ...(view.showKept ? plan.kept.map(item => words(item)) : [])));
+      ...(view.showKept ? Object.entries(plan.reasons).map(([reason, paths]) =>
+        text(t, `${reason} (${paths.length})`, "control", t.secondary).whitespace_normal().tooltip(firstFive(paths).join("\n"))) : [])));
       if (plan.package) body.push(dialogBlock(words(`After removal, run ${plan.package}`)));
     } else {
-      body.push(dialogBlock(words("You will lose these changes and commits. This cannot be undone.", t.danger)));
+      body.push(dialogBlock(words("These items may hold your only copy. This cannot be undone.", t.danger)));
       rows(atRisk);
     }
     const result = `~/${plan.report}`;
@@ -617,9 +633,9 @@ export function renderRemoval(view, t) {
       if (atRisk.length && !review) { view.discard = true; cx.notify(); }
       else startRemoval(view, cx);
     };
-    actions.push(button(t, view, "remove-confirm", review ? "Discard work and remove" : "Remove Director",
+    actions.push(button(t, view, "remove-confirm", review ? "Discard and remove" : "Remove Director",
       busy || view.removalError ? null : next, "danger-solid", null, { loading: busy }));
   }
-  return dialogFrame(view, t, "remove", { title: review ? "Discard unfinished work?" : "Remove Director?", about: "This computer",
+  return dialogFrame(view, t, "remove", { title: review ? "Discard these items?" : "Remove Director?", about: "This computer",
     body, error: view.removalError, actions });
 }

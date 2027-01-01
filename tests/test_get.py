@@ -967,11 +967,11 @@ def test_preview_then_remove_clean_work_only(leaving):
     assert result.returncode == 0, result.stderr
     assert tree(c.root) == before
     preview = json.loads(result.stdout)
-    clean, dirty = [r for r in preview["groups"] if r.get("branch")]
+    clean, legacy, dirty = [r for r in preview["groups"] if r.get("branch")]
     assert clean["bytes"] > 0 and not clean["protected"] and dirty["protected"]
     assert dirty["commits"][0].endswith("Fix the cart")
     assert {" M file", "?? unsaved", "!! ignored"} <= set(dirty["files"])
-    assert "director/mine" in str(preview["kept"])
+    assert legacy["protected"] and not legacy["verified"] and legacy["branch"] == "director/mine"
     assert c.exit("--yes", "--remove", dirty["id"]).returncode == 1
     assert c.exit("--yes", "--discard", dirty["id"]).returncode == 1
     done = c.exit("--everything", "--yes")
@@ -1018,7 +1018,8 @@ def test_links_unknown_files_and_edited_installation_survive(leaving):
     assert (work / "changed").read_text() == "personal" and (c.data / "runtimes").is_symlink()
 
 
-def test_detached_removal_stops_verified_local_agents_and_reports(leaving):
+@pytest.mark.parametrize("own", [False, True])
+def test_detached_removal_stops_verified_local_agents_and_reports(leaving, own):
     c = leaving
     script(c.home / ".local/bin/hc", r"""case "$1" in
 ls) echo '{"terminals":[{"address":"t1"},{"address":"t2"},{"address":"remote/t3"},{"address":"t4"}]}' ;;
@@ -1034,16 +1035,22 @@ kill) touch "$HOME/$2" ;;
 esac""")
     plan = json.loads(c.exit("--json").stdout)
     assert [row["role"] for row in plan["agents"]] == ["Lead", "Dev cart"]
-    done = c.exit("--json", "--yes", "--preview", plan["preview"], "--detach")
+    if own:
+        done = c.run(*c.command, "--yes", "--remove", "settings", HC_TERMINAL_ID="t1", DIRECTOR_SECRETS="file")
+        assert "Read the report in " in done.stdout, done.stderr
+        log = Path(done.stdout.strip().split("Read the report in ")[-1])
+    else:
+        done = c.exit("--json", "--yes", "--preview", plan["preview"], "--detach")
+        log = Path(json.loads(done.stdout)["result"])
     assert done.returncode == 0, done.stderr
-    log = Path(json.loads(done.stdout)["result"])
     assert log.parent == c.home and log.stat().st_mode & 0o077 == 0
     end = time.monotonic() + 15
     while time.monotonic() < end and "removed" not in log.read_text():
         time.sleep(0.1)
     assert '"removed": true' in log.read_text(), log.read_text()
     assert (c.home / "t1").exists() and (c.home / "t2").exists() and not (c.home / "t4").exists()
-    assert c.folder.exists() and (c.data / "state.json").exists()
+    assert c.folder.exists() and (c.data / "state.json").exists() != own
+    assert json.loads(log.read_text().splitlines()[-1])["groups"] == plan["groups"]
 
 
 def test_linked_project_and_tracked_files_are_never_removed(leaving):
@@ -1116,3 +1123,142 @@ esac""")
     assert c.run(*command, WHEN="replacement", DIRECTOR_SECRETS="file").returncode and not (c.home / "deleted").exists()
     done = c.exit("--yes", "--remove", "workflows")
     assert done.returncode == 0 and not settings.exists() and (c.home / "deleted").exists(), done.stderr
+
+
+def test_only_ignored_caches_and_identical_ignored_files_are_safe(leaving):
+    c = leaving
+    (c.root / ".gitignore").write_text("settings.local\nprivate/\n__pycache__/\n.pytest_cache/\nbuild/\n")
+    (c.root / "settings.local").write_text("private placeholder")
+    c.git("add", ".gitignore")
+    c.git("commit", "-qm", "Ignore build output").check_returncode()
+    (c.data / "state.json").write_text(json.dumps({"projects": {str(c.root): {"dev": {"caches": ["build"]}}}}))
+    clean = c.copy("clean")
+    for folder, name in (("app/__pycache__", "app.cpython-313.pyc"), (".pytest_cache/v/cache", "nodeids"), ("build", "app")):
+        (clean / folder).mkdir(parents=True)
+        (clean / folder / name).touch()
+    (clean / "settings.local").write_text("private placeholder")
+    for slug, name in (("unique", "settings.local"), ("mine", "private/draft"), ("new", "draft"),
+                       ("hidden", "__pycache__/draft"), ("pytest", ".pytest_cache/findings.md")):
+        work = c.copy(slug)
+        (work / name).parent.mkdir(exist_ok=True)
+        (work / name).write_text("private replacement")
+    link = c.copy("linked")
+    (link / "settings.local").symlink_to(c.root / "settings.local")
+    result = c.exit("--everything", "--json")
+    assert result.returncode == 0, result.stderr
+    assert "private placeholder" not in result.stdout and "private replacement" not in result.stdout
+    plan = json.loads(result.stdout)
+    assert [g["branch"] for g in plan["groups"] if g.get("branch") and g["id"] in plan["selected"]] == ["director/clean"]
+    done = c.exit("--everything", "--yes")
+    assert done.returncode == 0 and not clean.exists(), done.stderr
+    assert sorted(p.name for p in clean.parent.iterdir()) == ["hidden", "linked", "mine", "new", "pytest", "unique"]
+
+
+def test_branches_merged_into_feature_or_remote_but_not_another_copy(leaving):
+    c = leaving
+    for slug, ref in (("local", "refs/heads/feature"), ("remote", "refs/remotes/origin/cart"), ("other", "refs/heads/director/peer")):
+        path = c.copy(slug)
+        c.git("-C", str(path), "commit", "--allow-empty", "-qm", slug).check_returncode()
+        c.git("update-ref", ref, "director/" + slug).check_returncode()
+    view = json.loads(c.exit("--json", "--everything").stdout)
+    assert [g["branch"] for g in view["groups"] if g.get("protected")] == ["director/other", "director/peer"]
+    done = c.exit("--everything", "--yes")
+    assert not done.returncode, done.stderr
+    assert c.git("branch", "--list", "director/*", "--format=%(refname:short)").stdout.split() == ["director/other", "director/peer"]
+
+
+@pytest.mark.parametrize("discard", [False, True])
+def test_other_files_in_runs_are_listed_largest_first_and_need_confirmation(leaving, discard):
+    c = leaving
+    run = c.private / "runs/cart"
+    (run / "pictures").mkdir(parents=True)
+    for name in ("brief.md", "round-2.md", "answer-123.md", "tests-4.md", "log.txt", "ask.out", "role.md", "report.json"):
+        (run / name).touch()
+    for name in ("lead-state.md", "memory.md", "dev-number.lock", "disk.json", ".tickets.json.cdef12345678.tmp"):
+        (c.private / name).touch()
+    for i in range(8):
+        (run / f"pictures/{i}.png").write_bytes(b"x" * (i + 1))
+        (c.private / f"unknown-{i}").touch()
+    (run / "pictures/report.json").touch()
+    (run / "elsewhere").symlink_to(c.root)
+    (run / "findings.md").write_text("only here")
+    plan = json.loads(c.exit("--json", "--everything").stdout)
+    other, = [g for g in plan["groups"] if g.get("protected")]
+    assert other["count"] == 10 and other["files"][:2] == ["cart/findings.md", "cart/pictures/7.png"]
+    assert other["bytes"] > 0 and other["id"] not in plan["selected"] and len(other["items"]) == 10
+    assert len(plan["reasons"]["Unknown project file."]) == 8
+    preview = c.exit("--dry-run").stdout
+    assert "Other files in runs (10)" in preview and "and 5 more" in preview and "cart/pictures/3.png" not in preview
+    assert "Unknown project file. (8)" in preview and "unknown-7" not in preview
+    args = []
+    if discard:
+        assert c.exit("--yes", "--discard", other["id"]).returncode != 0
+        args = ["--preview", plan["preview"], "--confirm-work", plan["preview"], "--discard", other["id"]]
+    done = c.exit("--yes", "--everything", "--json", *args)
+    assert done.returncode == 0, done.stderr
+    result = json.loads(done.stdout)
+    assert other in result["groups"] and "unknown-7" in str(result["kept"])
+    assert not (run / "round-2.md").exists() and not (c.private / "memory.md").exists()
+    assert (run / "pictures").exists() != discard and (run / "findings.md").exists() != discard
+    assert (run / "elsewhere").is_symlink() and (c.root / "file").read_text() == "project"
+
+
+def test_legacy_copies_and_branches_require_a_separate_choice_and_busy_ones_stay(leaving):
+    c = leaving
+    for slug in ("old", "locked", "moved", "busy"):
+        c.copy(slug)
+        (c.private / "runs" / slug / "worktree.json").unlink()
+    trees = c.private / "worktrees"
+    c.git("worktree", "lock", str(trees / "locked")).check_returncode()
+    c.git("worktree", "move", str(trees / "moved"), str(c.home / "away")).check_returncode()
+    c.git("branch", "director/orphan").check_returncode()
+    busy = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], cwd=trees / "busy")
+    try:
+        plan = json.loads(c.exit("--json", "--everything").stdout)
+        copies = [g for g in plan["groups"] if g.get("branch")]
+        assert [g["branch"] for g in copies] == ["director/old", "director/orphan"]
+        assert all(g["protected"] and not g["verified"] and g["id"] not in plan["selected"] for g in copies)
+        assert "Director cannot prove that it made this branch" in c.exit("--dry-run").stdout
+        done = c.exit("--everything", "--yes", "--preview", plan["preview"], "--confirm-work", plan["preview"],
+                      "--discard", copies[0]["id"], "--discard", copies[1]["id"])
+        assert done.returncode == 0, done.stderr
+        assert sorted(p.name for p in trees.iterdir()) == ["busy", "locked"]
+        assert (c.home / "away/file").exists() and c.git("show-ref", "--verify", "refs/heads/director/orphan").returncode
+    finally:
+        busy.terminate()
+        busy.wait()
+
+
+def test_codex_usage_and_layout_lock(leaving):
+    c = leaving
+    cache = c.home / ".cache/director"
+    cache.mkdir(parents=True, exist_ok=True)
+    usage = cache / ("codex-usage-" + "0" * 20 + ".json")
+    unknown = cache / "codex-usage-personal.json"
+    layout = c.data / "layout.lock"
+    for path in (usage, unknown, layout):
+        path.touch()
+    done = c.exit("--yes", "--everything")
+    assert done.returncode == 0, done.stderr
+    assert not usage.exists() and not layout.exists() and unknown.exists()
+
+
+def test_branch_survives_when_its_only_merge_target_moves_during_deletion(leaving):
+    c = leaving
+    path = c.copy("cart")
+    c.git("-C", str(path), "commit", "--allow-empty", "-qm", "Check totals").check_returncode()
+    c.git("branch", "feature", "director/cart").check_returncode()
+    original = c.git("rev-parse", "director/cart").stdout
+    git = (c.tools / "git").resolve()
+    (c.tools / "git").unlink()
+    script(c.tools / "git", f"""case " $* " in
+  *" update-ref --no-deref --stdin "*)
+    "{git}" -C "$HOME/acme-shop" update-ref refs/heads/feature main || exit 1 ;;
+esac
+exec "{git}" "$@" """)
+    done = c.exit("--everything", "--yes")
+    assert done.returncode != 0 and not path.exists()
+    assert c.git("rev-parse", "director/cart").stdout == original
+    plan = json.loads(c.exit("--json", "--everything").stdout)
+    row, = [g for g in plan["groups"] if g.get("branch")]
+    assert row["protected"] and row["commits"][0].endswith("Check totals") and row["id"] not in plan["selected"]

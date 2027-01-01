@@ -776,9 +776,41 @@ test("Remove everything leaves unfinished copies out and asks separately before 
   draw();
   h.clicks["remove-confirm"]({}, h.cx);
   draw();
-  assert.ok(h.labels.includes("Discard unfinished work?") && calls.length === 1);
+  assert.ok(h.labels.includes("Discard these items?") && calls.length === 1);
   h.clicks["remove-confirm"]({}, h.cx);
   await h.drain();
   assert.deepEqual(calls[1].slice(-10), ["--preview", plan.preview, "--detach", "--yes", "--remove", "cache", "--discard", "cart", "--confirm-work", plan.preview]);
   assert.match(h.notices.at(-1).body, /result.log/);
+});
+
+test("Removal pages through 60 copies, keeps the selection and limits file and commit lists", async () => {
+  const h = host(), { view } = await h.main();
+  const names = Array.from({ length: 134 }, (_, i) => "image-" + i);
+  const copies = Array.from({ length: 60 }, (_, i) => ({ id: "c" + i, owner: "/project", title: "director/c" + i,
+    bytes: 42, items: [], verified: false, protected: true, commits: names, files: [] }));
+  const plan = { preview: "123456789abc", report: "result.log", agents: [], kept: names, reasons: { Unknown: names }, groups: [
+    { required: true, title: "Director", id: "install", bytes: 42, items: [] },
+    { title: "Other files in runs", count: 134, id: "runs", owner: "/project", bytes: 1200, protected: true, items: names, files: names },
+    ...copies,
+  ] };
+  h.git = () => ({ code: 0, stdout: JSON.stringify(plan) });
+  h.command(view, "uninstall");
+  const dialog = h.init({ ...h.overlay.props, overlay: "removal" });
+  await h.drain();
+  const draw = () => { h.labels.length = 0; dialog.renderPart(ui, h.cx); };
+  draw();
+  assert.ok(h.labels.includes("Other files in runs (134)") && h.labels.includes("and 129 more"));
+  assert.ok(!h.labels.includes("image-5") && !h.labels.includes("director/c4"));
+  assert.ok(h.labels.includes("Director cannot prove that it made this branch."));
+  h.clicks["remove-runs"]({}, { ...h.cx, stop_propagation() {} });
+  h.clicks["remove-protected-next"]({}, h.cx);
+  h.clicks["remove-kept"]({}, h.cx);
+  draw();
+  assert.ok(h.labels.includes("director/c4") && h.labels.includes("Unknown (134)"));
+  assert.deepEqual([...dialog.selection], ["runs"]);
+  h.clicks["remove-protected-prev"]({}, h.cx);
+  draw();
+  assert.ok(h.labels.includes("Other files in runs (134)"));
+  h.clicks["remove-all"]({}, h.cx);
+  assert.equal(dialog.selection.size, 0);
 });

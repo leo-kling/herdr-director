@@ -1734,15 +1734,21 @@ its real path is in, else `source` of `install.json`. Exit codes: 0 done, 1 refu
 Without a terminal, changes by `setup` and `uninstall` need `--yes`.
 
 `uninstall.py` builds the same list for the terminal, the project menu and Settings. `--dry-run` never applies.
-`--json` alone prints that preview as `{preview, projects, agents, groups, kept, package, selected, report}`. A group has `id, owner, title, bytes, items`.
-A copy also has `branch, tip, base, commits, files, protected`. Repeat `--project`, `--remove` or `--discard` for several.
-`--everything` excludes protected copies. Only `--discard ID` or an explicit choice plus separate confirmation can include one.
+`--json` alone prints that preview as `{preview, projects, agents, groups, kept, reasons, package, selected, report}`. A group has `id, owner, title, bytes, items`.
+A copy also has `branch, tip, base, verified, commits, files, protected`. Repeat `--project`, `--remove` or `--discard` for several.
+`--everything` excludes protected groups. Only `--discard ID` or an explicit choice plus separate confirmation can include one.
+Briefs, rounds, answers, logs and Director's records go with notes. Other regular files in `.director/runs/` form a protected group per project
+with `count` and `files`, largest first. The terminal and dialog show up to five names per row. JSON keeps all names and groups kept paths by reason.
 The screen passes the preview digest back with `--preview` and, after that second confirmation, `--confirm-work`. A changed list stops it.
-`--detach` starts a new session and returns `{result}`, the private log path. `--yes --json` writes `{removed, kept, package}` on success.
+`--detach` starts a new session and returns `{result}`, the private log path. The command also detaches if it will stop its own `HC_TERMINAL_ID`.
+`--yes --json` and the detached report include `{removed, groups, agents, selected, kept, reasons, package}` on success.
 
 Stop the verified local terminals, model server, workflow bridge, managed n8n and A2A listeners before removing data.
-Check a copy against its run record, branch creation, main checkout, worktree registration and local base. Check again before removal.
-Delete the ref only at its listed tip. Keep unverified paths and foreign branches. Remove only a matching final exclude line after project data goes.
+Check the main checkout, worktree registration, run record and branch creation again before removal. Without proof of creation, protect
+a lone `director/<slug>` branch or its matching registered copy in `.director/worktrees/<slug>`. Locked, moved and busy copies stay.
+Changes, untracked files and unmerged commits protect the copy. Ignore only Git-ignored files in recognized build caches or identical at the same path in the main checkout.
+Check reachability from local branches outside `director/*` and remote-tracking branches. Verify the covering refs and the listed tip in the same Git transaction that deletes the branch.
+Remove only a matching final exclude line after project data goes.
 The installer holds its usual locks through its part of removal. Selecting backups also clears unchanged files it would keep for a day on the same disk.
 `install.sh --uninstall` alone remains the installer operation. With preview or selection flags it forwards to the guided command.
 
@@ -2155,8 +2161,8 @@ empties these copies whatever the free space. `start`, `run` and `give` do the s
 
 **A cache** is a folder of `.director/worktrees/<slug>/` that meets all of these. In doubt it stays, and the answer says why:
 
-- Git ignores the folder itself and all it holds, and neither the index nor HEAD has a file in it.
-- It has a valid [CACHEDIR.TAG](https://bford.info/cachedir/), as Cargo's `target/` does, or `state.json` → `projects[<root>].dev.caches` names it. That list has paths in the
+- Git ignores the folder and its contents, including when pytest puts a `*` rule inside its cache. Neither the index nor HEAD has a file in it.
+- It has a valid [CACHEDIR.TAG](https://bford.info/cachedir/), as Cargo's `target/` does, or is a `__pycache__` or `.pytest_cache` with only recognized cache files, or `state.json` → `projects[<root>].dev.caches` names it. That list has paths in the
   project, such as `["build", "web/.next"]`, without wildcards. `..`, an absolute path, `.git` and `.director` are refused. `node_modules` and a Python environment (`pyvenv.cfg`) need the list, even with a tag.
 - No part of its path is a link. It holds no Git repository, no other disk and no folder that the user cannot read or change.
 - Nothing was written in it in the last 15 minutes, and no `.cargo-lock` in it is held.

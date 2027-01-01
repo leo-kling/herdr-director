@@ -311,10 +311,10 @@ def main() -> int:
     p.add_argument("--yes", action="store_true", help="confirm the selection, never discard work")
     p.add_argument("--dry-run", action="store_true", help="list only")
     p.add_argument("--json", action="store_true", help="machine-readable preview, or result with --yes")
-    p.add_argument("--everything", action="store_true", help="include all verified data except unfinished work")
+    p.add_argument("--everything", action="store_true", help="include all data that needs no separate confirmation")
     p.add_argument("--project", action="append", default=[], metavar="ROOT", help="include another main checkout")
     p.add_argument("--remove", action="append", default=[], metavar="ID", help="also remove this group")
-    p.add_argument("--discard", action="append", default=[], metavar="ID", help="ask separately about this unfinished copy")
+    p.add_argument("--discard", action="append", default=[], metavar="ID", help="ask separately about this protected group")
     for flag in ("--preview", "--confirm-work"):
         p.add_argument(flag, help=argparse.SUPPRESS)
     p.add_argument("--detach", action="store_true", help=argparse.SUPPRESS)

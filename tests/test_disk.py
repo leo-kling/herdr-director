@@ -19,6 +19,7 @@ MB = 1_000_000
 @pytest.fixture
 def w(tmp_path, monkeypatch, capsys, caplog):
     w = World(tmp_path, monkeypatch, capsys, caplog)
+    monkeypatch.setattr(dd, "plan_of", lambda spec: dd.Plan())  # The stand-in dev needs no account.
     w.write(".gitignore", "target/\nnode_modules/\n.venv/\nbuild/\nmixed/*\n!mixed/keep\n")
     w.git("commit", "-qam", "Ignore")
     w.free = 5_000 * MB  # under the 20 GB of the default
@@ -594,3 +595,18 @@ def test_sizes_say_when_a_folder_could_not_be_read(w):
         assert "at least" in w.dev("worktree", "ls", "--size")[1]
     finally:
         closed.chmod(0o755)
+
+
+def test_python_and_pytest_caches_need_only_generated_files(w):
+    w.write(".gitignore", "__pycache__/\napp/.pytest_cache/\n")
+    w.git("commit", "-qam", "Ignore test output")
+    work = copy(w, cache="")
+    for path in ("app/__pycache__/main.cpython-312.pyc", ".pytest_cache/v/cache/nodeids",
+                 "__pycache__/draft.py", "app/.pytest_cache/report.md"):
+        (work / path).parent.mkdir(parents=True, exist_ok=True)
+        (work / path).touch()
+    (work / ".pytest_cache/.gitignore").write_text("# Created by pytest automatically.\n*\n")
+    old(work)
+    clean(w)
+    assert not (work / "app/__pycache__").exists() and not (work / ".pytest_cache").exists()
+    assert (work / "__pycache__/draft.py").exists() and (work / "app/.pytest_cache/report.md").exists()
