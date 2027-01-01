@@ -3240,9 +3240,34 @@ def copy_record(root: Path, slug: str, *, head: str | None = None) -> dict:
             "base": base or (full_ref(root, "HEAD") if head is None else head), "kept": bool(base)}
 
 
+def exact_patch(root: Path, commit: str) -> bytes:
+    """Compare Git's actual patch on old Git too. Only blob IDs and hunk offsets can change after a rebase."""
+    patch = git_out(root, "diff-tree", "--root", "--no-commit-id", "--binary", "--full-index", "--no-renames",
+                    "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short", "--ignore-submodules=none", "-U3", commit, "--")
+    if not patch.startswith("diff --git "):
+        return b""  # Empty commits and merges cannot be proved by their patch.
+    if "\nGIT binary patch\n" not in patch:
+        patch = re.sub(r"^index [0-9a-f]+\.\.[0-9a-f]+", "index", patch, flags=re.M)
+        patch = re.sub(r"^@@ -[0-9]+(,[0-9]+)? \+[0-9]+(,[0-9]+)? @@", r"@@ -\1 +\2 @@", patch, flags=re.M)
+    return hashlib.sha256(os.fsencode(patch)).digest()
+
+
 def commits_only_in(root: Path, tip: str, refs: list[str]) -> list[str]:
-    """Only ancestry proves a commit is safe to drop. Git's patch comparison ignores indentation."""
-    return git_out(root, "rev-list", tip, "--not", *refs, "--").split()
+    """Git cherry skips merges and ignores spaces. Use its matches only to narrow the comparison."""
+    def candidates(base, head):
+        return [line[2:] for line in git_out(root, "cherry", base, head).splitlines() if line.startswith("- ")]
+
+    lost = dict.fromkeys(git_out(root, "rev-list", tip, "--not", *refs, "--").split())
+    for ref in refs:
+        if not lost:
+            break
+        possible = [commit for commit in candidates(ref, tip) if commit in lost]
+        if possible:
+            there = {exact_patch(root, commit) for commit in candidates(tip, ref)} - {b""}
+            for commit in possible:
+                if exact_patch(root, commit) in there:
+                    del lost[commit]
+    return list(lost)
 
 
 def changed_files(work: Path) -> list[str]:
@@ -3433,7 +3458,7 @@ def worktree_rows(root: Path) -> list[dict]:
 
     @lru_cache(maxsize=None)
     def count(tip: str, base: str) -> int:
-        return 0 if tip == base else int(git_out(root, "rev-list", "--count", f"{base}..{tip}", "--"))
+        return 0 if tip == base else len(commits_only_in(root, tip, [base]))
 
     rows, head = [], None
     for slug, listed in copies(root).items():

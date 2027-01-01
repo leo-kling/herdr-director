@@ -2161,7 +2161,8 @@ reason on stderr, 2 for a wrong option. Outside Git and beside a bare repository
 - Holds the lock that a dev start takes, from that look to the end. A dev that waited for it is not started in a copy that is gone.
 - Without `--force`, also refuses if Herdr cannot say so, with a merge or the like in progress, with uncommitted or untracked files, with
   submodule commits or a stash there on no remote (a tag is not enough for a commit made in the copy), and with commits that are neither in the base of `worktree.json` (else the main
-  checkout's branch) nor in `--into`. The commit must be reachable from the ref. A cherry-pick with a different ID does not count.
+  checkout's branch) nor in `--into`. A commit counts when it is reachable or its nonempty patch matches a patch on the destination. `git cherry` only finds candidates.
+  Director compares the bytes including context, whitespace, line endings, paths and modes. Text patches can have different blob IDs and hunk offsets. Binary patches include the full blob IDs. Merges and empty commits require ancestry.
 - Both removal without `--force` and cleanup after `land` check ignored files too, including in open submodules. They name local files that keep the copy. A file Director copied must still match its record. Installed `node_modules`, tagged caches and Python caches with only recognized contents can go. Without the record, local files outside caches stay.
 - Then removes the copy and its branch. `--into` naming that same branch keeps it. Another branch checked out in the copy is
   kept too. Never removes the run folder.

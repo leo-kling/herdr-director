@@ -45,7 +45,7 @@ Stop the dev, then remove its copy and the feature branch's. With `+pr`, keep th
 there. Keep the feature branch itself until it is merged.
 
 ```bash
-director-dev worktree remove <slug> --into <branch>        # refuses while a commit is not on the feature branch
+director-dev worktree remove <slug> --into <branch>        # accepts exact cherry-picks
 director-dev worktree remove t-12-branch --into <branch>   # after the push, or the merge. Keeps the branch
 ```
 

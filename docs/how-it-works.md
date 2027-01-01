@@ -91,7 +91,7 @@ The lead then removes each finished dev's copy and branch. The command it uses r
 If you leave a note in a copy or edit a local file such as `.env`, the lead tells you which file kept the copy, even if Git ignores it. Move the file somewhere safe before removing the copy.
 Installed dependencies in `node_modules`, recognized build caches and unchanged local files that Director copied can go with the copy.
 
-After a cherry-pick, the dev’s branch can stay. Director checks that the destination has the actual commit. A similar patch can miss a difference in indentation.
+After a cherry-pick or rebase, Director checks each change against the destination. The patch must match down to the indentation, line endings and surrounding lines. If it differs, the copy and branch stay.
 
 To see which copies remain, run `director-dev worktree ls`. Director checks each base branch once per list, even when many copies share it.
 

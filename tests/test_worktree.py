@@ -360,19 +360,65 @@ def test_uncommitted_names_are_shown_as_they_are_written(lab):
         assert "2 uncommitted changes: caf\N{REPLACEMENT CHARACTER}, été.txt." in lab.cli("worktree", "remove", "one", code=1)
 
 
-def test_remove_needs_the_commit_even_after_a_cherry_pick(lab):
+def test_remove_accepts_a_cherry_pick_and_keeps_a_feature_branch(lab):
     lab.add("one")
     lab.commit(cwd=lab.copies / "one", message="Fix", fix="1\n")
     assert lab.add("ship", "--branch", "feat/ship")["branch"] == "feat/ship"
     lab.commit(cwd=lab.copies / "ship", message="Before", other="1\n")
     lab.git("cherry-pick", "director/one", cwd=lab.copies / "ship")
     assert "1 commit not in trunk" in lab.cli("worktree", "remove", "one", code=1)
-    assert "not in trunk or feat/ship" in lab.cli("worktree", "remove", "one", "--into", "feat/ship", code=1)
-    assert "Removed" in lab.cli("worktree", "remove", "one", "--force")
+    assert "Removed" in lab.cli("worktree", "remove", "one", "--into", "feat/ship")
     assert "not in trunk" in lab.cli("worktree", "remove", "ship", code=1)
     assert "needs a branch" in lab.cli("worktree", "remove", "ship", "--into", "HEAD~1", code=1)
     assert "The branch feat/ship stays" in lab.cli("worktree", "remove", "ship", "--into", "feat/ship")
     assert lab.git("branch", "--list", "feat/ship") and not (lab.copies / "ship").exists()
+
+
+@pytest.mark.parametrize("kind", ["binary", "mode", "rename", "empty"])
+def test_remove_compares_the_whole_patch_after_a_cherry_pick(lab, kind):
+    lab.add("one")
+    work = lab.copies / "one"
+    if kind == "binary":
+        (work / "photo").write_bytes(b"\0a\xffb")
+    elif kind == "mode":
+        (work / "readme").chmod(0o755)
+    elif kind == "rename":
+        (work / "readme").rename(work / "new name")
+    tip = lab.commit(cwd=work, message="Work")
+    lab.commit(other="Something else")
+    lab.git("cherry-pick", "--allow-empty", tip)
+    if kind == "empty":
+        assert "Work" in lab.cli("worktree", "remove", "one", code=1)
+    else:
+        assert "Removed" in lab.cli("worktree", "remove", "one")
+
+
+def test_remove_accepts_a_clean_rebase(lab):
+    lab.add("one")
+    lab.commit(cwd=lab.copies / "one", fix="fix\n")
+    lab.git("branch", "ship", "director/one")
+    lab.commit(extra="another file")
+    lab.git("rebase", "trunk", "ship")
+    lab.git("switch", "trunk")
+    assert "Removed" in lab.cli("worktree", "remove", "one", "--into", "ship")
+
+
+@pytest.mark.parametrize("other", ["one \ntwo\n", "one\r\ntwo\r\n", "one\ntwo", "one\ntwo\n "])
+def test_remove_refuses_different_whitespace_and_line_endings(lab, other):
+    lab.add("one")
+    lab.commit(cwd=lab.copies / "one", fix="one\ntwo\n")
+    lab.commit(fix=other)
+    assert "1 commit not in trunk" in lab.cli("worktree", "remove", "one", code=1)
+
+
+def test_remove_needs_the_same_patch_context(lab):
+    lab.commit(fix="before\nold\n")
+    lab.add("one")
+    lab.commit(cwd=lab.copies / "one", fix="before\nnew\n")
+    lab.commit(fix="before \nold\n")
+    lab.commit(fix="before \nnew\n")
+    assert lab.git("cherry", "trunk", "director/one").startswith("-")
+    assert "1 commit not in trunk" in lab.cli("worktree", "remove", "one", code=1)
 
 
 def test_remove_keeps_an_indentation_fix_that_git_cherry_misses(lab):
