@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """director-status: live status of Director terminals (lead and devs), for the mod's headers.
 
-    director-status <terminal>...      prints {"<terminal>": Status, ...} (see CONTRACT.md, "Status")
+    director-status <terminal>... [--refresh]      prints {"<terminal>": Status, ...} (see CONTRACT.md, "Status")
     director-status defaults --engine claude|codex|agy [--account DIR|default] [--no-identity] [--json]
     director-status models --engine claude|codex|agy [--account DIR|default] [--refresh] [--details] [--json]
 
 Never fails: an unknown terminal or an unreadable file gives `null` fields, never an error, and the exit code is 0.
 Read-only on every file it looks at, except its own caches (`$XDG_CACHE_HOME/director/status-cache.json`,
-`claude-limits.json`, and agy's below).
+`claude-limits.json`, `codex-usage-*.json`, and agy's below).
 
 Sources
 - The terminal: `hc get <t> --json` (cwd, created_ms, labels, status.state, pid) and its process tree (/proc or ps).
@@ -37,7 +37,8 @@ Sources
   terminal's cwd. Match the explicit resume ID when available, otherwise require a unique rollout written
   since launch. Read from the end: last `turn_context` (model, effort,
   approval_policy, sandbox_policy) and last `event_msg/token_count` (token totals, last request usage, context window,
-  rate limits). `approval_policy` is a string (untrusted, on-failure, on-request, never) or an object
+  rate limits). A detached worker asks `codex app-server` for current limits without starting a turn.
+  `approval_policy` is a string (untrusted, on-failure, on-request, never) or an object
   (`{"granular": {...}}` → "granular"); `sandbox_policy` is `{"type": ...}` (read-only, workspace-write,
   danger-full-access). Without a turn_context yet: the launch flags (yolo flag, -a/--ask-for-approval, -s/--sandbox,
   --full-auto, --approve-for-me).
@@ -95,6 +96,9 @@ SNAPSHOT_SLACK_S = 10  # a snapshot older than the terminal (minus this) belongs
 PROC_SLACK_S = 2  # a snapshot older than the running Claude process (minus this) belongs to an earlier session
 ROLLOUT_SLACK_S = 120  # a Codex session that started up to this before hc saw the terminal is still its own
 SNAPSHOT_IDLE_S = 60  # a running session rewrites its snapshot every 10 s: older ones are worth caching
+USAGE_TTL = 300  # seconds since the last measurement, for every provider
+USAGE_RETRY_S = 30  # manual refresh also shares one attempt across concurrent polls and projects
+CODEX_USAGE_TIMEOUT_S = 8
 LIMITS_MAX_AGE_S = 8 * 86400  # a Claude plan window not reported for this long is forgotten (the longest is 7 days)
 LIMITS_SEEN_STEP_S = 3600  # an unchanged window seen again is only saved this often
 LIMITS_DROP = 5  # a newer percent lower by more points than this is an early reset; less is rounding or a late session
@@ -1266,7 +1270,9 @@ def claude_status(addr: str, info: dict, procs: list[tuple[int, list[str]]], cac
     st["cost_usd"] = round(_num(cost), 4) if _num(cost) is not None else None
 
     limits = account_limits(config, cache, snap) if config else _claude_limits(snap)
-    st["limits"] = _fresh(limits, _now()) if limits else None
+    if limits:
+        measured = 0 if config else _limits_at(snap, limits, _num(snap.get("saved_at")) or 0)
+        st["limits"] = _fresh(limits, time.time(), measured)
     st["skill"] = tr.get("skill")
     if config:
         _note_answers(config, tr, cache)
@@ -1382,11 +1388,15 @@ def sign_in_command(engine: str, real: str) -> str:
     return f"{key}={short if re.fullmatch(r'[~/A-Za-z0-9_.-]+', short) else shlex.quote(real)} {command}"
 
 
+def _agent_program(engine: str) -> str | None:
+    import shutil
+    return shutil.which(engine) or next(
+        (p for p in (os.path.expanduser(f"{home}/{engine}") for home in AGENT_HOMES) if _executable(p)), None)
+
+
 def _ask_agent(engine: str, real: str, *args: str) -> subprocess.CompletedProcess | None:
     """The agent's own status command: it starts no turn. None when it is not found, too slow or cannot start."""
-    import shutil
-    program = shutil.which(engine) or next(
-        (p for p in (os.path.expanduser(f"{home}/{engine}") for home in AGENT_HOMES) if _executable(p)), None)
+    program = _agent_program(engine)
     if not program:
         return None
     env = {k: v for k, v in os.environ.items() if k != SIGN_IN[engine][0]}
@@ -1719,7 +1729,7 @@ def codex_flags_policy(argvs: list, yolo_flag: bool) -> tuple[str | None, str | 
     return approval, sandbox
 
 
-def codex_status(info: dict, procs: list[tuple[int, list[str]]], cache: Cache) -> dict:
+def codex_status(info: dict, procs: list[tuple[int, list[str]]], cache: Cache, refresh=False) -> dict:
     """Status of a Codex terminal."""
     st = empty_status()
     st["engine"] = "codex"
@@ -1787,14 +1797,15 @@ def codex_status(info: dict, procs: list[tuple[int, list[str]]], cache: Cache) -
         since = _past(cache.get(f"limits:{os.path.realpath(home)}").get("since"), now)
         if hit and since and not since <= hit[1]["start"] <= now:
             tail, limits = {}, None  # a session of the previous account
-        if limits:
-            saved = _mtime(Path(hit[0])) or 0
-            received = tail.get("limits_at") or saved
-            if since <= saved <= now and since <= received <= now:
-                st["limits"] = _fresh(limits, now)
+        saved = _mtime(Path(hit[0])) if limits else 0
+        received = tail.get("limits_at") or saved
+        if not (saved and since <= saved <= now and since <= received <= now):
+            limits, received = None, 0
         refused = tail.get("refused_at")
         refused = refused if refused and _openai_session(hit[0]) else None
         _mark_signed_out(st, home, cache, procs, found, {"answered": tail.get("answered_at"), "refused": refused})
+        if not st["account"].get("signed_out"):
+            st["limits"] = codex_usage(home.resolve(), limits, received, refresh)
     return st
 
 
@@ -1802,11 +1813,120 @@ def _codex_limits(rl: dict) -> list[dict] | None:
     limits = []
     for value in rl.values():
         bucket = _dict(value)
-        pct = _num(bucket.get("used_percent"))
-        if pct is not None:
-            limits.append({"label": limit_label(bucket.get("window_minutes")), "percent": round(pct, 1),
-                           "resets_at": _int(bucket.get("resets_at"))})
+        # Rollouts use snake_case, app-server uses camelCase.
+        pct = _num(bucket.get("used_percent", bucket.get("usedPercent")))
+        if pct is not None and 0 <= pct <= 100:
+            minutes = bucket.get("window_minutes", bucket.get("windowDurationMins"))
+            limits.append({"label": limit_label(minutes), "percent": round(pct, 1),
+                           "resets_at": _int(bucket.get("resets_at", bucket.get("resetsAt")))})
     return limits or None
+
+
+def _start_usage(name: str, data: dict, *args: str) -> None:
+    """Reserve the attempt before spawning. A profile and a terminal often see the same old value."""
+    with _cache_lock() as held:
+        if not held:
+            return
+        current = _agy_usage() if name == "agy-usage.json" else _read_json(cache_root() / name)
+        if current != data:
+            return
+        reserved = {**data, "refresh_at": time.time()}
+        if not _write_cache(name, reserved):
+            return
+    try:
+        if args[0] != "_agy-usage" or agy_command():
+            subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *args], start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass  # the previous measurement still stands
+
+
+def _codex_read(program: str, home: Path) -> list[dict] | None:
+    """Only ask for the account limits. Closing stdin before the reply cancels the request."""
+    import select
+    import signal
+    with subprocess.Popen([program, "app-server"], cwd=Path.home(), env={**os.environ, "CODEX_HOME": str(home)},
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          start_new_session=True) as server:
+        deadline = time.monotonic() + CODEX_USAGE_TIMEOUT_S
+        pending = b""
+
+        def send(**message):
+            server.stdin.write(json.dumps(message).encode() + b"\n")
+            server.stdin.flush()
+
+        try:
+            send(id=1, method="initialize", params={"clientInfo": {"name": "director", "version": "1"}})
+            while time.monotonic() < deadline:
+                if not select.select([server.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
+                    return None
+                chunk = os.read(server.stdout.fileno(), 65536)
+                if not chunk or len(pending) > 1024 * 1024:
+                    return None
+                *lines, pending = (pending + chunk).split(b"\n")
+                for line in lines:
+                    reply = _dict(json.loads(line))
+                    if "method" in reply:  # unrelated notifications
+                        continue
+                    if "error" in reply:
+                        return None
+                    if reply.get("id") == 1:
+                        send(method="initialized")
+                        send(id=2, method="account/rateLimits/read")
+                    elif reply.get("id") == 2:
+                        result = _dict(reply.get("result"))
+                        buckets = _dict(result.get("rateLimitsByLimitId"))
+                        plan = _dict(buckets.get("codex") or result.get("rateLimits"))
+                        return _codex_limits({key: plan.get(key) for key in ("primary", "secondary")})
+        finally:
+            with contextlib.suppress(OSError):
+                server.stdin.close()
+            try:
+                server.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(server.pid, signal.SIGKILL)
+    return None
+
+
+def _codex_usage_name(home: Path) -> str:
+    return "codex-usage-" + hashlib.sha256(os.fsencode(home)).hexdigest()[:20] + ".json"
+
+
+def refresh_codex_usage(home: Path) -> None:
+    name = _codex_usage_name(home)
+    reserved = _read_json(cache_root() / name)
+    stamp = _mtime(home / "auth.json")
+    program = _agent_program("codex")
+    if not program or stamp is None:
+        return
+    try:
+        limits = _codex_read(program, home)
+    except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
+        return
+    if limits and stamp == _mtime(home / "auth.json"):
+        with _cache_lock() as held:
+            if held and _read_json(cache_root() / name) == reserved:
+                _write_cache(name, {"at": time.time(), "stamp": stamp, "limits": limits})
+
+
+def codex_usage(home: Path, limits: list[dict] | None, at: float, refresh: bool) -> list[dict] | None:
+    """Prefer the newest observation, even if a reset lowered the percent before its scheduled date."""
+    name, now = _codex_usage_name(home), time.time()
+    data = _read_json(cache_root() / name)
+    stamp = _mtime(home / "auth.json")
+    checked = _past(data.get("at"), now) if stamp is not None and stamp == data.get("stamp") else 0
+    if checked > at and isinstance(data.get("limits"), list):
+        cached = [l for l in data["limits"] if isinstance(l, dict) and _num(l.get("percent")) is not None]
+        if cached:
+            at, limits = checked, cached
+    retry = USAGE_RETRY_S if refresh else USAGE_TTL
+    tried = max(checked, _past(data.get("refresh_at"), now))
+    if (refresh or at <= now - USAGE_TTL) and tried <= now - retry and home.is_dir() and stamp is not None:
+        config = _codex_config(home, None)
+        if config.get("model_provider", "openai") == "openai" and _agent_program("codex"):
+            _start_usage(name, data, "_codex-usage", str(home))
+    return _fresh(limits, now, at) if limits else None
 
 
 # ---------------------------------------------------------------- Antigravity CLI (agy)
@@ -1814,7 +1934,6 @@ def _codex_limits(rl: dict) -> list[dict] | None:
 AGY_PROGRAMS = ("agy", "antigravity")
 AGY_YOLO = "--dangerously-skip-permissions"
 AGY_MODELS_TTL = 24 * 3600
-AGY_USAGE_TTL = 300  # seconds before a usage read is refreshed in the background
 AGY_SIGNED_OUT_TTL = 30  # sooner while agy is signed out: the user may have just signed in
 AGY_REFRESH_S = 120  # a background refresh started this recently is still running
 AGY_TIMEOUT_S = 30
@@ -1965,7 +2084,7 @@ def agy_account() -> dict:
             **({"signed_out": AGY_SIGN_IN} if out else {})}
 
 
-def _write_cache(name: str, data: dict) -> None:
+def _write_cache(name: str, data: dict) -> bool:
     path = cache_root() / name
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -1980,6 +2099,8 @@ def _write_cache(name: str, data: dict) -> None:
             tmp.unlink(missing_ok=True)
     except OSError as exc:
         debug("%s not saved: %s", name, exc)
+        return False
+    return True
 
 
 def parse_agy_models(text: str) -> list[dict]:
@@ -2110,33 +2231,32 @@ def refresh_agy_usage() -> list[dict] | None:
             limits = parse_agy_usage(json.loads(out))
         except ValueError:
             limits = parse_agy_usage_text(out)
-    _write_cache("agy-usage.json", {"at": _now(), "limits": limits if limits else old.get("limits"),
+    now = time.time()
+    _write_cache("agy-usage.json", {"at": now, "limits": limits or old.get("limits"),
+                                    "measured_at": now if limits else _agy_measured(old),
                                     "ok": bool(limits), "signed_out": signed_out})
     return limits
 
 
-def agy_limits() -> list[dict] | None:
+def _agy_measured(data: dict) -> float:
+    return _past(data.get("measured_at", data.get("at") if data.get("ok") else None), time.time())
+
+
+def agy_limits(refresh=False) -> list[dict] | None:
     """Antigravity's limits from the cache; a stale cache starts one background `agy usage` (never waits on it)."""
     data = _agy_usage()
     now = time.time()
-    ttl = AGY_SIGNED_OUT_TTL if data.get("signed_out") is True else AGY_USAGE_TTL
-    if (_num(data.get("at")) or 0) < now - ttl and _past(data.get("refresh_at"), now) < now - AGY_REFRESH_S:
-        # Saved first: looking for a missing agy can start mise, so not at every call either.
-        _write_cache("agy-usage.json", {**data, "refresh_at": _now()})
-        try:
-            if agy_command():
-                subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "_agy-usage"], start_new_session=True,
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except OSError as exc:
-            debug("agy usage refresh failed: %s", exc)
+    ttl = USAGE_RETRY_S if refresh else AGY_SIGNED_OUT_TTL if data.get("signed_out") is True else USAGE_TTL
+    if _past(data.get("at"), now) <= now - ttl and _past(data.get("refresh_at"), now) <= now - AGY_REFRESH_S:
+        _start_usage("agy-usage.json", data, "_agy-usage")
     limits = data.get("limits")
     if not isinstance(limits, list) or data.get("signed_out") is True:
         return None
     limits = [l for l in limits if isinstance(l, dict) and _num(l.get("percent")) is not None]
-    return _fresh(limits, now) if limits else None
+    return _fresh(limits, now, _agy_measured(data)) if limits else None
 
 
-def agy_status(info: dict, procs: list[tuple[int, list[str]]]) -> dict:
+def agy_status(info: dict, procs: list[tuple[int, list[str]]], refresh=False) -> dict:
     """An Antigravity dev: model, effort and permissions from its launch flags; account and cached limits."""
     st = empty_status()
     st["engine"], st["engine_name"] = "agy", basic_names().get("agy") or basic_names().get("antigravity") or "Antigravity"
@@ -2152,7 +2272,7 @@ def agy_status(info: dict, procs: list[tuple[int, list[str]]]) -> dict:
     st["effort"] = _effort(effort) or _agy_effort_of(st["model_label"] or st["model_default"])
     st["mode"] = "yolo" if AGY_YOLO in argv else "safe" if argv else None
     st["account"] = agy_account()
-    st["limits"] = agy_limits()
+    st["limits"] = agy_limits(refresh)
     return st
 
 
@@ -2424,7 +2544,7 @@ def acp_status(addr: str, info: dict, engine: str) -> dict:
     return st
 
 
-def status_of(addr: str, info: dict | None, cache: Cache) -> dict:
+def status_of(addr: str, info: dict | None, cache: Cache, refresh=False) -> dict:
     """The Status of one terminal; any failure leaves the fields it could not fill as null."""
     if not info:
         return {**empty_status(), "late": True} if addr in _late else empty_status()
@@ -2441,9 +2561,9 @@ def status_of(addr: str, info: dict | None, cache: Cache) -> dict:
         if engine == "claude":
             st = claude_status(addr, info, procs, cache)
         elif engine == "codex":
-            st = codex_status(info, procs, cache)
+            st = codex_status(info, procs, cache, refresh)
         elif engine in ("agy", "antigravity"):
-            st = agy_status(info, procs)
+            st = agy_status(info, procs, refresh)
         elif engine and engine.startswith("acp:"):
             st = acp_status(addr, info, engine)
         else:
@@ -2476,10 +2596,15 @@ def status_of(addr: str, info: dict | None, cache: Cache) -> dict:
 # ---------------------------------------------------------------- profile (no session needed)
 
 
-def _fresh(limits: list[dict], now: float) -> list[dict]:
-    """A window whose reset time has passed is empty again: 0 % used, reset unknown."""
-    return [{**l, "percent": 0.0, "resets_at": None} if l.get("resets_at") and l["resets_at"] <= now else l
-            for l in limits]
+def _fresh(limits: list[dict], now: float, measured: float = 0) -> list[dict]:
+    """Date each window by the answer, never the poll. A passed reset still reads zero."""
+    result = []
+    for limit in limits:
+        at = _past(limit.get("measured_at", measured), now)
+        if limit.get("resets_at") and limit["resets_at"] <= now:
+            limit = {**limit, "percent": 0.0, "resets_at": None}
+        result.append({**limit, "measured_at": at or None, "stale": not at or now - at >= USAGE_TTL})
+    return result
 
 
 def _openai_session(path: str) -> bool:
@@ -2679,12 +2804,13 @@ def account_limits(config: Path, cache: Cache | None = None, own: dict | None = 
         percent = None
         for _, at, value, seen, limit in sorted((v for v in values if v[0] == reset), key=lambda v: v[:4]):
             if percent is None or value >= percent or percent - value > LIMITS_DROP:
-                percent, best[label] = value, limit
+                percent, best[label] = value, {**limit, "measured_at": at}
                 keep[label] = {"percent": value, "resets_at": limit["resets_at"], "seen": int(seen), "at": at}
     state = {"id": who or record.get("id"), "since": since, "stale": stale}
     state = {k: v for k, v in state.items() if v}
     if state != {k: record[k] for k in ("id", "since", "stale") if record.get(k)} or keep.keys() != known.keys() or any(
             (v["percent"], v["resets_at"]) != (_dict(known[k]).get("percent"), _dict(known[k]).get("resets_at"))
+            or v["at"] > (_num(_dict(known[k]).get("at")) or 0)
             or v["seen"] - (_num(_dict(known[k]).get("seen")) or 0) >= LIMITS_SEEN_STEP_S for k, v in keep.items()):
         with _cache_lock() as held:
             if held:  # else the next refresh notices the same change
@@ -2695,10 +2821,10 @@ def account_limits(config: Path, cache: Cache | None = None, own: dict | None = 
     return [best[k] for k in sorted(best, key=lambda k: (order.get(k, 2), k))] or None
 
 
-def profile_of(engine: str, account: str, cache: Cache | None) -> dict:
+def profile_of(engine: str, account: str, cache: Cache | None, refresh=False) -> dict:
     """What a role would run on before any session exists: its account and the account's last known usage limits."""
     if engine in ("agy", "antigravity"):
-        return {"engine": "agy", "account": agy_account(), "limits": agy_limits()}
+        return {"engine": "agy", "account": agy_account(), "limits": agy_limits(refresh)}
     if engine not in ("claude", "codex"):
         if engine in basic_names():
             return {"engine": engine, "engine_name": basic_names()[engine], "account": None, "limits": None}
@@ -2709,14 +2835,17 @@ def profile_of(engine: str, account: str, cache: Cache | None) -> dict:
     if command:
         out["account"]["signed_out"] = command
         return out
-    limits = account_limits(directory, cache) if engine == "claude" else _codex_history(directory, cache)["limits"]
-    return {**out, "limits": _fresh(limits, _now()) if limits else None}
+    if engine == "codex":
+        history = _codex_history(directory, cache)
+        return {**out, "limits": codex_usage(directory, history["limits"], history["at"], refresh)}
+    limits = account_limits(directory, cache)
+    return {**out, "limits": _fresh(limits, time.time()) if limits else None}
 
 
 def main(argv: list[str]) -> int:
     global _batch_cache
     _batch_cache = None
-    usage = ("usage: director-status TERMINAL... | --profile ENGINE [--account DIR|default]\n"
+    usage = ("usage: director-status TERMINAL... [--refresh] | --profile ENGINE [--account DIR|default] [--refresh]\n"
              "       director-status defaults --engine claude|codex|agy [--account DIR|default] [--no-identity] [--json]\n"
              "       director-status models --engine claude|codex|agy [--account DIR|default] [--refresh] [--details] [--json]")
     if argv in (["-h"], ["--help"]):
@@ -2747,6 +2876,12 @@ def main(argv: list[str]) -> int:
         args = parser.parse_args(argv[1:])
         print(json.dumps(model_choices(args.engine, args.account, args.refresh, args.details)))
         return 0
+    if argv[:1] == ["_codex-usage"] and len(argv) == 2:
+        refresh_codex_usage(Path(argv[1]))
+        return 0
+    refresh = argv[-1:] == ["--refresh"]
+    if refresh:
+        argv = argv[:-1]
     if argv == ["_agy-usage"]:  # internal: the background refresh agy_limits starts
         refresh_agy_usage()
         return 0
@@ -2775,7 +2910,7 @@ def main(argv: list[str]) -> int:
         # director-status --profile <engine> [--account DIR]: {"engine", "account", "limits"} (see CONTRACT.md)
         account = argv[argv.index("--account") + 1] if "--account" in argv[:-1] else ""
         try:
-            out = profile_of(argv[1] if len(argv) > 1 else "", account, cache)
+            out = profile_of(argv[1] if len(argv) > 1 else "", account, cache, refresh)
         except Exception as exc:  # noqa: BLE001
             report_crash(exc)
             debug("profile failed: %s", exc)
@@ -2784,7 +2919,7 @@ def main(argv: list[str]) -> int:
         infos = hc_get_all(argv) if cache else {}
         for addr in argv:
             try:
-                out[addr] = status_of(addr, infos.get(addr), cache) if cache else empty_status()
+                out[addr] = status_of(addr, infos.get(addr), cache, refresh) if cache else empty_status()
             except Exception as exc:  # noqa: BLE001
                 report_crash(exc)
                 debug("status of %s failed: %s", addr, exc)

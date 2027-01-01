@@ -59,6 +59,7 @@ def env(tmp_path, monkeypatch):
     starts: dict = {}
     monkeypatch.setattr(cs, "_proc_start", lambda pid: starts.get(pid))
     monkeypatch.setattr(cs, "_ask_agent", lambda *args: None)  # never the real agents; the sign-in tests answer
+    monkeypatch.setattr(cs, "_agent_program", lambda engine: None)  # no background Codex in a test
     parents: dict = {}
     monkeypatch.setattr(cs, "_proc_ppid", lambda pid: parents.get(pid))
     return {"starts": starts, "parents": parents, "home": home, "cache": tmp_path / "cache", "terms": terms, "procs": procs, "tmp": tmp_path}
@@ -176,8 +177,7 @@ def test_claude_with_snapshot(env):
     assert st["context"] == {"used": 92000, "window": 1_000_000, "percent": 9.2}
     assert st["cost_usd"] == 1.6 and st["effort"] == "high"
     assert st["mode"] == "yolo"  # from the transcript's permission-mode, argv has no flag
-    assert st["limits"] == [{"label": "5h", "percent": 17.0, "resets_at": RESET_5H},
-                            {"label": "week", "percent": 26.0, "resets_at": RESET_WEEK}]
+    assert _windows(st["limits"]) == [("5h", 17.0, RESET_5H), ("week", 26.0, RESET_WEEK)]
     assert st["skill"] == "director"  # /model is a built-in, not a skill
     assert st["state"] == "working" and isinstance(st["updated_at"], int)
 
@@ -799,8 +799,7 @@ def test_an_idle_codex_forgets_a_window_that_has_reset(env):
     _rollout(env["home"], "rollout-t-tokens0002.jsonl", "/work/wt", _iso(created + 1), [
         _token_count(1, 0, 1, 1, primary={"used_percent": 90, "window_minutes": 300, "resets_at": int(time.time()) - 5},
                      secondary={"used_percent": 30, "window_minutes": 10080, "resets_at": RESET_WEEK})])
-    assert _run_status("t2")["t2"]["limits"] == [{"label": "5h", "percent": 0.0, "resets_at": None},
-                                                 {"label": "week", "percent": 30.0, "resets_at": RESET_WEEK}]
+    assert _windows(_run_status("t2")["t2"]["limits"]) == [("5h", 0.0, None), ("week", 30.0, RESET_WEEK)]
 
 
 def test_codex_resumed_session_falls_back_to_latest_modified(env):
@@ -828,8 +827,7 @@ def test_codex_token_count_and_limits(env):
     assert st["effort"] == "high" and st["mode"] == "yolo"
     assert st["context"] == {"used": 16669, "window": 258400, "percent": 6.5}
     assert st["tokens"] == {"input": 108837, "output": 738, "cached": 102006, "total": 109575}
-    assert st["limits"] == [{"label": "5h", "percent": 17.0, "resets_at": RESET_5H},
-                            {"label": "week", "percent": 29.0, "resets_at": RESET_WEEK}]
+    assert _windows(st["limits"]) == [("5h", 17.0, RESET_5H), ("week", 29.0, RESET_WEEK)]
     assert st["skill"] is None and st["cost_usd"] is None and st["state"] == "idle"
 
 
@@ -1409,8 +1407,7 @@ def test_profile_codex_newest_rollout_limits_and_expired_window(env):
         assert cs.main(["--profile", "codex"]) == 0
     out = json.loads(buf.getvalue())
     assert out["engine"] == "codex" and out["account"]["default"] is True
-    assert out["limits"] == [{"label": "5h", "percent": 0.0, "resets_at": None},
-                             {"label": "week", "percent": 30.0, "resets_at": int(now + 9999)}]
+    assert _windows(out["limits"]) == [("5h", 0.0, None), ("week", 30.0, int(now + 9999))]
 
 
 def test_profile_claude_uses_a_snapshot_of_that_account_only(env):
@@ -2483,7 +2480,8 @@ def test_codex_without_its_sign_in_file_is_signed_out(env, monkeypatch):
     """A file that is gone is a sure sign, without starting Codex. The old percentage is not shown as if it were true."""
     asked = _said(monkeypatch, 0, "Logged in using ChatGPT")
     _rollout(env["home"], "rollout-a.jsonl", "/work/wt", _iso(NOW_S - 300), [_turn(), _codex_answer(NOW_S - 200)])
-    assert _profile("codex") == (None, [{"label": "5h", "percent": 40, "resets_at": RESET_5H}])
+    command, limits = _profile("codex")
+    assert command is None and _windows(limits) == [("5h", 40, RESET_5H)]
     auth = env["home"] / ".codex/auth.json"
     auth.unlink()
     _codex_term(env)
@@ -2753,3 +2751,134 @@ def test_macos_says_a_key_is_set_and_never_keeps_it(monkeypatch):
     monkeypatch.setattr(cs, "_ps", lambda *args: "PID TT STAT TIME COMMAND\n 21 s003 S+ 0:02.03 claude HOME=/h ANTHROPIC_API_KEY=secret\n")
     found = cs._ps_environ(21, "claude")
     assert found[cs.OWN_SIGN_IN] == "1" and "secret" not in json.dumps(found)
+
+
+def test_codex_usage_after_early_reset(env, monkeypatch):
+    home, now = env["home"], time.time()
+    old = now - 11 * 3600
+    _rollout(home, "rollout-before.jsonl", "/work/wt", _iso(old - 1), [_codex_answer(old, 87)], mtime=old)
+    _codex_term(env, created_ms=(old - 2) * 1000)
+    directory = home / ".codex"
+    started = []
+    program = env["tmp"] / "codex"
+    program.write_text(f"""#!{sys.executable}
+import json, os, sys
+assert sys.argv[1:] == ["app-server"] and os.environ["CODEX_HOME"] == {str(directory)!r}
+assert json.loads(input())["method"] == "initialize"
+print(json.dumps(dict(id=1, result={{}})), flush=True)
+assert json.loads(input())["method"] == "initialized"
+assert json.loads(input())["method"] == "account/rateLimits/read"
+print(json.dumps(dict(method="notice")))
+window = dict(usedPercent=0, windowDurationMins=300, resetsAt={RESET_5H})
+print(json.dumps(dict(id=2, result=dict(accountId="private", rateLimitsByLimitId=dict(codex=dict(primary=window))))), flush=True)
+""")
+    program.chmod(0o700)
+    monkeypatch.setattr(cs, "_agent_program", lambda engine: str(program))
+    with monkeypatch.context() as patch:
+        patch.setattr(cs.subprocess, "Popen", lambda argv, **kw: started.append((argv, kw)))
+        limit = _profile("codex")[1][0]
+        assert limit["percent"] == 87 and limit["stale"] and limit["measured_at"] == int(old)
+        assert _run_status("t2")["t2"]["limits"] == [limit]
+        assert len(started) == 1 and started[0][1]["start_new_session"]
+    assert cs.main(started[0][0][2:]) == 0
+    for limits in (_profile("codex")[1], _run_status("t2")["t2"]["limits"]):
+        assert _windows(limits) == [("5h", 0, RESET_5H)]
+        assert not limits[0]["stale"] and limits[0]["measured_at"] >= now
+    cache = cs.cache_root() / cs._codex_usage_name(directory)
+    assert "private" not in cache.read_text()
+    monkeypatch.setattr(cs.subprocess, "Popen", lambda argv, **kw: started.append((argv, kw)))
+    _profile("codex", "--refresh")
+    assert len(started) == 1
+    with monkeypatch.context() as patch:
+        patch.setattr(time, "time", lambda: now + 60)
+        _profile("codex")
+        assert len(started) == 1
+        _profile("codex", "--refresh")
+        assert len(started) == 2
+    (directory / "auth.json").write_text("{}")
+    assert _profile("codex")[1][0]["percent"] == 87
+
+
+def test_codex_usage_timeout_and_error_leave_the_previous_reading(env, monkeypatch):
+    home = env["home"] / ".codex"
+    home.mkdir()
+    program = env["tmp"] / "codex"
+    monkeypatch.setattr(cs, "_agent_program", lambda engine: str(program))
+    monkeypatch.setattr(cs, "CODEX_USAGE_TIMEOUT_S", 0.1)
+    name = cs._codex_usage_name(home)
+    old = {"at": time.time() - 600, "stamp": 0, "limits": [{"label": "week", "percent": 95}]}
+    cs._write_cache(name, old)
+    for command in ("exec sleep 15", "echo invalid", """echo '{"id":1,"error":{}}'"""):
+        program.write_text("#!/bin/sh\n" + command + "\n")
+        program.chmod(0o700)
+        start = time.monotonic()
+        cs.refresh_codex_usage(home)
+        assert time.monotonic() - start < 3
+        assert cs._read_json(cs.cache_root() / name) == old
+
+
+def test_claude_age_uses_the_answer_of_each_window_not_a_snapshot_rewrite(env, monkeypatch):
+    config, now = env["home"] / ".claude", int(time.time())
+    monkeypatch.setattr(time, "time", lambda: now)
+    _limits_snapshot(env, "old", config, response_s=300, seven_day=(87, RESET_WEEK))
+    _limits_snapshot(env, "new", config, response_s=299, five_hour=(2, RESET_5H))
+    five, week = _profile("claude", "--refresh")[1]
+    assert not five["stale"] and five["measured_at"] == now - 299
+    assert week["stale"] and week["measured_at"] == now - 300
+    _limits_snapshot(env, "new", config, response_s=10, seven_day=(0, RESET_WEEK))
+    assert _profile("claude")[1][1]["percent"] == 0
+    assert not _profile("claude")[1][1]["stale"]
+
+
+def test_agy_failed_refresh_does_not_make_old_limits_current(env, monkeypatch):
+    now = time.time()
+    _fake_agy(env, monkeypatch, {"usage": json.dumps(AGY_USAGE)})
+    cs.refresh_agy_usage()
+    first = _profile("agy")[1][0]
+    assert not first["stale"]
+    _fake_agy(env, monkeypatch, {})
+    monkeypatch.setattr(time, "time", lambda: now + 660)
+    cs.refresh_agy_usage()
+    latest = _profile("agy")[1][0]
+    assert latest["stale"] and latest["measured_at"] == first["measured_at"]
+    started = []
+    monkeypatch.setattr(cs.subprocess, "Popen", lambda *a, **k: started.append(1))
+    monkeypatch.setattr(time, "time", lambda: now + 700)
+    assert _profile("agy")[1][0] == latest and not started
+    assert _profile("agy", "--refresh")[1][0] == latest and len(started) == 1
+
+
+def test_codex_usage_cache_is_per_folder_and_newer_session_wins(env, monkeypatch):
+    first, other = env["home"] / ".codex", env["tmp"] / "work account"
+    now = time.time()
+    for path in (first, other):
+        path.mkdir()
+        (path / "auth.json").write_text("{}")
+    monkeypatch.setattr(cs, "_agent_program", lambda engine: "codex")
+    started = []
+    monkeypatch.setattr(cs.subprocess, "Popen", lambda argv, **kw: started.append(argv[2:]))
+    for path in (first, other):
+        assert _profile("codex", "--account", str(path))[1] is None
+        assert started[-1] == ["_codex-usage", str(path.resolve())]
+    assert len(started) == 2
+    monkeypatch.setattr(cs, "_codex_read", lambda program, path: [{"label": "week", "percent": 2}])
+    cs.main(started[1])
+    assert _profile("codex", "--account", str(other))[1][0]["percent"] == 2
+    assert _profile("codex")[1] is None
+    cs.main(started[0])
+    with monkeypatch.context() as patch:
+        patch.setattr(time, "time", lambda: now + 60)
+        _rollout(env["home"], "rollout-after.jsonl", "/work/wt", _iso(now), [_codex_answer(now + 30, 7)], mtime=now + 30)
+        assert _profile("codex")[1][0]["percent"] == 7
+    assert len(started) == 2
+
+
+def test_claude_remembers_new_measurement_even_when_the_percent_is_unchanged(env):
+    config = env["home"] / ".claude"
+    _limits_snapshot(env, "t1", config, response_s=600, seven_day=(20, RESET_WEEK))
+    assert _profile("claude")[1][0]["stale"]
+    _limits_snapshot(env, "t1", config, response_s=60, seven_day=(20, RESET_WEEK))
+    current = _profile("claude")[1][0]
+    assert not current["stale"]
+    _limits_snapshot(env, "t1", config, response_s=10, five_hour=(2, RESET_5H))
+    assert _profile("claude")[1][1] == current

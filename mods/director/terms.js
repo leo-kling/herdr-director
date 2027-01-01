@@ -186,6 +186,11 @@ export function limitTip(label) {
 }
 
 // ── Plan usage words, shared by the Dev Team badge tooltips and the side panel's Plan usage card ──
+export function usageAge(limit, now = Date.now()) {
+  if (!limit?.stale) return null;
+  return limit.measured_at ? ago(limit.measured_at * 1000, now) : "age unknown";
+}
+
 const USAGE_HIGH = 75, USAGE_OUT = 90; // % used: "Getting high", then "Nearly out"
 // Projected % used at the reset, at the current rate: "Getting high" from 85, "Burning fast" from 100, "Plenty left" up to 60.
 const PACE_HIGH = 85, PACE_OUT = 100, PACE_PLENTY = 60, USAGE_PLENTY = 50;
@@ -216,7 +221,7 @@ export function usagePace(limit, now = Date.now()) {
   const used = Number(limit?.percent);
   const length = windowSeconds(limit?.label), reset = Number(limit?.resets_at);
   const pace = { used, elapsed: null, projected: null, outAt: null };
-  if (!Number.isFinite(used) || !length || limit?.resets_at == null || !Number.isFinite(reset)) return pace;
+  if (limit?.stale || !Number.isFinite(used) || !length || limit?.resets_at == null || !Number.isFinite(reset)) return pace;
   const nowSec = now / 1000, left = reset - nowSec;
   if (left > length * 1.02) return pace; // a reset further away than the window is long: not this window's
   pace.elapsed = Math.max(0, Math.min(1, 1 - left / length));
@@ -252,7 +257,7 @@ function windowVerdict(limit, now) {
 // Overall verdict over the windows that report a percentage, from the worst one; null when none does.
 // {level, label (short, for tight rows), text (full, names the window when several are shown), window}.
 export function usageStatus(limits, now = Date.now()) {
-  const shown = usageLimits(limits);
+  const shown = usageLimits(limits).filter(l => !l.stale);
   if (!shown.length) return null;
   let worst = null, window = null;
   for (const l of shown) {
@@ -266,7 +271,7 @@ export function usageStatus(limits, now = Date.now()) {
 
 // The two limits a row has room for: the first two, or the first and the worst one when it comes later.
 export function usageBars(limits, now = Date.now()) {
-  const rank = (l) => windowVerdict(l, now).rank;
+  const rank = (l) => l.stale ? -1 : windowVerdict(l, now).rank;
   const [first, ...rest] = usageLimits(limits);
   if (!rest.length) return first ? [first] : [];
   const worst = rest.reduce((a, b) => rank(b) > rank(a) ? b : a);
@@ -316,6 +321,8 @@ const limitTitle = (limit) => limitName(limit.label) + (limit.model ? ` · ${lim
 
 // "Week ▓▓▓▓▓▓░░░░ 58% used · 31% of the week gone · resets Dec 22 09:00".
 export function usageLine(limit, now = Date.now()) {
+  const age = usageAge(limit, now);
+  if (age) return `${limitTitle(limit)} ${Math.round(limit.percent)}% · ${age}`;
   const reset = fmtReset(limit.resets_at, now), pace = usagePaceText(limit, now);
   return `${limitTitle(limit)} ${usageBar(limit.percent)} ${Math.round(Number(limit.percent))}% used`
     + (pace ? ` · ${pace}` : "") + (reset ? ` · resets ${reset}` : "");

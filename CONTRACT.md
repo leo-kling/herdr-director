@@ -1454,11 +1454,13 @@ or `--account`. The last three belong to one engine, so any of them keeps the de
 - A candidate that is surely signed out is never picked, nor for a teammate. The line says `codex signed out`. If all are, the start exits 2.
 - When the default is the only candidate left there is nothing to choose: no usage lookup, no line, the
   start runs as with the box unticked.
-- Each candidate's **used** value is the highest percent among the windows that
+- Each candidate's **used** value is the highest percent among the fresh windows that
   `director-status --profile <engine> --account <dir|default>` reports for the account that dev would run on.
 - **Score** = used + 10 per live dev on that engine, in every project, on any account. Unknown usage,
   including a failed or timed out lookup (5 s), counts as 50 and never fails the launch.
-- An engine at 95 % used or more is skipped unless all are. The lowest score wins. A tie goes to the
+- With only stale windows, usage counts as unknown. Only on equal scores does the highest stale percent
+  break the tie (lower wins, 50 for candidates without that hint). An old report never excludes an agent.
+- An engine at 95 % used or more is skipped unless all are. The lowest score wins. A remaining tie goes to the
   default engine, then `codex`, `claude`, `agy`, then added agents in the order added.
 - Usage is read before `dev-number.lock`, the choice and the dev count under it, so starts launched together
   in one project count each other. Starts launched at the same moment in different projects may not.
@@ -3632,13 +3634,12 @@ It forgets the displayed dev on detach or pane loss and releases the space's dat
 Only a numeric redraw revision (`director.rev`) is published for these changes. On startup the mod
 clears the old `director.status.*` and `director.shown` records in Herdr's persistent shared store.
 
-The lead header and dev cards show the session's plan limits. The Devs header shows each allowed
-full engine's reported account usage and omits it in
-multi-account mode. On both one-line and two-line banners,
-usage takes priority over other figures. Narrow banners replace remaining-usage bars with rounded
-percentages used (`5h`, `wk`). Both forms keep the reported percentage and available reset time on hover.
+Hover over a model to see the session's plan limits. The Dev team filter lists each allowed agent's
+account usage except in multi-account mode. The Inspector sums up the highest percentage per agent.
+Open that line for the limits by account and **Refresh**. The Dev team filter also offers **Refresh plan usage**
+when it shows old limits. Both request `--refresh` on the next poll.
 
-`director-status <terminal>...` prints one JSON object: `{ "<terminal address>": Status, ... }`, never fails
+`director-status <terminal>... [--refresh]` prints one JSON object: `{ "<terminal address>": Status, ... }`, never fails
 (unknown fields are `null`), and answers in well under a second (it is called every few seconds per tab).
 The mod allows 5 s and keeps the last answer when the next one is late. From the third late answer in a row the bar says
 that the command is slow, while a command that fails is reported at once.
@@ -3659,7 +3660,8 @@ that the command is slow, while a command that fails is reported at once.
   "context": { "used": 92000, "window": 1000000, "percent": 9.2 },
   "tokens": { "input": 0, "output": 0, "cached": 0, "total": 0 },
   "cost_usd": 1.60,
-  "limits": [{ "label": "5h", "percent": 17.0, "resets_at": 1797500000 }, { "label": "week", "percent": 26.0, "resets_at": 1797900000 }],
+  "limits": [{ "label": "5h", "percent": 17.0, "resets_at": 1797500000, "measured_at": 1797497025, "stale": false },
+             { "label": "week", "percent": 26.0, "resets_at": 1797900000, "measured_at": 1797497025, "stale": false }],
   "skill": "director",
   "state": "working",
   "place": { "cwd": "/abs/repo/.director/worktrees/fix", "root": "/abs/repo/.director/worktrees/fix", "repo": "/abs/repo",
@@ -3783,14 +3785,27 @@ With `--no-identity`, Claude and Codex return only `account.dir` and skip accoun
   Codex uses rollout turn contexts across date folders. These observations are estimates.
   Unavailable values and labels are null, with source `unknown` for each missing field.
 
-### `director-status --profile <engine> [--account DIR|default]`
+### `director-status --profile <engine> [--account DIR|default] [--refresh]`
 
 What a role would run on before any of its sessions exists (the Devs banner with no dev opened): prints
-`{"engine": "codex", "account": {dir, label, default, signed_out?}, "limits": [{label, percent, resets_at}] | null}`, exit 0.
+`{"engine": "codex", "account": {dir, label, default, signed_out?}, "limits": [{label, percent, resets_at, measured_at, stale}] | null}`, exit 0.
 `account` = resolved DIR (omitted, missing or `default` uses `~/.claude` / `~/.codex`), labelled as in Status. `limits` = the account's last known usage:
 Codex uses the limits received last (the time of their `token_count` event, else of the file) in the rollouts of all date
 folders in `<home>/sessions`. It keeps them with their file, and reads again only the files written since. Claude's are DIR's plan limits (below). A window
 whose `resets_at` has passed reads 0 % with `resets_at` null. Unknown engine: every field null.
+
+In both a profile and a terminal, `measured_at` is the time of the report in epoch seconds, or null when unknown.
+A window is `stale` after five minutes (300 seconds or more) or when undated. Show its age and skip its pace, warnings
+and verdict. Only a fresh limit or an explicit quota report can mark a session out of quota.
+A trailing `--refresh` asks for a new check even within five minutes (at least 30 seconds between attempts).
+Claude Code rereads its local reports. For Antigravity and Codex the check runs in the background. A failure keeps
+the previous reading and its original time. No check starts a model turn.
+
+When usage is old or missing, a detached `director-status _codex-usage DIR` asks `codex app-server` for
+`account/rateLimits/read` over standard input and output, with `CODEX_HOME` set to DIR and an 8 second timeout.
+It saves only the usage windows and times in `$XDG_CACHE_HOME/director/codex-usage-<hash of DIR>.json`.
+Automatic attempts are at least five minutes apart. A newer answer takes precedence over the rollout, even when
+the percent falls before the reset. A change to the write time of `auth.json` invalidates that answer.
 
 A usage reading saved or received in the future is unknown. A reset time can still be in the future.
 For Codex, the `limits:` cache entry keeps a hash of the email and account ID when known. A change clears the entry's readings.
@@ -3856,7 +3871,7 @@ nothing until one of its sessions reports, and a reading of it written before th
 percent: 100 × (1 − remaining_fraction), resets_at: reset_time, group: the group's name}`, most used first (the text
 form "<group>\t<limit>\t<N>% remaining\t<reset>" is the fallback). They come from
 `$XDG_CACHE_HOME/director/agy-usage.json`; when it is older than 5 minutes, one detached
-`director-status _agy-usage` refreshes it (at most one every 2 minutes; a failure keeps the last limits). The call
+`director-status _agy-usage` refreshes it (a pending attempt holds its place for 2 minutes). The call
 never waits for agy. The agy executable is `$DIRECTOR_AGY`, else config.json's top-level `"agy"` command cut after
 its `agy`/`antigravity` word (a launcher such as `mise x -- agy` stays), else `agy` on PATH; none → limits null.
 

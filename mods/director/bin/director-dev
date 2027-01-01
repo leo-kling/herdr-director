@@ -89,7 +89,7 @@ one runs several, each on its own slug, within the project's limit. Their role i
 Spread load (on unless dev.spread_load is false, per project only) picks the engine of a new dev when --engine, --model,
 --effort and --account are all absent: the allowed, installed full-support engines, added agents and the default, the lowest
 plan usage (director-status --profile, unknown = 50) + 10 per live dev on that engine. An engine at 95 % or more
-is skipped unless all are. A tie goes to the default. It never changes accounts.
+is skipped unless all are. Old readings count as unknown and only break ties, then the default wins. It never changes accounts.
 With the default engine as the only candidate there is nothing to choose: no usage lookup and no line.
 
 Settings (precedence: permitted flags > state.json projects[<root>] > config.json > defaults), in
@@ -3875,6 +3875,7 @@ class Plan:
     """What director-status says of the account a dev would run on, before any session."""
     used: float | None = None  # the highest percent among its current usage windows, None if unknown
     signed_out: str = ""  # the command that signs in again, '' when signed in or unknown
+    last_used: float | None = None  # only a tie-breaker when every window is old
 
 
 def plan_of(spec: DevSpec) -> Plan:
@@ -3885,7 +3886,9 @@ def plan_of(spec: DevSpec) -> Plan:
         command = _text((profile.get("account") or {}).get("signed_out"))
         if command:
             return Plan(None, command)
-        return Plan(max((w["percent"] for w in profile["limits"] if type(w.get("percent")) in (int, float)), default=None))
+        limits = [w for w in profile["limits"] if type(w.get("percent")) in (int, float)]
+        used = max((w["percent"] for w in limits if not w.get("stale")), default=None)
+        return Plan(used) if used is not None else Plan(last_used=max((w["percent"] for w in limits), default=None))
     except (OSError, ValueError, LookupError, TypeError, AttributeError, RecursionError, subprocess.SubprocessError):
         return Plan()
 
@@ -3911,6 +3914,7 @@ class SpreadOption:
     used: float | None
     warnings: list[logging.LogRecord]  # shown only if this engine is picked
     signed_out: str = ""  # the command that signs in again
+    last_used: float | None = None
 
 
 def spread_options(root: str, cwd: str, mode: str) -> dict[str, SpreadOption]:
@@ -3960,7 +3964,7 @@ def measured(resolved: dict[str, tuple[DevSpec, list]]) -> dict[str, SpreadOptio
     from concurrent.futures import ThreadPoolExecutor  # only a choice between engines pays for this import
     with ThreadPoolExecutor(len(resolved)) as pool:  # each lookup may take USAGE_TIMEOUT_S
         plans = list(pool.map(plan_of, [spec for spec, _ in resolved.values()]))
-    return {key: SpreadOption(spec, plan.used, held, plan.signed_out) for (key, (spec, held)), plan in zip(resolved.items(), plans)}
+    return {key: SpreadOption(spec, plan.used, held, plan.signed_out, plan.last_used) for (key, (spec, held)), plan in zip(resolved.items(), plans)}
 
 
 def signed_in(options: dict[str, SpreadOption]) -> dict[str, SpreadOption]:
@@ -4051,12 +4055,15 @@ def spread_pick(options: dict[str, SpreadOption], devs: list[dict]) -> tuple[str
             running[key] += 1
 
     def score(key):
-        used = options[key].used
-        return (SPREAD_UNKNOWN if used is None else used) + SPREAD_PER_DEV * running[key]
+        used, hint = options[key].used, options[key].last_used
+        score = (SPREAD_UNKNOWN if used is None else used) + SPREAD_PER_DEV * running[key]
+        return score, SPREAD_UNKNOWN if hint is None else hint
 
     def usage(key):
         if options[key].signed_out:
             return "signed out"
+        if options[key].last_used is not None:
+            return "usage out of date"
         return "usage unknown" if options[key].used is None else f"{options[key].used:g}% used"
 
     def count(key):

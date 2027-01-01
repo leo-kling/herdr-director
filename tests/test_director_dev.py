@@ -3592,6 +3592,10 @@ def test_spread_load_single_candidate(spread, capsys, caplog, dev, installed):
     ({"codex": 30, "claude": 44}, ["codex"], "codex"),                # 40 < 44
     ({"codex": 51, "claude": None}, [], "claude"),                    # unknown counts as 50
     ({"codex": 49, "claude": None}, [], "codex"),
+    ({"codex": '{"limits":[{"percent":100,"stale":true}]}', "claude": 51}, [], "codex"),
+    ({"codex": '{"limits":[{"percent":87,"stale":true}]}', "claude": None}, [], "claude"),
+    ({"codex": '{"limits":[{"percent":0,"stale":true}]}', "claude": None}, ["codex"], "claude"),
+    ({"codex": '{"limits":[{"percent":100,"stale":true},{"percent":12}]}', "claude": 20}, [], "codex"),
     ({"codex": 95, "claude": 90}, ["claude"] * 5, "claude"),          # 95 or more is skipped
     ({"codex": 99, "claude": 96}, [], "claude"),                      # unless all are
     ({"codex": OSError("gone"), "claude": 20}, [], "claude"),

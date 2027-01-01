@@ -133,7 +133,7 @@ To run a model on your own computer instead, without a plan or a key, read [Loca
 Every agent uses your own plan, and several devs use it faster than one. The last line of the [Inspector](overview.md#the-inspector) shows how much is used.
 
 - **Settings → Dev team → Max concurrent devs** limits how many run at once. Empty means no limit. An idle dev counts until it is closed. The lead closes the devs it no longer needs. To free a place now, tell it: "Stop the idle devs."
-- **Spread load across providers**, on by default, sends the next dev to the allowed agent with the most plan left. It never chooses an agent that is signed out.
+- **Spread load across providers**, on by default, sends the next dev to the allowed agent with the most plan left. Director uses reports less than five minutes old. If an agent has only old reports, they can break a tie but never rule the agent out. Director skips signed-out agents.
 
 If a dev stops because its agent reached its limit, its work stays in its copy of the project. Tell the lead whether to wait or to use another agent.
 
@@ -145,7 +145,7 @@ If you have two accounts for Claude Code or Codex, choose the lead's in **Settin
 
 ## If something goes wrong
 
-- **The usage of Codex is blank.** You signed in to another account: it shows after the first new session.
+- **The usage of Codex is blank.** Click the last line of the Inspector, then **Refresh**. If Codex cannot report the limits, Director uses the latest report from a session of that account. After a change of account, you may need to wait for the first new session.
 - **An agent is not in the list.** Install it, start it once by itself, and sign in.
 - **"It did not start"** or **"Cannot run on this machine"** comes with the reason. Fix it, then press **Check again**.
 - **"It needs its gateway running."** Some agents, such as OpenClaw, work through a program of their own that must already run. Start it as its guide says, outside the terminals of your devs, then press **Check again**.

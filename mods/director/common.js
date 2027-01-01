@@ -318,7 +318,7 @@ export function paneStatus(reported, st, ticket, terminal) {
   if (terminal === "disconnected" || reported === "disconnected") return "disconnected";
   if (terminal === "exited" || reported === "exited" || reported === "stopped") return "stopped";
   if (reported === "working") return "working";
-  if (reported === "quota" || usageLimits(st?.limits).some(l => l.percent >= 100 && (!l.resets_at || l.resets_at * 1000 > Date.now()))) return "quota";
+  if (reported === "quota" || usageLimits(st?.limits).some(l => !l.stale && l.percent >= 100 && (!l.resets_at || l.resets_at * 1000 > Date.now()))) return "quota";
   if (["error", "starting", "queued"].includes(reported)) return reported;
   if (ticket?.waiting) return "external";
   if (reported === "blocked") return "blocked";

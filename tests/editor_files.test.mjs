@@ -2013,3 +2013,18 @@ for (const changed of [false, true]) test(`closing after Undo ignores a pending 
   assert.equal(b.recovery, false);
   assert.equal(b.code.value(), changed ? "written by a dev" : "disk");
 });
+
+test("old plan usage shows its age in the summary and each window and offers Refresh", () => {
+  const { part, labels, clicks, colors, imports } = files(), theme = imports.directorTheme();
+  const old = { percent: 87, label: "week", stale: true, measured_at: Date.now() / 1000 - 11 * 3600 };
+  part.view.planUsage = () => [{ engine: "codex", name: "Codex", roles: ["lead"], limits: [old] }];
+  let calls = 0;
+  part.view.cockpit = { refreshUsage() { calls++; } };
+  part.usageOpen = true;
+  part.render(theme);
+  assert.equal(labels.filter(l => l === "87% · 11 h ago").length, 2);
+  assert.notEqual(colors.get("87% · 11 h ago"), theme.attention);
+  assert.ok(!labels.includes("Getting high"));
+  clicks.get("director-files-refresh-usage")({}, { notify() {}, timer: { after() {} } });
+  assert.equal(calls, 1);
+});

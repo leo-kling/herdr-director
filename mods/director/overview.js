@@ -279,7 +279,7 @@ const alertMark = (t, level, tip) => div().flex_none().tooltip(tip).child(status
 // What a session needs the user to know, one icon each: no permission asked, a limit near its end, lost arguments.
 // word: the header of the lead has room to name the first one, as Settings does. Its color stays neutral: it is a choice, not a fault.
 function warnings(view, t, engine, st, { quiet = false, word = false } = {}) {
-  const access = st && view.accessOf(st), limits = usageLimits(st?.limits), worst = limits.reduce((max, l) => l.percent > (max?.percent ?? -1) ? l : max, null);
+  const access = st && view.accessOf(st), limits = usageLimits(st?.limits), worst = limits.filter(l => !l.stale).reduce((max, l) => l.percent > (max?.percent ?? -1) ? l : max, null);
   const level = usageTone(worst?.percent);
   return [
     access?.danger && line(4).flex_none().tooltip(`${access.label}\n${access.tip}`).child(uiIcon(t, "fast-forward", 14, quiet ? t.muted : t.secondary))
@@ -502,8 +502,11 @@ function teamTip(view, a) {
   const limits = usageLimits(a.limits);
   lines.push("", "Plan usage");
   if (a.account?.signed_out) lines.push(signInTip(a.account.signed_out));
-  else if (limits.length) lines.push(...limits.map((l) => usageLine(l)), usageVerdict(limits));
-  else lines.push(a.why || "No usage report yet");
+  else if (limits.length) {
+    lines.push(...limits.map(l => usageLine(l)));
+    const verdict = usageVerdict(limits);
+    if (verdict) lines.push(verdict);
+  } else lines.push(a.why || "No usage report yet");
   return lines.join("\n");
 }
 
@@ -538,7 +541,9 @@ function teamFilter(view, t, agents) {
   return menu(t, view, "director-team-filter", { quiet: true, label: "Agents", anchor: "right", width: 280, items: [
     { id: "all", label: "All devs", icon: "team", checked: !now, run: pick(null) }, "-",
     ...agents.map(a => ({ id: a.key, label: view.engineName(a.key), icon: t => engineIcon(t, a.key, 16, t.secondary), checked: a === now, tip: teamTip(view, a), run: pick(a.key),
-      hint: [a.count || null, !a.installed ? "Not installed" : a.account?.signed_out ? SIGNED_OUT : a.account?.label].filter(Boolean).join(" · ") }))],
+      hint: [a.count || null, !a.installed ? "Not installed" : a.account?.signed_out ? SIGNED_OUT : a.account?.label].filter(Boolean).join(" · ") })),
+    ...agents.some(a => a.limits.some(l => l.stale)) ? ["-", { id: "refresh-usage", label: "Refresh plan usage", icon: "clock",
+      run: () => view.cockpit?.refreshUsage() }] : []],
   trigger: (toggle, open) => now ? smallButton(t, view, "director-team-filter", view.engineName(now.key), toggle, "ghost", engineIcon(t, now.key, 14, t.secondary),
     { quiet: true, tip: "Only the devs on " + view.engineName(now.key) }).bg(t.selected)
     : iconButton(t, view, "director-team-filter", uiIcon(t, "filter"), "Filter by agent", toggle, { quiet: true, active: open }) });
@@ -558,7 +563,7 @@ function teamAgents(view, roles, devs, pub, cx) {
       : acpEngine(a.key) ? "This agent reports no plan usage"
       : !fullEngine(a.key) && !prof?.limits ? "Basic agent: no usage data"
       : !a.allowed ? "No usage report: not allowed for new devs"
-      : prof ? "No usage report yet for this account: it shows after its first session" : "No usage report yet";
+      : prof ? "No usage report yet for this account" : "No usage report yet";
     return { ...a, account: prof?.account, limits: prof?.limits || [], why, multi,
       accountSetting: setting && setting !== "default" ? setting : "",
       model: hasModel(a.key) ? teamModel(view, a.key, roles, setting, cx) : "",

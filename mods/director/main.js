@@ -43,7 +43,7 @@
 // missing panes are split off their neighbour and swapped into place; nothing is done to a tab that is not on screen.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, InputState, ScrollHandle } from "gpui-base";
-import { claudePermission, codexAccess, engineReview, engineTint, fmtReset, limitTip, usageLimits, usagePaceText, usageStatus, dateTime } from "./terms.js";
+import { claudePermission, codexAccess, engineReview, engineTint, fmtReset, limitTip, usageAge, usageLimits, usagePaceText, usageStatus, dateTime } from "./terms.js";
 import { exec, hc, home, appHome, knownAgents, readTextFile, writeTextFile, checking, focused, panes, spaces, terminals, run, props, window, settings, shared, setShared, openOverlay, closeOverlay } from "herdr";
 import { acpAgents, acpName, badge, button, closeMenu, closePopover, directorMark, initControls, line, menuOpen, own, popoverOpen, programIcons, releaseControls, syncControls, text } from "./components.js";
 import { boardPages, devTerminalName, lostJob, shareWork, size, validDevSlug } from "./director.js";
@@ -2425,6 +2425,9 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     return true;
   }
 
+  // Requested by another pane. Leave the work to this pane's own poll, even if the Inspector closes.
+  refreshUsage() { this.refreshPlans = true; }
+
   // One director-status call for the lead and all live project devs, including those in the overview.
   poll(cx, devs = this.devs(once(terminals))) {
     if (this.polling) return;
@@ -2437,13 +2440,14 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     const root = this.project;
     // Account usage moves slowly. Read it less often, but at once for another account or after a limit resets.
     const asked = Date.now(), key = JSON.stringify([root, team]);
-    const kept = this.profiles?.key === key && asked < this.profiles.until ? this.profiles.rows : null;
+    const refresh = this.refreshPlans;
+    const kept = !refresh && this.profiles?.key === key && asked < this.profiles.until ? this.profiles.rows : null;
     this.polling = true;
     cx.spawn(async (cx) => {
       try {
         // The team header shows even with no dev running: each engine's account and its last known usage.
         const ask = async (args) => {
-          const r = await tool("director-status", args, STATUS_MS);
+          const r = await tool("director-status", refresh ? [...args, "--refresh"] : args, STATUS_MS);
           if (r.code !== 0 || !r.stdout) throw new Error();
           return JSON.parse(r.stdout);
         };
@@ -2459,7 +2463,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
         if (current?.terminal !== lead?.terminal) return;
         if (!kept) {
           const resets = read.flatMap(([, entry]) => entry.profile?.limits ?? []).map(l => l?.resets_at * 1000);
-          this.profiles = { key, rows: read, until: Math.min(asked + PROFILE_MS, ...resets.filter(ms => ms > asked)) };
+          this.profiles = { key, rows: read, until: Math.min(refresh ? asked : asked + PROFILE_MS, ...resets.filter(ms => ms > asked)) };
         }
         const status = Object.fromEntries(Object.entries(got).map(([addr, st]) => [addr, keepKnown(st, this.live.batch?.status?.[addr])]));
         const batch = { lead: lead?.terminal, status, profiles: Object.fromEntries(kept ?? read) };
@@ -2482,7 +2486,10 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
         this.statusLate = late ? (this.statusLate || 0) + 1 : 0;
         this.statusMissing = !late;
       }
-      finally { this.polling = false; }
+      finally {
+        this.polling = false;
+        if (refresh) this.refreshPlans = false;
+      }
       // A new answer has redrawn every copy. Without one, only a failure or its end changes what the bar says.
       const trouble = `${this.statusMissing}${this.statusLate}`;
       if (trouble !== this.statusTrouble) { this.statusTrouble = trouble; cx.notify(); }
@@ -4226,6 +4233,8 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     return m ? { label: m.label, tip: m.tip, danger: st.mode === "yolo" } : null;
   }
   limitText(l) {
+    const age = usageAge(l);
+    if (age) return `${limitTip(l.label)} · ${l.percent}% · ${age}`;
     const reset = fmtReset(l.resets_at), pace = usagePaceText(l), status = usageStatus([l]);
     return `${limitTip(l.label)} · ${l.percent}% used${pace ? ` · ${pace}` : ""}${reset ? ` · resets ${reset}` : ""}`
       + (status && status.level !== "ok" ? `\n${status.text}` : "");

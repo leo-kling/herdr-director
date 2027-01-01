@@ -19,7 +19,7 @@ Look in this order:
 3. The moon in the bar shows **Summary**. Click it, then **Resume**. No new dev starts before that.
 4. The bar shows **Start lead**. Click it.
 5. A ticket says **Waiting for a dev slot**. Tell the lead: "Stop the idle devs."
-6. The last line of the Inspector is near 100%. You have reached a limit of your plan: wait, or tell the lead to use another agent.
+6. The last line of the Inspector is near 100%. If it shows an age, click the line and choose **Refresh**. If you have reached a limit, wait or tell the lead to use another agent.
 7. None of these. Tell the lead: "Nothing moves. Check the devs and the open tickets."
 
 ## Install and open

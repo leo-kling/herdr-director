@@ -317,7 +317,7 @@ test("an agent's tooltip names its devs, warns as usage climbs and says why usag
   assert.match(tip({ profiles: { codex: { profile: out, account: "default" } } }), /\nNearly out$/);
   assert.match(tip({ profiles: {} }), /\nAccount: default account\n[\s\S]*\nPlan usage\nNo usage report yet$/);
   assert.match(tip({ profiles: { codex: { profile: { ...codexProfile, limits: null }, account: "default" } } }),
-    /\nPlan usage\nNo usage report yet for this account: it shows after its first session$/);
+    /\nPlan usage\nNo usage report yet for this account$/);
 });
 
 test("an Antigravity dev and its team tooltip show its weekly limit, effort and permission mode", () => {
@@ -464,4 +464,19 @@ test("a signed-out account has its row in planUsage without limits, and the Dev 
   assert.deepEqual(rows({ status: mine, profiles }).map(r => [r.account.label, r.signedOut]), [[out.account.label, "codex login"], ["lead@example.org", null]]);
   const menu = agentMenu({ profiles });
   assert.match(tipOf(menu, "Codex"), /\nPlan usage\nSigned out\. To sign in, type this in a terminal: codex login$/);
+});
+
+test("an old report says when, without a quota warning, pace or prediction", () => {
+  const limit = { ...week, percent: 100, measured_at: Date.now() / 1000 - 11 * 3600, stale: true };
+  const session = { ...dev, limits: [limit] };
+  assert.equal(terms.usageLine(limit), "Week 100% · 11 h ago");
+  assert.equal(terms.usageAge({ ...limit, measured_at: null }), "age unknown");
+  assert.equal(terms.usageStatus([limit]), null);
+  assert.equal(terms.usagePaceText(limit), null);
+  const nodes = devRow(420, { state: "idle", session: { ...session, state: "idle" } });
+  assert.ok(!labels(nodes).includes("Quota reached"));
+  assert.equal(tips(nodes).filter(tip => tip.includes("100% · 11 h ago")).length, 1);
+  const menu = agentMenu({ profiles: { codex: { profile: session, account: "default" } } });
+  assert.ok(menu.row("Refresh plan usage"));
+  assert.match(tipOf(menu, "Codex"), /Week 100% · 11 h ago$/);
 });

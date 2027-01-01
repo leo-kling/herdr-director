@@ -22,7 +22,7 @@ import { TicketsPart } from "./tickets.js";
 import { listTickets } from "./ticket-model.js";
 import { NotesPart } from "./notes.js";
 import { teammate } from "./team.js";
-import { SIGNED_OUT, limitName, signInTip, usageBars, usageLimits, usageLine, usageStatus, usageTone } from "./terms.js";
+import { SIGNED_OUT, limitName, signInTip, usageAge, usageBars, usageLimits, usageLine, usageStatus, usageTone } from "./terms.js";
 
 const VIEW_KEY = "director.files.view";      // localStorage: { "<abs folder>": { sel, filter, base, usage } }
 const PER_FOLDER = 500, TOTAL = 5000;       // "All" tree limits
@@ -161,7 +161,7 @@ export class FilesPart {
       const on = this.view.onScreen(), back = on && this.wasOff;
       this.wasOff = !on;
       if (!on) { this.cancelWatch(); return; }
-      const usage = JSON.stringify(this.view.planUsage?.() ?? null); // the main copy's poll, every 4 s
+      const usage = JSON.stringify([this.view.planUsage?.(), this.view.cockpit?.refreshPlans]); // the main copy's poll, every 4 s
       if (usage !== this.usageSig) { this.usageSig = usage; cx.notify(); }
       if (this.followReview(cx)) return;
       if (this.fromFiles && !this.tickets?.form && !this.tickets?.saving) {
@@ -868,14 +868,16 @@ export class FilesPart {
   }
 
   // ── Plan usage: one line, and the windows of each account once unfolded ──
-  usageBar(t, limit, id) {
-    const used = Math.max(0, Math.min(100, Number(limit.percent))), tone = usageTone(used);
-    return line(8).id(id).flex_1().tooltip(usageLine(limit))
+  usageBar(t, limit, id, stacked) {
+    const used = Math.max(0, Math.min(100, Number(limit.percent))), age = usageAge(limit), tone = !age && usageTone(used);
+    const bar = line(8).id(id).tooltip(usageLine(limit));
+    return (stacked ? bar.flex_none().w_full() : bar.flex_1())
       .child(rowText(t, (limit.label === "week" ? "Week" : limitName(limit.label)) + (limit.model ? ` ${cut(limit.model, 7)}` : "")).flex_none())
       .child(div().flex_1().min_w(0).child(progressBar(t, used, tone ? t[tone] : t.secondary)))
-      .child(cell(32, "right").child(rowText(t, `${Math.round(used)}%`, tone ? t[tone] : t.secondary)));
+      .child(cell(age ? 120 : 32, "right").child(rowText(t, `${Math.round(used)}%${age ? " · " + age : ""}`, tone ? t[tone] : t.secondary)));
   }
   usageRow(t, row, index) {
+    const bars = usageBars(row.limits), stacked = bars.some(l => l.stale);
     const status = usageStatus(row.limits), id = `director-files-usage-${row.engine}-${index}`;
     const account = row.account ? `${row.account.label}${row.account.default ? " (default account)" : ""}` : "Default account";
     const who = row.roles.length > 1 ? "Lead and devs" : row.roles[0] === "lead" ? "Lead" : "Devs";
@@ -885,7 +887,8 @@ export class FilesPart {
         .child(rowText(t, row.account?.label ?? "default").flex_1().min_w(0))
         .child(row.signedOut ? this.signedOutMark(t, true)
           : rowText(t, status?.label ?? "", status && status.level !== "ok" ? t.attention : t.muted).flex_none()))
-      .child(row.signedOut ? this.signInLine(t, row.signedOut, id) : line(16).pl(22).children(usageBars(row.limits).map((l, i) => this.usageBar(t, l, `${id}-${i}`))));
+      .child(row.signedOut ? this.signInLine(t, row.signedOut, id) :
+        (stacked ? v_flex().gap(4) : line(16)).pl(22).children(bars.map((l, i) => this.usageBar(t, l, `${id}-${i}`, stacked))));
   }
   signedOutMark(t, words) {
     return line(4).flex_none().child(statusIcon(t, "warning", { size: 12, label: SIGNED_OUT }))
@@ -904,17 +907,22 @@ export class FilesPart {
     for (const { engine, name, limits, signedOut, account } of rows || []) {
       const all = engines.get(engine) ?? { name, most: null, out: [] };
       if (signedOut) all.out.push(account?.label);
-      else all.most = Math.max(all.most ?? 0, ...usageLimits(limits).map(l => l.percent));
+      else for (const limit of usageLimits(limits)) {
+        if (all.most == null || limit.percent > all.most || limit.percent === all.most && !limit.stale) {
+          all.most = limit.percent;
+          all.age = usageAge(limit);
+        }
+      }
       engines.set(engine, all);
     }
     // Signed out first, then the fullest. The ones that do not fit wrap to a line that is not shown, so no name is cut.
     const each = [...engines.values()].sort((a, b) => (b.out.length > 0) - (a.out.length > 0) || b.most - a.most);
-    const share = ({ most }) => most == null ? "" : `${Math.round(most)}%`;
+    const share = ({ most, age }) => most == null ? "" : `${Math.round(most)}%${age ? " · " + age : ""}`;
     // A character takes about 6 px, a gap 12, the sign 16. The words of the sign go before the name of another agent does.
     const need = each.reduce((sum, e) => sum + 12 + 6 * (e.name.length + share(e).length) + (e.out.length ? 20 + (e.most == null ? 6 * SIGNED_OUT.length : 0) : 0), 0);
     const words = need <= (this.usageW ?? 0) - 52;
     const sums = each.map(e => {
-      const tone = usageTone(e.most);
+      const tone = !e.age && usageTone(e.most);
       return line(4).flex_none().child(rowText(t, e.name)).when(e.most != null, el => el.child(rowText(t, share(e), tone ? t[tone] : t.text)))
         .when(e.out.length, el => el.child(this.signedOutMark(t, words && e.most == null)));
     });
@@ -923,13 +931,19 @@ export class FilesPart {
     const said = rows?.length ? [...gone, ...each.filter(e => e.most != null).map(e => `${e.name} ${share(e)}`)].join(", ") : "not reported yet";
     const head = row(t, this, "director-files-usage-line", { height: size.compactRow, onOpen: (_, cx) => this.showUsage(!open, cx), label: `Plan usage: ${said}` })
       .tooltip(gone.length ? [...gone, open ? "The command to sign in is below" : "Click for the command to sign in"].join("\n")
-        : rows?.length ? "The highest limit of each agent. Click for every limit" : "It shows after the first session of an agent")
+        : rows?.length ? "The highest limit of each agent. Click for every limit" : "Click to show Refresh")
       .child(line(12).flex_1().min_w(0).h(16).flex_wrap().overflow_hidden().children(sums.length ? sums : [rowText(t, "Plan usage: not reported yet")]))
       .child(uiIcon(t, open ? "chevron-down" : "chevron-right", 12, t.muted));
     return v_flex().id("director-files-usage").on_size_change(({ width }, cx) => {
       const w = width / (settings()?.zoom || 1);
       if (Math.abs((this.usageW ?? -100) - w) > 8) { this.usageW = w; cx.notify(); }
-    }).flex_none().border_t_1().border_color(t.divider).child(head)
+    }).flex_none().border_t_1().border_color(t.divider)
+      .child(open ? line(4).pr(8).child(div().flex_1().min_w(0).child(head))
+        .child(smallButton(t, this, "director-files-refresh-usage", "Refresh", (_, cx) => {
+          this.view.cockpit?.refreshUsage();
+          this.usageSig = null;
+          cx.notify();
+        }, "ghost", null, { quiet: true, loading: this.view.cockpit?.refreshPlans, tip: "Check Codex and Antigravity and read the last Claude Code report" })) : head)
       .when(open && rows?.length, el => el.child(v_flex().id("director-files-usage-rows").max_h(this.newFile ? 96 : 176).overflow_y_scrollbar().pb(4)
         .children([...rows].sort((a, b) => Boolean(b.signedOut) - Boolean(a.signedOut)).map((row, i) => this.usageRow(t, row, i)))));
   }
