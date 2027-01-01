@@ -92,7 +92,10 @@ def computer(tmp_path, published):
 [ ! -e "$HOME/herdr-nothing" ] || exit 0
 mkdir -p "$HOME/.local/bin"
 cp "{tmp_path}/herdr-app" "$HOME/.local/bin/herdr-app"
-printf '#!/bin/sh\\necho hc 0.1.23\\n' > "$HOME/.local/bin/hc"
+cat > "$HOME/.local/bin/hc" <<'STUB'
+#!/bin/sh
+if [ "$1" = ls ]; then echo '{{"terminals":[]}}'; else echo hc 0.1.23; fi
+STUB
 chmod +x "$HOME/.local/bin/hc" """)
     script(tmp_path / "herdr-app", HERDR_APP)
     script(tools / "curl", f"""echo "$@" >> "$HOME/downloads"
@@ -129,7 +132,7 @@ chmod +x "$HOME/.local/bin/hc" """)
                 break
             said += chunk.decode(errors="replace")
             question = said[asked:].rstrip()
-            if question.endswith(("[y/N]", "press Enter here.")):
+            if question.endswith(("[y/N]", "press Enter here.", "cancel.\n>", "cancel.\r\n>")):
                 asked = len(said)
                 # The last question is only asked where there is a desktop.
                 os.write(terminal, (answers.pop(0) if answers and "Open Herdr now?" not in question else "n").encode() + b"\n")
@@ -861,7 +864,7 @@ def test_the_installed_command_updates_checks_and_removes_the_clone(computer):
     shutil.move(c.home / "moved", c.folder)
     assert "Nothing was changed." in c.talk([command, "uninstall"], "n").said
     done = c.run(command, "uninstall", "--yes")
-    assert done.returncode == 0 and str(c.folder) in done.stdout and "director-workflow remove" in done.stdout, done.stderr
+    assert done.returncode == 0 and str(c.folder) in done.stdout and "Director is removed" in done.stdout, done.stderr
     assert not (c.app / "mods/director").exists() and c.folder.is_dir()
 
 
@@ -879,25 +882,25 @@ def test_the_command_says_where_an_uninstall_kept_what_you_edited(computer):
     assert f"kept in {kept}" in done.stderr and "is kept for a day" in done.stderr and "director-accounts" not in done.stdout
 
 
-def test_the_n8n_of_director_is_removed_as_the_uninstall_says(computer):
+def test_only_the_labelled_n8n_and_its_own_volume_go(computer):
     c = computer
     c.get("y")
     settings = c.app / "data/director/workflows/settings.json"
     settings.parent.mkdir()
     settings.write_text('{"local": {"container": "example"}}')
-    script(c.tools / "docker", """echo "$@" >> "$HOME/docker"
-case "$1" in container) echo running 1 ;; rm) echo removed ;; *) exit 1 ;; esac""")
-    said = c.talk([str(c.home / ".local/bin/herdr-director"), "uninstall"], "n").said
-    before, command = next(line for line in said.splitlines() if "director-workflow" in line).split("then run: ")
-    assert "Go to the folder of one of your projects" in before
-    # Herdr's private data is under the home folder, which is why the command refuses there.
-    done = c.run("sh", "-c", command)
-    assert done.returncode == 2 and not (c.home / "docker").exists(), done.stdout + done.stderr
-    c.run("git", "init", "-q", "acme-shop").check_returncode()
-    done = c.run("sh", "-c", f"cd acme-shop && {command}")
-    assert done.returncode == 0 and "rm -f example" in (c.home / "docker").read_text(), done.stdout + done.stderr
-    guide = (ROOT / "docs/updating.md").read_text().split("## Uninstall")[1]
-    assert guide.index("cd ~/code/acme-shop") < guide.index("director-workflow remove")
+    script(c.tools / "docker", f"""echo "$@" >> "$HOME/docker"
+case "$1" in
+container) echo {"a"*64} ${{OWNED:-1}} example ;;
+volume) if [ "$2" = inspect ]; then echo example 2026-01-01; fi ;;
+stop|rm) exit 0 ;; *) exit 1 ;; esac""")
+    command = [str(c.home / ".local/bin/herdr-director"), "uninstall"]
+    assert c.run(*command, "--everything", "--yes", OWNED="0").returncode
+    assert "Nothing was changed." in c.talk(command, "n").said
+    calls = c.home / "docker"
+    assert all(line.startswith("container inspect") for line in calls.read_text().splitlines())
+    done = c.run(*command, "--remove", "workflows", "--yes", DIRECTOR_SECRETS="file")
+    assert done.returncode == 0 and not settings.exists(), done.stderr
+    assert [line for line in calls.read_text().splitlines() if "inspect" not in line] == ["stop " + "a"*64, "rm " + "a"*64, "volume rm example"]
 
 
 def test_open_starts_herdr_only_where_there_is_a_desktop(computer):
@@ -910,3 +913,206 @@ def test_open_starts_herdr_only_where_there_is_a_desktop(computer):
     while not (c.home / "opened").exists() and time.monotonic() < end:
         time.sleep(0.05)
     assert (c.home / "opened").read_text() == "opened\n"
+
+
+@pytest.fixture
+def leaving(computer):
+    """Only temp paths and private stand-ins. No connection to a user's core, Keychain or Docker."""
+    c = computer
+    assert c.get("y").returncode == 0
+    c.command = [str(c.home / ".local/bin/herdr-director"), "uninstall"]
+    c.data = c.app / "data/director"
+    c.root = c.home / "acme-shop"
+    c.root.mkdir()
+    c.private = c.root / ".director"
+    c.git = lambda *args: c.run("git", "-C", str(c.root), *args)
+    c.git("init", "-q", "-b", "main").check_returncode()
+    c.git("config", "user.email", "you@example.com")
+    c.git("config", "user.name", "Test")
+    (c.root / "file").write_text("project")
+    c.git("add", "file")
+    c.git("commit", "-qm", "base").check_returncode()
+    (c.data / "state.json").write_text(json.dumps({"projects": {str(c.root): {}}}))
+    c.exit = lambda *args: c.run(*c.command, *args, DIRECTOR_SECRETS="file")
+
+    def copy(slug):
+        result = c.run("git", "-C", str(c.root), "rev-parse", "HEAD")
+        path = c.private / "worktrees" / slug
+        saved = c.private / "runs" / slug / "worktree.json"
+        saved.parent.mkdir(parents=True)
+        saved.write_text(json.dumps(dict(commit=result.stdout.strip(), branch="director/" + slug, base="refs/heads/main")))
+        c.git("worktree", "add", "-q", "--no-track", "-b", "director/" + slug, str(path), result.stdout.strip()).check_returncode()
+        return path
+
+    c.copy = copy
+    c.exclude = c.root / ".git/info/exclude"
+    c.before = c.exclude.read_bytes()
+    c.exclude.write_bytes(c.before + b"/.director/\n")
+    return c
+
+
+def test_preview_then_remove_clean_work_only(leaving):
+    c = leaving
+    one = c.copy("first")
+    two = c.copy("second")
+    (two / "file").write_text("new")
+    c.git("-C", str(two), "commit", "-qam", "Fix the cart").check_returncode()
+    (two / "file").write_text("edited")
+    (two / "unsaved").write_text("draft")
+    (two / ".gitignore").write_text("ignored\n")
+    (two / "ignored").write_text("mine")
+    c.git("branch", "director/mine")
+    before = tree(c.root)
+    result = c.exit("--dry-run", "--json")
+    assert result.returncode == 0, result.stderr
+    assert tree(c.root) == before
+    preview = json.loads(result.stdout)
+    clean, dirty = [r for r in preview["groups"] if r.get("branch")]
+    assert clean["bytes"] > 0 and not clean["protected"] and dirty["protected"]
+    assert dirty["commits"][0].endswith("Fix the cart")
+    assert {" M file", "?? unsaved", "!! ignored"} <= set(dirty["files"])
+    assert "director/mine" in str(preview["kept"])
+    assert c.exit("--yes", "--remove", dirty["id"]).returncode == 1
+    assert c.exit("--yes", "--discard", dirty["id"]).returncode == 1
+    done = c.exit("--everything", "--yes")
+    assert done.returncode == 0, done.stderr
+    assert not one.exists() and (two / "file").read_text() == "edited"
+    assert set(
+        c.git("branch", "--format=%(refname:short)", "--list", "director/*").stdout.split()) == {"director/second", "director/mine"}
+    assert (c.root / "file").read_text() == "project" and not c.folder.exists()
+    assert not (c.app / "mods/director").exists() and not (c.home / "sudo").exists()
+
+
+def test_stale_preview_and_separate_discard(leaving):
+    c = leaving
+    work = c.copy("fix")
+    old = json.loads(c.exit("--json").stdout)["preview"]
+    (work / "draft").write_text("mine")
+    failed = c.exit("--yes", "--everything", "--preview", old)
+    assert failed.returncode and work.exists()
+    preview = json.loads(c.exit("--json").stdout)
+    row, = [r for r in preview["groups"] if r.get("protected")]
+    denied = c.talk([*c.command, "--yes", "--discard", row["id"]], "n")
+    assert denied.returncode and work.exists()
+    done = c.talk([*c.command, "--everything", "--discard", row["id"]], "y", "y")
+    assert done.returncode == 0, done.said
+    assert not work.exists() and not c.private.exists() and c.exclude.read_bytes() == c.before
+    assert not c.data.exists(), list(c.data.iterdir())
+
+
+def test_links_unknown_files_and_edited_installation_survive(leaving):
+    c = leaving
+    work = c.copy("fix")
+    (work / "changed").write_text("personal")
+    (c.private / "personal").write_text("mine")
+    (c.data / "runtimes").symlink_to(c.root)
+    (c.data / "local").mkdir()
+    (c.data / "local/elsewhere").symlink_to(c.root)
+    (c.folder / "VERSION").write_text("edited")
+    tool = c.home / ".local/bin/director-dev"
+    tool.write_text("changed")
+    done = c.exit("--yes", "--everything")
+    assert done.returncode == 0, done.stderr
+    assert tool.read_text() == "changed" and (c.folder / "VERSION").read_text() == "edited"
+    assert (c.root / "file").read_text() == "project" and (c.private / "personal").read_text() == "mine"
+    assert (work / "changed").read_text() == "personal" and (c.data / "runtimes").is_symlink()
+
+
+def test_detached_removal_stops_verified_local_agents_and_reports(leaving):
+    c = leaving
+    script(c.home / ".local/bin/hc", r"""case "$1" in
+ls) echo '{"terminals":[{"address":"t1"},{"address":"t2"},{"address":"remote/t3"},{"address":"t4"}]}' ;;
+get)
+  if test -f "$HOME/$2"; then exit 3; fi
+  case "$2" in
+    t1) labels='"director.marker":"director-lead-abc"' ;;
+    t2) labels='"director.role":"dev","director.slug":"cart","director.task":"cart"' ;;
+    *) labels='"director.role":"dev"' ;;
+  esac
+  echo "{\"state\":\"live\",\"name\":\"dr-cart\",\"address\":\"$2\",\"created_ms\":1,\"labels\":{\"director.project\":\"$HOME/acme-shop\",$labels}}" ;;
+kill) touch "$HOME/$2" ;;
+esac""")
+    plan = json.loads(c.exit("--json").stdout)
+    assert [row["role"] for row in plan["agents"]] == ["Lead", "Dev cart"]
+    done = c.exit("--json", "--yes", "--preview", plan["preview"], "--detach")
+    assert done.returncode == 0, done.stderr
+    log = Path(json.loads(done.stdout)["result"])
+    assert log.parent == c.home and log.stat().st_mode & 0o077 == 0
+    end = time.monotonic() + 15
+    while time.monotonic() < end and "removed" not in log.read_text():
+        time.sleep(0.1)
+    assert '"removed": true' in log.read_text(), log.read_text()
+    assert (c.home / "t1").exists() and (c.home / "t2").exists() and not (c.home / "t4").exists()
+    assert c.folder.exists() and (c.data / "state.json").exists()
+
+
+def test_linked_project_and_tracked_files_are_never_removed(leaving):
+    c = leaving
+    other = c.home / "other"
+    c.git("init", "-q", str(other)).check_returncode()
+    (other / ".director").symlink_to(c.root)
+    c.private.mkdir()
+    ticket = c.private / "tickets.json"
+    ticket.write_text("project code")
+    c.git("add", "-f", ".director/tickets.json").check_returncode()
+    c.git("commit", "-qm", "project code").check_returncode()
+    done = c.exit("--everything", "--yes", "--project", str(other))
+    assert done.returncode == 0, done.stderr
+    assert (other / ".director").is_symlink() and ticket.read_text() == "project code"
+
+
+def test_replaced_branch_and_edited_exclude_are_kept(leaving):
+    c = leaving
+    c.copy("one")
+    work = c.copy("two")
+    c.git("worktree", "remove", str(work)).check_returncode()
+    c.git("branch", "-D", "director/two").check_returncode()
+    c.git("branch", "director/two").check_returncode()
+    before = c.exclude.read_bytes() + b"mine\n"
+    c.exclude.write_bytes(before)
+    done = c.exit("--everything", "--yes")
+    assert done.returncode == 0, done.stderr
+    assert c.git("show-ref", "--verify", "refs/heads/director/two").returncode == 0 and c.exclude.read_bytes() == before
+
+
+def test_unknown_secret_and_personal_exclude_stay(leaving):
+    c = leaving
+    os.utime(c.exclude, (10, 10))
+    c.copy("cart")
+    (c.data / "connections.json").write_text('{"connections":[{"id":"shop"}]}')
+    secrets = c.data / "secrets"
+    secrets.mkdir()
+    (secrets / "shop.json").write_text("private placeholder")
+    (secrets / "extra.json").write_text("personal")
+    before = c.exclude.read_bytes()
+    view = c.exit("--json", "--everything")
+    assert view.returncode == 0 and "private placeholder" not in view.stdout
+    assert "connections" in json.loads(view.stdout)["selected"]
+    done = c.exit("--everything", "--yes")
+    assert done.returncode == 0, done.stderr
+    assert not (secrets / "shop.json").exists() and (secrets / "extra.json").read_text() == "personal"
+    assert c.exclude.read_bytes() == before and not c.private.exists()
+
+
+def test_retry_after_docker_removed_only_the_container(leaving):
+    c = leaving
+    settings = c.data / "workflows/settings.json"
+    settings.parent.mkdir()
+    settings.write_text('{"local":{"container":"example"}}')
+    script(c.tools / "docker", f"""case "$1" in
+container)
+  if test -f "$HOME/gone"; then echo "no such container" >&2; exit 1; fi
+  echo {"b"*64} 1 example ;;
+stop) exit 0 ;;
+rm) touch "$HOME/gone" ;;
+volume)
+  if test "$2" = inspect; then echo "example ${{WHEN:-original}}"; exit 0; fi
+  test -f "$HOME/retry" || exit 1
+  touch "$HOME/deleted" ;;
+esac""")
+    command = [*c.command, "--yes", "--remove", "workflows"]
+    assert c.exit("--yes", "--remove", "workflows").returncode and (c.home / "gone").exists()
+    (c.home / "retry").touch()
+    assert c.run(*command, WHEN="replacement", DIRECTOR_SECRETS="file").returncode and not (c.home / "deleted").exists()
+    done = c.exit("--yes", "--remove", "workflows")
+    assert done.returncode == 0 and not settings.exists() and (c.home / "deleted").exists(), done.stderr

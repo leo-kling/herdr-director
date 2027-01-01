@@ -1727,11 +1727,24 @@ its real path is in, else `source` of `install.json`. Exit codes: 0 done, 1 refu
 | --- | --- |
 | `setup [--yes]` | checks Git, Python and Herdr, says what it will do and that agents run commands without asking, asks once, installs Herdr if it is missing, runs `install.sh` with the options of the last install, says what to do next and offers to open Herdr. `--asked`, for `get.sh`: the question was answered |
 | `update [--release]` | `director-update apply`, in words. For a package, the command to type, exit 1. `--release`, for `get.sh`: only to a release, and a clone ahead of it stays as it is, exit 0 |
-| `uninstall [--yes]` | says what to stop first and what stays, asks, runs `install.sh --uninstall`. Deletes neither the clone nor the package |
+| `uninstall [--dry-run] [--json] [--project ROOT] [--everything] [--remove ID] [--discard ID] [--yes]` | preview, choose and remove Director. Keeps data by default. Prints the package command without running it |
 | `doctor` | what is there and what is missing, one line each. Changes nothing. Exit 1 when something Director needs is missing |
 | `open` | opens Herdr, or brings its window to the front |
 
-Without a terminal, `setup` and `uninstall` refuse unless `--yes`.
+Without a terminal, changes by `setup` and `uninstall` need `--yes`.
+
+`uninstall.py` builds the same list for the terminal, the project menu and Settings. `--dry-run` never applies.
+`--json` alone prints that preview as `{preview, projects, agents, groups, kept, package, selected, report}`. A group has `id, owner, title, bytes, items`.
+A copy also has `branch, tip, base, commits, files, protected`. Repeat `--project`, `--remove` or `--discard` for several.
+`--everything` excludes protected copies. Only `--discard ID` or an explicit choice plus separate confirmation can include one.
+The screen passes the preview digest back with `--preview` and, after that second confirmation, `--confirm-work`. A changed list stops it.
+`--detach` starts a new session and returns `{result}`, the private log path. `--yes --json` writes `{removed, kept, package}` on success.
+
+Stop the verified local terminals, model server, workflow bridge, managed n8n and A2A listeners before removing data.
+Check a copy against its run record, branch creation, main checkout, worktree registration and local base. Check again before removal.
+Delete the ref only at its listed tip. Keep unverified paths and foreign branches. Remove only a matching final exclude line after project data goes.
+The installer holds its usual locks through its part of removal. Selecting backups also clears unchanged files it would keep for a day on the same disk.
+`install.sh --uninstall` alone remains the installer operation. With preview or selection flags it forwards to the guided command.
 
 **Only the mod's files.** From a copy of `mods/director` without `install.json`, `setup`, `update` and `doctor` exit 1 with `Only Director's files are in Herdr…` and the line that runs `get.sh`.
 `uninstall` exits 1 and names the folder to delete. Nothing is changed.

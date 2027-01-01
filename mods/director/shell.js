@@ -25,7 +25,7 @@ export function barSpace(view) {
 
 const searchItem = view => ({ id: "search", label: "Search", icon: "search", keys: "mod-k", run: cx => openSearch(view, cx) });
 // The project's own menu. The commands come from commands.js, in this order.
-const PROJECT_MENU = ["folder", "tag", "version", "-", "settings", "changelog", "update", "-", "restart-lead", "swap", "layout", "-", "exit"];
+const PROJECT_MENU = ["folder", "tag", "version", "-", "settings", "changelog", "update", "-", "restart-lead", "swap", "layout", "-", "exit", "uninstall"];
 function projectMenu(t, view, trigger, ids = PROJECT_MENU) {
   const items = () => [searchItem(view), "-", ...pickCommands(view, ids)];
   return menu(t, view, "director-project", { label: "Project", search: false, width: 260, trigger, items, quiet: true });

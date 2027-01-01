@@ -749,3 +749,36 @@ test("a ticket that changed is no longer chosen, and the rest of I'm away stays"
   assert.deepEqual(sent.at(-1), ["T-1"]);
   assert.ok(h.closed);
 });
+
+test("Remove everything leaves unfinished copies out and asks separately before discarding them", async () => {
+  const h = host(), { view } = await h.main(), calls = [];
+  const plan = { preview: "123456789abc", report: "result.log", agents: [], kept: [], groups: [
+    { required: true, title: "Director", id: "install", bytes: 42, items: [] },
+    { title: "Cache", id: "cache", owner: "Computer", bytes: 1200, items: [] },
+    { title: "director/cart", id: "cart", owner: "/project", bytes: 42, protected: true, commits: ["abcd Fix totals"], files: [" M cart.js"], items: [] },
+  ] };
+  h.git = args => {
+    calls.push([...args]);
+    return { code: 0, stdout: JSON.stringify(args.includes("--detach") ? { result: "result.log" } : plan) };
+  };
+  h.command(view, "uninstall");
+  assert.equal(h.overlay.props.part, "uninstall");
+  const dialog = h.init({ ...h.overlay.props, overlay: "removal" });
+  await h.drain();
+  const draw = () => { h.labels.length = 0; dialog.renderPart(ui, h.cx); };
+  draw();
+  assert.ok(calls[0].includes("--dry-run") && !dialog.selection.size);
+  assert.ok(h.labels.includes("abcd Fix totals") && h.labels.includes(" M cart.js"));
+  h.clicks["remove-all"]({}, h.cx);
+  draw();
+  assert.deepEqual([...dialog.selection], ["cache"]);
+  h.clicks["remove-cart"]({}, { ...h.cx, stop_propagation() {} });
+  draw();
+  h.clicks["remove-confirm"]({}, h.cx);
+  draw();
+  assert.ok(h.labels.includes("Discard unfinished work?") && calls.length === 1);
+  h.clicks["remove-confirm"]({}, h.cx);
+  await h.drain();
+  assert.deepEqual(calls[1].slice(-10), ["--preview", plan.preview, "--detach", "--yes", "--remove", "cache", "--discard", "cart", "--confirm-work", plan.preview]);
+  assert.match(h.notices.at(-1).body, /result.log/);
+});

@@ -821,7 +821,7 @@ test("the bar is one row, and the project menu holds the version, Settings, Rest
   assert.deepEqual([lit("overview"), lit("board")], [1, 0]);
   view.directorMenu.open = "director-project";
   const labels = render(), words = ["Search", "project", "None", "v1.2.3 · abcdef0*", "Settings", "Changelog", "Check for updates",
-    "Restart lead", "Swap lead and devs", "Reset the layout", "Exit Director"];
+    "Restart lead", "Swap lead and devs", "Reset the layout", "Exit Director", "Remove Director…"];
   assert.deepEqual(labels.slice(labels.indexOf("Search")).filter(label => words.includes(label)), words);
   assert.ok(!labels.includes("New ticket"), "its button is in the bar");
   view.directorMenu.open = null;

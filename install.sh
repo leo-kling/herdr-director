@@ -19,7 +19,7 @@ Usage: ./install.sh [--link] [--no-bin] [--hooks | --no-hooks] [--backup]
   --check       check the mod with herdr-app and verify the Director commands and skills
   --upgrade     check the previous installation, show the plan and ask before migrating
   --rollback    restore the previous verified copy or undo the namespace migration
-  --uninstall   remove what the manifest lists (settings and your changes are kept) and the hooks
+  --uninstall   remove installed files and hooks, keeping data. Add --dry-run to preview or --everything to choose all verified data
 
 DIRECTOR_BIN selects the shell bin directory. Foreign director-* commands and
 skills are skipped even with --backup.
@@ -31,6 +31,21 @@ herdr="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 bin="${DIRECTOR_BIN-}"
 bin="${bin:-$HOME/.local/bin}"
 skills="${CLAUDE_SKILLS:-$HOME/.claude/skills}"
+if [[ ${1:-} = --uninstall ]]; then
+  if [[ -n ${PYTEST_CURRENT_TEST:-}${DIRECTOR_TEST_APPLICATIONS:-}${DIRECTOR_UNINSTALL_TEST:-} ]]; then
+    python3 -IB - "$herdr" <<'PYTEST'
+import os, pwd, sys
+from pathlib import Path
+real = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+if Path.home().resolve() == real or Path(sys.argv[1]).resolve().is_relative_to(real):
+    sys.exit("Tests must use a private temporary HOME and Herdr folder.")
+PYTEST
+  fi
+  if (( $# > 1 )); then
+    shift
+    exec python3 -IB "$here/mods/director/bin/herdr-director" uninstall "$@"
+  fi
+fi
 action=install mode=copy hooks=keep tools=yes backup=no
 for arg in "$@"; do
   case "$arg" in
@@ -273,9 +288,19 @@ def empty_removed():
     waiting = set()
     for listed in sorted(data.glob("removed/*/files.json")):
         try:
+            if listed.is_symlink() or listed.parent.is_symlink() or listed.parent.parent.is_symlink():
+                continue
             files, old_enough = json.loads(listed.read_bytes()), time.time() - listed.stat().st_mtime > 86400
             for aside, expected in ((Path(name), fp) for name, fp in files.items()):
-                if (old_enough or expected["kind"] == "link") and fingerprint(aside) == expected:
+                # A moved file is always in a numbered folder, here or beside its original disk's destination.
+                place = aside.parent.parent
+                if (not aside.is_absolute() or ".." in aside.parts or not aside.parent.name.isdigit()
+                        or (place != listed.parent and place.name != ".director-" + listed.parent.name)
+                        or aside.parent.is_symlink() or place.is_symlink()):
+                    raise ValueError("Unexpected removal record")
+                if (old_enough or expected["kind"] == "link" or
+                        (action == "uninstall" and os.environ.get("_DIRECTOR_CLEAR_REMOVED") == "yes" and
+                         aside.parent.parent == listed.parent)) and fingerprint(aside) == expected:
                     remove(aside)
                 for folder in (aside.parent, aside.parent.parent):
                     if folder.is_dir() and not any(folder.iterdir()):
@@ -1108,6 +1133,7 @@ hooks_ctx() { # sets gitdir, common, dir, state; fails outside a Git checkout
   dir="$(cd "$here" && git rev-parse --git-path hooks)"
   [[ $dir = /* ]] || dir="$here/$dir"
   state="$gitdir/director-install"
+  [[ ! -L "$dir" && ! -L "$state" ]] || { echo "  Linked hooks or auto-update state left in place." >&2; return 1; }
 }
 ours() { [ -f "$1" ] && [ ! -L "$1" ] && [ "$(sed -n '2p;2q' "$1")" = "$2" ]; }
 stranded() { # an install stopped after moving the original hook aside, before its wrapper took the name

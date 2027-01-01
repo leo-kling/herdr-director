@@ -132,49 +132,52 @@ If an install is interrupted, run it again: it first puts back what it had moved
 
 ## Uninstall
 
-Do this in order: after step 3, the commands of step 2 are gone.
+Save your drafts first. Click the project's name in the bar and choose **Remove Director…**. You can also open **Settings → Changelog → Remove Director…**.
+**Exit Director** only stops one project.
 
-1. In each open project, click its name in the bar and choose **Exit Director**. This stops its lead and devs, not its workflows.
-2. If you used workflows or connections, remove them. Start from the folder of one of your projects: from your home folder, the first command refuses.
+![Remove Director with the list of projects and the space each choice takes](screenshots/remove-director.png)
 
-   ```bash
-   cd ~/code/acme-shop                     # one of your projects
-   ~/.local/bin/director-workflow remove   # the n8n that Director started
-   ~/.local/bin/director-connect list      # your connections, with their ID
-   ~/.local/bin/director-connect rm ID     # one connection and its secret
-   ```
+1. Check the projects and the agents that will stop. Expand **Stays on this computer** to see anything Director could not verify.
+2. **Remove Director, keep my data** is the default. It stops Director's agents and local n8n, removes Director from Herdr and restores the Git hooks it wrapped.
+   Your settings, copies, branches, tickets and connections stay. Herdr stays installed.
+3. To delete data too, check individual boxes or choose **Remove everything**. That includes verified dev copies and their branches, tickets, runs, notes,
+   local workflows and their Docker volume, connections and private secrets, A2A, added agents, runtimes, local models, settings, backups, cache and the downloaded clone.
+   The sizes are local estimates. Docker data can take more space.
+4. Review the selection and click **Remove Director**. Removal goes on after the tab closes. The dialog gives the name of a report in your home folder.
 
-   `remove` keeps the data of your workflows in Docker. Add `--data-too` to delete it for good. If you use an n8n of your own, turn the workflows off there.
-   If you installed with `--no-bin`, these commands are in `~/.config/herdr-app/mods/director/bin/`.
-3. Run:
+**Unfinished work stays out of Remove everything.** Look for branch names, commits and files, including ignored files.
+To lose that work, select the copy yourself and confirm separately. If a copy or branch stays, Director keeps its project records.
+It leaves your project's code alone. A name starting with `director/` alone is never enough to delete a branch.
 
-   ```bash
-   ~/.local/bin/herdr-director uninstall
-   ```
+Director keeps edited installation files and names them in the result. Unless you select backups, it also keeps removed files for a day in
+`data/director/removed/` in case an editor still has one open. The next install or uninstall after that day clears unchanged copies.
+A personal checkout, unknown files, drafts, your own model server and secrets you put in the project's environment stay.
+If you connected your own n8n, turn off its workflows there.
 
-   With `--no-bin`, run `./install.sh --uninstall` in the clone.
+### From a terminal
 
-   If mise, Homebrew, apt or dnf installed Director, first run `herdr-director uninstall`, **then** remove the package. The other way round, the command is gone and Director stays in Herdr.
+```bash
+herdr-director uninstall --dry-run
+herdr-director uninstall
+```
 
-   | Installed with | After `herdr-director uninstall` |
-   | --- | --- |
-   | mise | `mise unuse -g github:leo-kling/herdr-director`, then `mise uninstall --all github:leo-kling/herdr-director` |
-   | Homebrew | `brew uninstall herdr-director`, then `brew untap leo-kling/tap` |
-   | apt | `sudo apt remove herdr-director` |
-   | dnf | `sudo dnf remove herdr-director` |
+With `--no-bin`, use `python3 ~/.config/herdr-app/mods/director/bin/herdr-director uninstall`.
+The list comes from Director's records and the current project. For a missing project, add `--project "$HOME/code/acme-shop"` with the full path of its main checkout.
+Use it again for another project. Add `--json` to see the list as JSON.
 
-It removes the files it installed, the **New tab** entry, the shortcuts and what opens Director with each project. **These stay:**
+Press Enter to keep your data, type `all` or enter group IDs from the list. Confirm once. You can also start with `--everything` or repeat `--remove ID`.
+Only `--discard ID` or an explicit choice of that copy offers to discard unfinished work. Even with `--yes` it asks separately.
+If removal stops, correct the problem it names and run the command again. If the command has already gone, run `./install.sh --uninstall` in the clone to finish removing the installed files.
 
-- Your settings and backups, in `~/.config/herdr-app/data/director/`. Agents you added are there too, in `acp/bin/` and
-  `acp/npm/`, with the Node.js and mise that Director installed for them, in `runtimes/`. They can be large.
-- n8n and the secrets of your connections, if you skipped step 2. n8n keeps running, with its workflows.
-- The clone, and Herdr. You can delete the clone.
-- Installed files that you edited, also while the uninstall runs. If a new file has taken the place of one, the uninstall says where the edited one is.
-- What it removed, for a day, in case an editor still had a file open. It is in `~/.config/herdr-app/data/director/removed/`, or in a `.director-…` folder that the
-  uninstall names if the file was on another disk. After that day, the next install or uninstall deletes it, except what was edited. You can delete it yourself.
-- A small cache, in `~/.cache/director/`.
-- In each project: the `.director/` folder, with its tickets and the devs' copies, and the `director/…` branches.
+### Remove the package last
 
-Before you delete a `.director/` folder, look for work that was never merged: `git worktree list` shows each dev's copy.
+If a package manager installed Director, run the command shown in the result yourself.
+
+| Installed with | After `herdr-director uninstall` |
+| --- | --- |
+| mise | `mise unuse -g github:leo-kling/herdr-director`, then `mise uninstall --all github:leo-kling/herdr-director` |
+| Homebrew | `brew uninstall herdr-director` |
+| apt | `sudo apt remove herdr-director` |
+| dnf | `sudo dnf remove herdr-director` |
 
 Next: [Troubleshooting](troubleshooting.md)

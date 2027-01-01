@@ -2,8 +2,8 @@
 // view is the main class's instance. Never import main.js.
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { exec, hc, appHome, readTextFile, terminals, run, props, openOverlay, closeOverlay, notify } from "herdr";
-import { button, checkMark, createInput, data, directorMarkPath, iconButton, input, keyRouter, keyText, line, modeIcon, row, segmented, settingRow, smallButton, statusIcon, text, uiIcon, viewport } from "./components.js";
+import { exec, hc, home, appHome, readTextFile, terminals, run, props, openOverlay, closeOverlay, notify } from "herdr";
+import { button, checkbox, checkMark, createInput, data, directorMarkPath, iconButton, input, keyRouter, keyText, line, modeIcon, row, segmented, settingRow, smallButton, statusIcon, text, uiIcon, viewport } from "./components.js";
 import { buttonSize, devTerminalName, radius, validDevSlug } from "./director.js";
 import { READ } from "./gitstat.js";
 import { MOD, PROJECT, ROLE, TASK, acpEngine, awayActive, awayLimit, base, clock, devNumber, devSlug, engineIn, integrationName, integrationOf, integrationTip, isFiles, isHead, leadRow, live, localTerminal, numberedTitle, projectWorktrees, settingsDir, stateOf, tool, toolPath, validDevLimit, once } from "./common.js";
@@ -509,4 +509,117 @@ export async function exitProject(view, req, cx) {
   }
   if (failures.length) notify({ title: "Director exit incomplete", icon: directorMarkPath, level: "warning", timeout: 12000,
     body: `Could not finish: ${failures.join(", ")}` });
+}
+
+// Uninstall is for this computer. Exit above only closes one project's panes.
+export function openRemoval(view) {
+  openOverlay({ mod: MOD, kind: "dialog", frame: "none", width: fitWidth(view, 608),
+    props: { part: "uninstall", roots: [...new Set([...live.values()].map(item => item.view?.project).filter(Boolean))] } });
+}
+
+async function removalCommand(view, flags) {
+  const result = await exec("env", [`HERDR_APP_HOME=${appHome()}`, "python3", "-IB", toolPath("herdr-director"), "uninstall",
+    ...view.roots.flatMap(root => ["--project", root]), "--json", ...flags], { cwd: home(), timeout: 600000 });
+  if (result.code !== 0) throw new Error(result.stderr.trim() || "Could not check the installation.");
+  return JSON.parse(result.stdout);
+}
+
+export function initRemoval(view, cx, P) {
+  view.keys = keyRouter(view, cx, {});
+  view.selection = new Set();
+  view.roots = P.roots || [];
+  cx.spawn(async cx => {
+    try {
+      const plan = await removalCommand(view, ["--dry-run"]);
+      if (!plan.preview || !plan.groups?.length) throw new Error("Cannot read the list. Open it again.");
+      view.removal = plan;
+    } catch (e) { view.removalError = e.message; }
+    cx.notify();
+  });
+}
+
+function startRemoval(view, cx) {
+  if (view.removing) return;
+  if (view.unsavedTexts().length) {
+    view.removalError = "Save your open drafts first. Then open this list again.";
+    cx.notify();
+    return;
+  }
+  view.removing = true;
+  for (const { view: bar } of live.values()) if (bar) bar.exiting = true;
+  cx.notify();
+  cx.spawn(async cx => {
+    try {
+      const { groups, preview } = view.removal, flags = ["--preview", preview, "--detach", "--yes"];
+      for (const group of groups) if (view.selection.has(group.id)) flags.push(group.protected ? "--discard" : "--remove", group.id);
+      if (view.discard) flags.push("--confirm-work", preview);
+      const response = await removalCommand(view, flags);
+      notify({ title: "Removing Director", body: `Read the result in ${response.result}`, timeout: 15000 });
+      closeOverlay(props().overlay);
+    } catch (e) {
+      for (const { view: bar } of live.values()) if (bar) bar.exiting = false;
+      view.removalError = e.message;
+      view.removing = false;
+      cx.notify();
+    }
+  });
+}
+
+const removalSize = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1e6 ? `${Math.ceil(bytes / 1000)} KB`
+  : bytes < 1e9 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
+
+export function renderRemoval(view, t) {
+  const plan = view.removal, chosen = view.selection, busy = view.removing, review = view.discard;
+  const words = (value, color = t.secondary) => text(t, value, "control", color).whitespace_normal();
+  const body = [], actions = [button(t, view, "remove-cancel", "Cancel", () => closeOverlay(props().overlay))];
+  if (!plan && !view.removalError) body.push(dialogBlock(words("Checking projects and measuring files…")));
+  if (plan) {
+    const groups = plan.groups.filter(g => !g.required), normal = groups.filter(g => !g.protected), work = groups.filter(g => g.protected);
+    const atRisk = work.filter(g => chosen.has(g.id));
+    const pick = (items, cx) => { view.selection = new Set(items.map(g => g.id)); cx.notify(); };
+    const rows = items => {
+      let owner;
+      for (const g of items) {
+        if (owner !== g.owner) {
+          owner = g.owner;
+          body.push(dialogBlock(text(t, owner, "small", t.muted).truncate().tooltip(owner)).pb(2));
+        }
+        const label = g.title, toggle = value => value ? chosen.add(g.id) : chosen.delete(g.id);
+        const row = line(8).w_full().min_h(32).px(16)
+          .when(!review, el => el.child(checkbox(t, view, "remove-" + g.id, { label, checked: chosen.has(g.id), bare: true, disabled: busy, onChange: toggle })))
+          .child(text(t, label, "control", t.text).flex_1().min_w(0).truncate().tooltip([label, ...(g.names || []), ...g.items].join("\n")))
+          .child(text(t, removalSize(g.bytes), "small", t.muted));
+        body.push(row);
+        if (g.protected) body.push(dialogBlock(...[...g.commits, ...g.files].map(item => words(item))).pl(48).pt(0));
+      }
+    };
+    if (!review) {
+      const install = plan.groups.find(g => g.required);
+      body.push(dialogBlock(words(`Remove ${install.title} (${removalSize(install.bytes)}). Herdr stays installed.`),
+        ...plan.agents.map(a => words(`Stop ${a.role} · ${a.owner}`)),
+        plan.groups.some(g => g.container) && words("Director’s n8n stops. Select Workflows to delete its Docker volume too. Its size is unknown."),
+        line(8).flex_wrap().child(button(t, view, "remove-default", "Remove Director, keep my data", (_, cx) => pick([], cx), chosen.size ? "ghost" : "secondary"))
+          .child(button(t, view, "remove-all", "Remove everything", (_, cx) => pick(normal, cx), "ghost"))));
+      rows(normal);
+      if (work.length) body.push(dialogBlock(words("Unfinished work stays unless you select it and confirm separately.", t.attention)));
+      rows(work);
+      if (plan.kept.length) body.push(dialogBlock(line(0).child(smallButton(t, view, "remove-kept", `Stays on this computer (${plan.kept.length})`,
+        (_, cx) => { view.showKept = !view.showKept; cx.notify(); }, "ghost", uiIcon(t, view.showKept ? "chevron-down" : "chevron-right", 12, t.muted))),
+      ...(view.showKept ? plan.kept.map(item => words(item)) : [])));
+      if (plan.package) body.push(dialogBlock(words(`After removal, run ${plan.package}`)));
+    } else {
+      body.push(dialogBlock(words("You will lose these changes and commits. This cannot be undone.", t.danger)));
+      rows(atRisk);
+    }
+    const result = `~/${plan.report}`;
+    body.unshift(dialogBlock(words(`Removal continues after the tab closes. Read the result in ${result}`)).pb(0));
+    const next = (_, cx) => {
+      if (atRisk.length && !review) { view.discard = true; cx.notify(); }
+      else startRemoval(view, cx);
+    };
+    actions.push(button(t, view, "remove-confirm", review ? "Discard work and remove" : "Remove Director",
+      busy || view.removalError ? null : next, "danger-solid", null, { loading: busy }));
+  }
+  return dialogFrame(view, t, "remove", { title: review ? "Discard unfinished work?" : "Remove Director?", about: "This computer",
+    body, error: view.removalError, actions });
 }

@@ -66,7 +66,7 @@ import { readA2a, waitsOf } from "./a2a-model.js";
 import { WorkflowsPart, wakeBridge } from "./workflows.js";
 import { EditorPart } from "./editor.js";
 import { BASIC_MODES, BOARD_TITLE, FILES_NAME, FULL_ENGINES, HEAD, INTEGRATIONS, LEAD_DECISIONS, LEAD_ENGINES, LOCAL_MODEL, MOD, MODULE, PASS_ON, PROJECT, PR_OPEN, RESTART_IDLE_MS, ROLE, TAB_NAME, TASK, accountDefaults, acpEngine, awayActive, awayLimit, base, catalogKey, changedPlaybookCopy, clock, concrete, cut, decisionCount, decisionEnabled, devLabel, devSlug, engineIn, forgeTrouble, fullEngine, hasModel, headState, interpreter, isFiles, isHead, leadEngine, leadRow, live, loadChangelog, localTerminal, modDir, modFault, modelNote, norm, noteCommand, object, openCount, outsideGit, paneStatus, programs, projectKeys, projectTag, readLeads, readNotes, redraw, restartQueued, setPrograms, settingsDir, stateOf, tilde, tool, toolPath, unverified, updateTool, updates, validDevLimit, validKey, validText, once, forget } from "./common.js";
-import { exitCurrent, exitDevs, exitProject, initExit, leadRunning, leaveSignIn, loadAway, needsSignIn, openExit, renderAway, renderExit, initAway } from "./dialogs.js";
+import { initRemoval, openRemoval, renderRemoval, exitCurrent, exitDevs, exitProject, initExit, leadRunning, leaveSignIn, loadAway, needsSignIn, openExit, renderAway, renderExit, initAway } from "./dialogs.js";
 import { applyAccent, refreshIssues, renderSettings, finishSettings, initSettings, modelControls, refreshStartup, reloadSettings, showAgent, showSettings, takeSettings } from "./settings.js";
 import { devBanner, initInbox, initNewTicket, leadAccountDir, pollDevCards, renderHead, renderInbox, shownDev, teamAccount, teamEngines } from "./overview.js";
 import { barSpace, pageFrame, renderShell, viewHeader } from "./shell.js";
@@ -588,6 +588,7 @@ export default class Director extends View {
     });
     this.config = {};
     if (this.part === "power") { if (!checking()) initPower(this, cx); return; } // it needs no space: the last one can be closed
+    if (this.part === "uninstall") { if (!checking()) initRemoval(this, cx, P); return; }
     if (this.part === "side") return initSide(this, cx); // nor do the sidebar and its dialog
     if (this.part === "side-groups") { if (!checking()) initSideGroups(this, cx); return; }
     this.stateFile = { projects: {} };
@@ -3964,6 +3965,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
   get cockpit() { return this.part === "main" ? this : live.get(this.spaceId)?.view ?? null; }
   installUpdate(cx, discard = false) { applyUpdate(this, cx, this.spaceId, updates.latest, discard); }
   checkForUpdate(cx) { checkNow(this, cx); }
+  removeDirector() { openRemoval(this); }
   exitDirector() { openExit(this); }
   unsavedTexts() { return unsavedTexts(null); }
 
@@ -4292,6 +4294,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     if (this.part === "head") return this.renderHead(t, cx);
     if (this.part === "inbox") return this.renderInbox(t);
     if (this.part === "pin") return renderPin(this, t);
+    if (this.part === "uninstall") return renderRemoval(this, t);
     if (this.part === "exit") return this.renderExit(t);
     if (this.part === "power") return renderPower(this, t);
     if (this.part === "side") return renderSide(this, t, cx);

@@ -140,6 +140,7 @@ function appCommands(view) {
     { id: "folder", label: base(folder), icon: "folder", section: "App", hint: "Copy path", tip: tilde(folder), keywords: "folder path copy " + folder,
       run: cx => cx.write_to_clipboard(folder) },
     { id: "tag", label: "Project tag", icon: "label", section: "App", hint: label || "None", run: () => view.openSettings("general") },
+    { id: "uninstall", label: "Remove Director…", icon: "minus", section: "App", danger: true, keywords: "uninstall", run: () => view.removeDirector() },
     { id: "exit", label: "Exit Director", icon: "close", section: "App", danger: true, run: () => view.exitDirector() },
     ...(addonOn("groups") ? [{ id: "groups", label: "Groups in the sidebar", icon: "layers", section: "App", keywords: "group color folder spaces", run: () => { openGroups(); } }] : []),
     ...(addonOn("power") ? [{ id: "power", label: "Quit Herdr", icon: "power", section: "App", danger: true, keywords: "power off close shut down stop", run: () => { openPower(); } }] : []),

@@ -199,6 +199,7 @@ In Settings, Esc first closes an open menu, then leaves a page that says **Back*
 ### Changelog
 
 What changed in each version, with links to GitHub and **Report a problem**. To install a new version, see [Updating](updating.md).
+**Remove Director…** opens the [uninstall preview](updating.md#uninstall) for this computer. You can cancel before anything changes.
 
 ## What the lead remembers
 

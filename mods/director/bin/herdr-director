@@ -259,22 +259,23 @@ def update(args) -> None:
 
 
 def uninstall(args) -> None:
+    import pwd
+    if any(key in os.environ for key in ("PYTEST_CURRENT_TEST", "DIRECTOR_TEST_APPLICATIONS", "DIRECTOR_UNINSTALL_TEST")):
+        real = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+        if Path.home().resolve() == real or APP.resolve().is_relative_to(real):
+            raise Stop("Tests must use a private temporary HOME and Herdr folder.")
+    if os.geteuid() == 0 and os.environ.get("SUDO_USER"):
+        raise Stop("Run uninstall without sudo.")
+    if DATA.resolve() != DATA or (DATA / "install.json").is_symlink():
+        raise Stop("Refusing a linked Director data folder or manifest.")
     saved = manifest()
     if not saved:
         raise Stop(f"Only Director's files are in Herdr. To remove them, delete {APP / 'mods/director'}." if only_files() else "Director is not installed.")
-    folder, tools = source(), APP / "mods/director/bin"
-    print(f"""Before you remove Director:
-  - In each open project, click its name in the bar and choose Exit Director.
-  - If you used workflows, stop the n8n that Director started. Go to the folder of one of your projects, then run: {tools / 'director-workflow'} remove
-  - If you used connections, remove them: {tools / 'director-connect'} list, then rm and the ID.
-
-These stay: your settings in {DATA}, the .director folder of each project, and Herdr.
-""")
-    agree("Remove Director from Herdr?", args.yes)
-    install(folder, "--uninstall")
-    print("Director is removed from Herdr.")
-    print("To remove its files too, use the tool that installed the package." if saved.get("package")
-          else f"Its files are still in {folder}. You can delete that folder.")
+    folder = source()
+    if str(folder) != saved.get("source") or folder.resolve() != folder:
+        raise Stop("Run uninstall from the folder that installed Director.")
+    os.environ["PATH"] = PATH
+    runpy.run_path(str(folder / "mods/director/uninstall.py"))["main"](args, folder, saved, agree)
 
 
 def doctor(args) -> None:
@@ -307,7 +308,16 @@ def main() -> int:
     p = sub.add_parser("update", help="install the new version")
     p.add_argument("--release", action="store_true", help="only a release, as the install line does")
     p = sub.add_parser("uninstall", help="remove Director from Herdr")
-    p.add_argument("--yes", action="store_true", help="ask nothing")
+    p.add_argument("--yes", action="store_true", help="confirm the selection, never discard work")
+    p.add_argument("--dry-run", action="store_true", help="list only")
+    p.add_argument("--json", action="store_true", help="machine-readable preview, or result with --yes")
+    p.add_argument("--everything", action="store_true", help="include all verified data except unfinished work")
+    p.add_argument("--project", action="append", default=[], metavar="ROOT", help="include another main checkout")
+    p.add_argument("--remove", action="append", default=[], metavar="ID", help="also remove this group")
+    p.add_argument("--discard", action="append", default=[], metavar="ID", help="ask separately about this unfinished copy")
+    for flag in ("--preview", "--confirm-work"):
+        p.add_argument(flag, help=argparse.SUPPRESS)
+    p.add_argument("--detach", action="store_true", help=argparse.SUPPRESS)
     sub.add_parser("doctor", help="say what is there and what is missing")
     sub.add_parser("open", help="open Herdr")
     args = parser.parse_args()

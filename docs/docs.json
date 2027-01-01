@@ -90,7 +90,7 @@
     "updating": {
       "title": "Updating",
       "summary": "Update, go back, uninstall.",
-      "covers": ["install.sh", "mods/director/bin/herdr-director", "hooks/auto-update", "mods/director/main.js", "mods/director/settings.js", "mods/director/bin/director-update", "skill/**"]
+      "covers": ["install.sh", "mods/director/bin/herdr-director", "mods/director/uninstall.py", "mods/director/dialogs.js", "hooks/auto-update", "mods/director/main.js", "mods/director/settings.js", "mods/director/bin/director-update", "skill/**"]
     },
     "troubleshooting": {
       "title": "Troubleshooting",
@@ -121,6 +121,7 @@
     "docs/screenshots/team.png": ["mods/director/team.js"],
     "docs/screenshots/workflows.png": ["mods/director/workflows.js", "mods/director/canvas.js"],
     "docs/screenshots/workflow-test.png": ["mods/director/workflows.js", "mods/director/canvas.js"],
+    "docs/screenshots/remove-director.png": ["mods/director/dialogs.js", "mods/director/uninstall.py"],
     "docs/screenshots/away.png": ["mods/director/dialogs.js"],
     "docs/screenshots/settings.png": ["mods/director/settings.js"],
     "docs/screenshots/add-agent.png": ["mods/director/agents.js"],

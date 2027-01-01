@@ -48,7 +48,7 @@ const findable = () => ({ // a function: common.js may load after this file
   requests: ["When to open a PR/MR", "Answer and correct on its own PR/MR", "Handle PR/MR from others", "Handle new issues", ...LEAD_DECISIONS.filter(d => ["pull_requests", "issues"].includes(d.key)).map(d => d.label)],
   appearance: ["Accent color", "Director icon in tabs"],
   addons: ADDONS.map(({ label }) => label),
-  changelog: ["Check for updates", "Report a problem"],
+  changelog: ["Check for updates", "Report a problem", "Remove Director", "Uninstall"],
 });
 const sectionName = Object.fromEntries(SECTIONS.flatMap(([, items]) => items));
 // Opening Director with a project is the work of startup.js. Without that file, its page and its row are not there.
@@ -955,6 +955,8 @@ function changelog(view, t) {
       .when(release.installed || release.new, el => el.child(text(t, release.installed ? "Installed" : "New", "small", release.installed ? t.secondary : t.working))))
     .children(release.entries.map(entry => line(10).items_start().child(line(0).flex_none().h(22).child(div().size(4).rounded_full().bg(t.muted)))
       .child(text(t, entry, "body", t.text).flex_1().min_w(0).whitespace_normal())));
+  parts.push(line(8).child(button(t, view, "s-remove", "Remove Director…", () => view.removeDirector(), "danger"))
+    .child(text(t, "Review what to keep on this computer.", "small", t.muted).flex_1().min_w(0).whitespace_normal()));
   if (notice) parts.push(note(t, notice, updates.failed ? t.danger : t.secondary));
   if (!releases.length) parts.push(note(t, updates.loading ? "Loading…" : updates.releasesFailed ? "Cannot load release notes. Check for updates to retry." : "No release notes available."));
   else {

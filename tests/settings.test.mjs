@@ -2174,3 +2174,9 @@ test("memory returns with no dev to exit, a failed wake waits, a delivered wake 
   assert.equal(h.files[marker], "");
   assert.equal(view.watching, false);
 });
+
+test("Settings opens the same removal preview as the project menu", async () => {
+  const s = await settingsHost({ section: "changelog" });
+  s.h.clicks["s-remove"]({}, s.h.cx);
+  assert.equal(s.h.overlay.props.part, "uninstall");
+});

@@ -85,7 +85,7 @@ It takes about a second, and the lead's terminal is not restarted.
 
 ## The bar
 
-The project's name, at the far left, opens a menu with the search, Settings, the changelog, updates, **Restart lead**, **Reset the layout** and **Exit Director**. Then come the pages: Overview, Decisions, Board, Chat, Team, Workflows and [A2A](a2a.md).
+The project's name, at the far left, opens a menu with the search, Settings, the changelog, updates, **Restart lead**, **Reset the layout**, **Exit Director** and [**Remove Director…**](updating.md#uninstall). Then come the pages: Overview, Decisions, Board, Chat, Team, Workflows and [A2A](a2a.md).
 
 **In a narrow window, the last pages are under More.** The two marks of Autonomy then lose their words and keep their icons. Point at them to read both modes.
 
