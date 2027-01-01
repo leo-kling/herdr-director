@@ -372,7 +372,7 @@ def test_mac_checks_run_independently_on_apple_silicon():
     assert setup["actions/checkout"]["fetch-depth"] == 0
     assert setup["astral-sh/setup-uv"]["enable-cache"] is False
     assert setup["actions/setup-node"]["package-manager-cache"] is False
-    for required in ("uname -m", "arm64", "RUNNER_TEMP", "HOME", "TMPDIR", "test_macos.py", "test_update.py",
+    for required in ("uname -m", "arm64", "RUNNER_TEMP", "HOME", "TMPDIR", "test_macos.py", "test_dev_jobs.py", "test_update.py",
                      "test_live_exchange_rerun_and_rollback", "test_macos_gives_its_roots", "editor_files.test.mjs"):
         assert required in text
 

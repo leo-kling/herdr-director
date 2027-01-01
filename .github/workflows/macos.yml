@@ -77,7 +77,7 @@ jobs:
       - name: Power, Keychain, certificates, processes and local models
         run: |
           uv run --no-project --with pytest python -m pytest -q -rs \
-            tests/test_macos.py tests/test_awake.py \
+            tests/test_macos.py tests/test_awake.py tests/test_dev_jobs.py \
             tests/test_net.py::test_macos_gives_its_roots \
             tests/test_connect.py::test_the_keychain_gets_values_on_its_input_only \
             tests/test_local_catalog.py::test_this_computer \
