@@ -4439,8 +4439,8 @@ def check_dispatch(dev: DevTerminal, mandate: str, used: int | None = None, *,
     m = records[-1] if records else None
     if not mandate and (not m or m.get("returned_at")):
         return items
-    if m and ticket_api().away_status(m) == "expired":
-        ticket_api().note_ended((data or SETTINGS_DIR) / "ticket-queue.json", dev.root)
+    if m:
+        m = ticket_api().note_ended((data or SETTINGS_DIR) / "ticket-queue.json", dev.root)
     if not mandate or not m or m["id"] != mandate or ticket_api().away_status(m) != "active":
         raise ValueError("Dispatch on hold. Check director-dev away show and the mandate ID.")
     if not items or any(t["id"] not in m["tickets"] or snapshot(t) != m["scope"][t["id"]]["snapshot"]

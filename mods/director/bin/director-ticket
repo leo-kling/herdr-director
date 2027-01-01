@@ -1589,20 +1589,43 @@ def away_status(m: dict) -> str:
     return "expired" if m.get("ended_at") or m.get("summary") or m.get("returned_at") or time.time() >= m["until"] else "active"
 
 
-def keep_ended(q: Queue, events: list[dict], records: list[dict]) -> None:
-    """Write down each end that the clock brought. A full disk stops nothing: the mandate is over all the same."""
-    late = [m for m in records if away_status(m) == "expired" and not m.get("ended_at")]
-    for m in late:
+def permit_file(m: dict) -> str:
+    key = m["permit"]
+    if not isinstance(key, str) or not re.fullmatch(r"[a-f0-9]{32}", key):
+        raise ValueError("Invalid away permit")
+    return f"away-{key}.active"
+
+
+def keep_ended(q: Queue, events: list[dict], records: list[dict]) -> str | None:
+    """A full disk can prevent replacing the queue. Withdrawing the permit needs no new file."""
+    late = False
+    for m in records:
+        if m["stopped_at"] is not None or m.get("ended_at"):
+            continue
+        if away_status(m) == "active" and ("permit" not in m or q.dir.read(permit_file(m), limit=1) == "1"):
+            continue
+        if "permit" in m:
+            with suppress(FileNotFoundError):
+                os.unlink(permit_file(m), dir_fd=q.dir.fd)
         m["ended_at"] = int(time.time())
+        late = True
     if late:
-        with suppress(OSError):
+        try:
             q.save(events)
+        except OSError as exc:
+            error = f"Dispatch on hold. Cannot save the end of the mandate: {exc}"
+            log.warning("%s", error)
+            return error
+    return None
 
 
-def note_ended(path: Path, root: str) -> None:
-    with suppress(OSError), Queue(path) as q:
+def note_ended(path: Path, root: str) -> dict | None:
+    """Check under the same queue lock for a scan or dispatch, including one after the clock went back."""
+    with Queue(path) as q:
         events = q.events()
-        keep_ended(q, events, q.data.get("away", {}).get(root, []))
+        records = q.data.get("away", {}).get(root, [])
+        keep_ended(q, events, records)
+        return records[-1] if records else None
 
 
 def away_event(root: str, m: dict, kind: str) -> dict:
@@ -1689,7 +1712,7 @@ def away_command(root: str, path: Path, args: argparse.Namespace) -> dict:
             events = q.events()
             records = q.data.setdefault("away", {}).setdefault(root, [])
             last = records[-1] if records else None
-            keep_ended(q, events, records)
+            error = keep_ended(q, events, records) or error
             if args.action == "show":
                 for m in records:
                     m["status"] = away_status(m)
@@ -1716,7 +1739,7 @@ def away_command(root: str, path: Path, args: argparse.Namespace) -> dict:
                 number = int(last["id"][2:]) + 1 if last else 1
                 m = dict(id=f"M-{number}", revision=1, started_at=time.time(), until=args.until,
                          tickets=ids, scope=scope, max_concurrent=args.max_concurrent, note=args.note,
-                         stopped_at=None, returned_at=None, summary=None)
+                         stopped_at=None, returned_at=None, summary=None, permit=secrets.token_hex(16))
                 records[:] = [old for old in records if not old["summary"]] + [m]
             else:
                 m = next((m for m in records if m["id"] == args.id), None)
@@ -1745,7 +1768,18 @@ def away_command(root: str, path: Path, args: argparse.Namespace) -> dict:
                 events = [e for e in events if e.get("root") != root or e.get("kind") not in AWAY_EVENTS]
                 kind = "away" if args.action == "start" else "back"
                 events.append(dict(away_event(root, m, kind), at=now()))
-            q.save(events)
+            if args.action == "start":
+                q.dir.write(permit_file(m), "1", durable=True)
+            try:
+                q.save(events)
+            except OSError:
+                if args.action == "start":
+                    with suppress(OSError):
+                        os.unlink(permit_file(m), dir_fd=q.dir.fd)
+                raise
+            if args.action == "stop" and "permit" in m:
+                with suppress(OSError):
+                    os.unlink(permit_file(m), dir_fd=q.dir.fd)
             return dict(m, status=away_status(m))
     finally:
         if meta:
@@ -2433,6 +2467,7 @@ def next_event(meta: Folder | None, root: str, args: argparse.Namespace) -> int:
         ours = [e for e in events if e.get("root") == root]
         # A broken ticket file must not suppress a Stop. These events are entirely private.
         mandates = q.data.get("away", {}).get(root, [])
+        keep_ended(q, events, mandates)
         for event in ours:
             if event.get("kind") in AWAY_EVENTS and matches_away(event, mandates):
                 print(json.dumps({key: event[key] for key in ("id", "kind", "revision", "assignee", "until")}))

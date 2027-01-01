@@ -203,3 +203,34 @@ def test_revert_creates_a_user_request_outside_the_mandate(project):
     assert m["status"] == "active" and m["tickets"] == ["T-1"] and not m["changed"]
     assert run("ticket", "ack", "M-1", "--kind", "away", "--revision", "1", "--queue", queue)["acked"]
     assert run("ticket", "next", "--queue", queue)["id"] == "T-2"
+
+
+@pytest.mark.parametrize("first", ["show", "dispatch"])
+def test_failed_expiry_save_does_not_restore_permission_after_clock_correction(tmp_path, monkeypatch, capsys, caplog, first):
+    import sys
+    sys.path.insert(0, str(Path(__file__).parent / "helpers"))
+    from tasks import World, dd
+
+    w = World(tmp_path, monkeypatch, capsys, caplog)
+    w.ticket("add", "Work", "--assignee", "dev", "--dev", "cart")
+    w.away("T-1", until=120)
+    dev = dd.DevTerminal("cart", str(w.root))
+    show = dd.parser().parse_args(["away", "show"])
+    dd.check_dispatch(dev, "M-1")
+
+    def full(*args):
+        raise OSError(28, "Disk full")
+
+    now = time.time()
+    with monkeypatch.context() as patch:
+        patch.setattr(time, "time", lambda: now + 180)
+        patch.setattr(dd.ticket_api().Queue, "save", full)
+        if first == "show":
+            assert dd.away_command(show)["mandates"][0]["status"] == "expired"
+        else:
+            with pytest.raises(ValueError, match="on hold"):
+                dd.check_dispatch(dev, "M-1")
+    with pytest.raises(ValueError, match="on hold"):
+        dd.check_dispatch(dev, "M-1")
+    assert dd.away_command(show)["mandates"][0]["status"] == "expired"
+    assert "Disk full" in caplog.text

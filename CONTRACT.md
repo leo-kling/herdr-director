@@ -3518,7 +3518,7 @@ a decision. Its revision starts at 1 and increases on every change.
   `director-dev ask`, `run`, `reply` and `wait` exit 5 and print the ticket ID on stderr. Even `run` keeps the
   dev open without `--keep`. The same goes for a ticket of that dev canceled since the turn was sent, if it was in `doing` or the
   dev has no other one there. No ticket then moves to `review`. `ask`, `run` and `reply` look at the tickets again right after
-  the send: if one was canceled since the check before it, they interrupt the turn that has just begun.
+  the send. A pause or cancel since the last check interrupts that turn.
 
 ### Away mandates and return summaries
 
@@ -3536,7 +3536,10 @@ pending summaries when starting again. Example entry (times are Unix seconds)
 ```
 
 `ended_at` is added by the first command that sees the deadline behind it: `show`, a scan or a refused dispatch. A mandate with `ended_at`, a summary or `returned_at` is `expired` for good, also when the
-clock is set back. `stopped_at` stays null: the user did not stop it.
+clock is set back. `stopped_at` stays null because the user did not stop it.
+New mandates include a random `permit` with 32 hexadecimal digits. Start writes `away-<permit>.active` beside the private queue before saving the mandate.
+Under the queue lock, expiry removes this file before saving `ended_at`. An absent permit file keeps dispatch on hold after a failed save and clock correction.
+The next check tries to save the end again. Show includes the write error in `error`.
 
 - `director-dev away show` returns JSON with `root`, `mandates` (including computed status
   `active`, `expired` or `stopped`) and `ready` tickets (empty with `error` on a Board failure). All actions accept `--root DIR`.
