@@ -82,7 +82,7 @@ Click the branch name to copy it, including the `director/` prefix.
 | Stop it for a while | **Pause**. If its dev is working, it is interrupted at once and keeps its conversation. **Resume** tells the lead to go on |
 | Give it to someone else | Change **Owner** |
 | Add something the lead should know | Write a comment |
-| Give it up | **Cancel ticket**, with a reason. The lead then stops its dev and keeps its branch |
+| Give it up | **Cancel ticket**, with a reason. If its dev is working on it, it is interrupted at once. Its copy and branch stay, and the lead decides what to clean |
 
 [![On the Board, a ticket gets a higher priority, then Force now puts it first. Another one is paused, then resumed](screenshots/clip-tickets.png)](https://leok.dev/director/media/tickets.mp4)
 
@@ -91,10 +91,12 @@ Click the branch name to copy it, including the `director/` prefix.
 The lead hears about changes when it is idle and the Director tab is on screen. If you add a comment while a request is waiting, the request keeps its place on the ticket with your latest comment.
 The lead can still answer a blocked dev. It cannot send work or a reply to a dev whose remaining tickets are all paused, canceled or in the backlog.
 
-To stop a dev at once, use **Pause** first: a canceled ticket's dev runs until the lead reads your message.
+**Pause** and **Cancel ticket** do not wait for the lead. If a dev could not be interrupted, a message says so, and the lead is told too.
+A dev that has moved on to another ticket is left alone when you cancel the first one.
 
 After a change, a message offers **Undo** for 5 seconds. It is not there when Director cannot put everything back,
 such as the finished steps of a ticket. ⌘Z does the same on the Board and the list.
+**Undo** after **Cancel ticket** reopens the ticket, but does not start its dev again: the lead does, once it is idle.
 
 To change several tickets at once, select them with **X** (`Shift ↓` adds the next one). If you close the Director tab before the last one
 is written, the rest is written when you open the Board of this project again, unless Herdr restarted or Director was updated meanwhile.

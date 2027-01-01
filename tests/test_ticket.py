@@ -13,6 +13,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -1767,6 +1768,140 @@ def test_pause_is_queued_with_what_really_happened(tmp_path):
     assert len(json.loads(queue.read_text())["events"]) == 1
 
 
+STOPPING_HC = """#!%s
+import json, os, subprocess, sys
+here = os.path.dirname(os.path.abspath(__file__))
+args = [a for a in sys.argv[1:] if a != "--json"]
+with open(here + "/calls", "a") as log:
+    log.write(json.dumps(args) + "\\n")
+said = json.load(open(here + "/devs.json"))
+if said.get("broken"):
+    sys.exit(1)
+if args[0] == "get":
+    found = next((d for d in said["devs"] if args[1] in (d["address"], d["name"])), None)
+    print(json.dumps(found or {"error": {"kind": "not_found"}}))
+    sys.exit(0 if found else 3)
+if args[0] == "interrupt":
+    for command in said.get("meanwhile", []):
+        subprocess.run(command, check=True, stdout=open(here + "/meanwhile", "a"), timeout=20)
+    print(json.dumps({"key": "esc", "outcome": said.get("outcome", "stopped")}))
+"""
+
+
+@pytest.fixture
+def dev_at_work(tmp_path, tmp_path_factory, monkeypatch):
+    """A project whose T-1 is in the hands of the dev worker, and an hc that knows this dev."""
+    project, tools, queue = tmp_path / "p", tmp_path_factory.mktemp("hc"), tmp_path / "q.json"
+    project.mkdir()
+    (tools / "hc").write_text(STOPPING_HC % sys.executable)
+    (tools / "hc").chmod(0o700)
+    dev = {"address": "t2", "name": "dr-worker", "state": "live", "status": {"state": "working"}, "labels": {
+        "director.role": "dev", "director.project": str(project), "director.slug": "worker", "director.task": "Job"}}
+
+    def hc(**said):
+        (tools / "devs.json").write_text(json.dumps({"devs": [dev], **said}))
+
+    def calls(name):
+        log = tools / "calls"
+        return [c for c in map(json.loads, log.read_text().splitlines()) if c[0] == name] if log.exists() else []
+
+    hc()
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+    ticket(project, "add", "Job", "--status", "doing", "--assignee", "dev", "--dev", "worker")
+    return SimpleNamespace(project=project, queue=queue, dev=dev, hc=hc, interrupts=lambda: calls("interrupt"), tools=tools)
+
+
+CANCEL = ("set", "T-1", "--status", "canceled", "--comment", "Not needed")
+INTERRUPT = ["interrupt", "--timeout", "5", "t2"]
+
+
+@pytest.mark.parametrize("change, kind", [(CANCEL, "cancel"), (("set", "T-1", "--paused", "yes"), "pause")])
+def test_cancel_and_pause_interrupt_the_dev_and_tell_the_lead(dev_at_work, change, kind):
+    w = dev_at_work
+    out = view(w.project, w.queue, *change)
+    assert out["dev_stop"] == "interrupted" and w.interrupts() == [INTERRUPT]
+    event = pending(w.project, w.queue)
+    assert (event["kind"], event["outcome"], event["revision"]) == (kind, "interrupted", out["notify"]["revision"])
+    saved = json.loads((w.project / FILE).read_text())["tickets"][0]
+    assert saved["dev"] == "worker" and bool(saved.get("paused_at")) == (kind == "pause")
+    assert saved["status"] == ("canceled" if kind == "cancel" else "doing")
+    assert ticket_revision(w.project) == out["revision"]  # the Undo of the Board still finds the ticket it saved
+
+
+def ticket_revision(project):
+    return json.loads(ticket(project, "show", "T-1", "--json", "--with-revision"))["revision"]
+
+
+def test_the_command_cancels_like_the_board(dev_at_work):
+    w = dev_at_work
+    assert ticket(w.project, *CANCEL) == "T-1 is canceled. Its dev worker was interrupted and stays open.\n"
+    assert w.interrupts() == [INTERRUPT] and not w.queue.exists()
+    ticket(w.project, "set", "T-1", "--status", "canceled")  # the same again, for a dev that went on
+    assert w.interrupts() == [INTERRUPT] * 2
+    # A pause from the command is only a note, as before.
+    ticket(w.project, "set", "T-1", "--status", "doing")
+    assert ticket(w.project, "set", "T-1", "--paused", "yes") == ""
+    assert w.interrupts() == [INTERRUPT] * 2
+
+
+@pytest.mark.parametrize("said, outcome, words", [
+    ({"outcome": "still_working"}, "failed", "could not be interrupted and may still be working"),
+    ({"outcome": "unknown"}, "failed", "could not be interrupted"), ({"broken": True}, "failed", "could not be interrupted"),
+    ({"devs": []}, "not-running", ""), ({"status": {"state": "idle"}}, "not-working", ""),
+    ({"state": "exited"}, "not-running", ""), ({"labels": {"director.project": "/other"}}, "not-running", ""),
+    ({"labels": {"director.task": ""}}, "unverified", "could not be verified, so nothing was interrupted"),
+    ({"name": "dr-other", "only": "t2"}, "unverified", "could not be verified"), ({"only": "t7"}, "not-running", ""),
+])
+def test_what_became_of_the_dev_is_said(dev_at_work, said, outcome, words):
+    w = dev_at_work
+    of_hc = {key: said[key] for key in ("outcome", "broken", "devs") if key in said}
+    dev = {**w.dev, **{key: said[key] for key in ("status", "state", "name") if key in said}, "labels": {**w.dev["labels"], **said.get("labels", {})}}
+    w.hc(**{"devs": [dev], **of_hc})
+    only = ("--terminal", said["only"]) if "only" in said else ()
+    result = run_cli([*RUN, *CANCEL, "--by", "user", "--queue", str(w.queue), *only], cwd=w.project)
+    assert result.returncode == 0, result.stderr  # the ticket is canceled all the same
+    assert words in result.stderr and bool(result.stderr) == bool(words)
+    assert pending(w.project, w.queue)["outcome"] == outcome
+    assert len(w.interrupts()) == ("outcome" in said)
+
+
+def test_cancel_leaves_a_dev_that_works_on_another_ticket(dev_at_work):
+    w = dev_at_work
+    ticket(w.project, "set", "T-1", "--status", "review")
+    ticket(w.project, "add", "Next", "--status", "doing", "--assignee", "dev", "--dev", "worker")
+    assert view(w.project, w.queue, *CANCEL)["dev_stop"] == "other-work" and w.interrupts() == []
+    assert pending(w.project, w.queue)["outcome"] == "other-work"
+    # Both at work: nobody knows which one it is on, and the user wants it stopped.
+    ticket(w.project, "add", "Third", "--status", "doing", "--assignee", "dev", "--dev", "worker")
+    assert view(w.project, w.queue, "set", "T-3", *CANCEL[2:])["dev_stop"] == "interrupted"
+
+
+def test_cancel_without_a_dev_asks_hc_nothing(dev_at_work):
+    w = dev_at_work
+    ticket(w.project, "add", "Alone")
+    assert view(w.project, w.queue, "set", "T-2", *CANCEL[2:])["dev_stop"] == "not-running"
+    assert not (w.tools / "calls").exists()
+
+
+def test_the_lock_is_free_while_the_dev_stops(dev_at_work):
+    """A comment made meanwhile keeps the same request, and it gets the outcome too. A command cut there leaves a true word for the lead."""
+    w = dev_at_work
+    cli = [sys.executable, *map(str, RUN)]
+    private = ["--root", str(w.project), "--queue", str(w.queue)]
+    w.hc(meanwhile=[[*cli, "next", *private], [*cli, "comment", "T-1", "Later", "--by", "user", *private]])
+    view(w.project, w.queue, *CANCEL)
+    assert json.loads((w.tools / "meanwhile").read_text().splitlines()[0])["outcome"] == "stopping"
+    event = pending(w.project, w.queue)
+    assert (event["kind"], event["comment"], event["outcome"], event["revision"]) == ("cancel", "Later", "interrupted", 2)
+
+
+def test_a_refused_cancel_stops_nothing(dev_at_work):
+    w = dev_at_work
+    view(w.project, w.queue, *CANCEL, "--if-revision", "old", exit_code=4)
+    view(w.project, w.queue, "set", "T-1", "--status", "canceled", exit_code=1)
+    assert w.interrupts() == [] and not w.queue.exists()
+
+
 def test_learned_shortens_only_old_entries_with_a_rule(tmp_path):
     (tmp_path / ".director").mkdir()
     file = tmp_path / ".director/learned.md"
@@ -1881,7 +2016,15 @@ const dev = { address: "t2", name: "dr-worker", status: "working", state: "live"
   labels: { "director.role": "dev", "director.project": process.env.ROOT, "director.slug": "worker",
     "director.task": "Fix it", "director.instance": "launch-1" } };
 let list = [lead, dev];
-const sends = [], interrupts = [];
+const fs = await import("node:fs"), hc = process.env.HC, sends = [];
+// What the stand-in hc of director-ticket knows: the same terminals.
+const known = () => fs.writeFileSync(`${hc}/devs.json`, JSON.stringify({ devs: list.filter(d => d.name).map(d => ({ ...d, status: { state: d.status } })) }));
+const interrupts = () => {
+  const calls = fs.existsSync(`${hc}/calls`) ? fs.readFileSync(`${hc}/calls`, "utf8").trim().split("\n").map(line => JSON.parse(line)) : [];
+  fs.rmSync(`${hc}/calls`, { force: true });
+  return calls.filter(call => call[0] === "interrupt");
+};
+known();
 const real = (cmd, args) => new Promise((resolve) => execFile(cmd, args, (e, stdout, stderr) =>
   resolve({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, stdout, stderr })));
 globalThis.H = {
@@ -1889,7 +2032,7 @@ globalThis.H = {
   // Sends go out as no terminal (env -u HC_TERMINAL_ID -u HC_SCOPE hc send …), never through Herdr's hc.
   exec: (cmd, args) => cmd === "env" && args.slice(0, 5).join(" ") === "-u HC_TERMINAL_ID -u HC_SCOPE hc"
     ? (sends.push(args.slice(5)), Promise.resolve({ code: 0, stdout: "", stderr: "" }))
-    : cmd === "hc" ? (interrupts.push(args), Promise.resolve({ code: 0, stdout: "", stderr: "" })) : real(cmd, args),
+    : real(cmd, args),
   hc: (args) => { throw new Error("Herdr's hc carries the id of the terminal Herdr started from"); },
   readTextFile: async (p) => { try { return (await import("node:fs")).readFileSync(p, "utf8"); } catch { return null; } },
 };
@@ -1902,7 +2045,7 @@ const tasks = [];
 const cx = { spawn: (fn) => tasks.push(fn(cx)) };
 async function tick(ms = 500) { clock += ms; view.deliverTickets(cx); while (tasks.length) await tasks.shift(); }
 const idle = async (n) => { for (let i = 0; i < n; i++) await tick(); };
-const step = (name) => out.push({ name, sends: sends.splice(0).map((a) => a[2]), interrupts: interrupts.splice(0) });
+const step = (name) => out.push({ name, sends: sends.splice(0).map((a) => a[2]), interrupts: interrupts() });
 const root = process.env.ROOT, run = H.exec;
 
 await idle(6); step("imported");
@@ -1922,11 +2065,11 @@ lead.turn++; await idle(4); step("pause interrupted");
 await saveTicket(root, "T-2", { paused: false }, null, { run });
 lead.turn++; await idle(4); step("resumed");
 const old = devTerminal("worker", root);
-list = [lead, { ...dev, address: "t9" }];
+list = [lead, { ...dev, address: "t9" }]; known();
 await saveTicket(root, "T-2", { paused: true }, old, { run });
 lead.turn++; await idle(4); step("dev replaced");
 await saveTicket(root, "T-2", { paused: false }, null, { run });
-list = [lead, { ...dev, name: "dr-other" }];
+list = [lead, { ...dev, name: "dr-other" }]; known();
 let error = null;
 await saveTicket(root, "T-2", { paused: true }, old, { run }).catch((e) => { error = e.message; });
 lead.turn++; await idle(4); step("unverified"); out.push({ error });
@@ -1960,7 +2103,11 @@ def test_view_and_delivery_in_node(tmp_path):
     (tmp_path / "harness.mjs").write_text(HARNESS)
     sources = "\n".join(line for p in MOD.glob("*.js") for line in p.read_text().splitlines()
                         if line.startswith("import {"))
-    env = {**__import__("os").environ, "SOURCES": sources, "MOD": str(MOD), "APP": str(app), "ROOT": str(root)}
+    tools = tmp_path / "hc"
+    tools.mkdir()
+    (tools / "hc").write_text(STOPPING_HC % sys.executable)
+    (tools / "hc").chmod(0o700)
+    env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "HC": str(tools), "SOURCES": sources, "MOD": str(MOD), "APP": str(app), "ROOT": str(root)}
     res = subprocess.run([node, "--import", tmp_path / "stubs.mjs", tmp_path / "harness.mjs"],
                          capture_output=True, text=True, env=env, cwd=tmp_path, timeout=120)
     assert res.returncode == 0, res.stderr
@@ -1976,7 +2123,7 @@ def test_view_and_delivery_in_node(tmp_path):
     assert steps["parked"]["interrupts"] == []
     assert "Its dev was not interrupted; leave the ticket and its dev alone" in steps["parked"]["sends"][0]
     assert steps["promoted"] == steps["added"]
-    assert steps["pause interrupted"]["interrupts"] == [["interrupt", "t2"]]
+    assert steps["pause interrupted"]["interrupts"] == [INTERRUPT]
     assert "Its dev was interrupted;" in steps["pause interrupted"]["sends"][0]
     assert steps["resumed"]["sends"][0].startswith("Director: the user resumed T-2")
     assert steps["dev replaced"]["interrupts"] == []

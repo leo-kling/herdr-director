@@ -79,7 +79,7 @@ When you allow one, the lead goes on without asking and leaves a note on the tic
 ## Stop the work
 
 - **One ticket, for now:** right-click it and choose **Pause**. Director interrupts its dev, which keeps its conversation. **Resume** starts it again.
-- **One ticket, for good:** right-click it and choose **Cancel ticket**, with a reason. The lead then stops its dev.
+- **One ticket, for good:** right-click it and choose **Cancel ticket**, with a reason. Director interrupts its dev at once, and the lead decides what to clean.
 - **The lead and all the devs of this project:** click the project's name in the bar and choose **Exit Director**. Do it in each open project.
 - **Workflows:** one that runs by itself goes on after **Exit Director**, and it can start a dev. Turn it off on the **Workflows** page first. To stop those of
   all your projects, run `director-workflow stop`, which stops the n8n that Director started.

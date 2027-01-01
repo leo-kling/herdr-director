@@ -419,7 +419,7 @@ status bar with `Find  ⌘F`, `Line  ⌘G`, `Wrap`, the language name, and **Sav
     ticket takes its description as the reason. **Esc** keeps the text for the project, and the next one offers it in any of the three
     (Herdr gives each dialog a `localStorage` of its own, so it is a private file: see CONTRACT).
   - While something is typed there, `form` is set: the project cannot change under it and another request is refused with a notice.
-  - **Pause** rechecks the dev's address and identity after saving before attempting an interrupt.
+  - **Pause** and **Cancel ticket** save, check the dev's identity, then interrupt its turn.
     **Resume** asks the lead to continue. **Force now** asks the lead to do the ticket first and is
     hidden on `NOW` tickets.
   - Queued actions reach the lead as one terminal line once it has been idle for 1.5 s. **queued**

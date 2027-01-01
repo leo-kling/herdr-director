@@ -3,7 +3,7 @@
 import { v_flex } from "gpui-base";
 import { avatar, avatarColor, button, createInput, input, labelDot, line, menu, menuOpen, openMenu, openPopover, closePopover, popover, popoverOpen, priorityIcon, statusIcon, text, uiIcon } from "./components.js";
 import { teamOf } from "./team.js";
-import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, changeRefused, changeTickets, closed, commentError, commentRequired, keepsRunning, shownTicket } from "./ticket-model.js";
+import { PRIORITIES, PRIORITY_LABEL, STATUSES, STATUS_LABEL, changeRefused, changeTickets, closed, commentError, commentRequired, hasDev, keepsRunning, shownTicket } from "./ticket-model.js";
 import { openOutside, opens, outsideOf } from "./ticket-request.js";
 import { labelKey, labelList, ownerKey, ownerPatch } from "./ticket-filters.js";
 import { duration } from "./terms.js";
@@ -85,13 +85,14 @@ const NOTHING = { labels: "Type a name to create a label", estimate: "Type a num
 export const propertyMenu = (view, name, tickets, onPick) => ({ search: SEARCHED.includes(name), multi: MULTI.includes(name), empty: NOTHING[name],
   items: () => choices[name](view, tickets()), onPick: (item, cx) => onPick(item.patch, cx) });
 
-// Ask what the change needs first: a reason, or a yes when a live dev keeps running. Then save it.
+// Ask what the change needs first: a reason, or a yes when a live dev keeps running. Then save it. Canceling stops the devs: say so.
 export function requestChange(view, ids, patch, cx) {
   if (view.error) return view.tell({ text: "Wait until tickets can be read again", failed: true }, cx);
   const tickets = typeof patch === "function" ? [] : ticketsOf(view, ids).filter(ticket => !changeRefused(ticket, patch));
   const reason = !patch.comment && tickets.some(ticket => commentRequired(ticket.status, patch.status ?? ticket.status));
-  const running = patch.confirmed ? [] : tickets.filter(ticket => keepsRunning(view, ticket, patch.status));
-  if (!reason && !running.length) return changeTickets(view, ids, patch, cx);
+  const cancel = patch.status === "canceled";
+  const running = patch.confirmed ? [] : tickets.filter(ticket => cancel ? !closed(ticket.status) && hasDev(view, ticket) : keepsRunning(view, ticket, patch.status));
+  if (!reason && (cancel || !running.length)) return changeTickets(view, ids, patch, cx);
   // A ticket already there keeps its first reason.
   askFirst(view, reason ? tickets.filter(ticket => ticket.status !== patch.status).map(ticket => ticket.id) : ids, patch, { reason, running: running.length }, cx);
 }
@@ -133,7 +134,8 @@ export function reasonPopover(t, view) {
       cx.stop_propagation();
       send(cx);
     }).child(text(t, cancel ? `Cancel ${what}` : `Move ${what} to ${STATUS_LABEL[patch.status]}`, "control", t.text).font_medium())
-      .when(running, el => el.child(text(t, running === 1 ? "Its dev is still running. It keeps running after this." : `${countWords(running, "dev")} are still running. They keep running after this.`,
+      .when(running, el => el.child(text(t, cancel ? ids.length === 1 ? "If its dev works on it, it stops at once. Its copy and branch stay." : "Devs at work on them stop at once. Their copies and branches stay."
+        : running === 1 ? "Its dev is still running. It keeps running after this." : `${countWords(running, "dev")} are still running. They keep running after this.`,
         "small", t.attention).whitespace_normal()))
       .when(reason, el => el.child(input(t, view, REASON, { label: "Reason", error: Boolean(typed.trim() && error) })))
       .when(typed.trim() && error, el => el.child(text(t, error, "small", t.danger).whitespace_normal()))

@@ -1085,6 +1085,8 @@ class FakeHC:
             self.labels[key] = value
         elif argv[1] == "run":
             self.launched(argv)
+        elif argv[1] == "interrupt":
+            out = json.dumps({"key": "esc", "outcome": "stopped"})
         elif argv[1] == "read":
             out, code = ("", 1) if self.fail_read else (self.screen, 0)
         elif argv[1] == "send":
@@ -2522,6 +2524,49 @@ def bound_tickets(root, *overrides):
             for i, fields in enumerate(overrides, 1)]
     store.write_text(json.dumps(dict(version=1, next=len(rows) + 1, tickets=rows)))
     return store
+
+
+def cancel(store, index=0, at=None):
+    data = json.loads(store.read_text())
+    item = data["tickets"][index]
+    item["history"].append(dict(at=at or cd.ticket_api().now(), by="user", field="status", **{"from": item["status"], "to": "canceled"}))
+    item["status"] = "canceled"
+    store.write_text(json.dumps(data))
+
+
+@pytest.mark.parametrize("others", [(), (dict(status="doing"),)])
+def test_a_turn_ended_by_a_cancel_is_no_missing_report(fake, tmp_path, monkeypatch, capsys, others):
+    store = bound_tickets(tmp_path, {}, *others)
+    hc = fake([("idle", 0), ("working", 0), ("working", 0), ("idle", 1)])
+    info = hc.info
+    monkeypatch.setattr(hc, "info", lambda: (len(hc.states) == 1 and cancel(store), info())[1])
+    assert cd.main(["ask", "x", "--file", _brief(tmp_path), "--expect", str(tmp_path / "report.json")]) == 5
+    assert "T-1 was canceled, so x was stopped; the dev is kept" in capsys.readouterr().err.replace("(Dev #1 · x)", "x")
+    saved = json.loads(store.read_text())["tickets"]
+    assert [item["status"] for item in saved] == ["canceled", *["doing" for _ in others]]
+    assert not any(item.get("comments") for item in saved)
+    assert not hc.sent("interrupt") and not hc.sent("kill") and not hc.sent("rm")  # director-ticket did the first, nobody the others
+
+
+def test_a_cancel_between_the_last_check_and_the_send_stops_the_turn(fake, tmp_path, monkeypatch):
+    """director-ticket saw an idle dev: nothing else would stop the turn that has just begun."""
+    store = bound_tickets(tmp_path, {})
+    hc = fake([("idle", 0), ("idle", 0), ("working", 0), ("idle", 1)])
+    handoff = cd.handoff_tickets
+    monkeypatch.setattr(cd, "handoff_tickets", lambda *args: (cancel(store), handoff(*args)))
+    assert cd.main(["ask", "x", "--file", _brief(tmp_path), "--expect", str(tmp_path / "report.json")]) == 5
+    assert hc.sent("interrupt") == [["hc", "interrupt", "--json", "--timeout", "5", "t9"]]
+    assert json.loads(store.read_text())["tickets"][0]["status"] == "canceled"
+
+
+@pytest.mark.parametrize("busy", [True, False])
+def test_an_earlier_cancel_does_not_explain_a_missing_report(fake, tmp_path, busy):
+    store = bound_tickets(tmp_path, {}, dict(status="doing" if busy else "review"))
+    cancel(store, at="2026-12-20T10:00:00Z")
+    hc = fake([("idle", 0), ("working", 0), ("idle", 1)])
+    assert cd.main(["ask", "x", "--file", _brief(tmp_path), "--expect", str(tmp_path / "report.json")]) == 1
+    assert not hc.sent("interrupt")
+    assert json.loads(store.read_text())["tickets"][1]["status"] == "review"
 
 
 @pytest.mark.parametrize("cmd", ["ask", "reply"])

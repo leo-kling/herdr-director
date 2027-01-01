@@ -169,13 +169,9 @@ test("Board names pending wake-ups and shows the age of the last delivery", () =
     "2 pending events · lead woken 2 min ago");
 });
 
-test("Pause snapshots a verified full slug and launch, then rechecks both at the same address", async () => {
-  const { devTerminal, interruptPaused, TicketsPart } = load("tickets", "({ devTerminal, interruptPaused, TicketsPart })", { devEngine, devTerminalName, validDevSlug });
-  const expected = devTerminal("fix", "/repo", [worker], "first");
-  const calls = [];
-  const pause = async (term, dev = "fix") => interruptPaused(expected, dev, ["/repo"], {
-    list: () => [term], run: async (...args) => { calls.push(args); return { code: 0 }; },
-  });
+test("the terminal of a dev is found by its verified full slug and launch", () => {
+  const { devTerminal, TicketsPart } = load("tickets", "({ devTerminal, TicketsPart })", { devEngine, devTerminalName, validDevSlug });
+  assert.equal(devTerminal("fix", "/repo", [worker], "first").address, "t2");
   assert.equal(devTerminal("dr-fix", "/repo", [worker]), null);
   assert.equal(devTerminal("fix", "/repo", [worker], "other"), null);
   assert.equal(devTerminal("fix", "/repo", [worker, { ...worker, address: "t3" }]), null);
@@ -183,11 +179,8 @@ test("Pause snapshots a verified full slug and launch, then rechecks both at the
     { "director.project": "/other" }, { "director.task": "" }, { "director.role": "lead" },
     { "director.instance": "second" }, { "director.instance": undefined }]) {
     const changed = { ...worker, labels: { ...worker.labels, ...labels } };
-    assert.equal(await pause(changed), "unverified");
+    assert.equal(devTerminal("fix", "/repo", [changed], "first"), null);
   }
-  assert.equal(await pause(worker, "dr-fix"), "unverified");
-  assert.equal(await pause({ ...worker, status: "idle" }), "not-working");
-  assert.equal(await pause({ ...worker, address: "t3" }), "not-running");
   for (const invalid of ["-test", "test-", "x".repeat(30)]) {
     const term = { ...worker, name: "dr-" + invalid, labels: { ...worker.labels, "director.slug": invalid } };
     assert.equal(devTerminal(invalid, "/repo", [term]), null);
@@ -202,9 +195,6 @@ test("Pause snapshots a verified full slug and launch, then rechecks both at the
   assert.equal(devTerminal("dr-fix", "/repo", [alias]), null);
   const prefixed = { ...alias, name: "dr-dr-fix" };
   assert.equal(devTerminal("dr-fix", "/repo", [prefixed]).address, "t2");
-  assert.equal(calls.length, 0);
-  assert.equal(await pause(worker), "interrupted");
-  assert.deepEqual(calls, [["hc", ["interrupt", "t2"]]]);
 });
 
 test("the lead chip expires at 30 minutes even without a ticket write, on the open ticket", async () => {

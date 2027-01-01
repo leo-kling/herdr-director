@@ -240,6 +240,13 @@ test("Blocked and Canceled ask why on the page, and closing a ticket at work ask
   await live.menu("tickets-set-status", "Done");
   assert.deepEqual(live.writes(), []);
   assert.ok(live.has(/keeps running|still (running|working)/));
+  await live.key("escape");
+  await live.menu("tickets-more", "Cancel ticket");
+  assert.ok(live.has(/^If its dev works on it, it stops at once\. Its copy and branch stay\.$/) && !live.has(/keeps running/));
+  live.field("tickets-reason").set_value("Not needed");
+  live.field("tickets-reason").submit();
+  await live.render();
+  assert.deepEqual(live.writes(), [["T-1", "--comment=Not needed", "--status=canceled"]]);
 });
 
 test("the activity is one list of changes and comments, the oldest first and the older ones on demand", async () => {
@@ -274,7 +281,7 @@ test("Pause, Resume and Force now are in the menu of the ticket", async () => {
   assert.ok(!h.choices("tickets-more").includes("Open"), "it is open");
   await h.key("escape");
   await h.menu("tickets-more", "Pause");
-  assert.ok(h.commands.some(args => args[0] === "hc" && args[1] === "interrupt"));
+  assert.deepEqual(h.writes(), [["T-1", "--paused", "yes", "--terminal=t2"]]);
   h.part.openTicket("T-3", h.cx);
   await h.render();
   h.part.openPageMenu("tickets-more", h.cx);

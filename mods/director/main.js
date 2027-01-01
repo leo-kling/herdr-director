@@ -512,11 +512,13 @@ function ticketMessage(event, status) {
     "not-running": "No running dev was found for it",
     unverified: "Its dev's terminal could not be verified, so nothing was interrupted",
     failed: "Director could not interrupt its dev, which may still be working: tell the user",
+    "other-work": "Its dev works on another ticket, so it was not interrupted",
+    stopping: "Director was about to interrupt its dev: check it with director-dev ls",
   }[outcome] || "Its dev was not interrupted";
   return {
     __proto__: null,
     now: `Director: the user forced ${id} now: ${pickup} Do it before anything else.${comment}`,
-    cancel: `Director: the user canceled ${id}: "${title}". ${dev}.${comment} Stop its dev, keep the worktree and branch, and never drop the work on your own: closures in director-dev decisions says whether to ask.`
+    cancel: `Director: the user canceled ${id}: "${title}". ${dev}.${comment} Stop its dev if it still works on it, then decide what to clean. Keep the worktree and branch, and never drop the work on your own: closures in director-dev decisions says whether to ask.`
       + (clipped ? ` Read director-ticket show ${id}.` : ""),
     pause: status === "backlog"
       ? `Director: the user moved ${id} to the backlog: "${title}". ${dev}; leave the ticket and its dev alone until it is moved back to todo.`

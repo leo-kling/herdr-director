@@ -172,7 +172,7 @@ A `notify_lead` or `created_by: user` in `tickets.json` can come from a clone or
 | commented | Read it, then act or answer with `director-ticket comment <ID> "<answer>"` |
 | resumed, or Force now | Read the comments. Same dev: `director-dev reply <slug> "Continue where you stopped."`, or `wait` if it already works. Never a second dev. If it is gone: §6, code 4 |
 | approved the implementation | Read `INVESTIGATIONS.md`, “Implement” |
-| canceled or closed | Stop the work and the dev. Never reopen or close it again. Clean up (§8) only if it was merged. Otherwise keep the worktree and branch, and never drop work on your own: with `closures` on, flag that you kept them. If off, ask: keep, drop, or merge if closed |
+| canceled or closed | Canceled: its dev was interrupted and stays open. Stop a dev no other ticket needs. Never reopen or close it again. Clean up (§8) only if merged. Otherwise keep the worktree and branch, never drop work on your own: `closures` on, flag that you kept them. Off, ask: keep, drop, or merge if closed |
 
 ### Events
 
@@ -297,7 +297,7 @@ what the brief allows, and never a switch to bypass. An added agent's sign-in an
 | 3 | the dev asks something | The question is on stderr. **Answer it yourself** with `reply`, after `director-dev decisions` (§1) |
 | 3 | the dev waits for you in a chat | stderr names it. Read it, answer there with a mention, then `wait` with the same `--expect` |
 | 4 | dev gone | Read `<log>`. `start` again, same slug and worktree, with a brief that says what is done |
-| 5 | the user paused the ticket | Leave the ticket and the dev alone until they resume it |
+| 5 | ticket paused or canceled | Paused: leave both alone until resumed. Canceled: §2 |
 | 75 | no free dev slot, or the teammate is busy | Leave the ticket in `todo`, comment once, and read “Waiting for a slot” in `DEVS.md`. Never raise the limit or loop |
 
 ## 7. Review: never trust a report alone

@@ -2,7 +2,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,16 +17,23 @@ const outside = Object.fromEntries(Object.entries(process.env).filter(([name]) =
 function project(t, ...tickets) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "director-changes-"))), root = join(home, "acme-shop"), app = join(home, "app");
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const env = { ...outside, XDG_CACHE_HOME: join(home, "cache") };
+  const env = { ...outside, XDG_CACHE_HOME: join(home, "cache"), PATH: `${home}:${process.env.PATH}` };
+  // director-ticket asks hc for the dev dr-search, at work at t1 once devAtWork() was called, and interrupts it.
+  writeFileSync(join(home, "hc"), `#!/bin/sh
+[ -f "${home}/dev.json" ] || exit 3
+case "$1" in
+  get) case " $* " in *" t1 "*|*" dr-search "*) cat "${home}/dev.json";; *) exit 3;; esac;;
+  interrupt) echo "$*" >> "${home}/interrupts"; cat "${home}/answer.json";;
+esac
+`, { mode: 0o700 });
   mkdirSync(root);
   mkdirSync(join(app, "mods/director"), { recursive: true });
   cpSync(bin, join(app, "mods/director/bin"), { recursive: true });
   cpSync(join(bin, "../cached.py"), join(app, "mods/director/cached.py"));
   const cli = (...args) => execFileSync("python3", [join(app, "mods/director/cached.py"), join(app, "mods/director/bin/director-ticket"), "--root", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env });
-  const queue = join(app, "data/director/ticket-queue.json"), tasks = [], h = { root, cli, queue, sets: [], interrupts: [], terminals: [], told: [], asked: [], tasks };
+  const queue = join(app, "data/director/ticket-queue.json"), tasks = [], h = { root, cli, queue, sets: [], terminals: [], told: [], asked: [], tasks };
   for (const args of tickets) cli("add", ...args);
   const run = (cmd, args) => new Promise(resolve => {
-    if (cmd === "hc") { h.interrupts.push(args); return resolve({ code: 0, stdout: "", stderr: "" }); }
     const asked = args.slice(1); // without the launcher
     if (asked[1] === "set") { h.sets.push(asked.slice(2)); h.beforeSet?.(asked); }
     const { closed } = h; // Herdr runs the command to its end, and drops the answer a closed view waits for
@@ -37,6 +44,16 @@ function project(t, ...tickets) {
     run, () => app, () => h.terminals, createHash, devEngine, devTerminalName, validDevSlug, (_, id) => ({ sam: { name: "Sam" }, mia: { name: "Mia" } })[id] ?? null, cachedPython);
   const cx = { notify() {}, spawn: fn => { tasks.push(fn(cx)); } };
   Object.assign(h, model, {
+    interrupts: () => existsSync(join(home, "interrupts")) ? readFileSync(join(home, "interrupts"), "utf8").trim().split("\n") : [],
+    devAtWork(outcome = "stopped") {
+      const dev = { address: "t1", name: "dr-search", state: "live",
+        labels: { "director.role": "dev", "director.project": root, "director.slug": "search", "director.task": "Search" } };
+      cli("set", "T-1", "--dev", "search", "--status", "doing");
+      h.terminals = [{ ...dev, status: "working" }];
+      writeFileSync(join(home, "dev.json"), JSON.stringify({ ...dev, status: { state: "working" } }));
+      writeFileSync(join(home, "answer.json"), JSON.stringify({ key: "esc", outcome }));
+      h.read();
+    },
     stored: () => JSON.parse(readFileSync(join(root, ".director/tickets.json"), "utf8")).tickets, // no process, unlike show
     show: id => h.stored().find(x => x.id === id),
     events: () => { try { return JSON.parse(readFileSync(queue, "utf8")).events.map(e => e.kind); } catch { return []; } },
@@ -69,6 +86,7 @@ function project(t, ...tickets) {
   h.read();
   return h;
 }
+const STOP = "interrupt --json --timeout 5 t1";
 const options = args => args.filter(s => s.startsWith("--") && !["--root", "--by", "--json", "--if-revision", "--queue"].includes(s));
 
 const CASES = [
@@ -268,14 +286,35 @@ test("closing a ticket whose dev is live asks first, even when the dev started m
 
 test("Pause interrupts the dev seen at the click and tells the lead what happened", async t => {
   const h = project(t, ["Search", "--assignee", "dev"]);
-  h.cli("set", "T-1", "--dev", "search", "--status", "doing");
-  h.terminals = [{ address: "t1", name: "dr-search", state: "live", status: "working",
-    labels: { "director.role": "dev", "director.project": h.root, "director.slug": "search", "director.task": "Search" } }];
-  h.read();
+  h.devAtWork();
   await h.change("T-1", { paused: true });
-  assert.deepEqual(h.interrupts, [["interrupt", "t1"]]);
+  assert.deepEqual(h.interrupts(), [STOP]);
   assert.ok(h.show("T-1").paused_at);
   assert.deepEqual(h.events(), ["pause"]);
+  assert.equal(h.words, "T-1 paused");
+});
+
+test("Cancel stops the dev at once, without a question about it, and Undo brings the ticket back", async t => {
+  const h = project(t, ["Search", "--assignee", "dev"]);
+  h.devAtWork();
+  await h.change("T-1", { status: "canceled", comment: "Not needed" });
+  assert.deepEqual([h.interrupts(), h.asked, h.events()], [[STOP], [], ["cancel"]]);
+  assert.deepEqual([h.words, h.action, h.show("T-1").status], ["T-1 canceled · Its dev stopped", "Undo", "canceled"]);
+  await h.press();
+  assert.deepEqual([h.show("T-1").status, h.events()], ["doing", ["reopen"]]);
+});
+
+test("several tickets canceled together stop their devs, and one that goes on is said", async t => {
+  const h = project(t, ["Search", "--assignee", "dev"], ["Docs"]);
+  h.devAtWork();
+  await h.change(["T-2", "T-1"], { status: "canceled", comment: "Not needed" });
+  assert.deepEqual([h.interrupts(), h.words], [[STOP], "2 tickets canceled · 1 dev stopped"]);
+  const deaf = project(t, ["Search", "--assignee", "dev"], ["Docs"]);
+  deaf.devAtWork("still_working");
+  await deaf.change(["T-1", "T-2"], { status: "canceled", comment: "Not needed" });
+  assert.deepEqual([deaf.words, deaf.action, deaf.show("T-1").status], ["2 tickets canceled · 1 failed", "Show", "canceled"]);
+  await deaf.press();
+  assert.deepEqual(deaf.failed, [{ id: "T-1", reason: "T-1 canceled, but its dev could not be interrupted: it may still be working" }]);
 });
 
 test("what a change brings along shows at once, as director-ticket does it", async t => {
@@ -360,13 +399,17 @@ describe("a Board that closes during a change to several tickets", { concurrency
   });
   test("a pause on its way still interrupts its dev", async t => {
     const h = project(t, ["Search", "--assignee", "dev"]);
-    h.cli("set", "T-1", "--dev", "search", "--status", "doing");
-    h.terminals = [{ address: "t1", name: "dr-search", state: "live", status: "working",
-      labels: { "director.role": "dev", "director.project": h.root, "director.slug": "search", "director.task": "Search" } }];
-    h.read();
+    h.devAtWork();
     await h.closesOn(1, ["T-1"], { paused: true });
-    assert.deepEqual([Boolean(h.show("T-1").paused_at), h.interrupts], [true, []]);
+    assert.deepEqual([Boolean(h.show("T-1").paused_at), h.interrupts(), h.events()], [true, [STOP], ["pause"]]);
     await h.goOn();
-    assert.deepEqual([h.interrupts, h.events()], [[["interrupt", "t1"]], ["pause"]]);
+    assert.deepEqual([h.interrupts(), h.sets.length, h.words], [[STOP], 0, "T-1 paused"]);
+  });
+  test("a cancel on its way still stops its dev", async t => {
+    const h = project(t, ["Search", "--assignee", "dev"]);
+    h.devAtWork();
+    await h.closesOn(1, ["T-1"], { status: "canceled", comment: "Not needed" });
+    await h.goOn();
+    assert.deepEqual([h.show("T-1").status, h.interrupts(), h.events(), h.words], ["canceled", [STOP], ["cancel"], "T-1 canceled"]);
   });
 });

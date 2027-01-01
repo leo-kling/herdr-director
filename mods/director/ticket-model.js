@@ -161,8 +161,8 @@ export function readBoard(root, { queue, done }, view, cx) {
   });
 }
 
-// The CLI arguments for the user's change. A pause is queued only once its interrupt is settled.
-export function saveArgs(root, id, changes, queue) {
+// The CLI arguments for the user's change. terminal: the only one that a pause may interrupt.
+export function saveArgs(root, id, changes, queue, terminal) {
   const by = ["--root", root, "--by", "user", "--json"];
   if (id && changes.ifRevision) by.push("--if-revision", changes.ifRevision);
   if (id && changes.ifStatus) by.push("--if-status", changes.ifStatus);
@@ -188,7 +188,8 @@ export function saveArgs(root, id, changes, queue) {
   for (const field of ["title", "detail", "status", "assignee"])
     if (changes[field] != null) args.push(`--${field}=${changes[field]}`);
   if (changes.paused != null) args.push("--paused", changes.paused ? "yes" : "no");
-  if (changes.paused !== true) args.push("--queue", queue);
+  if (terminal) args.push(`--terminal=${terminal.address}`);
+  args.push("--queue", queue);
   return args;
 }
 
@@ -228,11 +229,9 @@ export const shownTicket = (view, ticket) => (view.changes ?? []).reduce((shown,
 // The properties still on their way, drawn muted.
 export const savingKeys = (view, id) => new Set((view.changes ?? []).filter(c => c.id === id && !c.out).flatMap(c => properties(c.patch)));
 
-// Closing a ticket does not stop its live dev: the user confirms that first.
-export function keepsRunning(view, ticket, status) {
-  return Boolean(closed(status) && !closed(ticket.status) && ticket.dev
-    && devTerminal(ticket.dev, view.root, terminals(), ticket.dev_instance));
-}
+// Canceling a ticket stops its live dev. Marking it done does not: the user confirms that first.
+export const hasDev = (view, ticket) => Boolean(ticket.dev && devTerminal(ticket.dev, view.root, terminals(), ticket.dev_instance));
+export const keepsRunning = (view, ticket, status) => status === "done" && !closed(ticket.status) && hasDev(view, ticket);
 
 // Why a property cannot change, to say it before trying. null when it can.
 export function changeRefused(ticket, patch) {
@@ -252,11 +251,20 @@ const propertyName = key => PROPERTY[key] ?? key;
 
 function changeWords(view, count, id, patch) {
   const what = count === 1 ? id : `${count} tickets`, [key] = properties(patch), ticket = { ...patch };
+  if (patch.status === "canceled") return `${what} canceled`;
   if (key === "status") return `${what} moved to ${STATUS_LABEL[patch.status]}`;
   if (key === "assignee" || key === "member") return `${what} assigned to ${ownerName(view, ticket)}`;
   if (key === "paused") return `${what} ${patch.paused ? "paused" : "resumed"}`;
   if (key === "priority") return patch.priority === "now" ? `${what} forced now` : `${what} set to ${patch.priority ? PRIORITY_LABEL[patch.priority].toLowerCase() + " priority" : "no priority"}`;
   return `${what}: ${propertyName(key)} changed`;
+}
+
+// What a cancel did to the devs, from the answers of director-ticket.
+function stoppedWords(results) {
+  const count = outcome => results.filter(r => r.change.patch.status === "canceled" && r.change.out.dev_stop === outcome).length;
+  const stopped = count("interrupted"), other = count("other-work");
+  return (stopped ? ` · ${stopped === 1 && results.length === 1 ? "Its dev" : `${stopped} dev${stopped === 1 ? "" : "s"}`} stopped` : "")
+    + (other ? ` · ${other === 1 && results.length === 1 ? "Its dev goes" : `${other} dev${other === 1 ? " goes" : "s go"}`} on with another ticket` : "");
 }
 
 // "Mia changed T-6 to Review". Titles and descriptions changed by the lead are not in the history: never name a wrong author.
@@ -368,7 +376,7 @@ function finish(view, batch, cx) {
       ...(error.current && { action: { label: "Overwrite", run: cx => changeTickets(view, [id], batch.asked, cx, { seen: error.current }) } }) }, cx);
   }
   const left = saved.flatMap(r => r.change.out.unresolved_decisions ?? []);
-  const words = (saved.length ? changeWords(view, saved.length, saved[0].id, patch) : "Nothing changed")
+  const words = (saved.length ? changeWords(view, saved.length, saved[0].id, patch) + stoppedWords(saved) : "Nothing changed")
     + (failed.length ? ` · ${failed.length} failed` : "") + (left.length ? ` · Still unresolved: ${left.join(", ")}` : "");
   const undoing = failed.length ? null : undoBatch(saved.map(r => r.change));
   view.undoing = undoing;
@@ -415,12 +423,7 @@ async function saveChange(view, change) {
   let current = await view.readTicket(id);
   if (change.sent) {
     const written = keys.every(key => sameValue(key, current, changed(before, patch))) && (!patch.comment || current.comments?.some(c => c.text === patch.comment));
-    if (written) {
-      change.out = {};
-      // Its dev was not interrupted yet, and the lead not told.
-      if (patch.paused && current.notify_lead === "pause") await tellPause(view.root, id, { ...current, notify: { revision: current.notify_rev } }, patch, terminal);
-      return;
-    }
+    if (written) { change.out = {}; return; } // and its command went on to the end
     if (revision) return send(revision);
   }
   for (let again = false; ; again = true) {
@@ -457,38 +460,14 @@ export function devTerminal(dev, root, list = terminals(), instance) {
   return match && match.name === devTerminalName(dev) ? match : null;
 }
 
-// After saving the pause, interrupt only the same terminal, still that ticket's dev, still working.
-async function interruptPaused(expected, dev, roots, { list = terminals, run = exec } = {}) {
-  if (!dev || !expected) return "not-running";
-  const all = list(), now = all.find((t) => t.address === expected.address);
-  if (!now || now.state !== "live") return "not-running";
-  const root = roots[0], match = devTerminal(dev, root, all, expected.instance);
-  if (!match || match.address !== expected.address || match.slug !== expected.slug
-    || match.instance !== expected.instance || match.created !== expected.created
-    || roots.some(r => r && norm(r) !== norm(root))) return "unverified";
-  if (termState(now) !== "working") return "not-working";
-  const r = await run("hc", ["interrupt", now.address]).catch(() => null);
-  return r?.code === 0 ? "interrupted" : "failed";
-}
-
-export async function saveTicket(root, id, changes, expected, deps = {}) {
-  const run = deps.run || exec, queue = ticketQueue();
-  const out = JSON.parse(await ticketCommand(saveArgs(root, id, changes, queue), run));
-  // The edit (including any comment) is committed even if the interrupt or enqueue fails.
-  deps.onSaved?.(out);
-  if (changes.paused === true && out?.notify?.kind === "pause") await tellPause(root, id, out, changes, expected, deps);
-}
-async function tellPause(root, id, out, changes, expected, deps = {}) {
-  const run = deps.run || exec, queue = ticketQueue(), outcome = out.dev_instance && expected && out.dev_instance !== expected.instance ? "unverified"
-    : await interruptPaused(expected, out.dev, [root, out.root], { list: deps.list || terminals, run });
-  try {
-    await ticketCommand(["enqueue", id, "--root", root, "--kind", "pause", "--revision", String(out.notify.revision),
-      "--outcome", outcome, "--queue", queue, ...(changes.comment ? [`--comment=${changes.comment}`] : [])], run);
-  } catch (e) {
-    if (e.code !== 4) throw new Error(`${id} paused, but the lead could not be told: ${message(e)}`);
-  }
-  if (outcome === "failed") throw new Error(`${id} paused, but its dev could not be interrupted: it may still be working`);
-  if (outcome === "unverified") throw new Error(`${id} paused; its dev's terminal changed, so nothing was interrupted`);
+// expected: the dev's terminal at the click, for a pause. director-ticket interrupts the dev itself and tells the lead what happened.
+export async function saveTicket(root, id, changes, expected, { run = exec, onSaved } = {}) {
+  const out = JSON.parse(await ticketCommand(saveArgs(root, id, changes, ticketQueue(), changes.paused ? expected : null), run));
+  onSaved?.(out);
+  // The change is saved even if the dev goes on.
+  const what = `${id} ${changes.status === "canceled" ? "canceled" : "paused"}`;
+  if (out.dev_stop === "failed") throw new Error(`${what}, but its dev could not be interrupted: it may still be working`);
+  if (out.dev_stop === "unverified") throw new Error(`${what}; its dev's terminal changed, so nothing was interrupted`);
 }
 
 export function watchLabel(watch) {

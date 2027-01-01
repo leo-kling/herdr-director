@@ -67,7 +67,7 @@ Exit codes (ask, wait, reply, run): 0 ok, 1 failed (missing output, bad input), 
 error (its last screen lines are printed on stderr: read them and answer with `reply`), 4 dev gone.
 They also exit 3 when the dev's turn is over and you have not read its chat mention of you, unless its report says
 the work is done: the line on stderr names the conversation. Answer there, then `wait`.
-ask, reply, wait and run exit 5 if a turn ends without the --expect file on a paused ticket. The dev stays open.
+ask, reply, wait and run exit 5 if a turn ends without the --expect file on a paused or canceled ticket. The dev stays open.
 start, run, ask and reply refuse dispatch (exit 2) for open tickets assigned to lead or user.
 Use a slug of 1-29 lowercase letters, digits, underscores or hyphens, without outer hyphens.
 Pass the full slug, even when it begins with dr-. For example, dr-x names the terminal dr-dr-x.
@@ -208,6 +208,7 @@ QUIET_S = 60  # an idle dev whose turn counter did not move is taken as finished
 RUN_LANDS_S = 10  # after a timed-out hc run, how long its terminal may take to appear
 SEND_TIMEOUT_S = 5.0  # hc send waits for the agent's screen to settle: one attempt may take this long
 SEND_CHECK_WAITS = (2.0, 3.0, 3.0)  # after each timed-out send, the pause before checking whether it landed
+STOP_WAIT_S = 5  # how long hc watches an interrupted dev for its turn to end
 SEND_TAIL_LINES = 12  # the bottom of the screen, where an agent's prompt shows pasted text
 HISTORY_LINES = 20000  # history kept by --log
 HISTORY_TIMEOUT_S = 30.0  # reading that much history is far slower than other hc calls
@@ -1319,6 +1320,10 @@ class HcFailure(RuntimeError):
     """hc could not answer or do it: that says nothing about the terminal."""
 
 
+class OtherProject(RuntimeError):
+    """A dev of another project has this name."""
+
+
 class HcTimeout(HcFailure):
     """hc did not answer in time: what it was asked to do may still have happened."""
 
@@ -1384,6 +1389,7 @@ class DevTerminal:
     investigation: str | None = None
     member: str = ""  # the teammate this launch runs as
     briefed: bool = False  # their role was already sent
+    canceled: str = ""  # the ticket that was canceled while its turn was being sent
 
     def display(self) -> str:
         return f"(Dev #{self.number} · {self.name})" if self.number else self.name
@@ -1397,7 +1403,7 @@ class DevTerminal:
         address = info.get("address")
         other = labels.get("director.project") if isinstance(labels, dict) else None
         if other and other != self.root and not self.address and labels.get("director.slug") == self.name:
-            raise RuntimeError(f"{term} is a dev of another project, {other}. Use another name here, or stop that one "
+            raise OtherProject(f"{term} is a dev of another project, {other}. Use another name here, or stop that one "
                                f"from its folder: director-dev stop {self.name}")
         if (not isinstance(labels, dict) or not info.get("state")
                 or not isinstance(address, str) or not address or address == term or address.startswith("-")
@@ -1438,6 +1444,30 @@ def state(info: dict | None) -> str:
     if any((r or {}).get("state") == "blocked" for r in records.values()):
         return "blocked"
     return "starting"
+
+
+def stop_turn(name: str, root: str, address: str = "") -> str:
+    """Interrupt the dev's turn, because its ticket was paused or canceled. The dev stays open. What happened, as in director-ticket's OUTCOMES.
+
+    address: only in this terminal. hc answers with exit 0 also when the dev goes on: only its words say that the turn is over."""
+    if address.startswith("-") or "/" in address:
+        return "unverified"
+    try:
+        dev = DevTerminal(name, root, address)
+        info = dev.lookup()
+        if info is None:
+            return "not-running"
+        if state(info) != "working":
+            return "not-working"
+        said = hc("interrupt", "--timeout", str(STOP_WAIT_S), dev.address, timeout=STOP_WAIT_S + 3)
+        return "interrupted" if said.get("outcome") in ("stopped", "exited") else "failed"
+    except (OtherProject, FileNotFoundError, ValueError):  # not this project's, no hc at all, or not the name of a dev
+        return "not-running"
+    except (HcFailure, OSError) as exc:
+        log.warning("cannot interrupt %s: %s", name, exc)
+        return "failed"
+    except RuntimeError:
+        return "unverified"
 
 
 def screen(term: str, lines: int = 25) -> str:
@@ -4356,6 +4386,37 @@ def paused_ticket(dev: DevTerminal) -> str | None:
     return None
 
 
+def canceled_ticket(dev: DevTerminal) -> str | None:
+    """The ticket whose cancel ended the dev's turn: canceled since that turn was sent, and the one the dev was on."""
+    if dev.canceled:
+        return dev.canceled
+    api, tickets = ticket_api(), _read_json(Path(dev.root) / ".director" / "tickets.json").get("tickets")
+    mine = [t for t in tickets if isinstance(t, dict) and t.get("dev") == dev.name] if isinstance(tickets, list) else []
+    try:
+        sent = re.fullmatch(r"\d+ (\d+)\.\d+", (inbox_dir(SETTINGS_DIR, dev.root) / f"{dev.name}.lock").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        sent = None
+    busy = any(t.get("status") == "doing" and not t.get("paused_at") for t in mine)
+    for item in mine:
+        before, _, at = next(reversed(list(api.status_changes(item))), (None, None, None))
+        if (item.get("status") == "canceled" and item.get("id") and (not busy or sent and before == "doing")
+                and (not sent or (api.epoch(at) or 0) >= int(sent[1]))):
+            return item["id"]
+    return None
+
+
+def stop_if_canceled(dev: DevTerminal, items: list[dict]) -> None:
+    """A cancel that came between the last check and the send saw an idle dev and stopped nothing. The dev has just started on it."""
+    ident = canceled_ticket(dev)
+    if ident not in [item.get("id") for item in items]:
+        return
+    dev.canceled = ident
+    for _ in range(5):
+        if stop_turn(dev.name, dev.root, dev.address) != "not-working":
+            return
+        time.sleep(1)
+
+
 def update_bound_ticket(dev: DevTerminal, item: dict, *changes: str) -> None:
     """Apply one observed transition. Never retry a stale snapshot against newer user choices."""
     ticket_id = item.get("id")
@@ -4433,7 +4494,7 @@ def require_clean_base(dev: DevTerminal, info: dict, base: str) -> None:
 
 
 def check_expect(dev: DevTerminal, expect: str) -> int:
-    """After a completed turn, distinguish a paused ticket from a missing report."""
+    """After a completed turn, distinguish a paused or canceled ticket from a missing report."""
     if not expect:
         return 0
     with output_file(expect) as (_, _, report):
@@ -4447,6 +4508,9 @@ def check_expect(dev: DevTerminal, expect: str) -> int:
             return 0
     if ticket_id := paused_ticket(dev):
         print(f"director-dev: {dev.display()} paused by the user ({ticket_id}); the dev is kept", file=sys.stderr)
+        return 5
+    if ticket_id := canceled_ticket(dev):
+        print(f"director-dev: {ticket_id} was canceled, so {dev.display()} was stopped; the dev is kept", file=sys.stderr)
         return 5
     log.error("%s ended without writing %s:\n%s", dev.display(), expect, screen(dev.address, 12))
     return 1
@@ -4472,7 +4536,7 @@ def asks_lead(dev: DevTerminal, expect: str, since: int) -> bool:
     except (OSError, ValueError, KeyError, TypeError) as exc:
         log.warning("cannot read the conversations: %s", exc)
         return False
-    if not ids or (paused_ticket(dev) and not report_status(expect)):
+    if not ids or ((paused_ticket(dev) or canceled_ticket(dev)) and not report_status(expect)):
         return False
     print(f"director-dev: {dev.display()} asks you something in {', '.join(ids)} and stays open. Run director-chat read "
           f"{ids[0]}, answer there with a mention, then director-dev wait {dev.name}", file=sys.stderr)
@@ -4541,6 +4605,7 @@ def send_turn(dev: DevTerminal, info: dict, text: str, expect: str, log_path: st
         if role:
             mark_briefed(dev)
         handoff_tickets(dev, items)
+        stop_if_canceled(dev, items)
         code = await_turn(dev, info.get("turn") or 0, timeout, log_path, before=state(info), landed=lock.close)
         return finish_turn(dev, code, expect, since=began)
 

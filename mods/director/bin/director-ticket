@@ -59,7 +59,8 @@ FORGE_WORDS = {"checks": ("none", "pending", "passed", "failed"), "review": ("no
 A2A_URL = re.compile(r"https://(?:discord\.com|[a-z0-9-]+(?:\.enterprise)?\.slack\.com|t\.me)/[\w@/?=&.-]{1,300}", re.ASCII)
 INTEGRATION_LEVELS = ("ask", "merge", "push", "auto")
 LEAD_DECISIONS = ("decided_by_lead", "reverted")
-OUTCOMES = ("interrupted", "not-working", "not-running", "unverified", "failed")
+# What became of the dev when its ticket was paused or canceled. stopping: not known yet, or the command was cut there.
+OUTCOMES = ("interrupted", "not-working", "not-running", "other-work", "unverified", "failed", "stopping")
 DONE_SHOWN = 100  # closed tickets the view's board carries, most recently updated first
 # The user's work and requests, synced before they replace the old file so that a power cut is less likely to leave an
 # empty one. No guarantee on macOS: fsync does not flush the drive's own cache there (F_FULLFSYNC would).
@@ -1479,6 +1480,47 @@ def enqueue(queue: Queue, root: str, ticket: dict, event: dict | None, comment: 
     return previous
 
 
+def dev_to_stop(tickets: list[dict], ticket: dict, before: str | None, args: argparse.Namespace, event: dict | None) -> str | None:
+    """Canceling a ticket, or the user's pause, interrupts its dev. None: this change does not. Else what is known of it so far."""
+    cancel = args.status == "canceled"
+    if args.cmd != "set" or not (cancel or args.paused == "yes" and args.queue and event and event["kind"] == "pause"):
+        return None
+    if not ticket.get("dev"):
+        return "not-running"
+    if cancel and before != "doing" and any(t.get("dev") == ticket["dev"] and t.get("status") == "doing" and not t.get("paused_at")
+                                            for t in tickets if t is not ticket):
+        return "other-work"
+    return "stopping"
+
+
+def stop_dev(root: str, args: argparse.Namespace, out: dict) -> None:
+    """Once the change is saved and its lock released: interrupt the dev, then say what happened, here and to the lead."""
+    if out["dev_stop"] == "stopping":
+        out["dev_stop"] = dev_tool()["stop_turn"](out["dev"], root, args.terminal or "")
+        try:
+            with Queue(args.queue) if args.queue else nullcontext() as q:
+                events = q.events() if q else []
+                # A comment made meanwhile has another revision, for the same stop.
+                mine = [e for e in events if (e.get("root"), e.get("id"), e.get("outcome")) == (root, args.id, "stopping")]
+                for event in mine:
+                    event["outcome"] = out["dev_stop"]
+                if mine:
+                    q.save(events)
+        except (OSError, ValueError) as exc:
+            log.warning("the lead is not told what became of the dev of %s: %s", args.id, exc)
+    if args.json:
+        print(json.dumps(out))
+        return
+    what = f"{args.id} is {'canceled' if args.status == 'canceled' else 'paused'}"
+    if out["dev_stop"] == "interrupted":
+        print(f"{what}. Its dev {out['dev']} was interrupted and stays open.")
+    elif out["dev_stop"] == "other-work":
+        print(f"{what}. Its dev {out['dev']} works on another ticket, so it was not interrupted.")
+    elif out["dev_stop"] in ("failed", "unverified"):
+        log.warning("%s, but %s. Look at it: director-dev ls", what, f"its dev {out['dev']} could not be interrupted and may still be working"
+                    if out["dev_stop"] == "failed" else f"the terminal of its dev {out['dev']} could not be verified, so nothing was interrupted")
+
+
 def save_user_request(meta: Folder, root: str, data: dict, queue: Queue, ticket: dict,
                       event: dict | None, comment: str | None = None, outcome: str | None = None) -> None:
     """With both locks held, keep the user action retryable if either write fails."""
@@ -2295,7 +2337,9 @@ def write_command(meta: Folder, root: str, args: argparse.Namespace) -> int:
         if args.cmd == "set" and (args.kind == "change" or
                                   (args.dev is not None and "review" in (ticket.get("status"), args.status))):
             remember_report(meta, root, ticket)
+        before = ticket.get("status")
         changed, event, line = update_ticket(ticket, args, pickup)
+        stop = dev_to_stop(data["tickets"], ticket, before, args, event)
         if args.cmd == "set":
             if ticket.get("status") == "review" and (args.status or args.kind or args.dev):
                 changed |= remember_report(meta, root, ticket)
@@ -2309,7 +2353,7 @@ def write_command(meta: Folder, root: str, args: argparse.Namespace) -> int:
                 entry = dict(ticket, title=getattr(args, "title", None) or pickup["title"])
                 comment = comment or pickup.get("comment")
                 outcome = pickup.get("outcome")
-            save_user_request(meta, root, data, q, entry, event, comment, outcome)
+            save_user_request(meta, root, data, q, entry, event, comment, stop or outcome)
         elif changed:
             meta.write("tickets.json", dump(data))
     if line:
@@ -2320,10 +2364,12 @@ def write_command(meta: Folder, root: str, args: argparse.Namespace) -> int:
     remaining = unresolved(data["tickets"], args.id) if args.status in CLOSED else []
     if remaining:
         log.warning("%s closed. Decisions still unresolved: %s", args.id, ", ".join(remaining))
-    if args.json:
-        out = result(root, data, ticket, changed, event, queue)
-        if remaining:
-            out["unresolved_decisions"] = remaining
+    out = result(root, data, ticket, changed, event, queue) if args.json or stop else {}
+    if remaining:
+        out["unresolved_decisions"] = remaining
+    if stop:
+        args.stopped = dict(out, dev_stop=stop)  # main goes on without the lock
+    elif args.json:
         print(json.dumps(out))
     return 0
 
@@ -2852,6 +2898,7 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("--external", type=external, metavar="JSON|none",
                            help="link to its copy in another tracker: provider, id, key, url and optional synced_at")
             p.add_argument("--paused", choices=("yes", "no"))
+            p.add_argument("--terminal", metavar="ADDRESS", help="interrupt the dev of a paused or canceled ticket only in this terminal")
         if cmd in ("add", "set", "done", "comment"):
             p.add_argument("--by", choices=ASSIGNEES if cmd == "comment" else ("lead", "user"), default="lead",
                            help="user: the Tickets view, which also notifies the lead")
@@ -2996,10 +3043,13 @@ def main(argv: list[str]) -> int:
             meta.lock()
             meta.sweep("tickets.json")
             code = write_command(meta, root, args)
-            if code == 0 and getattr(args, "by", None) == "lead":
+            if code == 0:
                 meta.close()  # Never wait for hc with the writer lock held.
                 meta = None
-                label_project(root)
+                if stopped := getattr(args, "stopped", None):
+                    stop_dev(root, args, stopped)
+                if getattr(args, "by", None) == "lead":
+                    label_project(root)
             return code
         if args.cmd == "next":
             if meta:

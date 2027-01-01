@@ -2582,7 +2582,7 @@ engine, working directory and launch settings.
 - `run` checks its brief, `--expect` and `--log` before launching. A refused file exits 1 and starts nothing.
 - `run` exits 2 on readiness or turn timeout, 3 on a block or engine error and 4 if the dev disappears,
   including at startup. Engine or account refusals also exit 2. Bad input and missing reports exit 1
-  except for the paused ticket case below. Automatic stop after success requires a dev created by this
+  except for the paused or canceled ticket case below. Automatic stop after success requires a dev created by this
   invocation that remains idle or done, no active pause and no `--keep`. Reused devs stay open.
 - `start`, `run`, `ask` and `reply` refuse dispatch with exit 2 if any open ticket for that exact
   slug belongs to `lead` or `user`. Name the ticket and assignee. Away restrictions still apply.
@@ -3064,7 +3064,16 @@ current folder). Outside Git, that folder is the root.
   `now` tickets first, keeping file order within each group. Text marks them `NOW` after the ID,
   and ends the line with `priority high` for another level and `labels Bug, UI`. `list --priority LEVEL|none` and `list --label NAME` (without case) filter both formats.
   `show ID` prints `created_by`, `priority`, `paused_at` and `notified_at` when set.
-- `set ID --paused yes|no` sets or clears `paused_at` without interrupting the dev or notifying the lead.
+- `set ID --paused yes|no` sets or clears `paused_at` without interrupting the dev or notifying the lead. Only the view's own pause interrupts it
+  (`--by user --queue FILE`).
+- `set ID --status canceled` interrupts the turn of the ticket's dev, whoever runs it. The dev stays open and idle, and its copy, branch and
+  files stay. The ticket is saved and the lock released first, so a dev whose turn ends finds it canceled. `--terminal ADDRESS` limits an
+  interrupt to this terminal. Both go through `stop_turn` of `director-dev`: the terminal must be live, `working` and carry the
+  role, project, slug and task of that dev. Then `hc interrupt --timeout 5`, whose `outcome` says if the turn ended (its exit code is 0 either way).
+  `--json` adds `dev_stop`: `interrupted`, `not-working`, `not-running`, `other-work` (a cancel only: the ticket was not in `doing` and the dev has
+  another one there, so nothing was interrupted), `unverified` (another terminal has its name or address) or `failed` (it may still be
+  working). Without `--json`, a line says it, on stderr for the last two. The exit code is 0: the ticket is changed in every case.
+  The same command again on a canceled ticket tries again.
   Text marks paused tickets `PAUSED` after any `NOW` marker. JSON includes the stored timestamp.
 - File format `{"version": 1, "next": 1, "tickets": []}`. Each ticket has `id` (`T-<next>`, then increment),
   `title`, `detail`, `assignee` (`lead` by default, `dev` or `user`), `status` (board order `backlog`, `todo` by default,
@@ -3326,7 +3335,7 @@ a decision. Its revision starts at 1 and increases on every change.
   can be delivered while parked. Moving it to `todo` queues `new`, or `now` for Force now.
 - `--json` on `add`, `set`, `comment` and `done` prints
   `{id, root, changed, notify: {kind, revision} | null, queued, revision, dev, dev_number?, activity, spent_min, waiting_on, blocks}`
-  (`root` is the resolved project root, `revision` the stored ticket after this command, for `--if-revision`: the view's Undo
+  and `dev_stop` for a pause or a cancel (`root` is the resolved project root, `revision` the stored ticket after this command, for `--if-revision`: the view's Undo
   sends the previous value with it, so it never overwrites a later change).
 - **Trust boundary.** A pending `notify_lead` in `tickets.json` is never enough: the file travels with the
   project (clone, pull, checkout). The mod delivers only events in the user's private queue
@@ -3344,14 +3353,14 @@ a decision. Its revision starts at 1 and increases on every change.
   Assigning to You, canceling, closing or parking the ticket withdraws the pending request silently,
   without stamping `notified_at`. So does another priority for a `now` request, and only for that one. After pickup the usual cancel, close and backlog notifications apply.
   Reassignment alone never creates a request from an imported or acknowledged notification.
-- For an explicit Pause, the view queues the event only after its interrupt. It captures the dev terminal's
-  address at the click (live, role `dev`, name `dr-<slug>`, same `director.project`), saves with
-  `set ID --paused yes --by user --json` (no `--queue`), then rechecks that address. It runs
-  `hc interrupt <address>` only if the terminal is still live, `working` and belongs to the same dev and project.
-  It then runs `enqueue ID --kind pause --revision N --outcome O`,
-  O one of `interrupted`, `not-working`, `not-running`, `unverified` (the terminal changed identity), `failed`.
-  For a pause with a comment, pass the same `--comment TEXT` to `set` and `enqueue`. Only `set` appends it.
-  The lead is told exactly that outcome; the view shows an error for `failed` and `unverified`.
+- Pause and Cancel interrupt the dev in the command that saves them. For a Pause, the view captures the dev terminal's
+  address at the click (live, role `dev`, name `dr-<slug>`, same `director.project`) and passes it as `--terminal`.
+  **Cancel ticket** passes none: the dev to stop is the one the ticket names. It is the same in the menu of a card, the List, the open ticket,
+  a drag to **Canceled** and for several tickets, one after the other.
+  The command queues the event with the outcome `stopping`, interrupts the dev, then writes what happened as `outcome`, also into a
+  request that a comment renewed meanwhile. If the command dies in between, the lead reads that the dev was about to be interrupted and
+  looks at it. The lead is told exactly that outcome; the view shows an error for `failed` and `unverified`.
+  `enqueue ID --kind pause --revision N --outcome O` is for a screen from before an update, which interrupted the dev itself.
 - `next --queue FILE` prints the first deliverable event of the project as
   `{id, kind, revision, title, assignee, outcome, comment?}` or `null` if none. The ticket must still
   have that `notify_lead` and `notify_rev`. Pickup requests also require a matching Lead or Dev assignee
@@ -3408,7 +3417,9 @@ a decision. Its revision starts at 1 and increases on every change.
   seen terminal that disappears shows **dev stopped** at once, even while a request is queued.
 - When a turn ends without the `--expect` file and an open, paused ticket names that dev,
   `director-dev ask`, `run`, `reply` and `wait` exit 5 and print the ticket ID on stderr. Even `run` keeps the
-  dev open without `--keep`.
+  dev open without `--keep`. The same goes for a ticket of that dev canceled since the turn was sent, if it was in `doing` or the
+  dev has no other one there. No ticket then moves to `review`. `ask`, `run` and `reply` look at the tickets again right after
+  the send: if one was canceled since the check before it, they interrupt the turn that has just begun.
 
 ### Away mandates and return summaries
 

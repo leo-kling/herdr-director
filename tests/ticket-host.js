@@ -143,9 +143,6 @@ export function host({ width = 1300, height = 690, platform } = {}) {
         if (h.refusal) return { code: 4, stderr: h.refusal };
       }
       if (args[1] === "set" && args.includes("--if-status") && h.refusal) return { code: 4, stderr: h.refusal };
-      if (cmd === "hc") return { code: h.interruptError ? 1 : 0 };
-      if (args[1] === "set" && args.includes("--paused") && args.includes("yes")) return { code: 0,
-        stdout: JSON.stringify({ notify: { kind: "pause", revision: 3 }, root: "/repo", dev: "fix" }) };
       if (args[1] === "decide" && h.refuseDecision && args.includes(h.refuseDecision)) return { code: 4, stderr: "changed" };
       if (args[1] !== "board" && h.saveError) return { code: 2, stderr: h.saveError };
       if (args[1] === "report") return { code: 0, stdout: JSON.stringify({
