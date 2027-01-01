@@ -3042,7 +3042,7 @@ The latest revision for each editor is available on reopen, including older draf
 Saving, replacing or discarding a recovered draft clears only the selected draft through the revision seen. A newer revision and other editors’ drafts stay.
 Recovering against a changed disk version requires Reload or explicit Overwrite. A failed save keeps the edits
 and shows the error until a successful retry. Saving, undoing all edits or explicitly discarding clears the draft.
-Checkpoints during typing and a best-effort final write on close cannot guarantee the last edits after a crash.
+On host close an editor with unsaved edits writes a fresh checkpoint, even if another window already recovered its previous one. This final write is best effort. A crash can still lose the last edits.
 The drafts folder also has `tickets-<sha256 of the project>`: the new tickets the user typed and did not create, a JSON list, the newest first.
 Every view of the project shares it, so change one entry of the list and never write back an older copy.
 

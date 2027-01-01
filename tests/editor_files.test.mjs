@@ -208,6 +208,24 @@ test("saving one of two editors leaves the other editor's draft available on reo
   assert.equal(names().length, 1);
 });
 
+test("the first editor can close after a second recovered and saved its own version", async t => {
+  const { open, flush, cx, click, read, file } = fixture(t);
+  const a = await open();
+  a.code.type("alpha");
+  await flush();
+  const b = await open();
+  await click(b, "director-editor-recover");
+  b.code.type("beta");
+  b.save(cx);
+  await flush();
+  await b.close();
+  await a.close();
+  const c = await open();
+  assert.equal(read(file), "beta");
+  assert.ok(c.recovery && c.conflict);
+  assert.equal(c.code.value(), "alpha");
+});
+
 test("recovery lets me see both drafts and discard just the selected one", async t => {
   const { open, flush, names, drafts, click, view } = fixture(t);
   const a = await open(), b = await open();

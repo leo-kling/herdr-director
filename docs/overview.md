@@ -72,7 +72,7 @@ The Inspector, on the right, has three tabs.
 - **Notes** holds the notes for the dev whose files you are looking at.
 
 Each editor keeps its own draft. Open the file again to preview your unsaved work. If there are several drafts, use **Next draft** to compare them.
-**Recover draft** opens the version shown. **Discard draft** removes just that version. If the file changed on disk, check it before choosing **Overwrite with my version**.
+**Recover draft** opens the version shown. **Discard draft** removes just that version. A window that still has unsaved edits keeps them again when it closes. If the file changed on disk, check it before choosing **Overwrite with my version**.
 
 With the keyboard in the Inspector, press Tab to reach the list. Use ↑ or ↓ to choose a ticket, then press Shift F10 to open its menu. Esc closes it.
 

@@ -210,7 +210,8 @@ async function loadDraft(file, disk, index) {
 async function checkpoint(draft, base, text, last = false) {
   const { folder, owner, file, source } = draft;
   const clear = text === base && !(last && draft.writing); // a late write needs a newer revision over it
-  if (!clear && !draft.writing && draft.saved?.text === text && draft.saved.base === base) return;
+  // Another window may have recovered and saved our last checkpoint while we kept editing.
+  if (!last && !clear && !draft.writing && draft.saved?.text === text && draft.saved.base === base) return;
   const revision = clear ? draft.revision : ++draft.revision;
   const saved = clear ? null : { file, base, text };
   if (saved) await writeTextFile(`${folder}/${owner}.${revision}`, JSON.stringify(saved), null);
