@@ -2200,7 +2200,11 @@ def receive(store: Store, box, now: dict, cursors: dict, found: list, out: dict)
             fresh += seen["messages"]
             if seen["skipped"]:
                 out["skipped"] += seen["skipped"]
-                note(box, now, "skipped", why=f"{seen['skipped']} older messages were left out after a pause", channel=room_of(now, scope["channel"]))
+                prefix = ""
+                if now["provider"] == "slack" and seen.get("more"):
+                    out["skipped_at_least"] = True
+                    prefix = "At least "
+                note(box, now, "skipped", why=f"{prefix}{seen['skipped']} older messages were left out after a pause", channel=room_of(now, scope["channel"]))
     for person in now["allowed"]:
         kinds = [m["author"].get("is_bot", True) for m in fresh if m["author"]["id"] == person["id"] and m["author"]["bot"]]
         if "bot" not in person and (True in kinds or False in kinds):

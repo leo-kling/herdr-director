@@ -199,3 +199,52 @@ def test_a_migrated_group_warns_without_adding_it_or_stopping_the_others(a2a):
     assert not a2a("lead", "show", "team")["error"]
     a2a.world.say("telegram", new, "Now listed", ping=True)
     assert look(a2a)["received"] == 1
+
+
+@pytest.mark.parametrize("restart", ["acknowledged", "closed", "legacy"])
+def test_telegram_update_numbers_can_restart_lower_after_a_quiet_week(a2a, monkeypatch, restart):
+    ready(a2a, "telegram")
+    room = ROOM["telegram"]
+    a2a.world.say("telegram", room, "First", ping=True)
+    assert look(a2a)["received"] == 1
+    if restart == "acknowledged":
+        assert look(a2a)["received"] == 0
+        assert not a2a.world.updates
+        assert a2a.saved()["cursors"]["team"]["*"]["after"] == "0"
+    elif restart == "legacy":
+        with a2a.api.Store(a2a.data, str(a2a.root)).edit(quiet=True) as box:
+            cursor = box.data["cursors"]["team"]["*"]
+            box.data["cursors"]["team"]["*"] = {k: cursor[k] for k in ("after", "rooms")}
+    later = time.time() + 8 * 86400
+    monkeypatch.setattr(time, "time", lambda: later)
+    a2a.world.updates.clear()  # Telegram keeps only a day
+    a2a.world.say("telegram", room, "Back", ping=True)
+    a2a.world.updates[-1]["update_id"] = 40
+    assert look(a2a)["received"] == 1
+    assert look(a2a)["received"] == 0
+
+
+def test_a_crash_during_telegram_confirmation_does_not_repeat_messages(a2a):
+    ready(a2a, "telegram")
+    a2a.world.say("telegram", ROOM["telegram"], "First", ping=True)
+    assert look(a2a)["received"] == 1
+    saved = a2a.saved()["cursors"]["team"]["*"]
+    a2a.world.say("telegram", ROOM["telegram"], "Next", ping=True)
+    store = a2a.api.Store(a2a.data, str(a2a.root))
+    service = store.service(a2a.saved()["connections"][0], 5)
+    assert len(service.look({"rooms": saved["rooms"]}, saved)["messages"]) == 1  # killed before saving
+    assert look(a2a)["received"] == 1
+    assert look(a2a)["received"] == 0
+    assert len(a2a.saved()["items"]["A-1"]["messages"]) == 2
+
+
+@pytest.mark.parametrize("count,expected", [(200, "100"), (950, "At least 800")])
+def test_slack_reports_a_minimum_only_when_history_has_more_pages(a2a, count, expected):
+    ready(a2a, "slack")
+    for n in range(count):
+        a2a.world.say("slack", ROOM["slack"], str(n))
+    out = look(a2a)
+    assert out["skipped"] == min(count, 900) - 100
+    assert out.get("skipped_at_least", False) == (count > 900)
+    entries = a2a("user", "log", "--limit", "300")["entries"]
+    assert [row["why"] for row in entries if row["what"] == "skipped"] == [f"{expected} older messages were left out after a pause"]

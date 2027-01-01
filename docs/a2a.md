@@ -55,7 +55,7 @@ Director answers once every 30 seconds in a channel, and keeps half of the repli
 
 Nobody looks. The same if you turn off **Wake on events** in [Settings](settings.md#automation).
 
-When you open Director again, it reads what came in the meantime, up to 100 messages for each channel, and says how many it skipped. What was written before you added a channel, or while its connection was off, wakes nobody. On Discord, your lead can still [look at it](#pictures-files-and-forwards) as context.
+When you open Director again, it reads what came in the meantime, up to 100 messages for each channel, and says how many it skipped. If more Slack pages remain, the log says “at least” before the count. What was written before you added a channel, or while its connection was off, wakes nobody. On Discord, your lead can still [look at it](#pictures-files-and-forwards) as context.
 
 ## Discord
 
@@ -248,6 +248,8 @@ For seven days after a conversation closes, a new mention in its thread starts a
 5. **Write a message** in the group, then press **Check again**: Telegram gives a bot no list of its groups or their members. Go on as for Discord, from [step 7](#give-it-to-director).
 
 Use one bot for one connection of one project, and list all its groups there: Telegram gives each message to a single reader, and keeps it for 24 hours only. A bot that already has a webhook cannot be used. For two bots that talk to each other, turn on [Bot-to-Bot Communication Mode](https://core.telegram.org/bots/features#bot-to-bot-communication) for both.
+
+After a quiet week Telegram can start numbering updates from a lower number. Director still reads the new messages that Telegram has kept.
 
 If Telegram tells Director that a group has a new ID, the A2A page shows a warning. Write in the group, add it again under **Channels** and remove the old ID. Director keeps reading the other groups.
 

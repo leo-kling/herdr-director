@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import time
 from datetime import datetime, timezone
 
 URL = "https://api.telegram.org"
@@ -95,13 +96,24 @@ class Service:
         """Asking from an offset forgets what comes before it: a cursor is saved with its messages, so nothing is lost.
 
         rooms, in a cursor: the groups whose messages count. One that was just listed joins them once everything that waited was read."""
+        now = int(time.time())
         if not cursor:
             rows = self.ask("getUpdates", offset=-1, timeout=0)
-            return {"messages": [], "cursor": {"after": str(rows[-1]["update_id"] + 1) if rows else "0", "rooms": scope["rooms"]}, "skipped": 0}
-        after = int(cursor["after"])
-        rows, rooms = self.ask("getUpdates", offset=after, limit=100, timeout=0, allowed_updates=["message"]), cursor["rooms"]
+            return {"messages": [], "cursor": self.cursor(rows, scope["rooms"], now), "skipped": 0}
+        # Telegram keeps one day of updates and may restart numbering after a quiet week.
+        # Only confirm a recent, committed batch. An empty answer retires the offset.
+        after, rooms = int(cursor["after"]), cursor["rooms"]
+        age = now - cursor.get("read_at", 0)
+        offset = after if 0 <= age < 86400 else 0
+        rows = self.ask("getUpdates", offset=offset, limit=100, timeout=0, allowed_updates=["message"])
         more = len(rows) >= 100
-        next_cursor = {"after": str(rows[-1]["update_id"] + 1) if rows else str(after), "rooms": rooms if more else scope["rooms"]}
+        next_cursor = self.cursor(rows, rooms if more else scope["rooms"], now)
+        if after and not offset and ("read_at" not in cursor or age < 0):
+            # An older Director saved no date. Its last page may still await confirmation.
+            for i, update in enumerate(rows):
+                if update["update_id"] == after - 1:
+                    rows = rows[i + 1:]
+                    break
         moved, messages = set(cursor.get("migrated", [])).intersection(rooms), []
         for update in rows:
             row = update.get("message") or {}
@@ -115,6 +127,12 @@ class Service:
         if moved:
             next_cursor["migrated"] = sorted(moved)
         return {"messages": messages, "skipped": 0, "more": more, "cursor": next_cursor}
+
+    @staticmethod
+    def cursor(rows: list, rooms: list, now: int) -> dict:
+        if not rows:
+            return {"after": "0", "rooms": rooms}
+        return {"after": str(rows[-1]["update_id"] + 1), "rooms": rooms, "read_at": now}
 
     @staticmethod
     def spoken(update: dict) -> bool:

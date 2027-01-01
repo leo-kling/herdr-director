@@ -1015,7 +1015,7 @@ Example of a connection row from `show team-discord --json`
 
 | Command | Who | Effect |
 |---|---|---|
-| `poll` | `director-watch a2a` | Looks at due connections in order of last attempt, oldest first. Failed attempts count too. Returns `{looked, received, added, refused, held, skipped, conversations, failed}`. `conversations` lists the new ids. A concurrent look returns `busy` |
+| `poll` | `director-watch a2a` | Looks at due connections in order of last attempt, oldest first. Failed attempts count too. Returns `{looked, received, added, refused, held, skipped, conversations, failed}`. `conversations` lists the new ids. If Slack still has pages after a skipped batch, `skipped_at_least: true` marks the count as a minimum and the log says “At least”. A concurrent look returns `busy` |
 | `inbox` | the lead, the user | Open conversations without the text |
 | `history [--connection ID] [--limit N]` | anyone | Open and closed conversations, newest activity first. Only the user and lead get `first`, the first 120 characters. Default 50 |
 | `read A-n` | the lead, the user | The messages and replies. Each outside line starts with a bar, between two marks that change each time. Only the lead ends the reminder. The text gives formatting advice for the service |
@@ -1104,6 +1104,7 @@ A failed `check` still returns a row with e.g. `{"state":"failed","error":"Disco
 - Discord private messages are never read. Check reports only permissions needed by the current mode and switches. Public Bot and a group or world readable .env give notices. Discord makes a role with the name of the bot in each server. A mention of that role (`tags.bot_id` is the bot) counts as a mention of the bot. Any other role and `@everyone` do not.
 - Somebody of `allowed` that the service says is a bot gets `bot: true` and leaves `rights.work`, with a `refused` line in the log. On Slack, a message with both `user` and `bot_id` can be a person who writes through an app: `users.info` is asked once, and `bot: false` is kept for a person. Such a message counts as one of a bot: it never asks for work with the right of the person.
 - Slack: a thread is followed once its first message mentions the bot. For seven days after closing, the 20 most recently closed threads per connection share the usual rotation with open threads and channels. A new mention starts a new conversation. Discord: a thread is a channel of its own, to be listed, except those of a shared channel. Telegram: one connection per bot, and messages older than a day are lost. A second connection with the same bot fails, and `check` says when another project of this computer reads with it.
+  Telegram confirms a saved batch on the next look. Its shared cursor stores `read_at` in Unix seconds with the offset. An empty page clears the offset. After a day, start at the oldest available update because numbers can restart after a quiet week. For older cursors without a date, skip through the last saved update if still present.
   A Telegram `migrate_to_chat_id` for a listed group records the old ID in the cursor’s `migrated` list. The connection reports it in `error` while the old group is listed. No new group is added automatically.
 
 ##### Files, forwards and the messages above
