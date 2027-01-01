@@ -936,3 +936,32 @@ test("the bar reports an interrupted timer and never restarts it after a clock c
   assert.equal(view.live.awakeFlows, undefined);
   assert.deepEqual(calls.at(-1), ["stop", "workflow"]);
 });
+
+test("I'm away wraps Tab at both ends and reveals individual tickets, even when Start is disabled", async () => {
+  const h = host();
+  await h.main();
+  const ready = Array.from({ length: 20 }, (_, i) => ({ id: "T-" + (i + 1), title: "Work", assignee: "dev" }));
+  h.exec = (_, args) => args[3] === "away" ? { code: 0, stdout: JSON.stringify({ ready, mandates: [] }) } : undefined;
+  const dialog = h.init({ ...space, part: "away", folder: "/project" });
+  await h.drain();
+  dialog.render(h.cx);
+  await h.drain();
+  const went = [], focus = [];
+  for (const [id, handle] of dialog.directorFocus) handle.focus = () => focus.push(id);
+  dialog.awayScroll = { scroll_to_item: i => went.push(i) };
+  for (const last of ["away-start", "away-autonomy"]) {
+    if (last === "away-autonomy") dialog.selectedTickets.clear();
+    h.keyUps = [];
+    dialog.render(h.cx);
+    assert.deepEqual([h.controls.away.tab_index, h.controls.away.tab_stop], [0, false]);
+    const tab = shift => ({ key: "tab", modifiers: { shift } });
+    dialog.awayBefore.focus();
+    assert.equal(focus.pop(), last);
+    dialog.awayAfter.focus();
+    assert.equal(focus.pop(), "away-close");
+    went.length = 0;
+    for (const up of h.keyUps) up(tab(false), h.cx);
+    assert.ok(went.length >= ready.length + 4);
+    assert.deepEqual(went, went.map((_, i) => i));
+  }
+});

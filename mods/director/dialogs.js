@@ -1,9 +1,9 @@
 // The I'm away and Exit dialogs, with the card shown when you return.
 // view is the main class's instance. Never import main.js.
 import { div } from "gpui-kit";
-import { v_flex } from "gpui-base";
+import { Input, InputState, ScrollHandle, v_flex } from "gpui-base";
 import { exec, hc, home, appHome, readTextFile, terminals, run, props, openOverlay, closeOverlay, notify } from "herdr";
-import { button, checkbox, checkMark, createInput, data, directorMarkPath, iconButton, input, keyRouter, keyText, line, modeIcon, row, segmented, settingRow, smallButton, statusIcon, text, toggle, uiIcon, viewport } from "./components.js";
+import { button, checkbox, checkMark, createInput, data, directorMarkPath, followTab, iconButton, input, keyRouter, keyText, line, modeIcon, own, row, segmented, settingRow, smallButton, statusIcon, text, toggle, uiIcon, viewport } from "./components.js";
 import { buttonSize, devTerminalName, radius, validDevSlug } from "./director.js";
 import { READ } from "./gitstat.js";
 import { MOD, PROJECT, ROLE, TASK, acpEngine, awayActive, awayLimit, base, clock, devNumber, devSlug, engineIn, integrationName, integrationOf, integrationTip, isFiles, isHead, leadRow, live, localTerminal, numberedTitle, projectWorktrees, settingsDir, stateOf, tool, toolPath, validDevLimit, once } from "./common.js";
@@ -24,17 +24,35 @@ const fitWidth = (view, most) => {
   return view.viewport?.width / view.viewport?.zoom * 0.92 < most ? 0.92 : most;
 };
 export function dialogFrame(view, t, id, { title, icon, about, close, body, note, error, actions }) {
+  const scroll = view.awayScroll;
+  const edge = field => div().absolute().size(0).overflow_hidden().child(Input.new(field));
+  // Inside the focus boundary leave room for Herdr's bar, then the title and foot.
+  const height = Math.max(216, viewport().height * 0.88 - (scroll ? 36 : 0));
+  const area = v_flex().id(id + "-scroll").w_full().max_h(height - 96);
+  if (scroll) {
+    const rows = body.flat().filter(Boolean);
+    view.awayEnd = rows.length - 1;
+    // On X11 Shift+Tab can arrive without a Tab release. Follow the row where Shift comes up.
+    area.min_h(0).track_scroll(scroll).overflow_y_scroll().children(followTab(scroll, rows.map((row, i) =>
+      v_flex().w_full().flex_none().when(!i, r => r.pt(8)).when(i === view.awayEnd, r => r.pb(8)).child(row)
+        .on_modifiers_changed(({ modifiers }, cx) => {
+          if (!modifiers.shift && view.awayShift !== i) { scroll.scroll_to_item(i); cx.notify(); }
+          view.awayShift = i;
+        }))));
+  } else area.overflow_y_scrollbar().child(v_flex().w_full().flex_none().py(8).children(body.filter(Boolean)));
   const root = dialogBox(t, v_flex().id(id)).w_full().overflow_hidden().bg(t.raised).text_color(t.text).text_size(t.type.control)
     .child(line(8).flex_none().h(44).pl(16).pr(8).border_b_1().border_color(t.divider)
       .when(icon, el => el.child(icon)).child(text(t, title, "control", t.text).font_medium().flex_none().role("heading"))
       .child(text(t, about, "control", t.muted).flex_1().min_w(0).truncate())
       .when(close, el => el.child(iconButton(t, view, id + "-close", uiIcon(t, "close"), "Close (Esc)", () => closeOverlay(props().overlay), { small: true }))))
-    .child(v_flex().id(id + "-scroll").w_full().max_h(Math.max(120, viewport().height * 0.88 - 96)).overflow_y_scrollbar().child(v_flex().w_full().flex_none().py(8).children(body.filter(Boolean))))
+    .child(area)
     .when(error, el => el.child(line().id(id + "-error").flex_none().px(16).pb(12).items_start().role("alert")
       .child(text(t, error, "control", t.danger).min_w(0).whitespace_normal())))
     .child(line(8).flex_none().h(52).px(16).border_t_1().border_color(t.divider)
       .child(text(t, note || "", "small", t.muted).flex_1().min_w(0).truncate().when(note, el => el.tooltip(note))).children(actions.filter(Boolean)));
-  return view.keys ? view.keys.root(root) : root;
+  if (!scroll) return view.keys ? view.keys.root(root) : root;
+  return v_flex().w_full().relative().child(edge(view.awayBefore))
+    .child(view.keys.root(root).min_h(0).max_h(height).tab_index(0).tab_stop(false)).child(edge(view.awayAfter));
 }
 export const dialogBlock = (...children) => v_flex().w_full().px(16).py(8).gap(8).children(children.filter(Boolean));
 
@@ -46,6 +64,20 @@ export function newTicketDialog(view) {
   openOverlay({ mod: MOD, kind: "dialog", frame: "none", width: fitWidth(view, NEW_TICKET), props: { part: "new-ticket", space: view.spaceId, folder: view.folder() } });
 }
 export function initAway(view, cx) {
+  view.awayScroll = own(view, ScrollHandle.new());
+  // Herdr handles Tab itself. Only a field reports focus in both directions.
+  const edge = back => {
+    const field = own(view, InputState.new({ value: "", placeholder: "" }));
+    field.on("focus", (_, cx) => {
+      const id = back && view.awayLast || "away-close";
+      (view.directorFocus.get(id) || view.keys.handle).focus();
+      if (back && view.awayEnd >= 0) view.awayScroll.scroll_to_item(view.awayEnd);
+      cx.notify();
+    });
+    return field;
+  };
+  view.awayBefore = edge(true);
+  view.awayAfter = edge(false);
   view.keys = keyRouter(view, cx, { page: { "mod-enter": cx => {
     const m = view.mandates?.at(-1);
     if (!view.awayFields || awayActive(m) || (m && !m.returned_at && !view.newAway)) return false;
@@ -208,27 +240,32 @@ function ticketRows(view, t) {
   const change = (cx, act) => { act(); syncAwayLimit(view); view.awayError = null; cx.notify(); };
   if (!all.length) return dialogBlock(text(t, "Tickets", "control", t.text).font_medium(),
     text(t, "No ticket is ready for the lead or a dev. Check the Board for waits and pauses.", "control", t.secondary).whitespace_normal());
-  return v_flex().w_full().py(8)
-    .child(line(8).h(buttonSize.height).pl(16).pr(8).child(text(t, "Tickets", "control", t.text).font_medium())
+  return [v_flex().w_full().pt(8).child(line(8).h(buttonSize.height).pl(16).pr(8).child(text(t, "Tickets", "control", t.text).font_medium())
       .child(text(t, `${chosen.size} of ${all.length}`, "small", t.muted)).child(div().flex_1())
       .child(smallButton(t, view, "away-all", full ? "Select none" : "Select all", (_, cx) => change(cx, () => {
         for (const { id } of all) if (full) chosen.delete(id); else chosen.add(id);
-      }), "ghost")))
-    .child(v_flex().w_full().pl(4).children(all.map(({ id, title, assignee, kind }) => {
+      }), "ghost"))),
+    ...all.map(({ id, title, assignee, kind }, i) => {
       const on = chosen.has(id);
-      return row(t, view, "away-" + id, { height: 32, label: `${id} ${title}, ${on ? "selected" : "not selected"}`,
+      return v_flex().w_full().pl(4).when(i === all.length - 1, el => el.pb(8)).child(row(t, view, "away-" + id, { height: 32, label: `${id} ${title}, ${on ? "selected" : "not selected"}`,
         onOpen: (_, cx) => change(cx, () => on ? chosen.delete(id) : chosen.add(id)) })
         .child(checkMark(t, on)).child(text(t, id, "small", t.muted).flex_none())
         .child(text(t, title, "control", on ? t.text : t.secondary).flex_1().min_w(0).truncate().tooltip(title))
-        .child(text(t, (assignee === "dev" ? "Dev" : "Lead") + (kind === "investigation" ? " · Investigation" : ""), "small", t.muted).flex_none());
-    })));
+        .child(text(t, (assignee === "dev" ? "Dev" : "Lead") + (kind === "investigation" ? " · Investigation" : ""), "small", t.muted).flex_none()));
+    })];
 }
 
 export function renderAway(view, t) {
   const m = view.mandates?.at(-1), active = awayActive(m), back = !active && m && !m.returned_at && !view.newAway;
-  const frame = parts => dialogFrame(view, t, "away", { close: true, about: base(view.folder()), error: view.awayError,
-    title: active ? `Away until ${awayTime(m.until)}` : back ? "Welcome back" : "I'm away",
-    icon: uiIcon(t, "moon", 16, active ? t.attention : t.secondary), ...parts });
+  const frame = parts => {
+    const drawn = view.directorDrawn;
+    view.awayLast = ["away-resume", "away-new", "away-stop", "away-start", "away-retry"].find(id => drawn.has(id))
+      || (drawn.has("away-history") && [...drawn].reverse().find(id => id === "away-history" || id.startsWith("away-M-")))
+      || (drawn.has("away-autonomy") && "away-autonomy");
+    return dialogFrame(view, t, "away", { close: true, about: base(view.folder()), error: view.awayError,
+      title: active ? `Away until ${awayTime(m.until)}` : back ? "Welcome back" : "I'm away",
+      icon: uiIcon(t, "moon", 16, active ? t.attention : t.secondary), ...parts });
+  };
   if (!view.awayFields) {
     const again = view.awayError && !view.loadingAway && button(t, view, "away-retry", "Retry", (_, cx) => {
       view.awayError = null;
@@ -251,14 +288,14 @@ export function renderAway(view, t) {
   const timer = live.get(view.spaceId)?.awakeAway;
   if (active) return frame({
     body: [
-      v_flex().w_full().py(8).child(line(8).h(buttonSize.height).px(16).child(text(t, "Tickets", "control", t.text).font_medium())
-        .child(text(t, m.tickets.length, "small", t.muted)))
-        .child(v_flex().w_full().pl(4).children(m.tickets.map(id => {
-          const title = m.scope?.[id]?.title, held = m.changed?.includes(id);
-          return row(t, view, `away-${m.id}-${id}`, { height: 32, label: `Open ${id}${title ? " " + title : ""}`, onOpen: (_, cx) => openLink(view, id, cx) })
-            .child(text(t, id, "small", t.muted).flex_none()).child(text(t, title || "", "control", t.text).flex_1().min_w(0).truncate().when(title, el => el.tooltip(title)))
-            .when(held, el => el.child(text(t, "On hold: it changed", "small", t.attention).flex_none()));
-        }))),
+      v_flex().w_full().pt(8).child(line(8).h(buttonSize.height).px(16).child(text(t, "Tickets", "control", t.text).font_medium())
+        .child(text(t, m.tickets.length, "small", t.muted))),
+      ...m.tickets.map((id, i) => {
+        const title = m.scope?.[id]?.title, held = m.changed?.includes(id);
+        return v_flex().w_full().pl(4).when(i === m.tickets.length - 1, el => el.pb(8)).child(row(t, view, `away-${m.id}-${id}`, { height: 32, label: `Open ${id}${title ? " " + title : ""}`, onOpen: (_, cx) => openLink(view, id, cx) })
+          .child(text(t, id, "small", t.muted).flex_none()).child(text(t, title || "", "control", t.text).flex_1().min_w(0).truncate().when(title, el => el.tooltip(title)))
+          .when(held, el => el.child(text(t, "On hold: it changed", "small", t.attention).flex_none())));
+      }),
       dialogBlock(settingRow(t, { label: "Devs at once", control: text(t, awayLimit(dev.max_concurrent, m), "control", t.secondary) }),
         timer?.folder === view.folder() && timer.mandate === m.id && text(t, timer.error || awakeUntil(timer), "control", timer.error ? t.danger : t.working),
         m.note && v_flex().gap(2).child(text(t, "Your note", "control", t.text).font_medium()).child(text(t, m.note, "control", t.secondary).whitespace_normal())),

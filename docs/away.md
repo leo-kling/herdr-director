@@ -13,6 +13,8 @@ You leave for lunch and want the work to go on, but only the work you chose. **I
 7. Set **Devs at once** if you want fewer at the same time. Devs are the agents that do the tickets.
 8. Add a note if the lead should know something, then press **Start**.
 
+Use **Tab** and **Shift Tab** to move through the window. Press **Space** on a ticket to select it or clear it. **Esc** closes the window.
+
 The window also shows what the lead may do with finished work, for example ask before it pushes. **Autonomy** changes it.
 
 ![The window I'm away: the end time, the switch to keep the computer awake, the tickets that can start, the number of devs, a note and the Start button](screenshots/away.png)
