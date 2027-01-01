@@ -5103,12 +5103,14 @@ def report_status(expect: str) -> str:
     return str(found.get("status") or "") if isinstance(found, dict) else ""
 
 
-def stop(name: str, log_path: str = "", *, finished: DevTerminal | None = None) -> None:
-    """Only automatic cleanup requires a fresh, still-idle dev without a pause."""
+def stop(name: str, log_path: str = "", *, finished: DevTerminal | None = None, reviewed: list | None = None, done: str = "") -> None:
+    """Automatic cleanup checks the finished or reviewed turn again at the last poll."""
     dev = finished or DevTerminal(name, project_root(os.getcwd()))
     info = dev.poll(include_dead=True)
+    if reviewed is not None:
+        check_reviewed_turn(dev, info, reviewed, done)
     if not info:
-        if not finished:
+        if not finished and reviewed is None:
             log.warning("%s: no such terminal, nothing to stop", term_name(name))
         return
     if finished and (not dev.fresh or state(info) not in IDLE or paused_ticket(dev)):
@@ -6123,11 +6125,33 @@ def close_tickets(root: Path, name: str, record: dict, done: str) -> list[str]:
     return taken
 
 
+def check_reviewed_turn(dev: DevTerminal, info: dict | None, reviewed: list, done: str) -> None:
+    if info and (not dev.instance or [dev.instance, info.get("turn")] != reviewed or state(info) not in IDLE):
+        raise NotReady(f"{done} Its dev stays open because the terminal or turn changed. Check its work and tell the user.")
+    if Inbox(SETTINGS_DIR, dev.root, dev.name).outstanding():
+        raise NotReady(f"{done} Its dev stays open for a note or message. See director-dev inbox {dev.name} and director-chat list.")
+
+
 def close_task(root: Path, name: str, record: dict, save: Callable[[], None], short: bool = False) -> int:
     """The tickets first: stopping a dev moves the ticket that it has in doing."""
-    dev, branch, tip = DevTerminal(name, str(root)), record.get("branch", ""), (record.get("tested") or [""])[0]
+    dev, branch = DevTerminal(name, str(root)), record.get("branch", "")
     into = "" if branch else short_ref(record["merge"]["into"])
     done = f"{name} is ready on the branch {branch}. Nothing was merged." if branch else f"{name} is merged into {into}, and the tests pass there."
+    try:
+        with sole_sender(dev):
+            return finish_landing(root, dev, record, save, short, done)
+    except SenderBusy:
+        raise NotReady(f"{done} Its dev stays open because another command is sending it work. Check its turn and tell the user.") from None
+
+
+def finish_landing(root: Path, dev: DevTerminal, record: dict, save: Callable[[], None], short: bool, done: str) -> int:
+    name, branch, tip = dev.name, record.get("branch", ""), (record.get("tested") or [""])[0]
+    reviewed = (record.get("left") or [])[:2]
+    info = dev.poll()
+    check_reviewed_turn(dev, info, reviewed, done)
+    if info:
+        keep_log(dev.address, str(root / ".director/runs" / name / "log.txt"))
+        check_reviewed_turn(dev, dev.poll(), reviewed, done)
     ended, taken = "told" if branch else "closed", []
     if not record.get(ended):
         taken = close_tickets(root, name, record, done)
@@ -6140,9 +6164,7 @@ def close_task(root: Path, name: str, record: dict, save: Callable[[], None], sh
     if busy:
         left = f"\nIts dev and its copy stay, for {some(busy)}."
     else:
-        if dev.poll():
-            keep_log(dev.address, str(root / ".director/runs" / name / "log.txt"))
-            stop(name)
+        stop(name, reviewed=reviewed, done=done)
         if copy:
             try:
                 worktree_remove(root, name, branch, landed=tip)
@@ -6161,6 +6183,7 @@ def close_task(root: Path, name: str, record: dict, save: Callable[[], None], sh
         print(f"Nothing was pushed. {PUSH_SAID[said['integration']]} BRANCHES.md, beside LEAD.md, says how.")
         return 0
     print(done + (f" {some(ours)} is done{'' if busy else ', its dev is closed'}." if ours else "" if busy else " Its dev is closed.") + left)
+    into = short_ref(record["merge"]["into"])
     code, count, _ = git_run(root, "rev-list", "--count", "@{upstream}..HEAD")
     if not code and int(count):
         print(f"{int(count)} commit{'s' * (int(count) != 1)} of {into} not pushed. {push}")

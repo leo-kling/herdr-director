@@ -84,7 +84,9 @@ when the work started. If a check fails after the merge, Director tries to undo 
 
 *On screen:* the tickets become **Done** and leave the open tickets of the **Board**. The lead tells you what it merged and what it checked.
 
-The lead then removes each dev's copy and branch. The command it uses refuses while a dev still runs there, also after you moved the project's folder, or when work would be lost.
+If a dev starts another turn or gets a new note during the checks, Director keeps the dev and its copy open. The lead can check the new work.
+
+The lead then removes each finished dev's copy and branch. The command it uses refuses while a dev still runs there, also after you moved the project's folder, or when work would be lost.
 
 If you leave a note in a copy or edit a local file such as `.env`, the lead tells you which file kept the copy, even if Git ignores it. Move the file somewhere safe before removing the copy.
 Installed dependencies in `node_modules`, recognized build caches and unchanged local files that Director copied can go with the copy.

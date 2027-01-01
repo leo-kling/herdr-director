@@ -803,6 +803,55 @@ def test_a_ticket_given_back_to_its_dev_goes_on_in_the_same_copy(w, monkeypatch)
     assert code == 0 and "T-1 is done" in said and "def more" in (w.root / "shop.py").read_text() and not w.copy().exists()
 
 
+@pytest.mark.parametrize("late", ["working", "finished", "replacement", "note", "sending", "logging"])
+def test_land_leaves_a_dev_with_new_work_alone(w, monkeypatch, late):
+    w.give()
+    seen = shown(w)
+    dev = dd.DevTerminal("cart", str(w.root))
+
+    def other_turn():
+        if late == "replacement":
+            w.terminal()["labels"]["director.instance"] = "new"
+        elif late == "note":
+            w.dev("note", "cart", "One more thing")
+        elif late == "sending":
+            return
+        else:
+            w.turn("cart", "Continue")
+            if late == "finished":
+                w.finish()
+
+    if late == "logging":
+        monkeypatch.setattr(dd, "keep_log", lambda *args: other_turn())
+    else:
+        during_the_last_tests(w, monkeypatch, other_turn)
+    if late == "sending":
+        with dd.sole_sender(dev):
+            code, said = w.land("cart", "--reviewed", seen)
+    else:
+        code, said = w.land("cart", "--reviewed", seen)
+    assert code == 2 and "merged into main" in said and "stays open" in said, said
+    assert "dev is closed" not in said and w.terminal() and w.copy().exists()
+    assert w.tickets()["T-1"]["status"] == "review"
+    assert (w.root / "shop.py").read_text() == GOOD
+
+
+def test_land_checks_the_turn_again_after_the_ticket_write(w, monkeypatch):
+    w.give()
+    seen, close = shown(w), dd.close_tickets
+
+    def close_then_continue(*args):
+        taken = close(*args)
+        w.turn("cart", "Continue")
+        w.finish()
+        return taken
+
+    monkeypatch.setattr(dd, "close_tickets", close_then_continue)
+    code, said = w.land("cart", "--reviewed", seen)
+    assert code == 2 and "stays open" in said and w.terminal() and w.copy().exists()
+    assert w.land()[0] == 2 and w.terminal() and w.copy().exists()
+
+
 def test_a_ticket_paused_during_the_last_tests_keeps_its_dev(w, monkeypatch):
     w.give()
     seen = shown(w)
