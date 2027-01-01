@@ -321,7 +321,9 @@ export function initSettings(view, cx) {
   // part: a letter typed in a field of Connections or Add agent is not a shortcut.
   // Before anything has the keyboard, an arrow goes to the list of pages.
   const enter = () => view.keys.handle.is_focused() && view.directorFocus?.has("s-section") ? view.directorFocus.get("s-section").focus() : false;
-  view.keys = keyRouter(view, cx, { page: { escape: cx => leaveAgent(view, cx), "/": cx => openMenu(view, "s-find", cx, { back: view.keys.handle }), up: enter, down: enter },
+  const scroll = key => cx => scrollShortcuts(view, key, cx);
+  view.keys = keyRouter(view, cx, { page: { escape: cx => leaveAgent(view, cx), "/": cx => openMenu(view, "s-find", cx, { back: view.keys.handle }), up: enter, down: enter,
+    pageup: scroll("pageup"), pagedown: scroll("pagedown"), home: scroll("home"), end: scroll("end") },
     part: () => partOf(view) });
   createInput(view, "s-dev-max", { placeholder: "No limit", onSubmit: (_, cx) => saveLimit(view, cx), onBlur: (_, cx) => { if (!view.closed) saveLimit(view, cx); } });
   createInput(view, "s-dev-caches", { placeholder: "build, web/.next", onSubmit: (_, cx) => saveCaches(view, cx), onBlur: (_, cx) => { if (!view.closed) saveCaches(view, cx); } });
@@ -339,6 +341,7 @@ function openSection(view, cx, section, target) {
   const key = sectionKeys().includes(section) ? section : "general";
   if (view.section === "agents" && !target && !view.agentsPart?.busy && view.agentsPart?.view) view.agentsPart.view = null;
   view.section = key;
+  view.shortcutStop = 0;
   view.agentPage = view.leadPick = null;
   if (view.connections) {
     if (key === "connections" && !view.connections.shown) view.connections.open(cx);
@@ -939,6 +942,18 @@ const SHORTCUTS = [
     ["d", "Turn the step off or on"], ["delete", "Remove the step or the link"], ["1", "Show everything"], ["0", "Actual size"], ["+", "Zoom in"], ["-", "Zoom out"]]],
   ["Editor", [["mod-s", "Save"], ["mod-f", "Find"], ["mod-g", "Go to line"], ["f3", "Next match"], ["shift-f3", "Previous match"]]],
 ];
+// As in the file reader, bring a one-pixel marker into view at the new edge of the page.
+function scrollShortcuts(view, key, cx) {
+  if (view.section !== "keyboard") return false;
+  const scroll = view.pageScroll, height = scroll.viewport_size().height, end = scroll.content_size().height - height;
+  if (end <= 0) return false;
+  const page = Math.max(1, height - 40), by = { pageup: -page, pagedown: page, home: -Infinity, end: Infinity }[key];
+  const to = Math.max(0, Math.min(scroll.offset().y + by, end));
+  view.shortcutStop = by > 0 ? to + height - 1 : to;
+  view.directorFocus.get("s-body")?.focus();
+  scroll.scroll_to_item(view.shortcutRows);
+  cx.notify();
+}
 function keyboard(_view, t) {
   const caps = chord => chord.split(" ").flatMap((step, i) => [...i ? [text(t, "then", "small", t.muted)] : [], keycap(t, step)]);
   return { about: "In a terminal, every key goes to the program that runs there.", parts: SHORTCUTS.map(([title, keys]) => group(t, title, keys.map(([chord, label, other]) =>
@@ -1033,7 +1048,14 @@ export function renderSettings(view, t, cx) {
         .when(page.action, el => el.child(div().flex_none().child(page.action))));
     content.when(view.reloadError, el => el.child(line(0).id("s-reload").flex_none().px(pad).py(8).border_b_1().border_color(t.divider).role("alert")
         .child(caution(t, view.reloadError?.replace(/^Lead paused\. /, "").replace(/\.$/, "") + ". Retrying…"))))
-      .child(scrollPage("s-body", view.pageScroll, [top, ...page.parts], { max: PAGE, pad }))
+      .child(scrollPage("s-body", view.pageScroll, [top, ...page.parts], { max: PAGE, pad }).when(view.section === "keyboard", el => {
+        view.directorDrawn.add("s-body");
+        const focus = view.directorFocus.get("s-body");
+        view.shortcutRows = 1 + page.parts.flat().length;
+        return el.relative().tab_index(0).role("group").accessibility_label("Keyboard shortcuts")
+          .when(focus, el => el.track_focus(focus)).focus(s => s.border_2().border_color(t.action))
+          .child(div().absolute().left(0).top(view.shortcutStop).w(1).h(1));
+      }))
       .when(page.foot, el => el.child(page.foot));
   }
   const root = dialogBox(t, v_flex().id("director-settings")).size_full().min_h(0).overflow_hidden().bg(t.panel).text_color(t.text).text_size(t.type.control)

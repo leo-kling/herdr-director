@@ -185,7 +185,9 @@ The groups are the same in every project. It uses the same copy of your layout a
 
 ### Keyboard
 
-The list of shortcuts, also [at the end of this page](#every-shortcut). These five are enough to start:
+Press **Page Down** or **Page Up** to read the shortcuts. **Home** and **End** take you to the first and last ones. You can also [read the list here](#every-shortcut).
+
+These five are enough to start.
 
 | Keys | What they do |
 | --- | --- |

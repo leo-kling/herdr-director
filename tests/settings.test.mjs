@@ -2186,3 +2186,25 @@ test("Settings opens the same removal preview as the project menu", async () => 
   s.h.clicks["s-remove"]({}, s.h.cx);
   assert.equal(s.h.overlay.props.part, "uninstall");
 });
+
+test("the shortcut list scrolls from the keyboard without taking keys from other sections or fields", async () => {
+  const s = await settingsHost({ section: "keyboard" }), { popup, h } = s;
+  const went = [], press = key => popup.keys.key({ key, keystroke: key, modifiers: {} }, h.cx);
+  popup.pageScroll = { viewport_size: () => ({ height: 300 }), content_size: () => ({ height: 2900 }), offset: () => ({ y: 400 }),
+    scroll_to_item: i => went.push(i) };
+  popup.keys.handle.is_focused = () => true;
+  s.render();
+  await h.drain();
+  s.render();
+  assert.equal(h.controls["s-body"].tab_index, 0);
+  assert.ok(h.controls["s-body"].track_focus);
+  for (const [key, stop] of [["pagedown", 959], ["pageup", 140], ["end", 2899], ["home", 0]]) {
+    assert.equal(press(key), true);
+    assert.equal(popup.shortcutStop, stop);
+    assert.ok(went.pop() > 0);
+  }
+  popup.directorTyped = { key: "end", at: Date.now() };
+  assert.equal(press("end"), false);
+  s.go("general");
+  assert.equal(press("pagedown"), false);
+});
