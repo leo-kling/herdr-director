@@ -15,11 +15,13 @@ Closing a ticket leaves its open questions in **Needs you** until you answer the
 
 Only **Needs you** counts in the orange number beside **Decisions**. In a narrow tab, a dot means another page needs you. Open the page menu to see which one.
 
+Press **/** to search by ticket, question, answer or note.
+
 ## Answer a question
 
 1. Open **Decisions** and read the question. Under it, the lead says what it recommends and why.
 2. Compare the options. Each one says what it costs or changes.
-3. Click one, or press its number. You can add a note, or write your own answer and choose no option.
+3. Click one, or press **1** to **9** to choose an option and bring it into view. Press the same number again to clear it. You can add a note, or write your own answer and choose no option.
 4. Press **Send answer** (⌘Enter).
 
 [![A question on the Decisions page: its options and the recommended one. In the video, one is picked, then Send answer gives it to the lead](screenshots/decision.png)](https://leok.dev/director/media/decisions.mp4)
@@ -101,6 +103,7 @@ You have a choice to make and want it kept with its ticket. Press **+** on the D
 ## If something goes wrong
 
 - **"This question changed while you were answering. Read it again."** The lead updated it. Read it, then press **Keep my answer** or choose again.
+- **The tickets cannot be read.** You can still read the last questions. Your draft stays on the page. Wait for the error to clear before sending.
 - **You closed the page before sending.** Your answer is kept. The question shows **Draft** in the list.
 - **You closed the tab while it was sending.** If the answer was saved, it counts and no draft stays.
 - **You answered but nothing moves.** Check on [Overview](overview.md) that the lead is running.

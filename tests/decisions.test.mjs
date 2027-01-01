@@ -603,11 +603,60 @@ test("Tab brings each control of a question into view: its row is a direct child
     return went.length;
   };
   part.scroll = { release() {} };
-  assert.equal(rows(part.scroll), 5, "the question, why, the options, the note and the buttons");
+  assert.equal(rows(part.scroll), 6, "the question, why, both options separately, the note and the buttons");
   await p.click("decision-new");
   part.formScroll = { release() {} };
   const before = rows(part.formScroll);
   assert.ok(before >= 13, `${before} rows`);
   await p.click("decision-new-add");
   assert.equal(rows(part.formScroll), before + 1, "each option is one row");
+});
+
+test("a failed refresh explains the lock once above the visible question or form and keeps drafts", async () => {
+  for (const form of [false, true]) {
+    const p = await page([question(1)]);
+    if (form) await p.click("decision-new");
+    else await p.key("2");
+    const field = () => form ? p.part.form.question : p.part.note;
+    field().type("Keep this");
+    p.store.broken = true;
+    await p.reread();
+    for (const width of [420, 1200]) {
+      await p.resize(width);
+      assert.equal(p.labels.filter(s => s.includes("Cannot read tickets")).length, 1);
+      assert.equal(p.clicks["decision-send"], undefined);
+    }
+    p.store.broken = false;
+    await p.reread();
+    assert.ok(!p.has("Cannot read tickets"));
+    assert.equal(field().value(), "Keep this");
+    if (!form) {
+      await p.click("decision-send");
+      assert.ok(p.commands[0].includes("--option=XLSX"));
+    }
+  }
+});
+
+test("number keys reveal the row selected or cleared, including after extra context", async () => {
+  const options = Array.from({ length: 9 }, (_, i) => ({ label: "Choice " + (i + 1), cost: "Shipping. ".repeat(20) }));
+  const p = await page([question(1, { options, categories: ["product"], user_limit: "Only local" })]);
+  const jumps = [];
+  p.part.scroll = { scroll_to_item: i => jumps.push(i), release() {} };
+  await p.resize(420);
+  await p.key("9");
+  assert.equal(p.part.answer.option, "Choice 9");
+  await p.key("9");
+  assert.ok(!p.part.answer?.option);
+  await p.key("1");
+  assert.deepEqual(jumps, [12, 12, 4]);
+  assert.deepEqual(p.commands, []);
+});
+
+test("search includes notes beside options and answers in words", async () => {
+  const p = await page([question(1, { status: "answered", answer: "CSV", answer_text: "Include HEADERS" }),
+    question(2, { status: "answered", answer: "Skip headers" })]);
+  await p.key("/");
+  p.part.query.type("headers");
+  p.draw();
+  assert.ok(row("D-1", p) && row("D-2", p));
 });

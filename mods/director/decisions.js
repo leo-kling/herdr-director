@@ -185,7 +185,7 @@ export class DecisionsPart {
     return {
       "/": cx => this.search(cx), escape: cx => this.back(cx), "mod-enter": cx => this.submit(cx),
       ...asks ? { h: cx => { if (!this.locked) openMenu(this, LATER, cx, { back: this.owner.keys?.handle }); } } : {},
-      ...asks ? Object.fromEntries(d.options.slice(0, 9).map((option, i) => [String(i + 1), cx => this.choose(option.label, cx)])) : {},
+      ...asks ? Object.fromEntries(d.options.slice(0, 9).map((option, i) => [String(i + 1), cx => this.choose(option.label, cx, i)])) : {},
       ...d && toReview(d) && !this.step ? { enter: cx => this.acknowledge(d, cx) } : {},
     };
   }
@@ -205,9 +205,10 @@ export class DecisionsPart {
   openTicket(id, cx) { this.owner.openItem?.({ id, folder: this.owner.boardFolder }, cx); }
 
   // ── Writing, one command at a time, shared with the Board ──
-  choose(label, cx) {
+  choose(label, cx, index) {
     if (this.locked || !this.decision) return;
     this.failed = null;
+    if (index != null) this.scroll.scroll_to_item(this.firstOption + index);
     // A second click on it goes back to an answer in words.
     this.keep({ option: !this.changed && this.answer?.option === label ? null : label });
     cx.notify();
@@ -388,6 +389,7 @@ export class DecisionsPart {
     // Without any question, one empty page says it.
     const aside = this.form || this.decision, split = wide && Boolean(aside || this.decisions.length),
       content = () => this.form ? this.newQuestion(t) : this.decision ? this.detail(t, this.decision) : this.nothing(t);
+    if (this.board.error) root.child(div().flex_none().p(8).child(this.problem(t, "decision-error", this.board.error, t.attention)));
     root.child(h_flex().flex_1().w_full().min_h(0).min_w(0).items_stretch().when(split || !aside, el => el.child(this.list(t, split))).when(split || aside, el => el.child(content())))
       .child(toastLayer(t, this));
     syncControls(this, cx);
@@ -406,7 +408,7 @@ export class DecisionsPart {
 
   list(t, wide) {
     const { board } = this, query = this.searching ? this.query.value().trim().toLowerCase() : "";
-    const found = d => [d.id, d.question, d.answer, ...d.linked_tickets.flatMap(id => [id, board.byId?.get(id)?.title])].join(" ").toLowerCase().includes(query);
+    const found = d => [d.id, d.question, d.answer, d.answer_text, ...d.linked_tickets.flatMap(id => [id, board.byId?.get(id)?.title])].join(" ").toLowerCase().includes(query);
     const groups = inbox(this.decisions, query ? found : undefined);
     const items = groups.flatMap(({ key, title, items }) => {
       const folded = !query && this.folds.get(key), all = key === "lead" && items.length > 1 && !this.locked;
@@ -417,9 +419,8 @@ export class DecisionsPart {
         iconButton(t, this, "decision-find", uiIcon(t, "search"), "Search (/)", (_, cx) => this.searching ? this.back(cx) : this.search(cx), { active: this.searching }),
         iconButton(t, this, "decision-new", uiIcon(t, "plus"), "New question", this.locked ? null : (_, cx) => this.newForm(cx), { active: Boolean(this.form) })] }));
     if (this.searching) box.child(div().flex_none().p(8).border_b_1().border_color(t.divider).child(input(t, this, "decision-search", { label: "Search decisions", icon: "search" })));
-    if (board.error) box.child(div().flex_none().p(8).child(this.problem(t, "decision-error", board.error, t.attention)));
     if (!items.length) this.rows.columns = [];
-    if (!items.length) return box.child(this.middle(emptyState(t, query ? { title: "No match", text: "Try a ticket, a word of the question or an answer." }
+    if (!items.length) return box.child(this.middle(emptyState(t, query ? { title: "No match", text: "Try a ticket, a question, an answer or a note." }
       : { icon: "choice", title: "No questions yet", text: "When your lead needs you to choose, the question shows here." })));
     return box.child(rowList(t, this, "decision-rows", { items, height: INBOX.row, label: "Decisions", selected: this.form ? null : this.selected,
       row: d => this.row(t, d), onToggle: (key, cx) => { this.folds.set(key, !this.folds.get(key)); cx.notify(); }, onAdd: (key, cx) => this.acknowledgeAll(cx, groups.find(group => group.key === key).items),
@@ -483,8 +484,11 @@ export class DecisionsPart {
     about?.stale && asks && this.problem(t, "decision-request-stale", "Newer commits came since this question. The lead has not asked about them yet.", t.attention),
     words(asks ? `Recommended: ${d.recommended}. ${d.why}` : d.why),
     ...limits.map(limit => text(t, limit, "small", t.muted).w_full().whitespace_normal()),
-    d.linked_tickets.length > 1 && line(4).w_full().flex_wrap().child(text(t, "Also for", "small", t.muted).flex_none()).children(d.linked_tickets.slice(1).map(id => this.ticketLink(t, id))),
-    v_flex().w_full().gap(8).role(asks ? "radio_group" : "list").accessibility_label("Options").children(d.options.map((option, i) => this.option(t, d, option, i, asks)))];
+    d.linked_tickets.length > 1 && line(4).w_full().flex_wrap().child(text(t, "Also for", "small", t.muted).flex_none()).children(d.linked_tickets.slice(1).map(id => this.ticketLink(t, id)))].filter(Boolean);
+    // The scroller groups the radio buttons. Each option needs its own row for Tab and 1–9.
+    this.firstOption = parts.length;
+    const options = d.options.map((option, i) => this.option(t, d, option, i, asks));
+    parts.push(asks ? spaced(8, options) : v_flex().w_full().gap(8).role("list").accessibility_label("Options").children(options));
     if (d.status === "answered" && !d.options.some(option => option.label === d.answer)) parts.push(this.quote(t, "Your answer", d.answer));
     if (d.status === "answered" && d.answer_text) parts.push(this.quote(t, "Your note", d.answer_text));
     const unsent = this.unsent(d);
@@ -504,7 +508,8 @@ export class DecisionsPart {
       .child(viewHeader(t, this, { title: this.ticketLink(t, d.linked_tickets[0], true).ml(-4), back: this.wide ? null : cx => this.back(cx),
         right: [actions.length && menu(t, this, MORE, { label: "Decision", search: false, anchor: "right", items: () => actions.map(item => ({ ...item, section: null })),
           trigger: (toggle, open) => iconButton(t, this, MORE, uiIcon(t, "more"), "More", toggle, { active: open }) })] }))
-      .child(scrollPage("decision-scroll", this.scroll, parts, { max: size.readMax, pad: this.wide ? 32 : 16, bottom: 24, gap: 16 }));
+      .child(scrollPage("decision-scroll", this.scroll, parts, { max: size.readMax, pad: this.wide ? 32 : 16, bottom: 24, gap: 16 })
+        .when(asks, el => el.role("radio_group").accessibility_label("Options")));
   }
   quote(t, title, words) {
     return v_flex().w_full().gap(4).child(text(t, title, "small", t.muted)).child(text(t, words, "body", t.text).whitespace_normal());
