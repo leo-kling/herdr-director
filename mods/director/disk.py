@@ -279,9 +279,9 @@ def running() -> dict[int, str]:
     return found
 
 
-def check_programs(work: Path) -> None:
+def check_programs(work: Path, *, snapshot: dict[int, str] | None = None) -> None:
     try:
-        found = running()
+        found = running() if snapshot is None else snapshot
     except (OSError, AttributeError):
         found = {}
     if os.getpid() not in found:  # the one whose folder is known

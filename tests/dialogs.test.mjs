@@ -752,10 +752,10 @@ test("a ticket that changed is no longer chosen, and the rest of I'm away stays"
 
 test("Remove everything leaves unfinished copies out and asks separately before discarding them", async () => {
   const h = host(), { view } = await h.main(), calls = [];
-  const plan = { preview: "123456789abc", report: "result.log", agents: [], kept: [], groups: [
+  const plan = { preview: "123456789abc", report: "result.log", agents: [], kept: 0, groups: [
     { required: true, title: "Director", id: "install", bytes: 42, items: [] },
     { title: "Cache", id: "cache", owner: "Computer", bytes: 1200, items: [] },
-    { title: "director/cart", id: "cart", owner: "/project", bytes: 42, protected: true, commits: ["abcd Fix totals"], files: [" M cart.js"], items: [] },
+    { title: "director/cart", id: "cart", owner: "/project", bytes: 42, protected: true, items: ["abcd Fix totals", " M cart.js"], total: 2 },
   ] };
   h.git = args => {
     calls.push([...args]);
@@ -767,7 +767,7 @@ test("Remove everything leaves unfinished copies out and asks separately before 
   await h.drain();
   const draw = () => { h.labels.length = 0; dialog.renderPart(ui, h.cx); };
   draw();
-  assert.ok(calls[0].includes("--dry-run") && !dialog.selection.size);
+  assert.ok(calls[0].includes("--dry-run") && calls[0].includes("--short") && !dialog.selection.size);
   assert.ok(h.labels.includes("abcd Fix totals") && h.labels.includes(" M cart.js"));
   h.clicks["remove-all"]({}, h.cx);
   draw();
@@ -785,12 +785,12 @@ test("Remove everything leaves unfinished copies out and asks separately before 
 
 test("Removal pages through 60 copies, keeps the selection and limits file and commit lists", async () => {
   const h = host(), { view } = await h.main();
-  const names = Array.from({ length: 134 }, (_, i) => "image-" + i);
+  const names = Array.from({ length: 5 }, (_, i) => "image-" + i);
   const copies = Array.from({ length: 60 }, (_, i) => ({ id: "c" + i, owner: "/project", title: "director/c" + i,
-    bytes: 42, items: [], verified: false, protected: true, commits: names, files: [] }));
-  const plan = { preview: "123456789abc", report: "result.log", agents: [], kept: names, reasons: { Unknown: names }, groups: [
+    bytes: 42, items: names, total: 134, verified: false, protected: true }));
+  const plan = { preview: "123456789abc", report: "result.log", agents: [], kept: 134, reasons: { Unknown: { total: 134, items: names } }, groups: [
     { required: true, title: "Director", id: "install", bytes: 42, items: [] },
-    { title: "Other files in runs", count: 134, id: "runs", owner: "/project", bytes: 1200, protected: true, items: names, files: names },
+    { title: "Other files in runs", count: 134, id: "runs", owner: "/project", bytes: 1200, protected: true, items: names, total: 134 },
     ...copies,
   ] };
   h.git = () => ({ code: 0, stdout: JSON.stringify(plan) });
@@ -813,4 +813,26 @@ test("Removal pages through 60 copies, keeps the selection and limits file and c
   assert.ok(h.labels.includes("Other files in runs (134)"));
   h.clicks["remove-all"]({}, h.cx);
   assert.equal(dialog.selection.size, 0);
+});
+
+test("Cancel closes the removal dialog while the preview is still being measured", async () => {
+  const h = host(), { view } = await h.main(), calls = [];
+  let finish;
+  h.git = args => {
+    calls.push([...args]);
+    return new Promise(resolve => { finish = resolve; });
+  };
+  h.command(view, "uninstall");
+  const dialog = h.init({ ...h.overlay.props, overlay: "removal" });
+  const pending = h.drain();
+  await new Promise(setImmediate);
+  dialog.renderPart(ui, h.cx);
+  assert.ok(h.labels.includes("Checking projects and measuring files…"));
+  h.clicks["remove-cancel"]({}, h.cx);
+  assert.ok(h.closed);
+  finish({ code: 0, stdout: JSON.stringify({ preview: "123", groups: [{ id: "install" }] }) });
+  await pending;
+  assert.ok(!dialog.removal && !dialog.removalError);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].includes("--short") && calls[0].includes("--dry-run"));
 });

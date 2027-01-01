@@ -530,10 +530,14 @@ export function initRemoval(view, cx, P) {
   view.roots = P.roots || [];
   cx.spawn(async cx => {
     try {
-      const plan = await removalCommand(view, ["--dry-run"]);
+      const plan = await removalCommand(view, ["--dry-run", "--short"]);
+      if (view.removalCancelled) return;
       if (!plan.preview || !plan.groups?.length) throw new Error("Cannot read the list. Open it again.");
       view.removal = plan;
-    } catch (e) { view.removalError = e.message; }
+    } catch (e) {
+      if (view.removalCancelled) return;
+      view.removalError = e.message;
+    }
     cx.notify();
   });
 }
@@ -568,12 +572,15 @@ function startRemoval(view, cx) {
 const removalSize = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1e6 ? `${Math.ceil(bytes / 1000)} KB`
   : bytes < 1e9 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
 
-const firstFive = items => items.length > 5 ? [...items.slice(0, 5), `and ${items.length - 5} more`] : items;
+const removalNames = ({ items, total }) => total > items.length ? [...items, `and ${total - items.length} more`] : items;
 
 export function renderRemoval(view, t) {
   const plan = view.removal, chosen = view.selection, busy = view.removing, review = view.discard;
   const words = (value, color = t.secondary) => text(t, value, "control", color).whitespace_normal();
-  const body = [], actions = [button(t, view, "remove-cancel", "Cancel", () => closeOverlay(props().overlay))];
+  const body = [], actions = [button(t, view, "remove-cancel", "Cancel", () => {
+    view.removalCancelled = true;
+    closeOverlay(props().overlay);
+  })];
   if (!plan && !view.removalError) body.push(dialogBlock(words("Checking projects and measuring files…")));
   if (plan) {
     const groups = plan.groups.filter(g => !g.required), normal = groups.filter(g => !g.protected), work = groups.filter(g => g.protected);
@@ -599,12 +606,12 @@ export function renderRemoval(view, t) {
         const toggle = value => value ? chosen.add(g.id) : chosen.delete(g.id);
         const row = line(8).w_full().min_h(32).px(16)
           .when(!review, el => el.child(checkbox(t, view, "remove-" + g.id, { label, checked: chosen.has(g.id), bare: true, disabled: busy, onChange: toggle })))
-          .child(text(t, label, "control", t.text).flex_1().min_w(0).truncate().tooltip([label, ...firstFive(g.names || g.items)].join("\n")))
+          .child(text(t, label, "control", t.text).flex_1().min_w(0).truncate().tooltip([label, ...removalNames(g)].join("\n")))
           .child(text(t, removalSize(g.bytes), "small", t.muted));
         body.push(row);
         if (g.protected) body.push(dialogBlock(
           g.verified === false && words("Director cannot prove that it made this branch.", t.attention),
-          ...firstFive([...(g.commits || []), ...(g.files || [])]).map(item => words(item))).pl(review ? 16 : 48).pt(0));
+          ...removalNames(g).map(item => words(item))).pl(review ? 16 : 48).pt(0));
       }
     };
     if (!review) {
@@ -618,10 +625,10 @@ export function renderRemoval(view, t) {
       if (work.length) body.push(dialogBlock(words("Separate confirmation required", t.attention),
         words("Remove everything leaves these items in place.")));
       rows(work, "remove-protected");
-      if (plan.kept.length) body.push(dialogBlock(line(0).child(smallButton(t, view, "remove-kept", `Stays on this computer (${plan.kept.length})`,
+      if (plan.kept) body.push(dialogBlock(line(0).child(smallButton(t, view, "remove-kept", `Stays on this computer (${plan.kept})`,
         (_, cx) => { view.showKept = !view.showKept; cx.notify(); }, "ghost", uiIcon(t, view.showKept ? "chevron-down" : "chevron-right", 12, t.muted))),
       ...(view.showKept ? Object.entries(plan.reasons).map(([reason, paths]) =>
-        text(t, `${reason} (${paths.length})`, "control", t.secondary).whitespace_normal().tooltip(firstFive(paths).join("\n"))) : [])));
+        text(t, `${reason} (${paths.total})`, "control", t.secondary).whitespace_normal().tooltip(removalNames(paths).join("\n"))) : [])));
       if (plan.package) body.push(dialogBlock(words(`After removal, run ${plan.package}`)));
     } else {
       body.push(dialogBlock(words("These items may hold your only copy. This cannot be undone.", t.danger)));

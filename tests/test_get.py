@@ -1262,3 +1262,93 @@ exec "{git}" "$@" """)
     plan = json.loads(c.exit("--json", "--everything").stdout)
     row, = [g for g in plan["groups"] if g.get("branch")]
     assert row["protected"] and row["commits"][0].endswith("Check totals") and row["id"] not in plan["selected"]
+
+
+def test_short_preview_bounds_the_screen_but_checks_and_reports_every_file(leaving):
+    c = leaving
+    work = c.copy("new")
+    for i in range(10):
+        (work / f"note-{i}").write_bytes(b"x" * (i + 1))
+    runs = c.private / "runs"
+    for i in range(100):
+        folder = runs / f"cart-{i}" / "pictures"
+        folder.mkdir(parents=True)
+        for j in range(20):
+            (folder / f"frame-{j}.png").write_bytes(b"x" * (j + 1))
+        (folder.parent / "log.txt").write_bytes(b"x" * (i + 1))
+        (c.private / f"personal-{i}").write_bytes(b"x" * (i + 1))
+    nested = runs / "cart-0/nested"
+    (nested / ".git").mkdir(parents=True)
+    (nested / "code").touch()
+    (runs / "link").symlink_to(c.root)
+    full = json.loads(c.exit("--json").stdout)
+    response = c.exit("--dry-run", "--json", "--short")
+    assert response.returncode == 0, response.stderr
+    short = json.loads(response.stdout)
+    assert len(response.stdout.encode()) < 200_000
+    assert short["preview"] == full["preview"] and short["kept"] == len(full["kept"])
+    assert all(len(g["items"]) <= 5 for g in [*short["groups"], *short["reasons"].values()])
+    changed, = [g for g in short["groups"] if g["id"].startswith("copy-")]
+    assert changed["total"] == 10 and changed["items"] == [f"?? note-{i}" for i in range(9, 4, -1)]
+    others, = [g for g in short["groups"] if g["id"].startswith("runs-")]
+    logs, = [g for g in short["groups"] if g["id"].startswith("notes-")]
+    assert others["count"] == others["total"] == 2000 and all(p.endswith("/frame-19.png") for p in others["items"])
+    assert logs["total"] == 101 and any(p.endswith("cart-99/log.txt") for p in logs["items"])
+    assert short["reasons"]["Unknown project file."]["total"] == 100
+    assert short["reasons"]["Unknown project file."]["items"][0].endswith("/personal-99")
+    assert "Nested Git repository in runs." in short["reasons"] and "cart-99/pictures/frame-0.png" not in response.stdout
+    unseen = runs / "cart-99/pictures/frame-0.png"
+    replacement = c.home / "other"
+    replacement.write_bytes(b"y")
+    replacement.replace(unseen)
+    denied = c.exit("--yes", "--everything", "--preview", short["preview"])
+    assert denied.returncode and "list changed" in denied.stderr and unseen.exists()
+    new = json.loads(c.exit("--json", "--dry-run", "--short").stdout)
+    done = c.exit("--json", "--yes", "--detach", "--preview", new["preview"])
+    log = Path(json.loads(done.stdout)["result"])
+    end = time.monotonic() + 15
+    while time.monotonic() < end and not log.read_bytes().endswith(b"}\n"):
+        time.sleep(0.1)
+    report = json.loads(log.read_text().splitlines()[-1])
+    row, = [g for g in report["groups"] if g["id"] == others["id"]]
+    assert len(row["files"]) == len(row["items"]) == 2000 and str(unseen) in row["items"]
+    assert len(report["reasons"]["Unknown project file."]) == 100
+
+
+@pytest.mark.parametrize("person, linger", [(False, False), (True, False), (False, True)])
+def test_idle_dev_and_its_children_will_stop_but_an_independent_shell_keeps_the_copy(leaving, person, linger):
+    c = leaving
+    work = c.copy("cart")
+    # Both the terminal and its child occupy the copy. Give the child time to finish after hc kill.
+    terminal = subprocess.Popen(["sh", "-c", '''
+        (while [ ! -e "$1" ]; do sleep 0.05; done; sleep 0.4) &
+        echo ready
+        wait
+    ''', "dev", str(c.home / ("release" if linger else "stopped"))], stdout=subprocess.PIPE, cwd=work)
+    shell = subprocess.Popen(["sh", "-c", "read answer"], stdin=subprocess.PIPE, cwd=work) if person else None
+    try:
+        assert terminal.stdout.readline() == b"ready\n"
+        script(c.home / ".local/bin/hc", f'''case "$1" in
+ls) echo '{{"terminals":[{{"address":"t1"}}]}}' ;;
+get)
+  if test -f "$HOME/stopped"; then exit 3; fi
+  echo '{{"state":"live","address":"t1","name":"dr-cart","pid":{terminal.pid},"labels":{{"director.project":"{c.root}","director.slug":"cart","director.task":"cart","director.role":"dev"}}}}' ;;
+kill) touch "$HOME/stopped" ;;
+esac''')
+        plan = json.loads(c.exit("--json", "--everything").stdout)
+        copies = [g for g in plan["groups"] if g.get("branch")]
+        if person:
+            assert not copies and "a program runs there" in str(plan["kept"])
+        else:
+            assert len(copies) == 1 and copies[0]["id"] in plan["selected"]
+        done = c.exit("--yes", "--everything", "--preview", plan["preview"])
+        assert bool(done.returncode) == linger, done.stderr
+        if linger:
+            assert "a program runs there" in done.stderr
+        assert (c.home / "stopped").exists() and work.exists() == (person or linger)
+    finally:
+        (c.home / "release").touch()
+        (c.home / "stopped").touch()
+        terminal.wait(timeout=5)
+        if shell:
+            shell.communicate(timeout=5)

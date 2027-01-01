@@ -317,6 +317,7 @@ def main() -> int:
     p.add_argument("--discard", action="append", default=[], metavar="ID", help="ask separately about this protected group")
     for flag in ("--preview", "--confirm-work"):
         p.add_argument(flag, help=argparse.SUPPRESS)
+    p.add_argument("--short", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--detach", action="store_true", help=argparse.SUPPRESS)
     sub.add_parser("doctor", help="say what is there and what is missing")
     sub.add_parser("open", help="open Herdr")

@@ -137,7 +137,8 @@ Save your drafts first. Click the project's name in the bar and choose **Remove 
 
 ![Remove Director with the list of projects and the space each choice takes](screenshots/remove-director.png)
 
-1. Check the projects and the agents that will stop. Expand **Stays on this computer** to see anything Director could not verify.
+1. Check the projects and the agents that will stop. You can cancel while Director measures the files.
+   Expand **Stays on this computer** to see anything Director could not verify.
 2. **Remove Director, keep my data** is the default. It stops Director's agents and local n8n, removes Director from Herdr and restores the Git hooks it wrapped.
    Your settings, copies, branches, tickets and connections stay. Herdr stays installed.
 3. To delete data too, check individual boxes or choose **Remove everything**. That includes verified dev copies and their branches, tickets, runs, notes,
@@ -150,7 +151,8 @@ Save your drafts first. Click the project's name in the bar and choose **Remove 
 - **Unfinished work.** A commit is safe if a local branch outside `director/*` or a remote-tracking branch contains it.
   Changes and new files stay. Ignored files count too, except [build caches](settings.md#disk) and files identical to the ones at the same path in the main checkout.
 - **Older copies and branches** whose origin Director cannot verify. Check the branch name before you select one.
-  A locked, moved or busy copy stays. If a copy or branch stays, Director keeps its worktree record.
+  A locked or moved copy stays. Director stops its agents first. If another program still uses the copy, such as a shell you opened there, the copy stays.
+  If a copy or branch stays, Director keeps its worktree record.
 - **Other files in runs.** Your only copy of a picture, film or report might be in `.director/runs/`. The list shows the largest files first.
   Briefs, logs and Director's own records go with **Tickets, runs and notes**.
 

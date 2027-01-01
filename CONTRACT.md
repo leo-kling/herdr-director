@@ -1738,12 +1738,15 @@ Without a terminal, changes by `setup` and `uninstall` need `--yes`.
 A copy also has `branch, tip, base, verified, commits, files, protected`. Repeat `--project`, `--remove` or `--discard` for several.
 `--everything` excludes protected groups. Only `--discard ID` or an explicit choice plus separate confirmation can include one.
 Briefs, rounds, answers, logs and Director's records go with notes. Other regular files in `.director/runs/` form a protected group per project
-with `count` and `files`, largest first. The terminal and dialog show up to five names per row. JSON keeps all names and groups kept paths by reason.
+with `count` and `files`, largest first. The terminal and dialog show up to five names per row. Terminal JSON and the report keep all names and group kept paths by reason.
+The dialog requests `--dry-run --json --short`. Each group and reason has `total` and up to five `items`, with the largest files first.
+`kept` is then a count. The `preview` digest covers the same full list in both forms.
 The screen passes the preview digest back with `--preview` and, after that second confirmation, `--confirm-work`. A changed list stops it.
 `--detach` starts a new session and returns `{result}`, the private log path. The command also detaches if it will stop its own `HC_TERMINAL_ID`.
 `--yes --json` and the detached report include `{removed, groups, agents, selected, kept, reasons, package}` on success.
 
 Stop the verified local terminals, model server, workflow bridge, managed n8n and A2A listeners before removing data.
+The preview discounts the processes of those terminals and their descendants. After stopping them, wait up to two seconds for a copy to become idle and check all processes again.
 Check the main checkout, worktree registration, run record and branch creation again before removal. Without proof of creation, protect
 a lone `director/<slug>` branch or its matching registered copy in `.director/worktrees/<slug>`. Locked, moved and busy copies stay.
 Changes, untracked files and unmerged commits protect the copy. Ignore only Git-ignored files in recognized build caches or identical at the same path in the main checkout.

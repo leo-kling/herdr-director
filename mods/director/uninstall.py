@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import heapq
 import json
 import os
 import re
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import time
 from contextlib import ExitStack, contextmanager, suppress
+from itertools import groupby
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -106,6 +108,10 @@ def record(path):
     return value
 
 
+def metadata(name, info):
+    return os.fsencode(repr((name, info.st_mode, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)))
+
+
 def inspect(path, *, erase=None, repo=False, copy=False):
     """Size and revision from metadata only, even for private files. No directory links or mounted trees."""
     size, stamp = 0, hashlib.sha256()
@@ -122,7 +128,7 @@ def inspect(path, *, erase=None, repo=False, copy=False):
         require(depth or not stat.S_ISLNK(mode), f"Link at {path}")
         entries = {}
         size += info.st_blocks * 512
-        stamp.update(os.fsencode(repr((name, mode, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))))
+        stamp.update(metadata(name, info))
         if is_dir:
             fd = os.open(name, FOLDER, dir_fd=parent)
             try:
@@ -160,7 +166,7 @@ def inspect(path, *, erase=None, repo=False, copy=False):
     return size, stamp.hexdigest()
 
 
-def agents():
+def agents(pids=None):
     """hc ls omits labels. Match local live addresses again with hc get, including their creation time."""
     found = []
     leads = record(DATA / "leads.json")
@@ -184,9 +190,34 @@ def agents():
             role = "Lead"
         else:
             continue
+        if pids is not None and type(term.get("pid")) is int and term["pid"] > 1:
+            pids.add(term["pid"])
         found.append(dict(address=address, owner=root, role=role, created=term.get("created_ms"),
                           identity=digest([marker, labels.get("director.instance"), term.get("pid")])))
     return sorted(found, key=lambda a: a["address"])
+
+
+def preview_programs(stopping):
+    """Match working directories and ancestry at the same time. A dev can start and finish children during a long scan."""
+    try:
+        folders = disk.running()
+        if not stopping:
+            return folders
+        children = {}
+        for line in run("ps", "-axo", "pid=,ppid=").stdout.splitlines():
+            pid, parent = map(int, line.split())
+            children.setdefault(parent, []).append(pid)
+        pending = list(stopping)
+        while pending:
+            for pid in children.get(pending.pop(), ()):
+                if pid not in stopping:
+                    stopping.add(pid)
+                    pending.append(pid)
+        stopping.discard(os.getpid())  # check_programs needs its own entry to know the system answered
+        live = disk.running()
+        return {pid: cwd for pid, cwd in folders.items() if pid not in stopping and live.get(pid) == cwd}
+    except (OSError, AttributeError, Refused, ValueError):
+        return None  # Fall back to the strict check.
 
 
 def projects(extra, running):
@@ -324,7 +355,7 @@ def check_admin(root, work):
                     or p.is_symlink() for p in children(admin)), "Git is busy or its files are linked.")
 
 
-def copy_info(root, slug, trees, heads):
+def copy_info(root, slug, trees, heads, *, programs=None):
     """A prefix is not proof. Match the launch record, registration, ref and original branch creation."""
     branch = "director/" + slug
     work = root / ".director/worktrees" / slug
@@ -354,7 +385,7 @@ def copy_info(root, slug, trees, heads):
                 "The copy is locked, missing or on a different branch.")
         check_admin(root, work)
         size, stamp = inspect(work, copy=True)
-        disk.check_programs(work)
+        disk.check_programs(work, snapshot=programs)
         files = changes(work, root)
     return dict(branch=branch, tip=tip, base=base, verified=verified, files=files, commits=commits,
                 bytes=size, revision=stamp, path=str(work) if stamp else None)
@@ -380,8 +411,10 @@ class Inventory:
     def __init__(self, source, saved, extra):
         self.source, self.saved = source, saved
         self.groups, self.kept, self.paths = [], [], {}
-        self.reasons = {}
-        self.running, self.container, self.name = agents(), None, None
+        self.reasons, self.sizes = {}, {}
+        pids = set()
+        self.running, self.container, self.name = agents(pids), None, None
+        self.programs = preview_programs(pids)
         self.roots = projects(extra, self.running)
         for root in self.roots:
             try:
@@ -390,11 +423,12 @@ class Inventory:
                 self.keep(root, error)
         self.computer()
 
-    def keep(self, path, why):
+    def keep(self, path, why, size=0):
+        self.sizes[str(path)] = size
         self.kept.append(f"{path} · {why}")
         self.reasons.setdefault(str(why), []).append(str(path))
 
-    def group(self, key, title, paths=(), owner="Computer", **more):
+    def group(self, key, title, paths=(), owner="Computer", measured=(), **more):
         ident = key if owner == "Computer" else f"{key}-{digest(str(owner))[:12]}"
         row = dict(id=ident, title=title, owner=str(owner), bytes=0, items=[])
         row.update(more)
@@ -411,34 +445,53 @@ class Inventory:
                 continue
             self.paths[ident][path] = stamp
             row["items"].append(str(path))
+            self.sizes[str(path)] = size
+            row["bytes"] += size
+        for path, size, stamp in measured:
+            self.paths[ident][path] = stamp
+            row["items"].append(path)
             row["bytes"] += size
         self.groups.append(row)
         return row
 
-    def run_files(self, runs, notes):
-        """Recognize Director's files only at the expected depth. A nested report may be a deliverable."""
-        others, pending = [], [runs]
+    def run_files(self, runs):
+        """One open folder per batch. Keep the same metadata stamp that inspect checks at removal."""
+        notes, others, records = [], [], []
+        with directory(runs.parent) as parent:
+            device = os.fstat(parent).st_dev
+            pending = [(str(runs), 0, os.stat(runs.name, dir_fd=parent, follow_symlinks=False))]
+        user = os.geteuid()
         while pending:
-            folder = pending.pop()
+            folder, depth, before = pending.pop()
             try:
-                info = folder.lstat()
-                require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
-                        and info.st_dev == runs.parent.lstat().st_dev and folder.name.casefold() != ".git",
+                require(stat.S_ISDIR(before.st_mode) and before.st_dev == device and before.st_uid == user,
                         "Unknown run folder.")
-                for path in children(folder):
-                    entry = path.lstat()
-                    if stat.S_ISDIR(entry.st_mode):
-                        pending.append(path)
-                    elif not stat.S_ISREG(entry.st_mode):
-                        self.keep(path, "Link or special file in runs.")
-                    elif folder.parent == runs and (RUN_NOTE.fullmatch(path.name) or
-                            ((temp := TEMP.fullmatch(path.name)) and RUN_NOTE.fullmatch(temp[1]))):
-                        notes.append(path)
-                    else:
-                        others.append((entry.st_size, path))
+                with directory(Path(folder)) as fd:
+                    require(os.path.samestat(before, os.fstat(fd)), "Run folder changed.")
+                    names = sorted(os.listdir(fd))
+                    require(not any(name.casefold() == ".git" for name in names), "Nested Git repository in runs.")
+                    for name in names:
+                        path = folder + "/" + name
+                        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                        if stat.S_ISDIR(info.st_mode):
+                            pending.append((path, depth + 1, info))
+                            continue
+                        if not stat.S_ISREG(info.st_mode) or info.st_uid != user or info.st_dev != device:
+                            self.keep(path, "Link, special file, different owner or disk in runs.", info.st_size)
+                            continue
+                        self.sizes[path] = info.st_size
+                        item = (path, info.st_blocks * 512, hashlib.sha256(metadata(name, info)).hexdigest())
+                        if depth == 1 and (RUN_NOTE.fullmatch(name) or
+                                           ((temp := TEMP.fullmatch(name)) and RUN_NOTE.fullmatch(temp[1]))):
+                            notes.append(item)
+                            if name == "worktree.json":
+                                records.append(info.st_mtime)
+                        else:
+                            others.append(item)
             except (OSError, Refused) as exc:
                 self.keep(folder, exc)
-        return [path for _, path in sorted(others, key=lambda pair: (-pair[0], pair[1]))]
+        others.sort(key=lambda item: (-self.sizes[item[0]], item[0]))
+        return notes, others, records
 
     def project(self, root):
         private = root / ".director"
@@ -455,37 +508,37 @@ class Inventory:
                 self.keep(f"{root} · {branch}", "Unknown branch.")
                 continue
             try:
-                info = copy_info(root, slug, trees, heads)
+                info = copy_info(root, slug, trees, heads, programs=self.programs)
             except (OSError, Refused, ValueError, disk.Keep) as exc:
                 self.keep(f"{root} · {branch}", str(exc))
                 continue
             verified |= info["verified"]
             protected = not info["verified"] or bool(info["files"] or info["commits"])
             self.group("copy-" + slug, branch, owner=root, protected=protected, **info)
-        notes, others = [], []
+        notes, logs, others, records = [], [], [], []
         for entry in entries:
             if entry.name == "runs":
-                others = self.run_files(entry, notes)
+                logs, others, records = self.run_files(entry)
             elif entry.name == ".gitignore" and read(entry) != b"/.gitignore\n/lead-state.md\n/memory.md\n/.lead-state.md.*.tmp\n/.memory.md.*.tmp\n":
                 self.keep(entry, "Personal ignore rules.")
             elif stat.S_ISREG(entry.lstat().st_mode) and (entry.name.removesuffix(".lock") in NOTES or entry.name in NOTES
                     or ((temp := TEMP.fullmatch(entry.name)) and temp[1] in NOTES)):
                 notes.append(entry)
             elif entry != work:
-                self.keep(entry, "Unknown project file.")
-        if notes:
-            self.group("notes", "Tickets, runs and notes", notes, root)
+                self.keep(entry, "Unknown project file.", entry.lstat().st_size)
+        if notes or logs:
+            self.group("notes", "Tickets, runs and notes", notes, root, measured=logs)
         if others:
-            row = self.group("runs", "Other files in runs", others, root, protected=True)
-            row["files"] = [str(path.relative_to(private / "runs")) for path in self.paths[row["id"]]]
+            row = self.group("runs", "Other files in runs", owner=root, measured=others, protected=True)
+            prefix = str(private / "runs") + "/"
+            row["files"] = [path.removeprefix(prefix) for path in row["items"]]
             row["count"] = len(row["files"])
         exclude = root / ".git/info/exclude"
         raw = read(exclude)
         if b"/.director/" in raw.splitlines():
             # A pre-existing rule is not ours. Worktree add appends immediately before writing its first record.
             when = exclude.stat().st_mtime
-            near = any(0 <= path.stat().st_mtime - when <= 2 for path in self.paths.get("notes-" + digest(str(root))[:12], {})
-                       if path.name == "worktree.json")
+            near = any(0 <= created - when <= 2 for created in records)
             if verified and near and raw.endswith(b"/.director/\n") and raw.splitlines().count(b"/.director/") == 1:
                 self.group("exclude", "Git exclude line /.director/", owner=root, bytes=len(b"/.director/\n"), revision=digest(raw.hex()))
             else:
@@ -511,7 +564,8 @@ class Inventory:
                     f"Unexpected entry in install.json for {path}")
             try:
                 with directory(path.parent):
-                    install["bytes"] += path.lstat().st_blocks * 512 if path.is_symlink() else inspect(path)[0]
+                    self.sizes[str(path)] = path.lstat().st_blocks * 512 if path.is_symlink() else inspect(path)[0]
+                    install["bytes"] += self.sizes[str(path)]
                 install["items"].append(str(path))
             except FileNotFoundError:
                 pass
@@ -520,7 +574,8 @@ class Inventory:
             if self.source.joinpath(".git").is_dir() and path.is_file() and not path.is_symlink():
                 if read(path) == read(self.source / "hooks" / tool):
                     install["items"].append(str(path))
-                    install["bytes"] += path.stat().st_blocks * 512
+                    self.sizes[str(path)] = path.stat().st_blocks * 512
+                    install["bytes"] += self.sizes[str(path)]
         settings = record(DATA / "workflows/settings.json")
         local = settings.get("local")
         if local:
@@ -537,7 +592,7 @@ class Inventory:
         secrets = children(DATA / "secrets")
         for path in secrets:
             if path.name not in {f"{key}.json" for key in connections + links} and path.stem != "_" + str(self.name):
-                self.keep(path, "Unknown private file.")
+                self.keep(path, "Unknown private file.", path.lstat().st_size)
         for key, title, files in (
             ("connections", "Connections and secrets", ["connections.json", "connections.lock"]),
             ("a2a", "A2A links and conversations", ["a2a"]),
@@ -563,13 +618,14 @@ class Inventory:
                 self.paths["workflows"][password] = stamp
                 workflow["bytes"] += size
         prefs = []
+        managed = {p.name for g in self.groups if g["owner"] == "Computer" for p in self.paths[g["id"]] if p.parent == DATA}
         for path in children(DATA):
             if (path.name in SETTINGS or path.name.removesuffix(".lock") in SETTINGS
                     or re.fullmatch(r"(restart(-t[0-9a-f]+)?|store(-[a-f0-9]{16})?)\.json", path.name)):
                 prefs.append(path)
             elif path.name not in {"install.json", "install.lock", "layout.json", "lead", "migration", "startup-window.json",
-                                  "removed", "secrets", *(p.name for paths in self.paths.values() for p in paths)} and path.name != self.saved.get("rollback"):
-                self.keep(path, "Draft or unknown file.")
+                                  "removed", "secrets", *managed} and path.name != self.saved.get("rollback"):
+                self.keep(path, "Draft or unknown file.", path.lstat().st_size)
         self.group("settings", "Settings, team and history", prefs)
         self.group("cache", "Cache", [p for p in children(CACHE) if p.name in ("compiled", "claude", "status-cache.lock") or
                                        re.fullmatch(r"(status-cache|agy-path|agy-usage|agy-models|claude-limits|codex-usage-[0-9a-f]{20})\.json(\.lock)?", p.name)])
@@ -597,6 +653,36 @@ class Inventory:
             suffix += 1
             value["report"] = f"{name}-{suffix}.log"
         return value
+
+    def short(self, value):
+        """Send only what the dialog shows. The digest already binds the full inventory."""
+        def largest(items):
+            return heapq.nlargest(5, items, key=lambda path: self.sizes.get(path, 0))
+
+        def changed_files(work, files):
+            if len(files) <= 5:
+                return files
+            sizes = {}
+            for parent, paths in groupby(files, key=lambda line: os.path.dirname(line[3:])):
+                with suppress(OSError, Refused), directory(Path(work) / parent) as fd:
+                    for line in paths:
+                        with suppress(OSError):
+                            sizes[line] = os.stat(os.path.basename(line[3:]), dir_fd=fd, follow_symlinks=False).st_size
+            return heapq.nlargest(5, files, key=lambda line: sizes.get(line, 0))
+
+        groups = []
+        for row in value["groups"]:
+            group = {k: row[k] for k in ("id", "title", "owner", "bytes", "required", "protected", "verified", "container", "count") if k in row}
+            if row.get("protected"):
+                commits, files = row.get("commits", []), row["files"]
+                sample = changed_files(row["path"], files) if row.get("path") and len(commits) < 5 else files[:5]
+                group.update(items=(commits[:5] + sample)[:5], total=len(commits) + len(files))
+            else:
+                items = row.get("names") or row["items"]
+                group.update(items=largest(items), total=len(items))
+            groups.append(group)
+        reasons = {why: dict(items=largest(paths), total=len(paths)) for why, paths in self.reasons.items()}
+        return dict(value, groups=groups, kept=len(self.kept), reasons=reasons)
 
 
 def clone_info(source, saved):
@@ -696,6 +782,16 @@ def stop(plan, selected):
 def remove_copy(row):
     root, branch = Path(row["owner"]), row["branch"]
     slug = branch.split("/", 1)[1]
+    if row["path"]:
+        deadline = time.monotonic() + 2
+        while True:
+            try:
+                disk.check_programs(Path(row["path"]))
+                break
+            except disk.Keep:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.1)
     require(all(row[k] == v for k, v in copy_info(root, slug, *repository(root)).items()),
             f"{branch} changed. Check the list again.")
     if row["path"]:
@@ -774,6 +870,8 @@ def remove_selected(plan, selected, gate, lock):
                 continue
         folders = set()
         for path, stamp in plan.paths[key].items():
+            if project:
+                path = Path(path)
             if path == DATA / "layout.lock":  # The installer still takes this lock.
                 continue
             if key.startswith("notes-") and path.name == "worktree.json":
@@ -908,6 +1006,9 @@ def main(args, source, saved, agree):
             extra.append(str(Path.cwd()))
         plan = Inventory(source, saved, extra)
         value = plan.preview()
+        if args.short:
+            require(args.json and args.dry_run, "Use --short with --dry-run --json.")
+            value = plan.short(value)
         selected = choose(value, args, agree)
         if selected is None:
             return
