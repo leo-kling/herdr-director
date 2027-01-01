@@ -81,6 +81,22 @@ def test_a_tagged_cache_is_emptied_and_the_work_stays(w):
     assert main.is_dir(), "never in the main folder"
 
 
+def test_clean_shows_saved_local_files_separately_and_never_empties_them(w):
+    target = copy(w)
+    saved = [w.run_folder() / "left", w.run_folder("done") / "left-2"]
+    for folder in saved:
+        fill(folder / "target")
+    fill(w.run_folder() / "left-alone/target")
+    (w.run_folder() / "left-3").symlink_to(saved[1])
+    said = clean(w, "--dry-run")
+    assert all(str(folder) in said for folder in saved) and "left-alone" not in said
+    assert target.exists()
+    assert str(saved[1]) in clean(w, "done", code=1)
+    data = json.loads(clean(w, "--json").splitlines()[0])
+    assert data["saved"] == list(map(str, saved)) and not target.exists()
+    assert all((folder / "target/debug/app").exists() for folder in saved)
+
+
 def test_a_cache_in_a_folder_of_the_project_and_with_a_strange_name(w):
     made = copy(w, cache="crates/été 'x'\n%2F:(top)/target")
     clean(w)

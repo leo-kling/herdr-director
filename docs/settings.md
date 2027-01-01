@@ -133,6 +133,8 @@ director-dev worktree clean              # deletes until there is enough room
 director-dev worktree clean fix-cart     # empties this copy, even when there is enough room
 ```
 
+`worktree clean` lists [local files saved from a copy](how-it-works.md#6-the-merge) separately. It never empties `.director/runs/<slug>/left/` or the numbered folders beside it.
+
 ### Appearance
 
 The accent color, and **Director icon in tabs**: the Director logo on its tab, in place of the agent's icon. It is off at first. Herdr has no setting for the icon of a tab, so Director

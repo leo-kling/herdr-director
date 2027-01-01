@@ -475,7 +475,10 @@ class Inventory:
                         path = folder + "/" + name
                         info = os.stat(name, dir_fd=fd, follow_symlinks=False)
                         if stat.S_ISDIR(info.st_mode):
-                            pending.append((path, depth + 1, info))
+                            if depth == 1 and disk.saved_work(name):
+                                self.keep(path, "Local files saved from a copy.")
+                            else:
+                                pending.append((path, depth + 1, info))
                             continue
                         if not stat.S_ISREG(info.st_mode) or info.st_uid != user or info.st_dev != device:
                             self.keep(path, "Link, special file, different owner or disk in runs.", info.st_size)

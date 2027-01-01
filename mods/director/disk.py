@@ -13,6 +13,7 @@ import fcntl
 import json
 import math
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -256,6 +257,23 @@ def build_output(folder: Path) -> bool:
         return stat.S_ISREG((folder / "pyvenv.cfg").lstat().st_mode)
     except OSError:
         return False
+
+
+def saved_work(name: str) -> bool:
+    return bool(re.fullmatch(r"left(?:-[0-9]+)?", name))
+
+
+def saved_folders(root: Path, slugs: list[str]) -> list[str]:
+    """Only for an explicit clean. Never enter a folder of saved work."""
+    runs = ".director/runs"
+    saved = []
+    with suppress(Keep, OSError), opened(root, runs) as fd:
+        for slug in slugs or sorted(os.listdir(fd)):
+            with suppress(Keep, OSError), opened(root, f"{runs}/{slug}") as run:
+                for name in sorted(os.listdir(run)):
+                    if saved_work(name) and stat.S_ISDIR(os.stat(name, dir_fd=run, follow_symlinks=False).st_mode):
+                        saved.append(str(root / runs / slug / name))
+    return saved
 
 
 def find(work: Path, names: list[str]) -> tuple[list[str], list[tuple[str, str]]]:

@@ -1259,6 +1259,20 @@ def test_branches_merged_into_feature_or_remote_but_not_another_copy(leaving):
     assert c.git("branch", "--list", "director/*", "--format=%(refname:short)").stdout.split() == ["director/other", "director/peer"]
 
 
+def test_saved_local_files_stay_apart_when_removing_director(leaving):
+    c = leaving
+    saved = [c.private / "runs/cart" / name for name in ("left", "left-2")]
+    for folder in saved:
+        folder.mkdir(parents=True)
+        (folder / "log.txt").write_text("only here")
+    plan = json.loads(c.exit("--json", "--everything").stdout)
+    assert plan["reasons"]["Local files saved from a copy."] == list(map(str, saved))
+    assert "left/log.txt" not in str(plan["groups"])
+    done = c.exit("--everything", "--yes")
+    assert done.returncode == 0, done.stderr
+    assert all((folder / "log.txt").read_text() == "only here" for folder in saved)
+
+
 @pytest.mark.parametrize("discard", [False, True])
 def test_other_files_in_runs_are_listed_largest_first_and_need_confirmation(leaving, discard):
     c = leaving

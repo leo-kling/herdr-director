@@ -1747,7 +1747,7 @@ Without a terminal, changes by `setup` and `uninstall` need `--yes`.
 `--json` alone prints that preview as `{preview, projects, agents, groups, kept, reasons, package, selected, report}`. A group has `id, owner, title, bytes, items`.
 A copy also has `branch, tip, base, verified, commits, files, protected`. Repeat `--project`, `--remove` or `--discard` for several.
 `--everything` excludes protected groups. Only `--discard ID` or an explicit choice plus separate confirmation can include one.
-Briefs, rounds, answers, logs and Director's records go with notes. Other regular files in `.director/runs/` form a protected group per project
+Briefs, rounds, answers, logs and Director's records go with notes. List `.director/runs/<slug>/left/` and `left-<number>/` separately under `reasons` as “Local files saved from a copy.” Never enter them or offer them for removal. Other regular files in `.director/runs/` form a protected group per project
 with `count` and `files`, largest first. The terminal and dialog show up to five names per row. Terminal JSON and the report keep all names and group kept paths by reason.
 The dialog requests `--dry-run --json --short`. Each group and reason has `total` and up to five `items`, with the largest files first.
 `kept` is then a count. The `preview` digest covers the same full list in both forms.
@@ -2199,6 +2199,8 @@ the tickets or the system do not answer, the copy is left alone. Programs of oth
 
 **Deleting.** The folder is first moved to `.director/cleaning/<its path, quoted>/moved` in the same copy, under the lock that a dev start takes. Then everything is checked again: it goes back if something changed, else it is
 renamed to `delete` and deleted. A cleaning that was stopped is undone (`moved`) or finished (`delete`) by the next one that comes to this copy. One cleaning runs at a time on the computer (`data/director/disk.lock`).
+
+**Saved local files.** Only an explicit `worktree clean` lists the saved folders of the requested slugs (all runs if no slug). It prints their paths separately and includes the absolute paths in the JSON array `saved`. It never enters these folders.
 
 **What it says.** One line for each cache and for each thing left alone, and a comment on the open tickets of the copy. JSON: `free`, `limit` (bytes), `dry_run`, `cleaned` (`[{slug, path, size}]`), `kept`
 (`[{slug, path, reason}]`, `path` empty for a whole copy) and `short`: one sentence with the free space and what takes the most room, empty when there is enough. Copies are measured for 5 seconds at most

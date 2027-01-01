@@ -3760,16 +3760,23 @@ def room_to_start(root: str, name: str, cwd: str) -> None:
 
 def clean_copies(root: Path, names: list[str], dry_run: bool) -> dict:
     slugs = list(dict.fromkeys(ticket_api().validate_slug(name) for name in names))
-    unknown = next((slug for slug in slugs if slug not in copies(root)), "")
-    if unknown:
-        raise ValueError(f"No copy named {unknown}. See director-dev worktree ls.")
-    return make_room(root, slugs, dry_run)
+    if slugs:
+        active = copies(root)
+        for slug in slugs:
+            if slug not in active:
+                saved = "".join(f" Kept local files in {shown(path)}." for path in disk().saved_folders(root, [slug]))
+                raise ValueError(f"No copy named {slug}. See director-dev worktree ls.{saved}")
+    data = make_room(root, slugs, dry_run)
+    data["saved"] = disk().saved_folders(root, slugs)
+    return data
 
 
 def print_room(data: dict) -> None:
     said = disk().said
     for line in room_lines(data):
         print(line)
+    for path in data["saved"]:
+        print(f"Kept local files in {shown(path)}.")
     for row in data["kept"]:
         print(f"Kept {shown(row['path']) + ' in ' if row['path'] else ''}{row['slug']}: {printable_text(row['reason'])}.")
     if data["short"]:

@@ -164,6 +164,8 @@ Save your drafts first. Click the project's name in the bar and choose **Remove 
 - **Other files in runs.** Your only copy of a picture, film or report might be in `.director/runs/`. The list shows the largest files first.
   Briefs, logs and Director's own records go with **Tickets, runs and notes**.
 
+**Stays on this computer** lists [local files saved from a copy](how-it-works.md#6-the-merge) separately. Even **Remove everything** keeps `.director/runs/<slug>/left/` and its numbered folders.
+
 Director keeps edited installation files and names them in the result. Unless you select backups, it also keeps removed files for a day in
 `data/director/removed/` in case an editor still has one open. The next install or uninstall after that day clears unchanged copies.
 A personal checkout, unknown files, drafts, your own model server and secrets you put in the project's environment stay.
