@@ -86,6 +86,8 @@ when the work started. A failed check stops the merge.
 
 The lead then removes each dev's copy and branch. The command it uses refuses while a dev still runs there, also after you moved the project's folder, or when work would be lost.
 
+After a cherry-pick, the dev’s branch can stay. Director checks that the destination has the actual commit. A similar patch can miss a difference in indentation.
+
 ### 7. The push
 
 By default the lead merges without asking, then asks before it pushes. You can choose **Local**, where it never asks to push, or **Auto push**. If your

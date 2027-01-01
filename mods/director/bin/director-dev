@@ -3221,15 +3221,8 @@ def copy_record(root: Path, slug: str) -> dict:
 
 
 def commits_only_in(root: Path, tip: str, refs: list[str]) -> list[str]:
-    """Commits of tip whose change is in none of refs. A cherry-picked commit is there under another ID."""
-    lost = None
-    for ref in refs:
-        if not git_run(root, "merge-base", "--is-ancestor", tip, ref)[0]:
-            return []
-        absent = [line[2:] for line in git_out(root, "cherry", ref, tip).splitlines() if line.startswith("+")]
-        absent += git_out(root, "rev-list", "--merges", f"{ref}..{tip}").split()  # git cherry leaves merges out
-        lost = absent if lost is None else [commit for commit in lost if commit in absent]
-    return lost or []
+    """Only ancestry proves a commit is safe to drop. Git's patch comparison ignores indentation."""
+    return git_out(root, "rev-list", tip, "--not", *refs, "--").split()
 
 
 def changed_files(work: Path) -> list[str]:
@@ -3326,6 +3319,8 @@ def remove_copy(root: Path, name: str, into: str, force: bool, landed: str) -> d
     keep = target == ref or not tip
     leftovers = []
     if landed:
+        if git_run(root, "merge-base", "--is-ancestor", landed, target or record["base"])[0]:
+            raise ValueError("The destination no longer has the reviewed commit.")
         nested = work.is_dir() and (unfinished_step(work) or submodule_commits(work))
         leftovers = changed_files(work) if work.is_dir() else []  # last, just before Git removes the copy
         if nested or real_changes(leftovers) or tip not in ("", landed) or (listed or {}).get("HEAD", landed) != landed:
@@ -3334,7 +3329,7 @@ def remove_copy(root: Path, name: str, into: str, force: bool, landed: str) -> d
         tips = [] if keep else [tip]
         if listed and "detached" in listed:
             tips.append(listed["HEAD"])
-        refs = [found for found in dict.fromkeys((record["base"], target)) if found and commit_of(root, found)]
+        refs = [found for found in dict.fromkeys((record["base"], target)) if found and (keep or found != ref) and commit_of(root, found)]
         refuse_lost_work(root, work, tips, refs)
     if listed:
         # Git wants --force for a copy with submodules, even a clean one. Its work was checked above.

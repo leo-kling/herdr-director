@@ -2160,7 +2160,7 @@ reason on stderr, 2 for a wrong option. Outside Git and beside a bare repository
 - Holds the lock that a dev start takes, from that look to the end. A dev that waited for it is not started in a copy that is gone.
 - Without `--force`, also refuses if Herdr cannot say so, with a merge or the like in progress, with uncommitted or untracked files, with
   submodule commits or a stash there on no remote (a tag is not enough for a commit made in the copy), and with commits that are neither in the base of `worktree.json` (else the main
-  checkout's branch) nor in `--into`. A commit counts as there when the ref has it or has the same change (`git cherry`).
+  checkout's branch) nor in `--into`. The commit must be reachable from the ref. A cherry-pick with a different ID does not count.
 - Then removes the copy and its branch. `--into` naming that same branch keeps it. Another branch checked out in the copy is
   kept too. Never removes the run folder.
 
