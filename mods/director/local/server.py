@@ -264,7 +264,8 @@ def started(data: Path, watcher: list[str], port: int | None, model: str, contex
     first, Python collects it the next time it starts a process, such as the `ps` of local.started()."""
     local.key(data)
     with open(local.home(data) / "server.log", "wb", opener=private) as log:
-        process = subprocess.Popen(watcher, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd="/")  # pylint: disable=consider-using-with
+        process = subprocess.Popen(watcher, env=local.shared_env(), stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                   start_new_session=True, cwd="/")  # pylint: disable=consider-using-with
     local.write_note(data, NOTE, {"watcher": record(process.pid), "server": None, "port": port, "model": model, "context": context, "ready": False, "problem": None})
 
 
@@ -344,7 +345,7 @@ def start(data: Path, program: Path, note: dict) -> subprocess.Popen:
     argv = [str(program), "-m", note["model"], "--host", "127.0.0.1", "--port", str(note["port"]), "--alias", "local", "-c", str(note["context"]),
             "-np", "1", "-ctk", "q8_0", "-ctv", "q8_0", "--reasoning", "off", "--cache-ram", "512", "--ctx-checkpoints", "8",
             "--cors-origins", "localhost", "--no-ui", "--offline", "--verbosity", "4", "--log-jsonl", "--sleep-idle-seconds", str(local.SLEEP)]
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("LLAMA_", "HF_", "GGML_"))}
+    env = {k: v for k, v in local.shared_env().items() if not k.startswith(("LLAMA_", "HF_", "GGML_"))}
     (local.home(data) / "placement.json").unlink(missing_ok=True)
     log = open(local.home(data) / "server.log", "wb", buffering=0, opener=private)
     try:

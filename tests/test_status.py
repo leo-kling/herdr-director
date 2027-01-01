@@ -2187,11 +2187,13 @@ def test_agy_usage_json_and_text():
 
 def test_agy_limits_refresh_in_the_background(env, monkeypatch):
     """A stale cache starts one detached refresh and returns at once; the refresh caches the limits."""
+    monkeypatch.setenv("DIRECTOR_JOB", "first")
     started = []
     monkeypatch.setattr(cs, "agy_command", lambda: ["agy"])
     monkeypatch.setattr(cs.subprocess, "Popen", lambda argv, **kw: started.append((argv, kw)))
     assert _run_status("--profile", "agy")["limits"] is None
     assert len(started) == 1 and started[0][0][-1] == "_agy-usage" and started[0][1]["start_new_session"]
+    assert started[0][1]["env"]["DIRECTOR_SHARED"] == "1" and "DIRECTOR_JOB" not in started[0][1]["env"]
     assert _run_status("--profile", "agy")["limits"] is None and len(started) == 1  # still refreshing
     calls = _fake_agy(env, monkeypatch, {"usage": json.dumps(AGY_USAGE)})
     assert cs.main(["_agy-usage"]) == 0

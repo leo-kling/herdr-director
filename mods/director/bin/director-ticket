@@ -2113,8 +2113,10 @@ def open_in_browser(path: str) -> None:
     opener = shutil.which("open" if sys.platform == "darwin" else "xdg-open")
     if not opener:
         raise ValueError(f"No browser could be opened. The report is {path}")
+    env = dict(os.environ, DIRECTOR_SHARED="1")
+    env.pop("DIRECTOR_JOB", None)
     process = subprocess.Popen([opener, path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               start_new_session=True)
+                               start_new_session=True, env=env)
     try:
         failed = process.wait(timeout=5)
     except subprocess.TimeoutExpired:

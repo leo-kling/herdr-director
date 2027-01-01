@@ -1518,9 +1518,8 @@ def job_pids() -> list[int]:
     return [int(name) for name in os.listdir("/proc") if name.isdigit()]
 
 
-def inherited_job(pid: int, instance: str) -> bool:
-    """Check one exact inherited environment entry, including after setsid and reparenting."""
-    marker = b"DIRECTOR_JOB=" + instance.encode("ascii") + b"\0"
+def job_environment(pid: int) -> bytes:
+    """Read only for the marker check. Never store or print the environment."""
     if sys.platform == "darwin":
         import ctypes
         import struct
@@ -1529,14 +1528,24 @@ def inherited_job(pid: int, instance: str) -> bool:
         data = ctypes.create_string_buffer(os.sysconf("SC_ARG_MAX"))
         size = ctypes.c_size_t(len(data))
         if mac_processes().sysctl(keys, 3, data, ctypes.byref(size), None, 0):
-            return False
+            raise OSError(ctypes.get_errno(), "Cannot check command owner")
         raw = data.raw[:size.value]
+        if len(raw) < 4:
+            raise OSError("Cannot check command owner")
         argc, = struct.unpack_from("=i", raw)
         raw = raw[4:].partition(b"\0")[2].lstrip(b"\0")
         env = raw.split(b"\0", argc)[-1]
     else:
         env = Path(f"/proc/{pid}/environ").read_bytes()
-    return b"\0" + marker in b"\0" + env
+    return b"\0" + env
+
+
+def inherited_job(pid: int, instance: str) -> bool:
+    """Check one exact inherited environment entry, including after setsid and reparenting."""
+    try:
+        return b"\0DIRECTOR_JOB=" + instance.encode("ascii") + b"\0" in job_environment(pid)
+    except OSError:
+        return False
 
 
 def descendants(rows: dict, roots: set[int]) -> set[int]:
@@ -1666,16 +1675,31 @@ def find_jobs(dev: DevTerminal, pid: int | None, instance: str, engine: dict, cl
             parent = rows[parent][0]
         for p, row in rows.items():
             if p != pid and row[0] in adopters:
-                with suppress(OSError):
-                    if inherited_job(p, instance):
-                        mine.add(p)
+                if inherited_job(p, instance):
+                    mine.add(p)
         mine.update(descendants(rows, mine))
     parent = os.getpid()
     while parent in rows and parent in mine:
         mine.remove(parent)
         parent = rows[parent][0]
-    jobs = {}
+    # A shared watcher can still be a direct child of the dev. Its whole branch belongs together.
+    shared = set()
     for p in mine:
+        try:
+            env = job_environment(p)
+        except (FileNotFoundError, ProcessLookupError):
+            shared.add(p)  # its descendants will be checked again after reparenting
+            continue
+        except OSError:
+            unknown.add(p)
+            shared.add(p)
+            continue
+        if b"\0DIRECTOR_SHARED=1\0" in env:
+            shared.add(p)
+            if b"\0DIRECTOR_JOB=" in env:
+                unknown.add(p)  # conflicting markers: leave it alone and warn
+    jobs = {}
+    for p in mine - shared - descendants(rows, shared):
         if not closing and engine.get(p) == rows[p][1]:
             continue
         if sys.platform == "linux":
@@ -2396,6 +2420,7 @@ def feed_exec(engine: str, argv: list[str]) -> None:
 
     engine "codex-bottom" also filters Codex's redraws (config.json "feed_bottom_codex": true, off by default: it
     depends on Codex's current redraw sequences); plain "codex" only starts on the last row."""
+    os.environ.pop("DIRECTOR_SHARED", None)  # a workflow can launch a new, independent dev
     if os.isatty(0) and os.isatty(1):
         os.write(1, b"\033[999B")
         if engine == "codex-bottom":

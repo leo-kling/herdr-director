@@ -1087,7 +1087,8 @@ def main(args, source, saved, agree):
                     command.extend(["--discard" if group.get("protected") else "--remove", group["id"]])
             if "--discard" in command:
                 command.extend(["--confirm-work", value["preview"]])
-            env = os.environ.copy()
+            env = dict(os.environ, DIRECTOR_SHARED="1")
+            env.pop("DIRECTOR_JOB", None)
             env.pop("HC_TERMINAL_ID", None)
             with directory(HOME) as home:
                 fd = os.open(path.name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=home)

@@ -726,10 +726,12 @@ def test_the_process_only_inherits_what_it_uses(live, monkeypatch, tmp_path):
 
     monkeypatch.setenv("DISCORD_BOT_TOKEN", TOKEN)
     monkeypatch.setenv("OTHER_KEY", "stand-in")
+    monkeypatch.setenv("DIRECTOR_JOB", "first")
     monkeypatch.setenv("DIRECTOR_A2A_DISCORD_URL", "http://localhost:9000")
     monkeypatch.setattr(subprocess, "Popen", capture)
     live.start(tmp_path, BOT, TOKEN)
     assert "OTHER_KEY" not in found and TOKEN not in found.values()
+    assert "DIRECTOR_JOB" not in found and found["DIRECTOR_SHARED"] == "1"
     assert found["DIRECTOR_A2A_DISCORD_URL"] == "http://localhost:9000"
 
 

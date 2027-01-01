@@ -22,12 +22,34 @@ with open(sys.argv[1], 'ab', buffering=0) as ticks:
         time.sleep(.01)
 """
 AGENT = """
-import os, subprocess, sys
+import json, os, subprocess, sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[2])
 children = [subprocess.Popen([sys.executable, '-c', sys.argv[1], name, name], start_new_session=name != 'attached')
             for name in ('attached', 'detached', 'stubborn')]
 print('ready', flush=True)
 for command in sys.stdin:
-    if command.strip() == 'wait':
+    if command.startswith('model '):
+        from local import server
+        data, watcher = json.loads(command[6:])
+        print(server.ensure(Path(data), watcher, {"name": "Dev #1", "pid": os.getpid()})["url"], flush=True)
+    elif command.startswith('services '):
+        import awake
+        from workflow import bridge, store
+        data, port = json.loads(command[9:])
+        os.environ["PATH"] = data
+        timer = awake.start(data, int(time.time()) + 60)
+        shared = store.Store(Path(data))
+        with shared.edit() as settings:
+            settings["bridge"] = {"port": port}
+        process = bridge.detach(["bridge", "--serve", "--data", data], shared, "bridge.log")
+        print(json.dumps([timer["id"], process.pid]), flush=True)
+    elif command.startswith("cleanup "):
+        awake.main(data, "stop", timer["id"])
+        process.terminate()
+        process.wait(4)
+        print("done", flush=True)
+    elif command.strip() == 'wait':
         print([p.wait(3) for p in children], flush=True)
     else:
         break
@@ -51,7 +73,8 @@ def jobs(tmp_path, monkeypatch, capsys, caplog):
     assert w.give()[0] == 0
     term = w.terminal()
     marker = term["labels"]["director.instance"]
-    agent = subprocess.Popen([sys.executable, "-c", AGENT, WRITER], env={**os.environ, "DIRECTOR_JOB": marker},
+    command = [sys.executable, "-c", AGENT, WRITER, str(Path(dd.__file__).resolve().parents[1])]
+    agent = subprocess.Popen(command, env={**os.environ, "DIRECTOR_JOB": marker},
                              cwd=w.copy(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, start_new_session=True)
     other = subprocess.Popen([sys.executable, "-c", WRITER, "other", "other"], cwd=w.copy(), start_new_session=True)
     try:
@@ -246,3 +269,97 @@ def test_a_reparented_command_keeps_its_launch_marker(jobs, monkeypatch):
     assert all(dd.process_row(pid)[2] for pid in children)
     w.action("--paused", "no")
     assert all(not dd.process_row(pid)[2] for pid in children)
+
+
+def request(w, command, *args):
+    w.agent.stdin.write(command + " " + json.dumps(args) + "\n")
+    w.agent.stdin.flush()
+    return w.agent.stdout.readline().strip()
+
+
+def control(w, action):
+    if action == "pause":
+        w.action("--paused", "yes")
+    elif action == "cancel":
+        w.action("--status", "canceled", "--comment", "Finished")
+    else:
+        assert w.dev("stop", "cart")[0] == 0
+    before = w.counts()
+    time.sleep(.1)
+    assert w.counts()[:3] == before[:3] and w.counts()[3] > before[3]
+
+
+@pytest.mark.parametrize("action", ["pause", "cancel", "stop"])
+def test_a_second_dev_can_still_use_the_first_devs_model(jobs, tmp_path, action):
+    from test_local_server import Box, server
+
+    w = jobs
+    box = Box(tmp_path)
+    try:
+        first = request(w, "model", str(box.data), box.watcher())
+        second = box.ensure({"name": "Dev #2", "pid": w.other.pid})
+        assert first == second["url"] and len(box.starts()) == 1
+        note = box.note()
+        assert dd.process_row(note["watcher"]["pid"])[0] == w.agent.pid
+        control(w, action)
+        assert server.ask(note["port"], "/health") == {"status": "ok"}
+        assert not dd.process_row(note["watcher"]["pid"])[2]
+        assert "DIRECTOR_JOB" not in box.starts()[0]["env"]
+    finally:
+        if action == "pause":
+            w.action("--paused", "no")
+        server.stop(box.data)
+
+
+@pytest.mark.parametrize("action", ["pause", "cancel", "stop"])
+def test_a_devs_timer_and_workflow_bridge_stay_available(jobs, tmp_path, monkeypatch, action):
+    import socket
+    monkeypatch.syspath_prepend(str(Path(dd.__file__).resolve().parents[1]))
+    import awake
+    from workflow import bridge, store
+
+    w = jobs
+    for name in ("systemd-inhibit", "caffeinate"):
+        tool = tmp_path / name
+        tool.write_text('#!/bin/sh\necho "$PPID $$" > "$PATH/power-pids"\nexec /bin/cat\n')
+        tool.chmod(0o700)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    instance = w.terminal()["labels"]["director.instance"]
+    timer, pid = json.loads(request(w, "services", str(tmp_path), port))
+    shared = store.Store(tmp_path)
+    try:
+        eventually(lambda: bridge.answers(shared, port))
+        control(w, action)
+        assert bridge.answers(shared, port)
+        assert awake.main(tmp_path, "pulse", timer) == {}
+        owner, power = map(int, (tmp_path / "power-pids").read_text().split())
+        for shared_pid in (pid, owner, power):
+            assert not dd.process_row(shared_pid)[2]
+            assert not dd.inherited_job(shared_pid, instance)
+    finally:
+        if action == "pause":
+            w.action("--paused", "no")
+        assert request(w, "cleanup") == "done"
+
+
+def test_conflicting_markers_warn_and_protect_the_whole_branch(jobs, monkeypatch):
+    w = jobs
+    rows = dd.job_rows()
+    parent, child, own = sorted(dd.descendants(rows, {w.agent.pid}))
+    # Simulate one marked command whose child cleared the environment.
+    rows[child] = (parent, *rows[child][1:])
+    monkeypatch.setattr(dd, "job_rows", lambda: rows)
+    real = dd.job_environment
+
+    def env(pid):
+        if pid == child:
+            return b""
+        return real(pid) + (b"DIRECTOR_SHARED=1\0" if pid == parent else b"")
+
+    monkeypatch.setattr(dd, "job_environment", env)
+    out = w.action("--paused", "yes")
+    assert str(parent) in out["background"] and "may still run" in out["background"]
+    assert not dd.process_row(parent)[2] and not dd.process_row(child)[2] and dd.process_row(own)[2]
+    w.action("--paused", "no")

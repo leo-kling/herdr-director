@@ -124,9 +124,11 @@ def start(data, until):
     deadline = time.monotonic() + left
     name = "awake-" + os.urandom(16).hex() + ".lock"
     # Herdr waits only for the answer. No inherited pipes to keep its command open.
+    env = dict(os.environ, DIRECTOR_SHARED="1")
+    env.pop("DIRECTOR_JOB", None)
     child = subprocess.Popen(
         [sys.executable, "-IS", os.path.abspath(__file__), os.path.abspath(data), "hold", name, str(until), str(deadline)],
-        cwd="/", stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+        cwd="/", env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
     if select.select([child.stdout], [], [], 6)[0]:
         reply = child.stdout.readline()
         if reply:

@@ -152,7 +152,7 @@ Save your drafts first. Click the project's name in the bar and choose **Remove 
 3. To delete data too, check individual boxes or choose **Remove everything**. That includes verified dev copies and their branches, tickets, runs, notes,
    local workflows and their Docker volume, connections and private secrets, A2A, added agents, runtimes, local models, settings, backups, cache and the downloaded clone.
    The sizes are local estimates. Docker data can take more space.
-4. Review the selection and click **Remove Director**. Removal goes on after the tab closes. The dialog gives the name of a report in your home folder.
+4. Review the selection and click **Remove Director**. Removal continues after the tab closes and the devs stop. The dialog gives the name of a report in your home folder.
 
 **Remove everything leaves three kinds of items in place.** To discard any of them, select it yourself and confirm separately.
 

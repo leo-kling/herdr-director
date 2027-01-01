@@ -85,7 +85,10 @@ def detach(args: list[str], store: Store, name: str) -> subprocess.Popen:
 
 def clean_env() -> dict[str, str]:
     """Without the terminal that started us: a dev or a command is not that terminal's."""
-    return {k: v for k, v in os.environ.items() if k not in ("HC_TERMINAL_ID", "CLAUDECODE")}
+    env = dict(os.environ, DIRECTOR_SHARED="1")
+    for name in ("DIRECTOR_JOB", "HC_TERMINAL_ID", "CLAUDECODE"):
+        env.pop(name, None)
+    return env
 
 
 def answers(store: Store, port: int) -> bool:

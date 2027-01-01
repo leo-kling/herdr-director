@@ -95,6 +95,7 @@ The lead can still answer a blocked dev. It cannot send work or a reply to a dev
 You can press **Resume** while the turn is still stopping. The background commands can then continue.
 Director checks which commands came from that dev, even commands that left its terminal. It asks them to exit before forcing them to stop.
 It leaves other programs alone, including a shell you opened in the same folder.
+A browser showing a report stays open too.
 
 Check the message after your click or point to the dev on the ticket. If commands may still run, the lead hears that too.
 Check any work the dev handed to a service or a container separately. Director cannot always see or stop it.

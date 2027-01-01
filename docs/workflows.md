@@ -31,6 +31,8 @@ For the nightly tests, leave the computer plugged in and awake with the lid open
 2. Check **Awake until** in the bar. Leave Herdr and this Director tab open. You can lock the screen and let it turn off. If the timer fails, the page says so. You can also [keep the computer awake by hand](away.md#keep-the-computer-awake-by-hand).
 3. **Stop timer** ends this request early. The workflow stays on. Each timer runs once, even for a daily schedule. Other projects and **I'm away** have separate timers.
 
+Pausing a ticket or stopping its dev leaves the timer and the connection to n8n running.
+
 ![The Workflows timer set to 09:00 for the tests scheduled at 02:00](screenshots/keep-awake.png)
 
 Closing the tab or quitting Herdr ends its timer. While the computer stays awake, commands and independent devs can go on. A step that asks the lead, or a dev with a question for the lead, needs the tab. A question for you waits in **Decisions**.

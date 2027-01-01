@@ -245,6 +245,7 @@ def start(data: Path, bot: str, token: str) -> None:
     """The process outlives this command. The token goes through a pipe: arguments and variables can be read by others."""
     keys = ("HOME", "XDG_CACHE_HOME", "SSL_CERT_FILE", "SSL_CERT_DIR", "DIRECTOR_A2A_DISCORD_URL")
     env = {key: os.environ[key] for key in keys if key in os.environ}
+    env["DIRECTOR_SHARED"] = "1"
     if env.get("DIRECTOR_A2A_DISCORD_URL") and "LIVE_CLOCK" in os.environ:
         env["LIVE_CLOCK"] = os.environ["LIVE_CLOCK"]
     process = subprocess.Popen([*command(), "--data", str(data), "--bot", bot], stdin=subprocess.PIPE,  # pylint: disable=consider-using-with

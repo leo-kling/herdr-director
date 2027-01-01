@@ -53,7 +53,7 @@ Director answers once every 30 seconds in a channel, and keeps half of the repli
 
 ### When Director is closed
 
-Nobody looks. The same if you turn off **Wake on events** in [Settings](settings.md#automation).
+Nobody looks. The same if you turn off **Wake on events** in [Settings](settings.md#automation). Pausing a ticket or stopping one dev leaves the Discord connection open.
 
 When you open Director again, it reads what came in the meantime, up to 100 messages for each channel, and says how many it skipped. If more Slack pages remain, the log says “at least” before the count. What was written before you added a channel, or while its connection was off, wakes nobody. On Discord, your lead can still [look at it](#pictures-files-and-forwards) as context.
 

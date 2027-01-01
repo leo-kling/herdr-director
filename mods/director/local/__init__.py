@@ -32,6 +32,13 @@ ID = re.compile(r"[a-z0-9][a-z0-9.-]{0,63}")
 FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.gguf")
 
 
+def shared_env() -> dict[str, str]:
+    """The setup worker, watcher and model serve all the devs, even when one dev started them."""
+    env = dict(os.environ, DIRECTOR_SHARED="1")
+    env.pop("DIRECTOR_JOB", None)
+    return env
+
+
 class Invalid(ValueError):
     """A refused value."""
     code = 2

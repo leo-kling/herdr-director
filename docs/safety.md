@@ -85,6 +85,7 @@ When you allow one, the lead goes on without asking and leaves a note on the tic
 - **A bot on Discord, Slack or Telegram:** turn it off in **Settings → A2A**. Nothing is read or sent there any more.
 
 None of these deletes files. What a dev already changed stays in its copy.
+Stopping one dev leaves shared services running, including account checks and any [automatic issue reports](#auto-issue) you enabled.
 
 ## Privacy
 

@@ -186,7 +186,7 @@ def begin(data: Path, model: dict, fit: dict, accepted: str) -> None:
                                               "new": previous.get("new", new), "before": previous.get("before")})
         with open(local.home(data) / "setup.log", "ab", opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW, 0o600)) as out:
             subprocess.Popen(itself(data, "work"), stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True,  # pylint: disable=consider-using-with
-                             cwd="/", pass_fds=(lock,))
+                             cwd="/", env=local.shared_env(), pass_fds=(lock,))
 
 
 def setup(data: Path, args: argparse.Namespace) -> None:

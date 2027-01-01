@@ -71,6 +71,8 @@ The agent cannot run `git push`: that is for your lead. It does not read your ow
 
 ## Use it day to day
 
+Director starts one Local model dev at a time. Pausing a ticket, canceling it or stopping its dev leaves the server available for the next dev.
+
 Open **Local model** in **Settings → Agents**:
 
 - **Running** shows the memory it uses. After 5 minutes without work it gives most of it back, and it wakes by itself. It then reads the conversation again: in our try, the next answer took a little more than a minute. Director stops the server after 15 minutes without a user. **Stop now** gives back everything.

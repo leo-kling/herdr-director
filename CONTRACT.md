@@ -2641,6 +2641,11 @@ engine, working directory and launch settings.
 - Each launch passes its random instance as `DIRECTOR_JOB`. Before the first send, Director records the terminal and its existing helpers under
   `data/director/background/`, keyed by project and slug. It checks local descendants and detached commands that inherited the marker.
   A name or working folder alone never authorizes a signal. Linux uses procfs and pidfds where available. macOS uses libproc and sysctl.
+  Shared programs drop `DIRECTOR_JOB` and set `DIRECTOR_SHARED=1` when they start. This covers the local model and its watcher,
+  setup, keep-awake timers, the workflow bridge, Discord, account refreshes, issue reports, removal and the report browser.
+  The dev leaves a shared process and its descendants alone even while the starter is alive. If a command sets the shared flag
+  while keeping a job marker, Director leaves it alone and reports its PID as possibly running. A dev launched by a workflow
+  gets its own job marker and clears the shared flag before starting its engine.
   Each signal requires the same PID and process birth. A pause records these identities before SIGSTOP. Resume sends SIGCONT to held commands.
   Pause rechecks the ticket under the same lock as Resume so a slow interrupt cannot suspend commands after Resume.
   The original list of helpers stays with the terminal across later turns. Resumed commands still count as background work.
