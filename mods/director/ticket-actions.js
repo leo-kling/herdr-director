@@ -134,7 +134,7 @@ export function reasonPopover(t, view) {
       cx.stop_propagation();
       send(cx);
     }).child(text(t, cancel ? `Cancel ${what}` : `Move ${what} to ${STATUS_LABEL[patch.status]}`, "control", t.text).font_medium())
-      .when(running, el => el.child(text(t, cancel ? ids.length === 1 ? "If its dev works on it, it stops at once. Its copy and branch stay." : "Devs at work on them stop at once. Their copies and branches stay."
+      .when(running, el => el.child(text(t, cancel ? ids.length === 1 ? "Director tries to stop the turn and its background commands. The copy and branch stay." : "Director tries to stop the turns and their background commands. Copies and branches stay."
         : running === 1 ? "Its dev is still running. It keeps running after this." : `${countWords(running, "dev")} are still running. They keep running after this.`,
         "small", t.attention).whitespace_normal()))
       .when(reason, el => el.child(input(t, view, REASON, { label: "Reason", error: Boolean(typed.trim() && error) })))

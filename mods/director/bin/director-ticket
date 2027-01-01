@@ -1200,6 +1200,8 @@ def summary(ticket: dict, index: TicketIndex, names: dict[str, str]) -> str:
     details = [f'time in doing {ticket["spent_min"]}m']
     if ticket.get("estimate_min") is not None:
         details.insert(0, f'est {ticket["estimate_min"]}m')
+    if ticket.get("background"):
+        details.append(ticket["background"])
     if ticket.get("kind") == "investigation":
         details.insert(0, "investigation")
     if percent(ticket) is not None:
@@ -1475,6 +1477,8 @@ def enqueue(queue: Queue, root: str, ticket: dict, event: dict | None, comment: 
                              if isinstance(e, dict) and e.get("revision") == event["revision"] - 1), None)
                 if kept:
                     entry["replaces"] = {k: v for k, v in kept.items() if k != "replaces"}
+                    if kept.get("background") and kept.get("kind") == entry["kind"] and outcome == kept.get("outcome"):
+                        entry["background"] = kept["background"]
         events.append(entry)
     queue.save(events)
     return previous
@@ -1493,23 +1497,59 @@ def dev_to_stop(tickets: list[dict], ticket: dict, before: str | None, args: arg
     return "stopping"
 
 
+def record_control(root: str, queue: Path | None, out: dict, action: str) -> None:
+    """Save only against the same request. Never hold a ticket or queue lock during a signal or hc call."""
+    meta = Folder.metadata(Path(root), False)
+    if not meta:
+        return
+    try:
+        meta.lock()
+        data = parse_tickets(meta.read("tickets.json"), f"{root}/.director/tickets.json")
+        ticket = next((t for t in data["tickets"] if t["id"] == out["id"]), None)
+        if not ticket or ticket.get("dev") != out["dev"]:
+            return
+        if action == "pause" and not ticket.get("paused_at") or action == "stop" and ticket["status"] != "canceled":
+            return
+        if action == "close" and not ticket.get("background"):
+            return
+        if action == "resume" and (ticket.get("paused_at") or ticket["status"] in CLOSED):
+            return
+        if out.get("background"):
+            same = ticket_revision(ticket) == out.get("revision")
+            ticket["background"] = out["background"]
+            meta.write("tickets.json", dump(data))
+            if same:
+                out["revision"] = ticket_revision(ticket)
+        if queue:
+            with Queue(queue) as q:
+                events = q.events()
+                for event in events:
+                    if (event.get("root"), event.get("id"), event["revision"]) == (root, out["id"], ticket.get("notify_rev")):
+                        if "dev_stop" in out:
+                            event["outcome"] = out["dev_stop"]
+                        if out.get("background"):
+                            event["background"] = out["background"]
+                        q.save(events)
+                        break
+    finally:
+        meta.close()
+
+
 def stop_dev(root: str, args: argparse.Namespace, out: dict) -> None:
-    """Once the change is saved and its lock released: interrupt the dev, then say what happened, here and to the lead."""
-    if out["dev_stop"] == "stopping":
-        out["dev_stop"] = dev_tool()["stop_turn"](out["dev"], root, args.terminal or "")
+    """Once the change is saved and its lock released, report the turn and the commands separately."""
+    action = "stop" if args.status == "canceled" else "resume" if out["dev_stop"] == "resuming" else "pause"
+    if out["dev_stop"] in ("stopping", "resuming"):
+        out["dev_stop"] = dev_tool()["stop_turn"](out["dev"], root, getattr(args, "terminal", "") or "", action=action, result=out)
         try:
-            with Queue(args.queue) if args.queue else nullcontext() as q:
-                events = q.events() if q else []
-                # A comment made meanwhile has another revision, for the same stop.
-                mine = [e for e in events if (e.get("root"), e.get("id"), e.get("outcome")) == (root, args.id, "stopping")]
-                for event in mine:
-                    event["outcome"] = out["dev_stop"]
-                if mine:
-                    q.save(events)
+            record_control(root, args.queue, out, action)
         except (OSError, ValueError) as exc:
-            log.warning("the lead is not told what became of the dev of %s: %s", args.id, exc)
+            log.warning("cannot save the outcome for %s: %s", args.id, exc)
     if args.json:
         print(json.dumps(out))
+        return
+    if out.get("background"):
+        print(out["background"] + ".")
+    if action == "resume":
         return
     what = f"{args.id} is {'canceled' if args.status == 'canceled' else 'paused'}"
     if out["dev_stop"] == "interrupted":
@@ -2338,8 +2378,13 @@ def write_command(meta: Folder, root: str, args: argparse.Namespace) -> int:
                                   (args.dev is not None and "review" in (ticket.get("status"), args.status))):
             remember_report(meta, root, ticket)
         before = ticket.get("status")
+        was_paused = ticket.get("paused_at")
         changed, event, line = update_ticket(ticket, args, pickup)
         stop = dev_to_stop(data["tickets"], ticket, before, args, event)
+        if was_paused and not ticket.get("paused_at") and ticket.get("dev") and not stop:
+            stop = "resuming"
+        if stop or was_paused and not ticket.get("paused_at") or before in CLOSED and ticket["status"] not in CLOSED:
+            ticket.pop("background", None)
         if args.cmd == "set":
             if ticket.get("status") == "review" and (args.status or args.kind or args.dev):
                 changed |= remember_report(meta, root, ticket)
@@ -2414,6 +2459,8 @@ def next_event(meta: Folder | None, root: str, args: argparse.Namespace) -> int:
     fields = ("id", "kind", "revision", "title", "assignee", "outcome")
     if first and first["kind"] in DECISION_EVENTS:
         fields += ("linked_tickets", "answer", "answer_text")
+    if first and "background" in first:
+        fields += ("background",)
     if first and "comment" in first:
         fields += ("comment",)
     print(json.dumps(first and {k: first.get(k) for k in fields}, ensure_ascii=False))

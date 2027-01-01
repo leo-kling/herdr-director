@@ -17,7 +17,7 @@ const outside = Object.fromEntries(Object.entries(process.env).filter(([name]) =
 function project(t, ...tickets) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "director-changes-"))), root = join(home, "acme-shop"), app = join(home, "app");
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const env = { ...outside, XDG_CACHE_HOME: join(home, "cache"), PATH: `${home}:${process.env.PATH}` };
+  const env = { ...outside, HERDR_APP_HOME: app, XDG_CACHE_HOME: join(home, "cache"), PATH: `${home}:${process.env.PATH}` };
   // director-ticket asks hc for the dev dr-search, at work at t1 once devAtWork() was called, and interrupts it.
   writeFileSync(join(home, "hc"), `#!/bin/sh
 [ -f "${home}/dev.json" ] || exit 3
@@ -291,7 +291,7 @@ test("Pause interrupts the dev seen at the click and tells the lead what happene
   assert.deepEqual(h.interrupts(), [STOP]);
   assert.ok(h.show("T-1").paused_at);
   assert.deepEqual(h.events(), ["pause"]);
-  assert.equal(h.words, "T-1 paused");
+  assert.equal(h.words, "T-1 paused · Background commands may still run. Check services and containers");
 });
 
 test("Cancel stops the dev at once, without a question about it, and Undo brings the ticket back", async t => {
@@ -299,7 +299,7 @@ test("Cancel stops the dev at once, without a question about it, and Undo brings
   h.devAtWork();
   await h.change("T-1", { status: "canceled", comment: "Not needed" });
   assert.deepEqual([h.interrupts(), h.asked, h.events()], [[STOP], [], ["cancel"]]);
-  assert.deepEqual([h.words, h.action, h.show("T-1").status], ["T-1 canceled · Its dev stopped", "Undo", "canceled"]);
+  assert.deepEqual([h.words, h.action, h.show("T-1").status], ["T-1 canceled · Background commands may still run. Check services and containers", "Undo", "canceled"]);
   await h.press();
   assert.deepEqual([h.show("T-1").status, h.events()], ["doing", ["reopen"]]);
 });
@@ -308,11 +308,11 @@ test("several tickets canceled together stop their devs, and one that goes on is
   const h = project(t, ["Search", "--assignee", "dev"], ["Docs"]);
   h.devAtWork();
   await h.change(["T-2", "T-1"], { status: "canceled", comment: "Not needed" });
-  assert.deepEqual([h.interrupts(), h.words], [[STOP], "2 tickets canceled · 1 dev stopped"]);
+  assert.deepEqual([h.interrupts(), h.words], [[STOP], "2 tickets canceled · Background commands may still run. Check services and containers"]);
   const deaf = project(t, ["Search", "--assignee", "dev"], ["Docs"]);
   deaf.devAtWork("still_working");
   await deaf.change(["T-1", "T-2"], { status: "canceled", comment: "Not needed" });
-  assert.deepEqual([deaf.words, deaf.action, deaf.show("T-1").status], ["2 tickets canceled · 1 failed", "Show", "canceled"]);
+  assert.deepEqual([deaf.words, deaf.action, deaf.show("T-1").status], ["2 tickets canceled · Background commands may still run. Check services and containers · 1 failed", "Show", "canceled"]);
   await deaf.press();
   assert.deepEqual(deaf.failed, [{ id: "T-1", reason: "T-1 canceled, but its dev could not be interrupted: it may still be working" }]);
 });

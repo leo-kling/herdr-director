@@ -259,7 +259,7 @@ class FakeN8n:
 # What it does comes from dev.json: a list of steps for `run`, one per call.
 DEV = '''
 import json, os, sys, time, pathlib
-def stop_turn(dev, root, terminal): return "not-running"  # director-ticket loads this file when a ticket is canceled
+def stop_turn(dev, root, terminal, **kwargs): return "not-running"  # director-ticket loads this file when a ticket is canceled
 if __name__ == "__main__":
     home = pathlib.Path(os.environ["FAKE_DEV"]); argv = sys.argv[1:]
     with open(home / "dev.log", "a") as f: f.write(json.dumps(argv) + "\\n")

@@ -1034,6 +1034,7 @@ try:
     prepare()
     prepared = True
     if action == "uninstall":  # what Director added to Herdr itself: the copied layout, the window that opens it with each project
+        runpy.run_path(str(here / "mods/director/bin/director-dev"))["stop_held"](data)
         layout = runpy.run_path(str(here / "mods/director/layout.py"))
         result = layout["main"](herdr, "uninstall")
         if result.get("message"):

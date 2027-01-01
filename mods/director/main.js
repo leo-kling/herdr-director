@@ -512,7 +512,7 @@ function ticketMessage(event, status) {
   const comment = text ? ` Comment: ${JSON.stringify(text)}.` : "";
   const pickup = `"${title}" (assignee ${assignee}). Check the assignment in director-ticket show ${id} before dispatch.`;
   // Tell the lead only what really happened to the dev.
-  const dev = {
+  const dev = ({
     __proto__: null,
     interrupted: "Its dev was interrupted",
     "not-working": "Its dev was not working, so it was not interrupted",
@@ -521,7 +521,7 @@ function ticketMessage(event, status) {
     failed: "Director could not interrupt its dev, which may still be working: tell the user",
     "other-work": "Its dev works on another ticket, so it was not interrupted",
     stopping: "Director was about to interrupt its dev: check it with director-dev ls",
-  }[outcome] || "Its dev was not interrupted";
+  }[outcome] || "Its dev was not interrupted") + (typeof event.background === "string" ? `. ${cut(oneLine(event.background), 180)}` : "");
   return {
     __proto__: null,
     now: `Director: the user forced ${id} now: ${pickup} Do it before anything else.${comment}`,

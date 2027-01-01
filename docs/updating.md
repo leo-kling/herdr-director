@@ -147,7 +147,7 @@ Save your drafts first. Click the project's name in the bar and choose **Remove 
 
 1. Check the projects and the agents that will stop. You can cancel while Director measures the files.
    Expand **Stays on this computer** to see anything Director could not verify.
-2. **Remove Director, keep my data** is the default. It stops Director's agents, [keep-awake timers](away.md#what-to-leave-open) and local n8n, removes Director from Herdr and restores the Git hooks it wrapped.
+2. **Remove Director, keep my data** is the default. It stops Director's agents, [paused commands](tickets.md), [keep-awake timers](away.md#what-to-leave-open) and local n8n, removes Director from Herdr and restores the Git hooks it wrapped.
    Your settings, copies, branches, tickets and connections stay. Herdr stays installed.
 3. To delete data too, check individual boxes or choose **Remove everything**. That includes verified dev copies and their branches, tickets, runs, notes,
    local workflows and their Docker volume, connections and private secrets, A2A, added agents, runtimes, local models, settings, backups, cache and the downloaded clone.

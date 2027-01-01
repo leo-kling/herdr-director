@@ -2633,7 +2633,14 @@ engine, working directory and launch settings.
   dev terminal prevents the launch.
 - `director-dev ls` lists live devs of this project (`--all` includes other projects). Each row has
   tab-separated terminal name, address, state, engine, task, cwd and number (`Dev #N`, or `-`
-  for an older terminal without a number), with a teammate's name before it (`Mia · Dev #2`).
+  for an older terminal without a number), with a teammate's name before it (`Mia · Dev #2`). The last field also shows the latest
+  background command result until the next turn. On restart, listing the project's devs reconciles suspended commands with the ticket and terminal.
+- Each launch passes its random instance as `DIRECTOR_JOB`. Before the first send, Director records the terminal and its existing helpers under
+  `data/director/background/`, keyed by project and slug. It checks local descendants and detached commands that inherited the marker.
+  A name or working folder alone never authorizes a signal. Linux uses procfs and pidfds where available. macOS uses libproc and sysctl.
+  Each signal requires the same PID and process birth. A pause records these identities before SIGSTOP. Resume sends SIGCONT to held commands.
+  Cancel and Stop send SIGTERM, continue suspended commands to let them exit, then use SIGKILL after half a second and check again.
+  Stop, a replacement launch and uninstall also collect suspended commands after the dev has gone. A service or container may run work outside this tree.
 - `ask` accepts only idle or done devs. A busy or starting dev receives no input and keeps its report.
   One command types into a dev at a time: `ask`, `reply`, `run` and the inbox reminder hold `inboxes/<key>/<slug>.lock`
   from the send to the first poll. A second one exits 1 and sends nothing (the reminder waits for its next pass).
@@ -2677,7 +2684,7 @@ engine, working directory and launch settings.
   expected report (1, lead comment `Dev turn ended without a report`) or disappearance
   (4, `Dev exited: <reason>`). Timeout (2), a blocked or errored dev (3), pause (5), bad input
   and failed delivery leave status alone. Explicit `stop` moves `doing` to `review` with
-  `Dev stopped`. Automatic writes require the exact slug, dev assignment, unpaused state,
+  `Dev stopped` and the result for background commands. Automatic writes require the exact slug, dev assignment, unpaused state,
   expected status and unchanged ticket revision. Ticket write errors preserve the turn exit code.
 - Keep the input, `--log` and `--expect` paths distinct. Outputs must be regular files without symlinks
   in their paths or extra hard links. Replace logs atomically from a private file after a successful,
@@ -3154,6 +3161,9 @@ current folder). Outside Git, that folder is the root.
   another one there, so nothing was interrupted), `unverified` (another terminal has its name or address) or `failed` (it may still be
   working). Without `--json`, a line says it, on stderr for the last two. The exit code is 0: the ticket is changed in every case.
   The same command again on a canceled ticket tries again.
+  A separate `background` field on the ticket, command result and private event reports paused, resumed or stopped background commands.
+  If ownership or the result is uncertain, it warns that background commands may still run, with a count and process IDs when known.
+  The Board shows this result and includes it in the message to the lead.
   Text marks paused tickets `PAUSED` after any `NOW` marker. JSON includes the stored timestamp.
 - File format `{"version": 1, "next": 1, "tickets": []}`. Each ticket has `id` (`T-<next>`, then increment),
   `title`, `detail`, `assignee` (`lead` by default, `dev` or `user`), `status` (board order `backlog`, `todo` by default,
@@ -3444,7 +3454,7 @@ a decision. Its revision starts at 1 and increases on every change.
   looks at it. The lead is told exactly that outcome; the view shows an error for `failed` and `unverified`.
   `enqueue ID --kind pause --revision N --outcome O` is for a screen from before an update, which interrupted the dev itself.
 - `next --queue FILE` prints the first deliverable event of the project as
-  `{id, kind, revision, title, assignee, outcome, comment?}` or `null` if none. The ticket must still
+  `{id, kind, revision, title, assignee, outcome, background?, comment?}` or `null` if none. The ticket must still
   have that `notify_lead` and `notify_rev`. Pickup requests also require a matching Lead or Dev assignee
   and an unpaused ticket in `todo`, `doing` or `review`. Implement still requires a change in `todo`.
   While blocked or canceled, only the matching status event and comments are deliverable.

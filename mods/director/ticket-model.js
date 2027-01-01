@@ -259,12 +259,11 @@ function changeWords(view, count, id, patch) {
   return `${what}: ${propertyName(key)} changed`;
 }
 
-// What a cancel did to the devs, from the answers of director-ticket.
+// A stopped turn alone says nothing about the commands it left running.
 function stoppedWords(results) {
-  const count = outcome => results.filter(r => r.change.patch.status === "canceled" && r.change.out.dev_stop === outcome).length;
-  const stopped = count("interrupted"), other = count("other-work");
-  return (stopped ? ` · ${stopped === 1 && results.length === 1 ? "Its dev" : `${stopped} dev${stopped === 1 ? "" : "s"}`} stopped` : "")
-    + (other ? ` · ${other === 1 && results.length === 1 ? "Its dev goes" : `${other} dev${other === 1 ? " goes" : "s go"}`} on with another ticket` : "");
+  const details = new Set(results.map(r => r.change.out.background).filter(Boolean));
+  if (results.some(r => r.change.out.dev_stop === "other-work")) details.add("Dev working on another ticket");
+  return [...details].map(text => " · " + text).join("");
 }
 
 // "Mia changed T-6 to Review". Titles and descriptions changed by the lead are not in the history: never name a wrong author.
@@ -511,6 +510,7 @@ export function ticketDev(t, ticket, live, view) {
   const owner = OWNERS.find(([key]) => key === ticket?.assignee)?.[1];
   const now = working ? label || "Dev" : lead && !stale ? lead : "unknown";
   const tip = [`Owner: ${owner}`, member && `Teammate: ${[member.name, member.role].filter(Boolean).join(" · ")}`, `Now: ${now}`, stale && `${lead} · set ${minutes} min ago`,
+    ticket?.background,
     last && (terminal || !label ? `Last dev: ${last}` : `last: ${last}`),
     terminal && `Engine: ${isAcp(terminal.engine) ? acpName(terminal.engine) : agentIdentity(t, terminal.engine).name}`].filter(Boolean).join("\n");
   const mismatch = working && ticket.assignee !== "dev";

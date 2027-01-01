@@ -918,6 +918,8 @@ def _dev_argv(run, engine):
     assert launch[0] == "env" and launch[1] in ("HERDR_APP_HOME=" + os.environ["HERDR_APP_HOME"],
                                                "HERDR_APP_HOME=<redacted>")
     launch = launch[3 if launch[2].startswith("DIRECTOR_PATH=") else 2:]
+    if launch[0].startswith("DIRECTOR_JOB="):
+        launch = launch[1:]
     assert launch[:4] == [sys.executable, str(_PATH.resolve()), "_feed", engine]
     return launch[4:]
 
@@ -2733,7 +2735,7 @@ def test_stop_and_wait_skip_foreign_and_paused_tickets(fake, tmp_path, cmd):
     item, *others = json.loads(store.read_text())["tickets"]
     assert others == original[1:] and item["status"] == "review"
     if cmd == "stop":
-        assert item["comments"] == [dict(at=item["updated_at"], by="lead", text="Dev stopped")]
+        assert item["comments"] == [dict(at=item["updated_at"], by="lead", text="Dev stopped. Background commands may still run. Check services and containers")]
     else:
         assert not item.get("comments")
 

@@ -79,10 +79,10 @@ Click the branch name to copy it, including the `director/` prefix.
 | You want to | Do this |
 | --- | --- |
 | Have it done before the rest | **Force now** |
-| Stop it for a while | **Pause**. If its dev is working, it is interrupted at once and keeps its conversation. **Resume** tells the lead to go on |
+| Stop it for a while | **Pause**. Director interrupts the turn and pauses the dev's background commands. **Resume** lets those commands continue and tells the lead to go on |
 | Give it to someone else | Change **Owner** |
 | Add something the lead should know | Write a comment |
-| Give it up | **Cancel ticket**, with a reason. If its dev is working on it, it is interrupted at once. Its copy and branch stay, and the lead decides what to clean |
+| Give it up | **Cancel ticket**, with a reason. Director interrupts the turn and stops the dev's background commands. Its copy and branch stay |
 
 [![On the Board, a ticket gets a higher priority, then Force now puts it first. Another one is paused, then resumed](screenshots/clip-tickets.png)](https://leok.dev/director/media/tickets.mp4)
 
@@ -91,7 +91,12 @@ Click the branch name to copy it, including the `director/` prefix.
 The lead hears about changes when it is idle and the Director tab is on screen. If you add a comment while a request is waiting, the request keeps its place on the ticket with your latest comment.
 The lead can still answer a blocked dev. It cannot send work or a reply to a dev whose remaining tickets are all paused, canceled or in the backlog.
 
-**Pause** and **Cancel ticket** do not wait for the lead. If a dev could not be interrupted, a message says so, and the lead is told too.
+**Pause** and **Cancel ticket** do not wait for the lead. The dev keeps its conversation. **Stop** closes the dev too.
+Director checks which commands came from that dev, even commands that left its terminal. It asks them to exit before forcing them to stop.
+It leaves other programs alone, including a shell you opened in the same folder.
+
+Check the message after your click or point to the dev on the ticket. If commands may still run, the lead hears that too.
+Check any work the dev handed to a service or a container separately. Director cannot always see or stop it.
 A dev that has moved on to another ticket is left alone when you cancel the first one.
 
 After a change, a message offers **Undo** for 5 seconds. It is not there when Director cannot put everything back,

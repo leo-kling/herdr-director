@@ -242,7 +242,7 @@ test("Blocked and Canceled ask why on the page, and closing a ticket at work ask
   assert.ok(live.has(/keeps running|still (running|working)/));
   await live.key("escape");
   await live.menu("tickets-more", "Cancel ticket");
-  assert.ok(live.has(/^If its dev works on it, it stops at once\. Its copy and branch stay\.$/) && !live.has(/keeps running/));
+  assert.ok(live.has(/^Director tries to stop the turn and its background commands\. The copy and branch stay\.$/) && !live.has(/keeps running/));
   live.field("tickets-reason").set_value("Not needed");
   live.field("tickets-reason").submit();
   await live.render();

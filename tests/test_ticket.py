@@ -1834,7 +1834,7 @@ def ticket_revision(project):
 
 def test_the_command_cancels_like_the_board(dev_at_work):
     w = dev_at_work
-    assert ticket(w.project, *CANCEL) == "T-1 is canceled. Its dev worker was interrupted and stays open.\n"
+    assert ticket(w.project, *CANCEL) == "Background commands may still run. Check services and containers.\nT-1 is canceled. Its dev worker was interrupted and stays open.\n"
     assert w.interrupts() == [INTERRUPT] and not w.queue.exists()
     ticket(w.project, "set", "T-1", "--status", "canceled")  # the same again, for a dev that went on
     assert w.interrupts() == [INTERRUPT] * 2

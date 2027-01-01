@@ -1464,28 +1464,383 @@ def state(info: dict | None) -> str:
     return "starting"
 
 
-def stop_turn(name: str, root: str, address: str = "") -> str:
-    """Interrupt the dev's turn, because its ticket was paused or canceled. The dev stays open. What happened, as in director-ticket's OUTCOMES.
+# ---------------------------------------------------------------- commands left by a dev
 
-    address: only in this terminal. hc answers with exit 0 also when the dev goes on: only its words say that the turn is over."""
+@lru_cache(maxsize=1)
+def mac_processes():
+    import ctypes
+    return ctypes.CDLL(None, use_errno=True)
+
+
+def process_row(pid: int) -> tuple[int, str, bool] | None:
+    """Parent, birth (unique across boots), suspended. A zombie can no longer do any work."""
+    if type(pid) is not int or pid <= 1:
+        return None
+    try:
+        if sys.platform == "darwin":
+            import ctypes
+            import struct
+            # PROC_PIDTBSDINFO: status, pid, ppid, uid and the full start timeval.
+            data = ctypes.create_string_buffer(136)
+            if mac_processes().proc_pidinfo(pid, 3, ctypes.c_uint64(0), data, len(data)) != len(data):
+                if ctypes.get_errno() == 3:  # ESRCH
+                    return None
+                raise PermissionError(pid)
+            st, found, parent, uid = struct.unpack_from("=I4x3I", data, 4)
+            if found != pid or uid != os.geteuid() or st == 5:
+                return None
+            return parent, data.raw[120:136].hex(), st == 4
+        path = Path(f"/proc/{pid}")
+        if path.stat().st_uid != os.geteuid():
+            return None
+        row = (path / "stat").read_bytes().rsplit(b") ", 1)[1].split()
+        if row[0] in (b"Z", b"X"):
+            return None
+        return int(row[1]), f"{boot_id()}:{int(row[19])}", row[0] == b"T"
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+
+
+@lru_cache(maxsize=1)
+def boot_id() -> str:
+    return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+
+def job_pids() -> list[int]:
+    if sys.platform == "darwin":
+        import ctypes
+        lib = mac_processes()
+        pids = (ctypes.c_int * (lib.proc_listallpids(None, 0) + 256))()
+        count = lib.proc_listallpids(pids, ctypes.sizeof(pids))
+        if not 0 < count < len(pids):
+            raise OSError("Cannot list local processes")
+        return pids[:count]
+    return [int(name) for name in os.listdir("/proc") if name.isdigit()]
+
+
+def inherited_job(pid: int, instance: str) -> bool:
+    """Check one exact inherited environment entry, including after setsid and reparenting."""
+    marker = b"DIRECTOR_JOB=" + instance.encode("ascii") + b"\0"
+    if sys.platform == "darwin":
+        import ctypes
+        import struct
+        # KERN_PROCARGS2 begins with argc, the executable path, padding and argv. Skip all of them.
+        keys = (ctypes.c_int * 3)(1, 49, pid)
+        data = ctypes.create_string_buffer(os.sysconf("SC_ARG_MAX"))
+        size = ctypes.c_size_t(len(data))
+        if mac_processes().sysctl(keys, 3, data, ctypes.byref(size), None, 0):
+            return False
+        raw = data.raw[:size.value]
+        argc, = struct.unpack_from("=i", raw)
+        raw = raw[4:].partition(b"\0")[2].lstrip(b"\0")
+        env = raw.split(b"\0", argc)[-1]
+    else:
+        env = Path(f"/proc/{pid}/environ").read_bytes()
+    return b"\0" + marker in b"\0" + env
+
+
+def descendants(rows: dict, roots: set[int]) -> set[int]:
+    found = roots.copy()
+    while more := {pid for pid, row in rows.items() if row[0] in found and pid not in found}:
+        found.update(more)
+    return found - roots
+
+
+def job_rows() -> dict:
+    rows = {}
+    for pid in job_pids():
+        with suppress(PermissionError):
+            if row := process_row(pid):
+                rows[pid] = row
+    return rows
+
+
+def job_file(dev: DevTerminal) -> str:
+    return hashlib.sha256(json.dumps([dev.root, dev.name]).encode()).hexdigest() + ".json"
+
+
+def remember_engine(dev: DevTerminal, info: dict) -> None:
+    """Keep the CLI's own helpers (including an agent behind a wrapper) alive across cancel and pause."""
+    pid = info.get("pid")
+    if info.get("machine") or type(pid) is not int or pid <= 1 or not dev.instance:
+        return
+    home = SETTINGS_DIR / "background"
+    name = job_file(dev)
+    if (home / name).exists():
+        with ticket_folder(home) as folder:
+            folder.lock()
+            record = json.loads(folder.read(name) or "{}")
+            if record.get("held"):
+                raise NotReady(f"Check the paused commands of {dev.name} before sending a new turn.")
+            if record.pop("message", None):
+                record.pop("ticket", None)
+                folder.write(name, json.dumps(record))
+        return
+    rows = job_rows()
+    if pid in rows and re.fullmatch(r"[a-f0-9]{32}", dev.instance) and inherited_job(pid, dev.instance):
+        home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with ticket_folder(home) as folder:
+            folder.lock()
+            if not folder.read(name):
+                engine = {p: rows[p][1] for p in descendants(rows, {pid}) | {pid}}
+                folder.write(name, json.dumps(dict(root=dev.root, name=dev.name, instance=dev.instance, engine=engine)))
+
+
+def job_signal(pid: int, birth: str, sig: int) -> None:
+    """Recheck right before each signal. On Linux pin the process across that check."""
+    fd = None
+    try:
+        if sys.platform == "linux" and hasattr(signal, "pidfd_send_signal"):
+            fd = os.pidfd_open(pid)
+        row = process_row(pid)
+        if row and row[1] == birth:
+            if fd is None:
+                os.kill(pid, sig)
+            else:
+                signal.pidfd_send_signal(fd, sig)
+    except ProcessLookupError:
+        pass
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def live_jobs(jobs: dict[int, str]) -> dict[int, bool | None]:
+    live = {}
+    for pid, birth in jobs.items():
+        try:
+            row = process_row(pid)
+            if row and row[1] == birth:
+                live[pid] = row[2]
+        except OSError:
+            live[pid] = None  # cannot confirm either exit or suspension
+    return live
+
+
+def signal_jobs(jobs: dict[int, str], action: str) -> list[int]:
+    def send(pid, sig):
+        with suppress(OSError):
+            job_signal(pid, jobs[pid], sig)
+
+    live = live_jobs(jobs)
+    for pid, stopped in live.items():
+        if action == "stop":
+            send(pid, signal.SIGTERM)
+        if stopped and action != "pause":
+            send(pid, signal.SIGCONT)  # let a pending TERM handler run
+        elif action == "pause":
+            send(pid, signal.SIGSTOP)
+    for attempt in range(2 if action == "stop" else 1):
+        until = time.monotonic() + .5
+        while True:
+            pending = [pid for pid, stopped in live_jobs(jobs).items()
+                       if action == "stop" or stopped != (action == "pause")]
+            if not pending or time.monotonic() >= until:
+                break
+            time.sleep(.02)
+        if attempt == 0 and action == "stop" and pending:
+            for pid in pending:
+                send(pid, signal.SIGKILL)
+        else:
+            break
+    return pending
+
+
+UNKNOWN_JOBS = "Background commands may still run. Check services and containers"
+
+
+def find_jobs(dev: DevTerminal, pid: int | None, instance: str, engine: dict, closing: bool) -> tuple[dict, set, bool]:
+    """Only descendants and orphans carrying the launch marker. The folder is a reason to warn, never to signal."""
+    rows = job_rows()
+    mine, unknown = set(), set()
+    tagged = bool(re.fullmatch(r"[a-f0-9]{32}", instance))
+    verified = bool(pid in rows and tagged and (not engine or engine.get(pid) == rows[pid][1]) and inherited_job(pid, instance))
+    if verified:
+        mine = descendants(rows, {pid})
+    if verified or tagged and pid is None:
+        # A detached process can be adopted by a subreaper above the terminal, or by init/launchd.
+        adopters = {1}
+        parent = rows[pid][0] if verified else 1
+        while parent in rows and parent not in adopters:
+            adopters.add(parent)
+            parent = rows[parent][0]
+        for p, row in rows.items():
+            if p != pid and row[0] in adopters:
+                with suppress(OSError):
+                    if inherited_job(p, instance):
+                        mine.add(p)
+        mine.update(descendants(rows, mine))
+    parent = os.getpid()
+    while parent in rows and parent in mine:
+        mine.remove(parent)
+        parent = rows[parent][0]
+    jobs = {}
+    for p in mine:
+        if not closing and engine.get(p) == rows[p][1]:
+            continue
+        if sys.platform == "linux":
+            try:
+                if not os.path.samefile(f"/proc/{p}/ns/pid", "/proc/self/ns/pid"):
+                    unknown.add(p)
+                    continue
+            except FileNotFoundError:
+                continue
+            except OSError:
+                unknown.add(p)
+                continue
+        jobs[p] = rows[p][1]
+    copy = Path(dev.root) / ".director/worktrees" / dev.name
+    if pid and copy.is_dir():
+        for p, cwd in disk().running().items():
+            if p != pid and p not in mine and p in rows and Path(cwd).is_relative_to(copy):
+                unknown.add(p)
+    return jobs, unknown, verified
+
+
+def background(dev: DevTerminal, info: dict | None, action: str, ident: str = "", *, data: Path | None = None) -> str:
+    """Journal before STOP. A later process can finish the operation without the terminal or its parent."""
+    home = (data or SETTINGS_DIR) / "background"
+    name = job_file(dev)
+    pid = (info or {}).get("pid")
+    local = info and not info.get("machine") and type(pid) is int and pid > 1
+    if not local and not (home / name).exists() and (not info or not ident or action == "resume"):
+        return UNKNOWN_JOBS if info and action != "resume" else ""
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with ticket_folder(home) as folder:
+        folder.lock()
+        record = json.loads(folder.read(name) or "{}")
+        if record and (record["root"], record["name"]) != (dev.root, dev.name):
+            raise ValueError("Wrong dev in background command record")
+        held = {int(p): birth for p, birth in record.get("held", {}).items()}
+        if action == "resume" and record.get("ticket") != ident:
+            return ""
+        if record and dev.instance and record["instance"] != dev.instance:
+            if signal_jobs(held, "stop"):
+                return UNKNOWN_JOBS
+            record, held = {}, {}
+            if action == "resume":
+                os.unlink(name, dir_fd=folder.fd)
+                return "Background commands stopped"
+        engine = {int(p): birth for p, birth in record.get("engine", {}).items()}
+        jobs = held.copy()
+        verified, unknown = False, set()
+        if not record:
+            record = dict(root=dev.root, name=dev.name, instance=dev.instance)
+        pending = []
+        # A job can fork as it stops. Check again after signaling, with a bound for a process that keeps forking.
+        for attempt in range(3):
+            if action != "resume" and (local or engine):
+                found, unknown, verified = find_jobs(dev, pid if local else None, record["instance"], engine, action == "stop" and not ident)
+                new = {p: birth for p, birth in found.items() if jobs.get(p) != birth}
+                if attempt and not new:
+                    break
+                if attempt == 2:
+                    unknown.update(new)
+                    break
+                jobs.update(new)
+            if action == "pause" and jobs:
+                record.update(held=jobs, ticket=ident)
+                folder.write(name, json.dumps(record), durable=True)
+            pending = signal_jobs(jobs, action)
+            if action == "resume" or not local and not engine:
+                break
+        unknown.update(pending)
+        if unknown:
+            n = len(unknown)
+            message = f"{n} background command{'s' if n != 1 else ''} may still run (PID {', '.join(map(str, sorted(unknown)[:8]))})"
+        elif info and action != "resume" and not verified:
+            message = UNKNOWN_JOBS
+        else:
+            message = "Background commands " + {"pause": "paused", "resume": "resumed", "stop": "stopped"}[action]
+        if action != "pause":
+            record["held"] = {p: jobs[p] for p in pending}
+        if not record.get("held") and (not ident or not info or action == "resume" and not engine):
+            with suppress(FileNotFoundError):
+                os.unlink(name, dir_fd=folder.fd)
+        else:
+            record["message"] = message
+            if action == "pause":
+                record["ticket"] = ident
+            folder.write(name, json.dumps(record))
+        return message
+
+
+def update_job_ticket(dev: DevTerminal, ident: str, message: str) -> None:
+    if ident and message:
+        try:
+            ticket_api().record_control(dev.root, SETTINGS_DIR / "ticket-queue.json",
+                                        dict(id=ident, dev=dev.name, background=message), "close")
+        except (OSError, ValueError) as exc:
+            log.warning("cannot update %s: %s", ident, exc)
+
+
+def recover_jobs(root: str) -> None:
+    """The lead lists devs on restart. Reconcile a pause interrupted after the ticket write."""
+    for path in (SETTINGS_DIR / "background").glob("*.json"):
+        record = _read_json(path)
+        if record.get("root") != root or not record.get("held"):
+            continue
+        dev = DevTerminal(record["name"], root)
+        if path.name != job_file(dev):
+            continue
+        info = dev.lookup()
+        item = next((t for t in ticket_rows(root) if t.get("id") == record.get("ticket") and t.get("dev") == dev.name), None)
+        if not info or dev.instance != record["instance"] or not item:
+            message = background(DevTerminal(dev.name, root), None, "stop")
+        elif not item.get("paused_at"):
+            message = background(dev, info, "resume", item["id"])
+        elif not all(live_jobs({int(p): birth for p, birth in record["held"].items()}).values()):
+            message = background(dev, info, "pause", item["id"])
+        else:
+            continue
+        if message:
+            update_job_ticket(dev, record.get("ticket"), message)
+            log.warning("%s: %s", dev.name, message)
+
+
+def stop_held(data: Path) -> None:
+    """Removal has already closed the terminals. Their suspended jobs still have to be ended."""
+    for path in (data / "background").glob("*.json"):
+        record = json.loads(path.read_text())
+        dev = DevTerminal(record["name"], record["root"])
+        if path.name != job_file(dev):
+            raise ValueError("Unknown background command record")
+        message = background(dev, None, "stop", data=data)
+        if "may still" in message:
+            raise OSError(message)
+
+
+def stop_turn(name: str, root: str, address: str = "", *, action: str = "pause", result: dict | None = None,
+              instance: str = "") -> str:
+    """The turn and its background commands are independent. Report both, including an idle turn."""
     if address.startswith("-") or "/" in address:
         return "unverified"
+    out = result if result is not None else {}
+    dev = DevTerminal(name, root, address, instance=instance)
     try:
-        dev = DevTerminal(name, root, address)
         info = dev.lookup()
-        if info is None:
-            return "not-running"
-        if state(info) != "working":
-            return "not-working"
-        said = hc("interrupt", "--timeout", str(STOP_WAIT_S), dev.address, timeout=STOP_WAIT_S + 3)
-        return "interrupted" if said.get("outcome") in ("stopped", "exited") else "failed"
-    except (OtherProject, FileNotFoundError, ValueError):  # not this project's, no hc at all, or not the name of a dev
+        outcome = "not-running" if not info else "not-working"
+        if action != "resume" and state(info) == "working":
+            try:
+                said = hc("interrupt", "--timeout", str(STOP_WAIT_S), dev.address, timeout=STOP_WAIT_S + 3)
+                outcome = "interrupted" if said.get("outcome") in ("stopped", "exited") else "failed"
+            except (HcFailure, OSError):
+                outcome = "failed"
+    except (OtherProject, ValueError):
         return "not-running"
     except (HcFailure, OSError) as exc:
         log.warning("cannot interrupt %s: %s", name, exc)
-        return "failed"
+        info, outcome = None, "failed"
     except RuntimeError:
         return "unverified"
+    try:
+        message = background(dev, info, action, out.get("id", ""))
+        if message:
+            out["background"] = message
+    except (OSError, ValueError, KeyError) as exc:
+        log.warning("cannot check background commands for %s: %s", name, exc)
+        out["background"] = UNKNOWN_JOBS
+    return outcome
 
 
 def screen(term: str, lines: int = 25) -> str:
@@ -2057,7 +2412,7 @@ def run_args(name: str, cwd: str, spec: DevSpec, task: str, root: str, instance:
     launch_id = hashlib.sha256(json.dumps([cwd, spec.mode, launch, argv]).encode()).hexdigest()
     # hc starts it with the core's PATH, which may lack the folder (mise, nvm, npx, uvx) that made this agent available here.
     path = f"DIRECTOR_PATH={os.environ.get('PATH', os.defpath)}"
-    more = [path, *([f"DIRECTOR_DEV=Dev #{number}"] if spec.engine == LOCAL else [])]
+    more = [path, *([f"DIRECTOR_JOB={instance}"] if instance else []), *([f"DIRECTOR_DEV=Dev #{number}"] if spec.engine == LOCAL else [])]
     launch = [*launch[:2], *more, *launch[2:]] if launch[0] == "env" else ["env", *more, *launch]
     return ["run", "--bg", "--no-parent", "--name", term_name(name), *labels_for(spec, task or name, root),
             "--label", f"director.slug={name}", "--label", f"director.number={number}",
@@ -4449,6 +4804,9 @@ def launch_dev(name: str, cwd: str, task: str, root: str, spec: DevSpec, mandate
         if old:
             hc("rm", dev.address, gone=True)
             items = check_dispatch(dev, mandate, len(peers))  # removal can outlast the remaining mandate
+        if (SETTINGS_DIR / "background" / job_file(dev)).exists():
+            if "may still" in background(dev, None, "stop"):
+                raise NotReady(f"Check the background commands of {name} before starting a new dev.")
         # A concurrent creator could acquire the name between lookup and run.
         dev = DevTerminal(name, root, launch=launch, instance=instance, fresh=True)
         if spec.engine == "claude":
@@ -4862,6 +5220,7 @@ def send_turn(dev: DevTerminal, info: dict, text: str, expect: str, log_path: st
 
     turn = info.get("turn") or 0
     with sole_sender(dev) as lock:
+        remember_engine(dev, info)
         last = re.fullmatch(r"(\d+) (\d+\.\d+)", lock.read())
         # Its turn goes on (hc also counts the stop to ask): it may have written its report before the question.
         since = float(last[2]) if last and state(info) in STUCK and 0 <= turn - int(last[1]) <= 1 else 0
@@ -5233,12 +5592,23 @@ def report_status(expect: str) -> str:
 def stop(name: str, log_path: str = "", *, finished: DevTerminal | None = None, reviewed: list | None = None, done: str = "") -> None:
     """Automatic cleanup checks the finished or reviewed turn again at the last poll."""
     dev = finished or DevTerminal(name, project_root(os.getcwd()))
-    info = dev.poll(include_dead=True)
+    ident = _read_json(SETTINGS_DIR / "background" / job_file(dev)).get("ticket")
+    try:
+        info = dev.poll(include_dead=True)
+    except (OSError, HcFailure):
+        if not finished and reviewed is None:
+            background(dev, None, "stop")
+        raise
     if reviewed is not None:
         check_reviewed_turn(dev, info, reviewed, done)
     if not info:
         if not finished and reviewed is None:
-            log.warning("%s: no such terminal, nothing to stop", term_name(name))
+            message = background(dev, None, "stop")
+            if message:
+                update_job_ticket(dev, ident, message)
+                log.warning("%s: %s", name, message)
+            else:
+                log.warning("%s: no such terminal, nothing to stop", term_name(name))
         return
     if finished and (not dev.fresh or state(info) not in IDLE or paused_ticket(dev)):
         return
@@ -5248,11 +5618,16 @@ def stop(name: str, log_path: str = "", *, finished: DevTerminal | None = None, 
         return
     if info.get("state") == "live":
         save_log(dev.address, log_path)
+    message = background(dev, info if info.get("state") == "live" else None, "stop")
+    if message:
+        update_job_ticket(dev, ident, message)
+        log.warning("%s: %s", name, message)
+    if info.get("state") == "live":
         hc("kill", dev.address, gone=True)
         if not finished:
             observe_turn(dev, info, stopped=True)
     if not finished:
-        review_tickets(dev, "Dev stopped")
+        review_tickets(dev, "Dev stopped" + (f". {message}" if message else ""))
     hc("rm", dev.address, gone=True)  # another stop can come first
 
 
@@ -5292,6 +5667,10 @@ def ls_lines(devs: list[dict], here: str, show_all: bool) -> list[str]:
         display = f"Dev #{number}" if number else "-"
         if labels.get("director.member"):
             display = f"{teammate_name(labels.get('director.project') or here, labels['director.member'])} · {display}"
+        dev = DevTerminal(labels.get("director.slug", ""), labels.get("director.project", here))
+        record = _read_json(SETTINGS_DIR / "background" / job_file(dev))
+        if record.get("instance") == labels.get("director.instance", "") and record.get("message"):
+            display += " · " + record["message"]
         rows.append(f"{t.get('name')}\t{t.get('address')}\t{state(t)}\t{labels.get('director.engine') or '-'}"
                     f"\t{labels.get('director.task', '')}\t{t.get('cwd', '')}\t{display}")
     return rows
@@ -6561,6 +6940,7 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
             return 0
         if a.cmd == "ls":
             here = project_root(os.getcwd())
+            recover_jobs(here)
             for row in ls_lines(list_devs(None if a.all else here), here, a.all):
                 print(row)
             return 0
