@@ -2,6 +2,58 @@
 
 Every push to main bumps the patch version; entries come from commit subjects.
 
+## [0.1.94] - 2027-01-01
+
+Test a workflow before it runs, keep your computer awake until the time you choose, and remove Director without losing unfinished work.
+
+### Tickets and reports
+
+- **Pause**, **Cancel ticket** and **Stop** also hold or end the commands a dev left in the background, at once. What several devs share goes on (7cc520f, b97b880, 4391f33)
+- A brief is never sent twice after an interruption: the lead checks the dev first (eef8e38)
+- Right-click a ticket in the Inspector to change it (26aa6e8)
+- A Markdown report opens as a page to read, with its tables, code and pictures (9acaf6d)
+- **Files** opens a dev's copy through a folder link, and says when a dev needs a first commit (41f7d28, 9090ffb)
+
+### Nothing lost
+
+- A dev's copy is removed only when its work has arrived. Your own ignored files are set apart, and the ticket says where (d4c85df, d80be1e, 50d1c4b)
+- Each editor window keeps its own draft, and what you staged stays when a merge is undone (57fb014, a3ec60c)
+
+### Workflows and time away
+
+- **Test** shows what each step of a workflow would do, and nothing real happens (d4ee62d, eeec99f)
+- A timer keeps your computer awake for **I'm away** or your workflows, until the time you choose. It is off at first (f7fb1a5)
+- An absence that is over stays over, even if the disk is full or the clock goes back (a3d1bbc)
+- **Test** stays beside **Run** in a narrow tab, and the history keeps updating when n8n is slow (28bebf4, 1a63fec)
+- **I'm away** and the list of shortcuts work with the keyboard alone (88d6919, 8289d1c)
+
+### Devs and models
+
+- A dev waits when your computer is low on memory, and your lead is told when there is room (4f88947, f079da1)
+- **Local model** shows if the model runs on your graphics card, your processor or both (4f88947)
+- The use of your Codex plan is right after an early reset, and an old number shows its age (5701da8)
+- A plan limit counts for six hours when Director chooses an agent or warns you (71e0cd1)
+- With only Claude Code or only Codex, a new project works with nothing to change (b09ded7)
+- An idle tab runs fewer commands (7cd93c9)
+
+### Decisions, messages and requests
+
+- **Decisions** says when a yes lets the lead push, and finds an answer by its note (c125f19, 01aeeb2)
+- The lead is told when the checks of a blocked merge pass, and why GitHub or GitLab is not followed (39f33fd, 97877eb)
+- Telegram messages arrive after a quiet week, and a chat reminder never comes without its message (70625ac, 2ac17d0)
+
+### Updates
+
+- **Update** installs the release you saw, and nothing newer. `doctor` says when an update did not finish (fda11fa, c209f87, 8904e37)
+
+### Removal
+
+- **Remove Director** lists all it put on your computer and the space it takes. Keep your data, or remove everything. Unfinished work is set apart (7f0998e, b5fd7d3, b423ab7, c671894)
+
+### Guides
+
+- New short videos, with one for A2A (6d28868)
+
 ## [0.1.93] - 2026-12-31
 
 One line for your agent installs Director from Herdr, the guides are easier to read, and the files of each release are signed.
