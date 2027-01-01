@@ -2642,6 +2642,8 @@ engine, working directory and launch settings.
   `data/director/background/`, keyed by project and slug. It checks local descendants and detached commands that inherited the marker.
   A name or working folder alone never authorizes a signal. Linux uses procfs and pidfds where available. macOS uses libproc and sysctl.
   Each signal requires the same PID and process birth. A pause records these identities before SIGSTOP. Resume sends SIGCONT to held commands.
+  Pause rechecks the ticket under the same lock as Resume so a slow interrupt cannot suspend commands after Resume.
+  The original list of helpers stays with the terminal across later turns. Resumed commands still count as background work.
   Cancel and Stop send SIGTERM, continue suspended commands to let them exit, then use SIGKILL after half a second and check again.
   Stop, a replacement launch and uninstall also collect suspended commands after the dev has gone. A service or container may run work outside this tree.
 - `ask` accepts only idle or done devs. A busy or starting dev receives no input and keeps its report.

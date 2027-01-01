@@ -1711,6 +1711,11 @@ def background(dev: DevTerminal, info: dict | None, action: str, ident: str = ""
         record = json.loads(folder.read(name) or "{}")
         if record and (record["root"], record["name"]) != (dev.root, dev.name):
             raise ValueError("Wrong dev in background command record")
+        # Resume can finish while hc is still interrupting. Check again under the same lock as SIGCONT.
+        if ident and action in ("pause", "resume"):
+            item = next((t for t in ticket_rows(dev.root) if t["id"] == ident and t.get("dev") == dev.name), {})
+            if bool(item.get("paused_at")) != (action == "pause"):
+                return ""
         held = {int(p): birth for p, birth in record.get("held", {}).items()}
         if action == "resume" and record.get("ticket") != ident:
             return ""
@@ -1748,13 +1753,15 @@ def background(dev: DevTerminal, info: dict | None, action: str, ident: str = ""
         if unknown:
             n = len(unknown)
             message = f"{n} background command{'s' if n != 1 else ''} may still run (PID {', '.join(map(str, sorted(unknown)[:8]))})"
+        elif not info and not jobs:
+            message = ""  # An old status alone is not evidence that any command was paused.
         elif info and action != "resume" and not verified:
             message = UNKNOWN_JOBS
         else:
             message = "Background commands " + {"pause": "paused", "resume": "resumed", "stop": "stopped"}[action]
         if action != "pause":
             record["held"] = {p: jobs[p] for p in pending}
-        if not record.get("held") and (not ident or not info or action == "resume" and not engine):
+        if not record.get("held") and (not ident or not info or action == "resume" and not local):
             with suppress(FileNotFoundError):
                 os.unlink(name, dir_fd=folder.fd)
         else:
@@ -1783,7 +1790,10 @@ def recover_jobs(root: str) -> None:
         dev = DevTerminal(record["name"], root)
         if path.name != job_file(dev):
             continue
-        info = dev.lookup()
+        try:
+            info = dev.lookup()
+        except OtherProject:
+            info = None  # The old terminal is gone. Only its recorded commands belong to this project.
         item = next((t for t in ticket_rows(root) if t.get("id") == record.get("ticket") and t.get("dev") == dev.name), None)
         if not info or dev.instance != record["instance"] or not item:
             message = background(DevTerminal(dev.name, root), None, "stop")
@@ -1837,7 +1847,9 @@ def stop_turn(name: str, root: str, address: str = "", *, action: str = "pause",
                 outcome = "interrupted" if said.get("outcome") in ("stopped", "exited") else "failed"
             except (HcFailure, OSError):
                 outcome = "failed"
-    except (OtherProject, ValueError):
+    except OtherProject:
+        info, outcome = None, "not-running"
+    except ValueError:
         return "not-running"
     except (HcFailure, OSError) as exc:
         log.warning("cannot interrupt %s: %s", name, exc)
@@ -5675,7 +5687,7 @@ def stop(name: str, log_path: str = "", *, finished: DevTerminal | None = None, 
     ident = _read_json(SETTINGS_DIR / "background" / job_file(dev)).get("ticket")
     try:
         info = dev.poll(include_dead=True)
-    except (OSError, HcFailure):
+    except (OSError, HcFailure, OtherProject):
         if not finished and reviewed is None:
             background(dev, None, "stop")
         raise

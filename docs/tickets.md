@@ -92,6 +92,7 @@ The lead hears about changes when it is idle and the Director tab is on screen. 
 The lead can still answer a blocked dev. It cannot send work or a reply to a dev whose remaining tickets are all paused, canceled or in the backlog.
 
 **Pause** and **Cancel ticket** do not wait for the lead. The dev keeps its conversation. **Stop** closes the dev too.
+You can press **Resume** while the turn is still stopping. The background commands can then continue.
 Director checks which commands came from that dev, even commands that left its terminal. It asks them to exit before forcing them to stop.
 It leaves other programs alone, including a shell you opened in the same folder.
 

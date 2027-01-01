@@ -55,6 +55,8 @@ Your own files do not change. You can keep working in them.
 
 *On screen:* **Dev #1** and **Dev #2** appear in **Dev team**, under **Working**. A row shows the task, the ticket and the progress
 that comes from [the steps the dev has done](tickets.md#know-how-long-it-takes). Click it to see its terminal.
+If you [pause a ticket](tickets.md#change-your-mind), Director keeps track of the dev's suspended commands across restarts.
+**Resume** lets them continue. If the dev has gone, Director ends them when the lead lists the devs again.
 
 ### 3. Devs ask the lead, not you
 

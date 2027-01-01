@@ -96,13 +96,16 @@ def test_pause_resume_and_cancel(jobs):
     assert json.loads((w.data / "ticket-queue.json").read_text())["events"][0]["background"] == out["background"]
     w.action("--paused", "no")
     eventually(lambda: all(a > b for a, b in zip(w.counts(), before)))
+    w.turns["cart"] = [lambda slug: False]
+    w.dev("reply", "cart", "Continue", "--timeout", ".05")
+    assert dd.state(w.terminal()) == "working"
     assert "1 background command may still run" in w.action("--status", "canceled", "--comment", "Finished")["background"]
     before = w.counts()
     time.sleep(.1)
     assert w.counts()[:3] == before[:3]
 
 
-@pytest.mark.parametrize("how", ["stop", "cancel", "uninstall", "restart"])
+@pytest.mark.parametrize("how", ["stop", "cancel", "uninstall", "restart", "other-project"])
 def test_a_new_command_can_end_an_old_pause(jobs, how):
     w = jobs
     w.action("--paused", "yes")
@@ -113,7 +116,9 @@ def test_a_new_command_can_end_an_old_pause(jobs, how):
     else:
         if how == "restart":
             w.terminals.pop(w.terminal()["address"])
-        assert w.dev(*(["ls"] if how == "restart" else ["stop", "cart"]))[0] == 0
+        elif how == "other-project":
+            w.terminal()["labels"]["director.project"] = str(w.data)
+        assert w.dev(*(["ls"] if how != "stop" else ["stop", "cart"]))[0] == 0
     before = w.counts()
     time.sleep(.1)
     assert w.counts()[:3] == before[:3]
@@ -156,6 +161,26 @@ def test_mac_process_birth_and_status(monkeypatch):
     assert dd.process_row(1234) == (120, struct.pack("=2Q", 123, 456).hex(), True)
 
 
+def test_mac_launch_marker_must_be_in_the_environment(monkeypatch):
+    import ctypes
+    import struct
+
+    class Mac:
+        @staticmethod
+        def sysctl(keys, count, data, size, _, length):
+            assert list(keys) == [1, 49, 1234]
+            raw = struct.pack("=i", 2) + b"/bin/agent\0\0agent\0DIRECTOR_JOB=argument\0DIRECTOR_JOB=actual\0"
+            ctypes.memmove(data, raw, len(raw))
+            size._obj.value = len(raw)
+            return 0
+
+    monkeypatch.setattr(dd.sys, "platform", "darwin")
+    monkeypatch.setattr(dd, "mac_processes", Mac)
+    assert dd.inherited_job(1234, "actual")
+    assert not dd.inherited_job(1234, "argument")
+    assert not dd.inherited_job(1234, "act")
+
+
 def test_a_fork_during_stop_gets_a_second_pass(jobs, monkeypatch):
     w = jobs
     original = dd.find_jobs
@@ -185,3 +210,39 @@ def test_a_full_disk_never_leaves_an_unrecorded_suspension(jobs, monkeypatch):
     assert "may still run" in w.action("--paused", "yes")["background"]
     before = w.counts()
     eventually(lambda: all(a > b for a, b in zip(w.counts(), before)))
+
+
+def test_resume_during_interrupt_does_not_leave_a_late_pause(jobs, monkeypatch):
+    w = jobs
+    real = dd.hc_call
+
+    def resume(command, *args, **kwargs):
+        answer = real(command, *args, **kwargs)
+        if command == "interrupt":
+            w.action("--paused", "no")
+        return answer
+
+    monkeypatch.setattr(dd, "hc_call", resume)
+    w.action("--paused", "yes")
+    assert not w.tickets()["T-1"].get("paused_at")
+    assert not any(json.loads(path.read_text()).get("held") for path in (w.data / "background").glob("*.json"))
+
+
+def test_a_reparented_command_keeps_its_launch_marker(jobs, monkeypatch):
+    w = jobs
+    rows = dd.job_rows()
+    real = dd.job_rows
+    children = dd.descendants(rows, {w.agent.pid})
+    assert len(children) == 3
+
+    def adopted():
+        snapshot = real()
+        for pid in children & snapshot.keys():
+            snapshot[pid] = (1, *snapshot[pid][1:])
+        return snapshot
+
+    monkeypatch.setattr(dd, "job_rows", adopted)
+    w.action("--paused", "yes")
+    assert all(dd.process_row(pid)[2] for pid in children)
+    w.action("--paused", "no")
+    assert all(not dd.process_row(pid)[2] for pid in children)

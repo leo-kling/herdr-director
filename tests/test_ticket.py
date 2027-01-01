@@ -2124,7 +2124,7 @@ def test_view_and_delivery_in_node(tmp_path):
     assert "Its dev was not interrupted; leave the ticket and its dev alone" in steps["parked"]["sends"][0]
     assert steps["promoted"] == steps["added"]
     assert steps["pause interrupted"]["interrupts"] == [INTERRUPT]
-    assert "Its dev was interrupted;" in steps["pause interrupted"]["sends"][0]
+    assert "Its dev was interrupted. Background commands may still run." in steps["pause interrupted"]["sends"][0]
     assert steps["resumed"]["sends"][0].startswith("Director: the user resumed T-2")
     assert steps["dev replaced"]["interrupts"] == []
     assert "No running dev was found for it;" in steps["dev replaced"]["sends"][0]
