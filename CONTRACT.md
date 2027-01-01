@@ -1333,7 +1333,7 @@ Errors: `Invalid` (exit 2), `Unknown` (3), `Refused` (4), `CannotRun` (5), `NotA
 
 | Function | Effect |
 |---|---|
-| `catalog.computer(data)` | `{system, chip, memory, available, disk}`: `macos-arm64`, `Apple M2`, then bytes. `system` is named as in `runtimes.json`. `available` is the memory that apps could get now, `disk` what is free where `data` is. `CannotRun` where llama.cpp has no build: an Intel Mac, Linux with musl, macOS before 13.3 |
+| `catalog.computer(data)` | `{system, chip, memory, available, disk}`: `macos-arm64`, `Apple M2`, then bytes. `system` is named as in `runtimes.json`. `available` is the memory that apps could get now, `disk` what is free where `data` is. `CannotRun` where llama.cpp has no build: an Intel Mac, Linux with musl, macOS before 13.3. On macos-x64 with `hw.optional.arm64=1`, suggest native Python. Runtime selection still follows the interpreter |
 | `catalog.fits(here, model, have)` | `{fit, context, why}`. `here` is what `computer` gives, `have` the bytes already downloaded |
 | `catalog.choose(here, listed, today, have)` | `{models, recommended, reason, checked, old}`. Each row has what `fits` says. `today` is `2026-12-26`, `have` is `{id: bytes}` |
 | `catalog.found(timeout)` | `[{kind, title, url, models: [{name, context, problem}]}]`: the servers already here |

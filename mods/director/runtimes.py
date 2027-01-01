@@ -59,12 +59,24 @@ def machine() -> str:
     return f"{ {'darwin': 'macos'}.get(system, system)}-" + rest.replace("aarch64", "arm64").replace("x86_64", "x64")
 
 
+def rosetta_advice() -> str:
+    """Only probe hardware when the Intel build is missing. Keep choosing builds for this Python."""
+    if machine() == "macos-x64":
+        try:
+            chip = subprocess.run(["/usr/sbin/sysctl", "-n", "hw.optional.arm64"], capture_output=True, text=True, timeout=2)
+            if chip.returncode == 0 and chip.stdout.strip() == "1":
+                return "Python runs under Rosetta on this Mac. Use the arm64 version of python3, then reopen Herdr."
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return ""
+
+
 def spec(name: str) -> dict:
     """What runtimes.json says of a runtime on this machine."""
     entry = catalog()[name]
     build = entry["platforms"].get(machine())
     if not build:
-        raise CannotRun(f"There is no {entry['title']} for this machine ({machine()}).")
+        raise CannotRun(rosetta_advice() or f"There is no {entry['title']} for this machine ({machine()}).")
     return {"name": name, **{k: v for k, v in entry.items() if k != "platforms"}, **build}
 
 

@@ -71,11 +71,32 @@ def test_a_computer_that_does_not_say_its_memory(monkeypatch, tmp_path):
         catalog.computer(tmp_path)
 
 
-@pytest.mark.parametrize("system", ["macos-x64", "linux-x64-musl", "linux-arm64-musl", "linux-riscv64"])
+@pytest.mark.parametrize("system", ["linux-x64-musl", "linux-arm64-musl", "linux-riscv64"])
 def test_a_computer_without_llama_cpp(monkeypatch, tmp_path, system):
     monkeypatch.setattr(runtimes, "machine", lambda: system)
     with pytest.raises(local.CannotRun, match="needs a Mac with an Apple chip"):
         catalog.computer(tmp_path)
+
+
+@pytest.mark.parametrize("reply, message", [
+    ("1", "Python.*Rosetta.*arm64"), ("0", "needs a Mac with an Apple chip"), ("", "needs a Mac with an Apple chip"),
+])
+def test_an_intel_python_checks_for_an_apple_chip(monkeypatch, tmp_path, reply, message):
+    monkeypatch.setattr(runtimes, "machine", lambda: "macos-x64")
+
+    def hardware(args, **kwargs):
+        assert args == ["/usr/sbin/sysctl", "-n", "hw.optional.arm64"]
+        if not reply:
+            raise OSError("no sysctl")
+        return subprocess.CompletedProcess(args, 0, reply + "\n")
+
+    monkeypatch.setattr(subprocess, "run", hardware)
+    with pytest.raises(local.CannotRun, match=message):
+        catalog.computer(tmp_path)
+    if reply == "1":
+        with pytest.raises(runtimes.CannotRun, match=message):
+            runtimes.spec("llama.cpp")
+        assert runtimes.machine() == "macos-x64"
 
 
 def test_linux(monkeypatch, tmp_path):

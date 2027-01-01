@@ -10,6 +10,9 @@ An agent normally uses a model on somebody else's computers, with a plan or a ke
 - 16 GB of memory. With 8 GB, Director does not recommend it, because almost nothing would be left for your other apps.
 - Free disk space: the size of the model, plus 10 GB that Director leaves free. The model proposed for 16 GB is a download of about 6 GB.
 
+If Director says **Python runs under Rosetta**, your Mac has an Apple chip. Make the arm64 version of `python3` the first one on your PATH, then reopen Herdr.
+Run `python3 -c 'import platform; print(platform.machine())'` in a new terminal to check. It should print `arm64`.
+
 ## Set it up
 
 1. Go to **Settings → Agents**, press **Add agent**, then choose **Local model**, above the list. Or tell your lead "I want a model on my computer", and press **See it** in the notice it shows.

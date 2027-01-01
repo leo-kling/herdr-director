@@ -44,7 +44,8 @@ def computer(data: Path) -> dict:
     could get now, `disk` what is free where `data` is. CannotRun where llama.cpp has no build, and when the system does not say its memory."""
     system = runtimes.machine()
     if system not in SYSTEMS:
-        raise local.CannotRun("A local model needs a Mac with an Apple chip, or a common Linux such as Ubuntu, Debian or Fedora.")
+        raise local.CannotRun(runtimes.rosetta_advice() or
+                              "A local model needs a Mac with an Apple chip, or a common Linux such as Ubuntu, Debian or Fedora.")
     chip, memory, available = mac() if system.startswith("macos") else linux()
     if not memory:
         raise local.CannotRun("This computer does not say how much memory it has, so Director cannot choose a model.")
