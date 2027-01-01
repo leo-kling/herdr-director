@@ -131,7 +131,9 @@ No example merges, pushes or posts anything. A dev's work stays on its branch, a
 
 If your answer cannot reach the run, Director says so in a ticket for you, with the reason. It sends an answer only when it knows which step waits for it: in a workflow you draw, put the Wait step right after the step that asks, and let that step ask one question at a time. When the run ends first, its question leaves the page.
 
-**Runs** shows past runs, and your last tests, marked "test". On a failed one, press **See the error**, then **Retry**. If Director cannot tell whether n8n retried it, it says so: look at the runs before you retry again. **Cancel** ends a run. A dev already at work is left to the lead.
+**Runs** shows past runs and your last tests, marked "test". On a narrow screen, choose **More → Runs** or press **H**. The list and the history keep updating while a run is in progress, even if n8n is slow.
+
+On a failed run, press **See the error**, then **Retry**. If Director cannot tell whether n8n retried it, it says so: look at the runs before you retry again. **Cancel** ends a run. A dev already at work is left to the lead.
 
 ## What has been tried
 

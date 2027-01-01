@@ -842,3 +842,30 @@ test("in a narrow toolbar Test stays before Run and previews unsaved changes wit
   assert.equal(last(p.calls, "run"), undefined);
   assert.equal(last(p.calls, "edit"), undefined);
 });
+
+test("a slow execution gives the list and history a turn before the next poll", async () => {
+  let now = 1000000, reading;
+  const { WorkflowsPart } = workflowsHost(element, { Date: { now: () => now } });
+  const part = new WorkflowsPart("/work/acme-shop", {}), calls = [];
+  Object.assign(part, { directorFocus: true, status: { state: "ready" },
+    open: { history: {}, panel: "runs", shown: "1045", run: { status: "running" }, errors: {} } });
+  for (const task of ["status", "list", "run", "runs"]) part["read_" + task] = async () => {
+    calls.push(task);
+    now += task === "run" ? 1100 : 100;
+    if (calls.length > 10) part.closed = true;
+    return false;
+  };
+  const cx = { spawn(fn) { reading = fn(cx); } };
+  part.poll(cx);
+  await reading;
+  assert.deepEqual(calls, ["status", "run", "list", "runs"]);
+  assert.equal(part.nextRead(), null);
+  now += 800;
+  assert.equal(part.nextRead(), "run");
+  calls.length = 0;
+  now += 6000;
+  part.read_list = async () => { calls.push("list"); now += 5000; return false; };
+  part.poll(cx);
+  await reading;
+  assert.deepEqual(calls, ["run", "list", "runs"], "one turn per read even when the list also takes too long");
+});

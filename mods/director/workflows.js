@@ -163,13 +163,19 @@ export class WorkflowsPart {
     if (!this.nextRead()) return;
     this.reading = true;
     cx.spawn(async cx => {
-      // Everything that is due, so that a live run never holds back the rest.
-      try { for (let task; !this.closed && !this.saving && (task = this.nextRead());) await this.read(task, cx); }
+      // Each read gets one turn, even if another takes longer than its interval.
+      const seen = new Set();
+      try {
+        for (let task; !this.closed && !this.saving && (task = this.nextRead(seen));) {
+          seen.add(task);
+          await this.read(task, cx);
+        }
+      }
       finally { this.reading = false; }
     });
   }
-  nextRead() {
-    const now = Date.now(), late = (what, ms) => now - (this.due[what] ?? 0) >= ms, o = this.open;
+  nextRead(seen) {
+    const now = Date.now(), late = (what, ms) => !seen?.has(what) && now - (this.due[what] ?? 0) >= ms, o = this.open;
     return late("status", this.ready ? 15000 : this.status?.state === "starting" || this.working ? 1500 : 5000) ? "status"
       : !this.ready ? null
         : o && !o.history ? late("flow", 5000) && "flow"
@@ -178,8 +184,9 @@ export class WorkflowsPart {
               : o?.panel === "runs" && late("runs", 5000) ? "runs" : null;
   }
   async read(task, cx) {
-    const o = this.open;
-    this.due[task] = Date.now();
+    const o = this.open, started = Date.now();
+    this.due[task] = started;
+    let delay = 0;
     try {
       const news = await this["read_" + task](o, cx) !== false;
       if (o) delete o.errors[task];
@@ -192,9 +199,12 @@ export class WorkflowsPart {
       else if (this.open === o && o) {
         o.errors[task] = message(e);
         this[task + "Seen"] = null;
-        if (task === "run") this.due.run += 4000; // a run that is gone stays gone
+        if (task === "run") delay = 4000; // a run that is gone stays gone
       }
       this.redraw(cx);
+    } finally {
+      // Count from completion. Keep a refresh requested while the read was in flight.
+      if (this.due[task] === started) this.due[task] = Date.now() + delay;
     }
   }
   same(key, value) { // redraw only for news
