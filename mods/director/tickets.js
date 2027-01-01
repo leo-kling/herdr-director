@@ -3,7 +3,7 @@
  * ticket-board.js, the top of their page in ticket-toolbar.js, what one can do to a ticket in ticket-actions.js, the open ticket
  * in ticket-page.js. Reading, sorting and saving are in ticket-model.js.
  * Keep one new TicketsPart(root, { layout: "board" }) per bar. Files uses
- * layout: "panel" (default): it draws the list, this the open ticket. root is the project's absolute main checkout or local folder.
+ * layout: "panel" (default). Files supplies the rows, this part the list, menus and open ticket. root is the project's absolute main checkout or local folder.
  * layout: "dialog" is New ticket alone, in an overlay.
  * render(t, live, cx) returns the full tab, or a flex child for Files while its form is set. Pass the Director palette and
  * a Map of live devs keyed by full slug from TicketsPart.liveDevs().
@@ -14,12 +14,12 @@
 import { div } from "gpui-kit";
 import { v_flex, ScrollHandle, VirtualListScrollHandle } from "gpui-base";
 import { terminals } from "herdr";
-import { commandMenu, createList, initControls, keyRouter, openCommands, openMenu, releaseControls, showToast, syncControls, toastLayer } from "./components.js";
+import { commandMenu, createList, initControls, keyRouter, menuOpen, openCommands, openMenu, releaseControls, rowList, showToast, syncControls, terminalBack, toastLayer } from "./components.js";
 import { radius } from "./director.js";
 import { readTeam, teammate } from "./team.js";
 import { OWNERS, STATUSES, blockedReason, canUndo, ciBadge, closed, decisionCount, devNumber, expectsDev, forgetChanges, investigationReview, leaveChanges, listTickets, liveDevs, matchDev, message, readBoard, reportActions, savedChanges, sortTickets, takeChanges, termState, ticketCommand, ticketQueue } from "./ticket-model.js";
 import { readView, viewOf } from "./ticket-filters.js";
-import { askingNow, confirmChange } from "./ticket-actions.js";
+import { MORE, askingNow, confirmChange, openActions, ticketMenus } from "./ticket-actions.js";
 import { boardCommands, boardDialog, boardKeys, presets, setupSearch } from "./ticket-toolbar.js";
 import { boardPage, boardShows, cancelDrag, followDrag, placeOf, readyColumns } from "./ticket-board.js";
 import { closePage, commitEdit, currentTicket, editTicket, leaveTexts, openPage, pageDirty, pageKeys, pageTexts, readCurrent, ticketSheet } from "./ticket-page.js";
@@ -153,6 +153,12 @@ export class TicketsPart {
   // A question about a change, open on a ticket. See requestChange in ticket-actions.js.
   get prompt() { return askingNow(this); }
   pageKeys() {
+    if (this.layout === "panel" && !this.current) {
+      if (this.locked) return {};
+      const { s, p, a, l, m } = boardKeys(this);
+      const actions = cx => openActions(this, cx);
+      return { s, p, a, l, m, "shift-f10": actions, menu: actions };
+    }
     if (!this.current) return this.onTickets ? boardKeys(this) : {};
     return this.current.peek ? { ...boardKeys(this), ...pageKeys(this) } : pageKeys(this);
   }
@@ -160,7 +166,7 @@ export class TicketsPart {
   pageDialog() { return boardDialog(this); }
   pageCommands() { return this.onTickets && this.items ? boardCommands(this) : []; }
   targetIds() { return this.current ? [this.current.id] : this.list?.targets() ?? []; }
-  readyColumns() { if (this.list) readyColumns(this, () => VirtualListScrollHandle.new()); }
+  readyColumns() { if (this.layout === "board" && this.list) readyColumns(this, () => VirtualListScrollHandle.new()); }
   cancelDrag(cx) { cancelDrag(this, cx); }
 
   openTicket(id, cx, options) {
@@ -229,8 +235,10 @@ export class TicketsPart {
     if (this.layout !== "board") {
       if (!this.directorFocus) {
         initControls(this, cx, [], true);
-        this.keys = keyRouter(this, cx, { page: () => this.current ? this.pageKeys() : {}, dialog: () => this.draft ? draftKeys(this) : null });
-      } else if (this.directorDrawn?.size) syncControls(this, cx); // Files draws without cx
+        if (this.layout === "panel") this.list = createList(this, "director-files-tickets-list");
+        this.keys = keyRouter(this, cx, { page: () => this.pageKeys(), dialog: () => this.draft ? draftKeys(this) : null,
+          list: () => this.form ? null : this.list, quiet: () => !this.form });
+      } else if (this.layout === "dialog" && this.directorDrawn?.size) syncControls(this, cx);
     }
     const now = Date.now();
     // Files polls every 500 ms, but an unchanged board and dev list don't trigger a render.
@@ -377,6 +385,19 @@ export class TicketsPart {
   dialog(t) {
     const root = v_flex().id("ticket-new").w_full().overflow_hidden().rounded(radius.dialog).bg(t.raised).text_color(t.text).font_family(t.type.ui);
     return this.keys.root(this.draft ? root.relative().child(draftForm(t, this, { project: this.project })).child(toastLayer(t, this)) : root);
+  }
+  // Files supplies the groups and cells. Keep the cursor, keyboard and menus together on this part.
+  panelRows(t, options) {
+    const rows = rowList(t, this, this.list.id, { ...options, menus: ticketMenus(t, this),
+      onMenu: (_, cx) => {
+        if (this.locked) return;
+        cx.stop_propagation();
+        openActions(this, cx, { back: terminalBack(this) });
+      } });
+    // Herdr can return focus to the terminal between the press and the release.
+    return this.keys.root(rows).on_window_mouse_up("right", () => {
+      if (menuOpen(this) === MORE) this.directorMenu.list.focus();
+    });
   }
   // The ticket open in the side panel, or the one being written. The list is drawn in files.js.
   panel(t, live) {

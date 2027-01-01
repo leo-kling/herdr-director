@@ -144,12 +144,12 @@ export function reasonPopover(t, view) {
 }
 
 // Every action on tickets, for the menu of a card or of the open ticket and for the command menu: { id, label, icon, keys, run, items }.
-export function ticketActions(view, ids) {
+export function ticketActions(view, ids, back) {
   const tickets = ticketsOf(view, ids), one = tickets.length === 1 ? tickets[0] : null, run = patch => cx => requestChange(view, ids, patch, cx);
   if (!tickets.length) return [];
   const submenu = name => ({ id: name, label: PROPERTY_LABEL[name], icon: { status: t => statusIcon(t, one?.status ?? "todo"), priority: t => priorityIcon(t, one?.priority ?? null),
     owner: t => one ? ownerIcon(t, one, view) : uiIcon(t, "team"), labels: "label" }[name], keys: PROPERTY_KEY[name],
-    ...(name === "labels" ? { run: cx => openProperty(view, name, cx) } : { items: () => choices[name](view, ticketsOf(view, ids)).map(item => ({ ...item, run: run(item.patch) })) }) });
+    ...(name === "labels" ? { run: cx => openProperty(view, name, cx, { ids, back }) } : { items: () => choices[name](view, ticketsOf(view, ids)).map(item => ({ ...item, run: run(item.patch) })) }) });
   const live = tickets.filter(ticket => !closed(ticket.status)), paused = live.filter(ticket => ticket.paused_at);
   const pausable = live.filter(ticket => !ticket.paused_at && !changeRefused(ticket, { paused: true }));
   const decision = one && view.pendingDecision(one);
@@ -170,20 +170,23 @@ export function ticketActions(view, ids) {
 }
 
 // From a letter. False when there is no ticket to act on, so that the key stays free.
-export function openProperty(view, name, cx) { return openFor(view, SET + name, cx); }
-export function openActions(view, cx) { return openFor(view, MORE, cx); }
-function openFor(view, id, cx) {
-  const ids = view.targetIds();
+export function openProperty(view, name, cx, options) { return openFor(view, SET + name, cx, options); }
+export function openActions(view, cx, options) { return openFor(view, MORE, cx, options); }
+function openFor(view, id, cx, { ids = view.targetIds(), back } = {}) {
   if (!ids.length) return false;
   if (view.list && !view.list.place(view.list.cursor)) view.list.focus(ids[0], cx, { ring: false });
   view.acting = ids;
-  openMenu(view, id, cx, { back: keysOf(view)?.handle });
+  openMenu(view, id, cx, { back: back ?? keysOf(view)?.handle });
 }
 
 // The menus without a trigger, to draw where the cursor is. An open one stays on the tickets it was opened for: a read, or its own
 // choice, can take them out of the view and move the cursor to another ticket.
 export function ticketMenus(t, view) {
   const ids = menuOpen(view) && view.acting || view.targetIds();
-  const property = name => menu(t, view, SET + name, { ...propertyMenu(view, name, () => ticketsOf(view, ids), (patch, cx) => requestChange(view, ids, patch, cx)), label: `${PROPERTY_LABEL[name]} of ${actedOn(ids)}` });
-  return [...Object.keys(PROPERTY_KEY).map(property), menu(t, view, MORE, { label: `Actions on ${actedOn(ids)}`, search: false, width: 240, items: () => ticketActions(view, ids) }), reasonPopover(t, view)];
+  const panel = view.layout === "panel" ? { quiet: true, width: Math.max(200, Math.min(240, (view.list.width || 256) - 16)) } : {};
+  const property = name => menu(t, view, SET + name, { ...panel, label: `${PROPERTY_LABEL[name]} of ${actedOn(ids)}`,
+    ...propertyMenu(view, name, () => ticketsOf(view, ids), (patch, cx) => requestChange(view, ids, patch, cx)) });
+  const actions = menu(t, view, MORE, { width: 240, ...panel, label: `Actions on ${actedOn(ids)}`, search: false,
+    items: () => ticketActions(view, ids, view.directorMenu.back) });
+  return [...Object.keys(PROPERTY_KEY).map(property), actions, reasonPopover(t, view)];
 }

@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import * as git from "../mods/director/gitstat.js";
 import * as terms from "../mods/director/terms.js";
 import { strict } from "./helpers/strict.mjs";
+import { host as ticketHost, ticket } from "./ticket-host.js";
 
 // Inject Herdr's bare imports without installing packages or touching the live mod.
 function load(name, part, imports) {
@@ -853,10 +854,10 @@ function files(exec, store = new Map(), extra = {}) {
   const part = new FilesPart({ folder: () => "/repo", engineName: key => ({ claude: "Claude Code", codex: "Codex" })[key] ?? key });
   // What init makes, without its timers and its first scan.
   view.imports.initControls(part, { focus_handle: () => ({ release() {} }) }, [], true);
-  for (const id of ["director-files-changed", "director-files-tree", "director-files-tickets-list"]) view.imports.createList(part, id);
+  for (const id of ["director-files-changed", "director-files-tree"]) view.imports.createList(part, id);
   part.folded = new Set();
   Object.assign(part, { sel: "/repo", mainPath: "/repo", worktrees: [{ path: "/repo" }], tickets: { root: "/repo" }, ready: true });
-  return { part, opened, ...view };
+  return { part, opened, TicketsPart: board.TicketsPart, ...view };
 }
 
 // Drive the actual Files handlers against a temporary linked checkout and the real creation command.
@@ -1844,7 +1845,10 @@ test("the side panel shows the ticket and the notes of a verified dev, and prese
 });
 
 test("the Tickets tab groups open tickets, puts decisions first, and opens one in the panel", () => {
-  const { part, labels, lists, clicks, tooltips } = files(), cx = { notify() {} }, started = [];
+  const { part, labels, lists, clicks, tooltips, TicketsPart } = files(), cx = { notify() {}, focus_handle: () => ({}) }, started = [];
+  part.tickets = new TicketsPart("/repo");
+  part.tickets.lastAt = Date.now();
+  part.tickets.poll(cx);
   const items = [{ id: "T-1", title: "Ship it", status: "todo", priority: "high" }, { id: "T-2", title: "Look at it", status: "review" },
     { id: "T-3", title: "Choose it", status: "doing" }, { id: "T-4", title: "Closed", status: "done" }, { id: "T-5", title: "Later", status: "doing", paused_at: "2026-01-01T00:00:00Z" }];
   Object.assign(part.tickets, { items, open: items.filter(item => item.status !== "done"), view: { showDone: false }, setView(patch) { this.view = patch; },
@@ -1861,7 +1865,7 @@ test("the Tickets tab groups open tickets, puts decisions first, and opens one i
   assert.deepEqual(draw(), ["gdecision", "rT-3", "greview", "rT-2", "gdoing", "gtodo", "rT-1"]);
   part.tickets.view.showDone = true;
   assert.ok(draw().includes("rT-4"));
-  Object.assign(part.tickets, { error: "Cannot read the board", locked: "Wait until tickets can be read again" });
+  part.tickets.error = "Cannot read the board";
   draw();
   assert.ok(labels.includes("Cannot read the board"));
   assert.ok(!clicks.has("director-tickets-new"));
@@ -1872,6 +1876,54 @@ test("the Tickets tab groups open tickets, puts decisions first, and opens one i
   part.tickets.items = null;
   part.render();
   assert.ok(labels.includes("Loading tickets…"));
+});
+
+test("the Inspector opens the shared actions on the right-clicked ticket and on the keyboard cursor", async () => {
+  const h = ticketHost({ width: 260 }), id = "director-files-tickets-list";
+  h.items = [ticket(1, "review"), ticket(2, "todo"), ticket(3, "doing", { paused_at: "2026-01-01" })];
+  await h.open("panel");
+  const { part } = files();
+  Object.assign(part, { tab: "tickets", tickets: h.part });
+  const draw = h.draw;
+  h.draw = () => { draw(); if (!h.part.form) part.render(undefined, h.cx); };
+  await h.render();
+  const right = async key => { h.elements.get(id).on_item_secondary_click(key, {}, h.cx); await h.render(); };
+  await right("gtodo");
+  assert.equal(h.part.directorMenu.open, null);
+  await h.resize({ width: 216, height: 360 }, id + "-list");
+  h.part.error = "Cannot read the board";
+  await right("rT-2");
+  assert.equal(h.part.directorMenu.open, null);
+  h.part.error = null;
+  await right("rT-2");
+  h.part.keys.focus(); // Herdr can move focus again before the button comes up.
+  h.elements.get(id + "-list").on_window_mouse_up({}, h.cx);
+  assert.equal(h.focused, h.part.directorMenu.list);
+  assert.equal(h.elements.get("tickets-more-surface").width, 200);
+  assert.equal(h.part.form, null);
+  assert.deepEqual(h.choices("tickets-more"), ["Open", "Comment", "Status", "Priority", "Owner", "Labels", "Force now", "Pause", "Copy ID", "Cancel ticket"]);
+  await h.pick("tickets-more", "Priority");
+  await h.pick("tickets-more", "High");
+  assert.deepEqual(h.writes(), [["T-2", "--priority", "high"]]);
+  await right("rT-2");
+  part.folded.add("todo");
+  await h.render();
+  assert.notEqual(h.part.list.cursor, "T-2");
+  await h.pick("tickets-more", "Labels");
+  assert.deepEqual(h.part.acting, ["T-2"], "a refresh cannot move a label change to another ticket");
+  await h.key("escape", "home", "down", "shift-f10");
+  assert.ok(h.has("Resume") && !h.has("Pause"));
+  await h.pick("tickets-more", "Cancel ticket");
+  assert.deepEqual(h.part.prompt.ids, ["T-3"]);
+  assert.ok(h.has("Cancel T-3"));
+  assert.equal(h.writes().length, 1, "Cancel waits for the same reason as on the Board");
+  h.imports.closePopover(h.part, h.cx);
+  await h.key("s");
+  assert.equal(h.part.directorMenu.open, "tickets-set-status");
+  await h.key("escape", "menu");
+  await h.pick("tickets-more", "Comment");
+  assert.equal(h.part.current.id, "T-3");
+  assert.equal(h.part.directorTyping, "ticket-comment");
 });
 
 test("a row of the Tickets tab shows the engine of a live dev, the lead, or nobody", () => {

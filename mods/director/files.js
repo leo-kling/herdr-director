@@ -32,7 +32,7 @@ const POLL_MS = 10000, DEBOUNCE_MS = 300, REST_MS = 2000;
 // Changes that Git does not report for the main checkout: files inside a dev's worktree and Git's own storage.
 // They show only in All, in an open folder (showsInTree).
 const ELSEWHERE = /^(\.director\/worktrees\/[^/]+|\.git\/objects|\.git\/worktrees\/[^/]+)\//;
-const FILE_HEIGHT = 28, CHANGED = "director-files-changed", TREE = "director-files-tree", TICKETS = "director-files-tickets-list";
+const FILE_HEIGHT = 28, CHANGED = "director-files-changed", TREE = "director-files-tree";
 const TABS = ["files", "tickets", "notes"];
 const LIST_STATUSES = ["review", "doing", "blocked", "todo", "backlog", "done", "canceled"]; // closest to done first
 const MARK = { M: "M", T: "M", A: "A", C: "A", "?": "A", D: "D", R: "R", U: "U" };
@@ -148,7 +148,7 @@ export class FilesPart {
 
   init(cx) {
     initControls(this, cx, [], true);
-    for (const id of [CHANGED, TREE, TICKETS]) createList(this, id);
+    for (const id of [CHANGED, TREE]) createList(this, id);
     this.folded = new Set();
     this.ready = true;
     this.tabKey = `director.files.tab.${this.view.space()?.id || props()?.space || this.view.folder()}`;
@@ -806,6 +806,7 @@ export class FilesPart {
     else this.renderFiles(body, t, w);
     root.child(transition(t, body, "opacity", "view")).when(!editing, el => el.child(this.usageCard(t)));
     syncControls(this, cx);
+    if (this.tickets) syncControls(this.tickets, cx);
     return root;
   }
 
@@ -841,7 +842,7 @@ export class FilesPart {
     if (!tickets.items) return tickets.error ? body : note("Loading tickets…");
     const shown = listTickets(tickets.items, showDone);
     if (!shown.length) return body.child(emptyState(t, { icon: "board", title: "No open ticket", text: "Add one, or describe a goal to the lead." }));
-    return body.child(rowList(t, this, TICKETS, { items: this.ticketItems(shown), height: size.compactRow, label: "Tickets",
+    return body.child(tickets.panelRows(t, { items: this.ticketItems(shown), height: size.compactRow, label: "Tickets",
       onToggle: (group, cx) => { if (!this.folded.delete(group)) this.folded.add(group); cx.notify(); },
       onOpen: (id, cx) => {
         const ticket = !tickets.form && !tickets.saving && tickets.items.find(item => item.id === id);

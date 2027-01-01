@@ -3377,6 +3377,7 @@ a decision. Its revision starts at 1 and increases on every change.
   `tickets.json` counts as unchanged until the file appears. The Dev Team cards read the board the same way when Files
   is closed. A new input
   or a new time-dependent field in `board` must be added there too.
+  The Inspector’s Tickets tab uses the same actions as the Board and List. A menu keeps the ticket IDs it opened on, even if a refresh moves the cursor.
   When displayed tickets reference omitted dependencies, `omitted_dependencies` maps those IDs to
   `{title, status}` for the List and Board tooltips. **Hide waiting** filters only the Board.
 - Delivery (main.js): the lead's turn must be observed over for 1.5 s (blocked, working or unknown

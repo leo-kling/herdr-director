@@ -191,6 +191,8 @@ The list of shortcuts, also [at the end of this page](#every-shortcut). These fi
 | ⌘Enter | Send, create or save |
 | Esc | Close or go back |
 
+In **Inspector → Tickets**, use ↑ or ↓ to choose a ticket. **Shift F10** opens its menu. The ticket keys **S**, **P**, **A**, **L** and **M** work here too.
+
 In Settings, Esc first closes an open menu, then leaves a page that says **Back**, then closes Settings. Outside macOS, use Ctrl in place of ⌘. While you type in a terminal, such as the lead's, every key goes to that terminal. Click outside it first. The shortcuts cannot be changed.
 
 ### Changelog

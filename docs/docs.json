@@ -112,6 +112,7 @@
   "pictures": {
     "preview.png": ["docs/screenshots/overview.png", "docs/screenshots/list.png", "mods/director/overview.js", "mods/director/ticket-page.js"],
     "docs/screenshots/overview.png": ["mods/director/overview.js", "mods/director/shell.js", "mods/director/files.js"],
+    "docs/screenshots/inspector-tickets.png": ["mods/director/files.js", "mods/director/tickets.js", "mods/director/ticket-actions.js"],
     "docs/screenshots/board.png": ["mods/director/ticket-board.js", "mods/director/ticket-model.js", "mods/director/ticket-toolbar.js"],
     "docs/screenshots/list.png": ["mods/director/ticket-board.js", "mods/director/ticket-model.js", "mods/director/ticket-toolbar.js", "mods/director/ticket-page.js"],
     "docs/screenshots/chat.png": ["mods/director/chat.js", "mods/director/chat-model.js"],

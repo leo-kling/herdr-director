@@ -67,7 +67,8 @@ A report written in Markdown opens as a page to read, with its tables, its code 
 
 ## Change your mind
 
-Open a ticket with a click, or press Space to look at it without leaving the Board. Drag a card to another column, or right-click it for every action below.
+Open a ticket with a click, or press Space to look at it without leaving the Board. Drag a card to another column to change its status.
+Right-click a ticket on the Board, in the List or in [the Inspector](overview.md#the-inspector) to change its status, priority, owner or labels, or to choose an action below.
 
 Click the branch name to copy it, including the `director/` prefix.
 

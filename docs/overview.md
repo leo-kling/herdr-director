@@ -68,8 +68,12 @@ If you only see the dev's name, your Herdr cannot show its screen: open the dev 
 The Inspector, on the right, has three tabs.
 
 - **Files** shows what changed. The menu at the top picks whose files you see: yours or a dev's. **Changed** lists the changed files only, **All** lists every file. Click a file to read or edit it. A Markdown file (`.md`) has two views at the top of the editor: **Edit** for its text, **Read** for the page. In the editor, ⌘S saves, ⌘F finds and ⌘G goes to a line. **+** creates a file in the copy you are looking at. If your project is a Git submodule, **All** lists its own files.
-- **Tickets** is a short list of the open tickets.
+- **Tickets** lists open tickets. Click one to open it. Right-click it for the same [actions as on the Board](tickets.md#change-your-mind).
 - **Notes** holds the notes for the dev whose files you are looking at.
+
+With the keyboard in the Inspector, press Tab to reach the list. Use ↑ or ↓ to choose a ticket, then press Shift F10 to open its menu. Esc closes it.
+
+![The Inspector with a ticket’s menu open and Priority highlighted](screenshots/inspector-tickets.png)
 
 The last line is your **plan usage**: the highest limit of each agent. Click it to see every limit and a verdict, from **Plenty left** to **Nearly out**.
 An agent that is no longer signed in shows a warning sign and **Signed out** in place of a percentage. Click the line to see the account and the command to type.
