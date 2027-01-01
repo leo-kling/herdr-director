@@ -89,7 +89,7 @@ one runs several, each on its own slug, within the project's limit. Their role i
 Spread load (on unless dev.spread_load is false, per project only) picks the engine of a new dev when --engine, --model,
 --effort and --account are all absent: the allowed, installed full-support engines, added agents and the default, the lowest
 plan usage (director-status --profile, unknown = 50) + 10 per live dev on that engine. An engine at 95 % or more
-is skipped unless all are. Old readings count as unknown and only break ties, then the default wins. It never changes accounts.
+is skipped unless all are. Reports marked stale by director-status only break ties. Then the default wins. It never changes accounts.
 With the default engine as the only candidate there is nothing to choose: no usage lookup and no line.
 
 Settings (precedence: permitted flags > state.json projects[<root>] > config.json > defaults), in

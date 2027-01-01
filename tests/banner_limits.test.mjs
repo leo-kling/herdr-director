@@ -480,3 +480,20 @@ test("an old report says when, without a quota warning, pace or prediction", () 
   assert.ok(menu.row("Refresh plan usage"));
   assert.match(tipOf(menu, "Codex"), /Week 100% · 11 h ago$/);
 });
+
+test("the age appears while a full plan still warns, then the quota mark goes away", () => {
+  const full = { ...week, percent: 100, show_age: true, stale: false, measured_at: Date.now() / 1000 - 600 };
+  const row = limit => devRow(420, { state: "idle", session: { ...dev, state: "idle", limits: [limit] } });
+  assert.equal(terms.usageLine(full), "Week 100% · 10 min ago");
+  assert.equal(terms.usageStatus([full]).level, "out");
+  assert.ok(labels(row(full)).includes("Quota reached"));
+  assert.equal(tips(row(full)).filter(tip => tip.includes("100% · 10 min ago\nNearly out")).length, 2);
+  const old = { ...full, stale: true, measured_at: Date.now() / 1000 - 7 * 3600 };
+  assert.equal(terms.usageLine(old), "Week 100% · 7 h ago");
+  assert.equal(terms.usageStatus([old]), null);
+  assert.ok(!labels(row(old)).includes("Quota reached"));
+  assert.ok(!labels(row({ ...old, stale: false, percent: 0, resets_at: null })).includes("Quota reached"));
+  const menu = agentMenu({ profiles: { codex: { profile: { ...dev, limits: [full] }, account: "default" } } });
+  assert.ok(menu.row("Refresh plan usage"));
+  assert.match(tipOf(menu, "Codex"), /Week 100% · 10 min ago\nNearly out$/);
+});

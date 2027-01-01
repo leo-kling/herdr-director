@@ -76,7 +76,7 @@ With the keyboard in the Inspector, press Tab to reach the list. Use ↑ or ↓ 
 ![The Inspector with a ticket’s menu open and Priority highlighted](screenshots/inspector-tickets.png)
 
 The last line is your **plan usage**: the highest limit of each agent. Click it to see every limit and a verdict, from **Plenty left** to **Nearly out**.
-A figure at least five minutes old shows its age, as in **87% · 11 h ago**. If the time is missing, it says **age unknown**. Director leaves the verdict out for old figures.
+A figure at least five minutes old shows its age, as in **87% · 11 h ago**. If the time is missing, it says **age unknown**. Warnings and **Quota reached** still apply to reports less than six hours old. At six hours, or if the time is missing, the figure alone no longer triggers a warning. A window that has reset shows 0%.
 Click the line, then **Refresh** to check again. Director asks Codex and Antigravity for their limits in the background. For Claude Code, it reads the last report from a session. None of these checks sends a prompt.
 An agent that is no longer signed in shows a warning sign and **Signed out** in place of a percentage. Click the line to see the account and the command to type.
 

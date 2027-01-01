@@ -4233,11 +4233,11 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     return m ? { label: m.label, tip: m.tip, danger: st.mode === "yolo" } : null;
   }
   limitText(l) {
-    const age = usageAge(l);
-    if (age) return `${limitTip(l.label)} · ${l.percent}% · ${age}`;
-    const reset = fmtReset(l.resets_at), pace = usagePaceText(l), status = usageStatus([l]);
-    return `${limitTip(l.label)} · ${l.percent}% used${pace ? ` · ${pace}` : ""}${reset ? ` · resets ${reset}` : ""}`
-      + (status && status.level !== "ok" ? `\n${status.text}` : "");
+    const age = usageAge(l), status = usageStatus([l]);
+    const warning = status && status.level !== "ok" ? `\n${status.text}` : "";
+    if (age) return `${limitTip(l.label)} · ${l.percent}% · ${age}${warning}`;
+    const reset = fmtReset(l.resets_at), pace = usagePaceText(l);
+    return `${limitTip(l.label)} · ${l.percent}% used${pace ? ` · ${pace}` : ""}${reset ? ` · resets ${reset}` : ""}${warning}`;
   }
   placeText({ cwd, root, repo_name, branch }) {
     return { label: repo_name ? [repo_name, branch].filter(Boolean).join(" · ") : base(cwd),

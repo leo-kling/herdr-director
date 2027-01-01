@@ -1454,8 +1454,9 @@ or `--account`. The last three belong to one engine, so any of them keeps the de
 - A candidate that is surely signed out is never picked, nor for a teammate. The line says `codex signed out`. If all are, the start exits 2.
 - When the default is the only candidate left there is nothing to choose: no usage lookup, no line, the
   start runs as with the box unticked.
-- Each candidate's **used** value is the highest percent among the fresh windows that
+- Each candidate's **used** value is the highest percent among the windows with `stale: false` that
   `director-status --profile <engine> --account <dir|default>` reports for the account that dev would run on.
+  A report less than six hours old counts in full, even with `show_age: true`. A passed reset counts as 0 % at any age.
 - **Score** = used + 10 per live dev on that engine, in every project, on any account. Unknown usage,
   including a failed or timed out lookup (5 s), counts as 50 and never fails the launch.
 - With only stale windows, usage counts as unknown. Only on equal scores does the highest stale percent
@@ -3660,8 +3661,8 @@ that the command is slow, while a command that fails is reported at once.
   "context": { "used": 92000, "window": 1000000, "percent": 9.2 },
   "tokens": { "input": 0, "output": 0, "cached": 0, "total": 0 },
   "cost_usd": 1.60,
-  "limits": [{ "label": "5h", "percent": 17.0, "resets_at": 1797500000, "measured_at": 1797497025, "stale": false },
-             { "label": "week", "percent": 26.0, "resets_at": 1797900000, "measured_at": 1797497025, "stale": false }],
+  "limits": [{ "label": "5h", "percent": 17.0, "resets_at": 1797500000, "measured_at": 1797497025, "show_age": false, "stale": false },
+             { "label": "week", "percent": 26.0, "resets_at": 1797900000, "measured_at": 1797497025, "show_age": false, "stale": false }],
   "skill": "director",
   "state": "working",
   "place": { "cwd": "/abs/repo/.director/worktrees/fix", "root": "/abs/repo/.director/worktrees/fix", "repo": "/abs/repo",
@@ -3788,20 +3789,22 @@ With `--no-identity`, Claude and Codex return only `account.dir` and skip accoun
 ### `director-status --profile <engine> [--account DIR|default] [--refresh]`
 
 What a role would run on before any of its sessions exists (the Devs banner with no dev opened): prints
-`{"engine": "codex", "account": {dir, label, default, signed_out?}, "limits": [{label, percent, resets_at, measured_at, stale}] | null}`, exit 0.
+`{"engine": "codex", "account": {dir, label, default, signed_out?}, "limits": [{label, percent, resets_at, measured_at, show_age, stale}] | null}`, exit 0.
 `account` = resolved DIR (omitted, missing or `default` uses `~/.claude` / `~/.codex`), labelled as in Status. `limits` = the account's last known usage:
 Codex uses the limits received last (the time of their `token_count` event, else of the file) in the rollouts of all date
 folders in `<home>/sessions`. It keeps them with their file, and reads again only the files written since. Claude's are DIR's plan limits (below). A window
 whose `resets_at` has passed reads 0 % with `resets_at` null. Unknown engine: every field null.
 
 In both a profile and a terminal, `measured_at` is the time of the report in epoch seconds, or null when unknown.
-A window is `stale` after five minutes (300 seconds or more) or when undated. Show its age and skip its pace, warnings
-and verdict. Only a fresh limit or an explicit quota report can mark a session out of quota.
+`director-status` sets both flags for all providers. `show_age` is true from five minutes on (`USAGE_REFRESH_S`)
+or when undated. `stale` is true from six hours on (`USAGE_STALE_S`) or when undated. A passed reset always gives
+0 % with `stale: false`. Stale figures give no warning, pace or verdict and cannot mark a session out of quota.
+A session can still report that it is out of quota directly.
 A trailing `--refresh` asks for a new check even within five minutes (at least 30 seconds between attempts).
 Claude Code rereads its local reports. For Antigravity and Codex the check runs in the background. A failure keeps
 the previous reading and its original time. No check starts a model turn.
 
-When usage is old or missing, a detached `director-status _codex-usage DIR` asks `codex app-server` for
+When usage is at least five minutes old or missing, a detached `director-status _codex-usage DIR` asks `codex app-server` for
 `account/rateLimits/read` over standard input and output, with `CODEX_HOME` set to DIR and an 8 second timeout.
 It saves only the usage windows and times in `$XDG_CACHE_HOME/director/codex-usage-<hash of DIR>.json`.
 Automatic attempts are at least five minutes apart. A newer answer takes precedence over the rollout, even when

@@ -2028,3 +2028,14 @@ test("old plan usage shows its age in the summary and each window and offers Ref
   clicks.get("director-files-refresh-usage")({}, { notify() {}, timer: { after() {} } });
   assert.equal(calls, 1);
 });
+
+test("the Inspector still warns about a limit reported ten minutes ago", () => {
+  const { part, labels, colors, imports } = files(), theme = imports.directorTheme();
+  const limit = { percent: 98, label: "week", stale: false, show_age: true, measured_at: Date.now() / 1000 - 600 };
+  part.view.planUsage = () => [{ engine: "claude", name: "Claude Code", roles: ["lead"], limits: [limit] }];
+  part.usageOpen = true;
+  part.render(theme);
+  assert.equal(labels.filter(l => l === "98% · 10 min ago").length, 2);
+  assert.equal(colors.get("98% · 10 min ago"), theme.danger);
+  assert.ok(labels.includes("Nearly out"));
+});

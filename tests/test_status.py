@@ -2823,8 +2823,8 @@ def test_claude_age_uses_the_answer_of_each_window_not_a_snapshot_rewrite(env, m
     _limits_snapshot(env, "old", config, response_s=300, seven_day=(87, RESET_WEEK))
     _limits_snapshot(env, "new", config, response_s=299, five_hour=(2, RESET_5H))
     five, week = _profile("claude", "--refresh")[1]
-    assert not five["stale"] and five["measured_at"] == now - 299
-    assert week["stale"] and week["measured_at"] == now - 300
+    assert not five["show_age"] and not five["stale"] and five["measured_at"] == now - 299
+    assert week["show_age"] and not week["stale"] and week["measured_at"] == now - 300
     _limits_snapshot(env, "new", config, response_s=10, seven_day=(0, RESET_WEEK))
     assert _profile("claude")[1][1]["percent"] == 0
     assert not _profile("claude")[1][1]["stale"]
@@ -2840,7 +2840,7 @@ def test_agy_failed_refresh_does_not_make_old_limits_current(env, monkeypatch):
     monkeypatch.setattr(time, "time", lambda: now + 660)
     cs.refresh_agy_usage()
     latest = _profile("agy")[1][0]
-    assert latest["stale"] and latest["measured_at"] == first["measured_at"]
+    assert latest["show_age"] and not latest["stale"] and latest["measured_at"] == first["measured_at"]
     started = []
     monkeypatch.setattr(cs.subprocess, "Popen", lambda *a, **k: started.append(1))
     monkeypatch.setattr(time, "time", lambda: now + 700)
@@ -2876,9 +2876,20 @@ def test_codex_usage_cache_is_per_folder_and_newer_session_wins(env, monkeypatch
 def test_claude_remembers_new_measurement_even_when_the_percent_is_unchanged(env):
     config = env["home"] / ".claude"
     _limits_snapshot(env, "t1", config, response_s=600, seven_day=(20, RESET_WEEK))
-    assert _profile("claude")[1][0]["stale"]
+    assert _profile("claude")[1][0]["show_age"]
     _limits_snapshot(env, "t1", config, response_s=60, seven_day=(20, RESET_WEEK))
     current = _profile("claude")[1][0]
-    assert not current["stale"]
+    assert not current["show_age"]
     _limits_snapshot(env, "t1", config, response_s=10, five_hour=(2, RESET_5H))
     assert _profile("claude")[1][1] == current
+
+
+@pytest.mark.parametrize("age,stale", [(600, False), (6 * 3600 - 1, False), (6 * 3600, True), (7 * 3600, True)])
+def test_age_and_warning_cutoffs_are_independent(env, monkeypatch, age, stale):
+    now = int(time.time())
+    monkeypatch.setattr(time, "time", lambda: now)
+    _limits_snapshot(env, "t1", env["home"] / ".claude", response_s=age,
+                     five_hour=(100, now), seven_day=(98, RESET_WEEK))
+    five, week = _profile("claude")[1]
+    assert week["show_age"] and week["stale"] is stale and week["percent"] == 98
+    assert five["show_age"] and not five["stale"] and five["percent"] == 0 and five["resets_at"] is None

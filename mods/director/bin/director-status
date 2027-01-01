@@ -96,7 +96,8 @@ SNAPSHOT_SLACK_S = 10  # a snapshot older than the terminal (minus this) belongs
 PROC_SLACK_S = 2  # a snapshot older than the running Claude process (minus this) belongs to an earlier session
 ROLLOUT_SLACK_S = 120  # a Codex session that started up to this before hc saw the terminal is still its own
 SNAPSHOT_IDLE_S = 60  # a running session rewrites its snapshot every 10 s: older ones are worth caching
-USAGE_TTL = 300  # seconds since the last measurement, for every provider
+USAGE_REFRESH_S = 5 * 60  # show the age and ask the provider again
+USAGE_STALE_S = 6 * 3600  # stop using the report for warnings and provider choice
 USAGE_RETRY_S = 30  # manual refresh also shares one attempt across concurrent polls and projects
 CODEX_USAGE_TIMEOUT_S = 8
 LIMITS_MAX_AGE_S = 8 * 86400  # a Claude plan window not reported for this long is forgotten (the longest is 7 days)
@@ -1920,9 +1921,9 @@ def codex_usage(home: Path, limits: list[dict] | None, at: float, refresh: bool)
         cached = [l for l in data["limits"] if isinstance(l, dict) and _num(l.get("percent")) is not None]
         if cached:
             at, limits = checked, cached
-    retry = USAGE_RETRY_S if refresh else USAGE_TTL
+    retry = USAGE_RETRY_S if refresh else USAGE_REFRESH_S
     tried = max(checked, _past(data.get("refresh_at"), now))
-    if (refresh or at <= now - USAGE_TTL) and tried <= now - retry and home.is_dir() and stamp is not None:
+    if (refresh or at <= now - USAGE_REFRESH_S) and tried <= now - retry and home.is_dir() and stamp is not None:
         config = _codex_config(home, None)
         if config.get("model_provider", "openai") == "openai" and _agent_program("codex"):
             _start_usage(name, data, "_codex-usage", str(home))
@@ -2246,7 +2247,7 @@ def agy_limits(refresh=False) -> list[dict] | None:
     """Antigravity's limits from the cache; a stale cache starts one background `agy usage` (never waits on it)."""
     data = _agy_usage()
     now = time.time()
-    ttl = USAGE_RETRY_S if refresh else AGY_SIGNED_OUT_TTL if data.get("signed_out") is True else USAGE_TTL
+    ttl = USAGE_RETRY_S if refresh else AGY_SIGNED_OUT_TTL if data.get("signed_out") is True else USAGE_REFRESH_S
     if _past(data.get("at"), now) <= now - ttl and _past(data.get("refresh_at"), now) <= now - AGY_REFRESH_S:
         _start_usage("agy-usage.json", data, "_agy-usage")
     limits = data.get("limits")
@@ -2601,9 +2602,11 @@ def _fresh(limits: list[dict], now: float, measured: float = 0) -> list[dict]:
     result = []
     for limit in limits:
         at = _past(limit.get("measured_at", measured), now)
-        if limit.get("resets_at") and limit["resets_at"] <= now:
+        reset = bool(limit.get("resets_at") and limit["resets_at"] <= now)
+        if reset:
             limit = {**limit, "percent": 0.0, "resets_at": None}
-        result.append({**limit, "measured_at": at or None, "stale": not at or now - at >= USAGE_TTL})
+        result.append({**limit, "measured_at": at or None, "show_age": not at or now - at >= USAGE_REFRESH_S,
+                       "stale": not reset and (not at or now - at >= USAGE_STALE_S)})
     return result
 
 

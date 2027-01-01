@@ -869,7 +869,7 @@ export class FilesPart {
 
   // ── Plan usage: one line, and the windows of each account once unfolded ──
   usageBar(t, limit, id, stacked) {
-    const used = Math.max(0, Math.min(100, Number(limit.percent))), age = usageAge(limit), tone = !age && usageTone(used);
+    const used = Math.max(0, Math.min(100, Number(limit.percent))), age = usageAge(limit), tone = !limit.stale && usageTone(used);
     const bar = line(8).id(id).tooltip(usageLine(limit));
     return (stacked ? bar.flex_none().w_full() : bar.flex_1())
       .child(rowText(t, (limit.label === "week" ? "Week" : limitName(limit.label)) + (limit.model ? ` ${cut(limit.model, 7)}` : "")).flex_none())
@@ -877,7 +877,7 @@ export class FilesPart {
       .child(cell(age ? 120 : 32, "right").child(rowText(t, `${Math.round(used)}%${age ? " · " + age : ""}`, tone ? t[tone] : t.secondary)));
   }
   usageRow(t, row, index) {
-    const bars = usageBars(row.limits), stacked = bars.some(l => l.stale);
+    const bars = usageBars(row.limits), stacked = bars.some(l => usageAge(l));
     const status = usageStatus(row.limits), id = `director-files-usage-${row.engine}-${index}`;
     const account = row.account ? `${row.account.label}${row.account.default ? " (default account)" : ""}` : "Default account";
     const who = row.roles.length > 1 ? "Lead and devs" : row.roles[0] === "lead" ? "Lead" : "Devs";
@@ -908,9 +908,11 @@ export class FilesPart {
       const all = engines.get(engine) ?? { name, most: null, out: [] };
       if (signedOut) all.out.push(account?.label);
       else for (const limit of usageLimits(limits)) {
-        if (all.most == null || limit.percent > all.most || limit.percent === all.most && !limit.stale) {
+        if (all.most == null || limit.percent > all.most || limit.percent === all.most && (limit.measured_at ?? 0) > all.at) {
           all.most = limit.percent;
+          all.at = limit.measured_at ?? 0;
           all.age = usageAge(limit);
+          all.tone = !limit.stale && usageTone(limit.percent);
         }
       }
       engines.set(engine, all);
@@ -922,7 +924,7 @@ export class FilesPart {
     const need = each.reduce((sum, e) => sum + 12 + 6 * (e.name.length + share(e).length) + (e.out.length ? 20 + (e.most == null ? 6 * SIGNED_OUT.length : 0) : 0), 0);
     const words = need <= (this.usageW ?? 0) - 52;
     const sums = each.map(e => {
-      const tone = !e.age && usageTone(e.most);
+      const tone = e.tone;
       return line(4).flex_none().child(rowText(t, e.name)).when(e.most != null, el => el.child(rowText(t, share(e), tone ? t[tone] : t.text)))
         .when(e.out.length, el => el.child(this.signedOutMark(t, words && e.most == null)));
     });

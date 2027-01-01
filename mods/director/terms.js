@@ -187,7 +187,7 @@ export function limitTip(label) {
 
 // ── Plan usage words, shared by the Dev Team badge tooltips and the side panel's Plan usage card ──
 export function usageAge(limit, now = Date.now()) {
-  if (!limit?.stale) return null;
+  if (!limit?.show_age && !limit?.stale) return null;
   return limit.measured_at ? ago(limit.measured_at * 1000, now) : "age unknown";
 }
 

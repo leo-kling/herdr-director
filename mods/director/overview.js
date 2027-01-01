@@ -2,7 +2,7 @@
 // view is the main class's instance. Never import main.js.
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { SIGNED_OUT, ago, signInTip, tok, usageLimits, usageLine, usageTone, usageVerdict, dateTime } from "./terms.js";
+import { SIGNED_OUT, ago, signInTip, tok, usageAge, usageLimits, usageLine, usageTone, usageVerdict, dateTime } from "./terms.js";
 import { panes, terminals, props, readTextFile, settings, setShared, openOverlay, closeOverlay, notify } from "herdr";
 import { acpAgents, avatar, cell, emptyState, engineIcon, gaugeIcon, groupHeader, iconButton, line, menu, menuOpen, row, rowTitle, segmented, smallButton, statusIcon, statusName, text, uiIcon } from "./components.js";
 import { buttonSize, devEngine, size, validDevSlug } from "./director.js";
@@ -542,7 +542,7 @@ function teamFilter(view, t, agents) {
     { id: "all", label: "All devs", icon: "team", checked: !now, run: pick(null) }, "-",
     ...agents.map(a => ({ id: a.key, label: view.engineName(a.key), icon: t => engineIcon(t, a.key, 16, t.secondary), checked: a === now, tip: teamTip(view, a), run: pick(a.key),
       hint: [a.count || null, !a.installed ? "Not installed" : a.account?.signed_out ? SIGNED_OUT : a.account?.label].filter(Boolean).join(" · ") })),
-    ...agents.some(a => a.limits.some(l => l.stale)) ? ["-", { id: "refresh-usage", label: "Refresh plan usage", icon: "clock",
+    ...agents.some(a => a.limits.some(l => usageAge(l))) ? ["-", { id: "refresh-usage", label: "Refresh plan usage", icon: "clock",
       run: () => view.cockpit?.refreshUsage() }] : []],
   trigger: (toggle, open) => now ? smallButton(t, view, "director-team-filter", view.engineName(now.key), toggle, "ghost", engineIcon(t, now.key, 14, t.secondary),
     { quiet: true, tip: "Only the devs on " + view.engineName(now.key) }).bg(t.selected)

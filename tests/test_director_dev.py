@@ -3724,6 +3724,33 @@ def test_spread_load_parallel_starts_spread(spread, monkeypatch, installed_runti
     assert sorted(t["labels"]["director.engine"] for t in hc.peers.values()) == ["claude", "codex"]
 
 
+@pytest.mark.parametrize("age,reset,reported,expected", [
+    (600, False, cd.Plan(98), "codex"),
+    (7 * 3600, False, cd.Plan(last_used=98), "claude"),
+    (7 * 3600, True, cd.Plan(0), "claude"),
+])
+def test_spread_uses_recent_claude_limits_until_reset(tmp_path, monkeypatch, age, reset, reported, expected):
+    """Use the real profile. A ten-minute-old 98% still excludes Claude, even with many devs on Codex."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setenv("HERDR_APP_HOME", str(tmp_path / "app"))
+    monkeypatch.setenv("PATH", str(tmp_path))
+    config = tmp_path / ".claude"
+    snapshot = tmp_path / "cache/director/claude/t1.json"
+    snapshot.parent.mkdir(parents=True)
+    now = int(time.time())
+    snapshot.write_text(json.dumps({"transcript_path": str(config / "projects/work/t1.jsonl"), "saved_at": now,
+                                    "prompt_cache": {"ttl": "1h", "expires_at": now - age + 3600},
+                                    "rate_limits": {"seven_day": {"used_percentage": 98,
+                                                                  "resets_at": now - 1 if reset else now + 86400}}}))
+    plan = cd.plan_of(_spec("claude"))
+    assert plan == reported
+    options = {"claude": cd.SpreadOption(_spec("claude"), plan.used, [], last_used=plan.last_used),
+               "codex": cd.SpreadOption(_spec("codex"), 80, [])}
+    running = [engine_peer("/other", n, "codex") for n in range(1, 4)]
+    assert cd.spread_pick(options, running)[0] == expected
+
+
 def test_plan_used_reads_director_status(tmp_path, monkeypatch):
     """The real sibling CLI, on a disposable account folder: the highest current window, None when unknown."""
     monkeypatch.setenv("HOME", str(tmp_path))

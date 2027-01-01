@@ -133,7 +133,7 @@ To run a model on your own computer instead, without a plan or a key, read [Loca
 Every agent uses your own plan, and several devs use it faster than one. The last line of the [Inspector](overview.md#the-inspector) shows how much is used.
 
 - **Settings → Dev team → Max concurrent devs** limits how many run at once. Empty means no limit. An idle dev counts until it is closed. The lead closes the devs it no longer needs. To free a place now, tell it: "Stop the idle devs."
-- **Spread load across providers**, on by default, sends the next dev to the allowed agent with the most plan left. Director uses reports less than five minutes old. If an agent has only old reports, they can break a tie but never rule the agent out. Director skips signed-out agents.
+- **Spread load across providers**, on by default, sends the next dev to the allowed agent with the most plan left. A report less than six hours old counts in full. At 95% or more, Director skips that agent unless every available agent is at 95% or more. A window that has reset counts as 0%. Reports six hours old or older, or without a date, can only break a tie. Director skips signed-out agents.
 
 If a dev stops because its agent reached its limit, its work stays in its copy of the project. Tell the lead whether to wait or to use another agent.
 
