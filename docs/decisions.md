@@ -26,7 +26,10 @@ Only **Needs you** counts in the orange number beside **Decisions**. In a narrow
 
 *One question, from its options to the answer. [Watch the video](https://leok.dev/director/media/decisions.mp4), 9 seconds, no sound.*
 
-The lead gets your answer and the work goes on. If another agent becomes the lead meanwhile, it gets the open questions and your answers too. The page reminds you of the limit: "Answers this question only. Nothing is merged or pushed." Only a question that asks for a merge says something else: your yes merges that version, and pushes nothing.
+The lead gets your answer and the work goes on. If another agent becomes the lead meanwhile, it gets the open questions and your answers too. Most answers settle just that question. They leave merging and pushing to a separate decision.
+
+- If the lead asks to **push**, a yes lets it push the work described in the question. Check the branch and what the push includes before you agree.
+- If the lead asks to **merge** a version locally, a yes lets it merge that version. Nothing is pushed.
 
 **A question about somebody else's pull request** also shows its state, its author, its size and its checks, with a button to read it on GitHub or GitLab. The line beside
 **Send answer** says what your choice does there: a merge, a message or the end of the request. If newer commits came since the question, the page says so, and the lead asks you again before any merge. [What each answer does](integration.md#handle-the-requests-of-other-people) is in Integration.

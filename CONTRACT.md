@@ -3281,6 +3281,8 @@ a decision. Its revision starts at 1 and increases on every change.
 - Store the applicable keys in `categories`. Use the keys from `director-dev decisions`
   plus `integration` with `--integration merge|push` (default `push`, stored in
   `integration`). Every level covers `merge`. Only `push` (Auto push) covers `push`.
+  For a push question, name the branch and what approval covers. Decisions explains
+  that approval lets the lead push. It never infers approval from an option label or position.
   At Local, refuse new lead questions requesting a push (exit 4). Existing questions stay
   readable and can still be resolved. Explicit user limits and user-created questions stand.
   Legacy `--integration auto` meant a flagged repo change. Keep that metadata on disk

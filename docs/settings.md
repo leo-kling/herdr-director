@@ -97,7 +97,7 @@ If one of these settings needs `gh` or `glab` and it is missing or signed out, t
 
 The two that let it choose alone are also in **Autonomy**, with the other [decisions](decisions.md#choose-what-the-lead-decides-alone).
 
-- With **Ask** in **Integration**, your yes to the first push of a branch covers the later pushes to that branch, and nothing else.
+- With **Ask**, the lead asks before each batch it pushes. If it [opens a PR/MR](integration.md#what-the-lead-does-with-its-own-requests), your yes covers opening it and later pushes to that branch. Merging needs a separate yes.
 - Some rows need another setting. The row then names the one to turn on: **Wake on events**, **Branches** or **Open PR/MR**.
 
 ### Automation
