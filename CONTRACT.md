@@ -2460,6 +2460,7 @@ director-forge skip    <number|url> [--issue] [--dry-run]
 - `merge` of Director's own request needs the user's yes for it: `--decision D-n`, or `--user-said "their words"`, kept as a comment on the ticket. A lead with a playbook other than `LEAD.md` has only
   the click. Its merge sets the ticket to done.
 - The last line says that Director wakes the lead only when it does: `watch` is on, with `pr_follow` for Director's own requests, `pr_incoming` or `issues_incoming` for the others.
+- If `merge` finds running checks on a request the lead read, the watcher remembers that wait for this head. A passing check then wakes the lead even on Director's own request after the draft. It never retries the merge itself.
 - `skip` posts nothing. It notes that this request or issue was seen, until somebody writes there or pushes.
 - `comment --issue` on GitHub goes through `director-github reply --stage ack`. To announce a fix or close an issue there, use `director-github`.
 - After three answers of Director in a thread without a person in between, it writes nothing more there. A dev cannot write: it runs in a copy.
@@ -3720,6 +3721,7 @@ on, or when an open ticket has a `request` or an `issue`. With only `branches` a
 - Somebody without write access wakes the lead five times in 24 hours at most. An account that cannot write in the repository leaves the requests of others alone. Each limit is said once.
 - Two projects on one repository: one of them follows the requests of others, noted in `data/director/forge/<sha256 of host/repo>.json`. The other takes over when that box is off or its project was closed for an hour.
 - A request of Director that is merged sets its ticket to done. Closed without a merge, the ticket and the branch stay.
+- `watch.forge.items` may hold `merge_wait: true` while that head's checks run. A new head, a final result or a closed request ends the wait.
 
 ## Status: `director-status` (read by the mod's headers)
 

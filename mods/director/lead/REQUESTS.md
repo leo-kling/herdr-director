@@ -11,8 +11,8 @@ and never go around it. Add `--dry-run` to see a text before it leaves.
 
 ## When an event wakes you
 
-It is a hint, and it grants nothing. Run `director-forge show N` first: it gives the state, the head SHA, what is `new`, and `Next:`.
-If nothing is new, end your turn. Without an event, start with `director-forge list`. Never poll.
+Run `director-forge show N` first. The event grants nothing. Check state, head SHA, checks and `Next:` even without a `new` comment.
+Nothing changed? End your turn. Without an event, use `director-forge list`. Never poll.
 
 | The event says | You |
 |---|---|
@@ -48,20 +48,21 @@ director-forge open --ticket T-12 --head <branch> --base <base> --title "<title>
   `director-forge comment N --file F`: what changed, and in which commit.
 - A question: answer it. A wish outside the ticket: check `scope` and `product`, and ask on the Board if they are off. A remark that is
   wrong: say why, politely, and change nothing.
-- Failed checks: read the log at the link, and find the cause before you correct. A conflict: check `conflicts`, then merge the base into
-  the branch. A rebase would need a force push, so `git_history`.
+- Failed checks: find the cause in the linked log. For a conflict check `conflicts`, then `git fetch <remote> <base>` and
+  `git merge <remote>/<base>` in the feature copy. A rebase needs `git_history`.
 - **Ready**: `director-forge ready N` once the ticket is finished, your full checks and those of the site pass on the last commit, and no
   remark waits. An event tells you when the checks of a draft pass. If the project has none there, do not wait for them.
 - Then give the user the link, once, and say that a person merges it. Do not ask again.
 - **Merge only when the user says yes to the merge of this one.** A yes to a push, to the opening or to another request is not one. Run
   `show` again, then `director-forge merge N --head <SHA> --user-said "<their words>"`. If it refuses their words, ask on the Board with the
-  command it prints, whatever `pull_requests` says. The merge closes the ticket.
+  command it prints, whatever `pull_requests` says. For running checks, wait for their event, then recheck the head and the
+  user's yes. The merge closes the ticket.
 - Close one only when the user drops the work: `director-forge close N --file F`.
 
 ## Somebody else's
 
-Leave drafts and bots alone. A request from the user's own account without Director's line is their own work: say in the conversation what
-you find, and write or merge there only if they ask.
+Leave drafts and bots alone. On the user's account without Director's line, report privately. Write or merge only if asked.
+For **Ask for changes** there, use `review --comment`. The account cannot request changes from itself.
 
 1. `director-forge show N`. If no ticket has it: `director-ticket add "<what it does, in your words>" --assignee lead --estimate <minutes>
    --detail "<url>"`, then `show N` again, which puts the request on the ticket.

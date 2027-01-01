@@ -718,9 +718,11 @@ def link_of(item, handled, at):
 
 # ---------------------------------------------------------------- what changed since the last look
 
-def remember(item):
+def remember(item, old=None):
     """What the next look is compared with. No text."""
     kept = {k: item[k] for k in ("updated", "state", "head", "checks", "conflict", "reviews", "edited", "url") if k in item}
+    if old and old.get("merge_wait") and item.get("checks") == "pending" and old.get("head") == item["head"] and item["state"] in ("open", "draft"):
+        kept["merge_wait"] = True
     return dict(kept, own=item["own"], talk=[e["id"] for e in item["talk"]], talk_at=max([e["at"] for e in item["talk"]], default=""))
 
 
@@ -731,6 +733,8 @@ def remember_own(old, read, now, state):
     missed = [e for e in of_others(now) if e["id"] not in old["talk"] and e["at"] >= old["talk_at"]]
     gone = {e["id"] for e in missed}
     kept = {**fresh, **{k: old[k] for k in ("head", "checks", "conflict", "reviews", "edited") if k in old}, "talk": [i for i in fresh["talk"] if i not in gone]}
+    if old.get("merge_wait") and state in ("open", "draft"):
+        kept["merge_wait"] = True  # the checks might have finished while Director posted its answer
     if missed:
         kept["talk_at"] = min(e["at"] for e in missed)
     if now["state"] != state:
@@ -774,7 +778,8 @@ def reasons(item, old, since, viewer, ours):
         found.append(("conflict", *who))
     before = "pending" if moved else old.get("checks")
     # A check that passes matters when a merge, or the end of the draft, waits for it.
-    if item["checks"] != before and (item["checks"] == "failed" or item["checks"] == "passed" and (not item["own"] or item["state"] == "draft")):
+    waiting = not item["own"] or item["state"] == "draft" or old.get("merge_wait") and not moved
+    if item["checks"] != before and (item["checks"] == "failed" or item["checks"] == "passed" and waiting):
         found.append(("checks", *who))
     return found, silent
 
@@ -829,7 +834,7 @@ def observe(state, seen, items, wants, linked, viewer, ours, now, can_push=True)
     for (kind, number), item in items.items():
         key, ticket = key_of(kind, number), linked.get((kind, number))
         old = kept.get(key)
-        kept[key] = dict(remember(item), told=bool(old and old.get("told")))
+        kept[key] = dict(remember(item, old), told=bool(old and old.get("told")))
         if old and item.get("conflict") is None:
             kept[key]["conflict"] = old.get("conflict")  # the site is still computing it
         follows = wants["own"] and ticket if item["own"] else wants[kind]

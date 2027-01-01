@@ -48,8 +48,9 @@ To open and follow a request, the lead uses `gh` for GitHub or `glab` for GitLab
 Without it, the lead gives you the link to create the request, and nobody follows it.
 
 > [!NOTE]
-> We have not tried this from start to end on a real project yet, on GitHub or GitLab: not **Branches** and **Open PR/MR**, and not the answers to the requests of others.
-> Read the first branch, the first request and the first answers yourself.
+> We tried **Branches** and **Open PR/MR** on a private GitHub repository. Director's commands opened a draft, answered a comment and a question,
+> marked it ready and merged it after approval. We checked a failed test and its fix, a conflict, closing and reopening, and the ticket through to **Done**.
+> We used one account and ran the commands ourselves. We have not tried this on GitLab.
 
 ### Choose when the request opens
 
@@ -71,6 +72,7 @@ A draft tells people that the work is not ready to be merged.
 | It marks a draft as ready, once the work is finished and the checks pass | Before each merge, always. Your yes counts for one request |
 
 The ticket stays **In review** until the request is merged. Then it is **Done**. You can merge it on the site yourself, or tell the lead: "Merge pull request 12." Tickets that depend on it wait.
+If checks are still running, Director refuses the merge. When they pass, it wakes the lead to check again if you have left the alerts on.
 If somebody closes the request without a merge, the lead tells you. The branch and the ticket stay.
 
 To answer and correct yourself, turn off **Answer and correct on its own PR/MR** in **Settings → Pull requests and issues**.
@@ -95,6 +97,14 @@ To answer and correct yourself, turn off **Answer and correct on its own PR/MR**
 | **Refuse** | It closes the request and says why |
 
 Your answer counts for the version you saw and the branch that the question names. If the author adds something, or if the request now goes into another branch, the lead asks again.
+
+If you opened a request yourself, the lead tells you what it found privately. It writes there only if you ask.
+Your account can leave a review comment on its own request. It cannot formally request changes from itself.
+
+> [!NOTE]
+> We tried all five answers on GitHub through the code of the Decisions page. We checked a new commit after an answer, a change to a CI file,
+> a skipped test and a project with no active checks. We opened the requests from the same account without Director's signature.
+> We sent **Ask for changes** as a review comment. We have yet to try a formal request for changes, a second account or a fork on GitHub.
 
 **To let the lead choose alone,** turn on **Merge or refuse PR/MR from others**. It then merges and closes without asking you, and shows its choice under **Lead chose**. Others see it at once, and a merge stays in the history.
 

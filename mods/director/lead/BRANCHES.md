@@ -26,10 +26,10 @@ The level decides. Push that branch only, by name: `git push -u <remote> <branch
 - `merge`: the branch stays local. Never ask. Push only if the user asks.
 - `ask`: ask first (`--category integration --integration push`). With `+pr`, say in the question that you also open the PR/MR. **One yes
   covers the first push, the opening and the later pushes to that same branch.** Nothing else: no other branch, no merge, no force push.
-- `push`: push once the checks pass.
+- `push`: push once the checks pass, or each reviewed part with `+draft`.
 
-**With `+pr`**, read `REQUESTS.md`: it opens the PR/MR and follows it until the merge. With `+draft`, push each reviewed part, even before
-the full checks pass. Without `+pr`, name the pushed branch and stop there.
+**With `+pr`**, follow `REQUESTS.md` until the merge. With `+draft`, the first push can come before the full checks pass.
+Without `+pr`, name the pushed branch and stop there.
 
 ## Until it is merged
 

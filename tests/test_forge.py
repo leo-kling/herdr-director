@@ -723,6 +723,21 @@ def test_comments_are_new_once(site):
     assert [c["new"] for c in json.loads(site.run("show", 12, "--json").stdout)["comments"]] == [False]
 
 
+def test_a_question_on_our_draft_can_be_answered_without_a_commit(site):
+    site.put(site.mine(state="draft"))
+    site.say(12, 3, body="What does an empty cart cost?")
+    next_step = json.loads(site.run("show", 12, "--json").stdout)["next"]
+    assert "director-forge comment 12" in next_step and "correct it with new commits" not in next_step
+
+
+def test_show_does_not_suggest_requesting_changes_from_the_same_account(site):
+    site.put(site.request(author="you", checks="failed"))
+    next_step = json.loads(site.run("show", 12, "--json").stdout)["next"]
+    assert "--changes" not in next_step and "--comment" in next_step
+    assert "Use --comment" in site.refused("review", 12, "--changes", "--head", SHA, "--file", site.body)
+    site.run("review", 12, "--comment", "--head", SHA, "--file", site.body)
+
+
 def test_a_link_to_another_project_is_not_used(site):
     site.put(site.request())
     for link in ("https://github.com/evil/shop/pull/12", "https://github.com/acme/shop.evil/pull/12", "https://evil.example/acme/shop/pull/12", "12;ls", "-1", "0"):
@@ -737,6 +752,15 @@ def test_issue_is_shown_and_answered(site):
     site.run("comment", 7, "--issue", "--file", site.body)
     (_, path, payload), *_ = site.writes()
     assert "/issues/7/" in path and "Director" in payload["body"] and "Thank you." in payload["body"]
+
+
+def test_a_new_maintainer_comment_needs_reading_even_on_a_waiting_issue(hub):
+    hub.put(hub.issue())
+    hub.say(7, 3, by="you", body="Can we reproduce this?")
+    out = json.loads(hub.run("show", 7, "--issue", "--json").stdout)
+    assert out["status"] == "waiting" and out["comments"][0]["new"]
+    assert "ISSUES.md" in out["next"]
+    assert json.loads(hub.run("show", 7, "--issue", "--json").stdout)["next"] == "nothing now."
 
 
 # ---------------------------------------------------------------- writing
@@ -1227,6 +1251,44 @@ def test_own_merge_needs_the_users_yes_and_keeps_it(site):
     row = site.shown(ident)
     assert row["status"] == "done" and any("go, merge it" in c["text"] for c in row["comments"])
     assert site.poll() == []
+
+
+@pytest.mark.parametrize("pending_at_show", [False, True])
+def test_a_merge_waiting_for_checks_wakes_when_they_pass(site, pending_at_show):
+    site.settings()
+    site.add(status="review", detail=site.url(12))
+    site.put(site.mine(checks="pending" if pending_at_show else "passed"))
+    site.run("show", 12)
+    site.change(12, checks="pending")
+    assert "wakes you" in site.refused("merge", 12, "--head", SHA, "--user-said", "merge this one")
+    if pending_at_show:
+        site.say(12, 4)
+        assert brief(site.poll()) == [("request-update", 12, ["comment"])]
+        site.run("show", 12)
+    site.change(12, checks="passed")
+    assert brief(site.poll()) == [("request-update", 12, ["checks"])]
+    assert site.poll() == []
+
+
+def test_a_merge_preview_does_not_subscribe_to_passing_checks(hub):
+    hub.settings()
+    hub.add(status="review", detail=hub.url(12))
+    hub.put(hub.mine(checks="pending"))
+    hub.run("show", 12)
+    hub.refused("merge", 12, "--head", SHA, "--dry-run")
+    hub.change(12, checks="passed")
+    assert hub.poll() == []
+
+
+def test_passing_checks_during_an_answer_still_wake_a_waiting_merge(hub):
+    hub.settings()
+    hub.add(status="review", detail=hub.url(12))
+    hub.put(hub.mine(checks="pending"))
+    hub.run("show", 12)
+    hub.refused("merge", 12, "--head", SHA, "--user-said", "merge this one")
+    hub.change(12, checks="passed")
+    hub.run("comment", 12, "--file", hub.body)
+    assert brief(hub.poll()) == [("request-update", 12, ["checks"])]
 
 
 def test_a_rebase_says_who_merged_in_a_comment(hub):
