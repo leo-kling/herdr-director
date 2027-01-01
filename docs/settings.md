@@ -102,7 +102,7 @@ The two that let it choose alone are also in **Autonomy**, with the other [decis
 
 ### Automation
 
-**Wake on events** tells the lead when a dev finishes or a ticket changes, so the work goes on without a message from you. A dev the lead stopped on purpose does not wake it. Once the dev starts a new round, the previous round no longer wakes the lead. Each wake uses your plan. If you turn it off, the lead waits for you to write. Every lead except Claude Code and Codex needs it: see [The lead](choosing-agents.md#the-lead).
+**Wake on events** tells the lead when a dev finishes or a ticket changes, so the work goes on without a message from you. A dev the lead stopped on purpose does not wake it. Once the dev starts a new round, the previous round no longer wakes the lead. Each wake uses your plan. With it off, your ticket actions, your chat mentions and reminders when you return from **I'm away** can still wake the lead. Every lead except Claude Code and Codex needs it: see [The lead](choosing-agents.md#the-lead).
 
 ### Startup
 

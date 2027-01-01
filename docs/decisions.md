@@ -9,9 +9,11 @@ It asks because the default level is **Cautious**. To be asked less, [choose wha
 | **Needs you** | Questions the lead asks you | Answer |
 | **Lead chose** | Choices it made alone. The work already follows them | Keep or revert, when you like |
 | **Later** | Questions you put off | Nothing until the day you chose |
-| **Done** | Everything settled, including questions on closed tickets | Nothing |
+| **Done** | Settled questions and choices you kept | Nothing |
 
-Only **Needs you** counts in the orange number of the bar.
+Closing a ticket leaves its open questions in **Needs you** until you answer them, choose **Later** or drop them.
+
+Only **Needs you** counts in the orange number beside **Decisions**. In a narrow tab, a dot means another page needs you. Open the page menu to see which one.
 
 ## Answer a question
 

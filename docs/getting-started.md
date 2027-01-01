@@ -244,11 +244,13 @@ Click the terminal on the left, type this and press Enter:
 
 **You should see,** within a few minutes:
 
-1. The lead writes a **ticket**: one piece of work, with an ID such as `T-1`. The number beside **Board** in the bar goes up.
+1. The lead writes a **ticket**: one piece of work, with an ID such as `T-1`. Open **Board** to see it.
 2. **Dev #1** appears in **Dev team**, under **Working**.
 3. Click its row to see its terminal. The arrow takes you back to the list.
 
-You have nothing to type there. If the dev has a question, its row says **Needs lead** and the lead answers.
+In a narrow tab, open the page menu under **More** or the current page's name to see the counts. A dot means another page needs you.
+
+You have nothing to type in the dev's terminal. If the dev has a question, its row says **Needs lead** and the lead answers.
 
 **If no dev appears,** read what the lead says in its terminal. It may be asking you something, or the agent chosen for
 the devs may not be installed: go back to [step 3](#3-choose-your-agents).
@@ -269,7 +271,7 @@ or
 
 **You should see** the ticket leave the open tickets of the **Board** once the work is merged. The merge is on your computer only.
 
-If your project is also on GitHub or another server, **Decisions** in the bar then shows a number: the lead asks if it may push. You can say no, and the work stays on your computer.
+If your project is also on GitHub or another server, look in **Decisions** for the lead's question about pushing. You can say no, and the work stays on your computer.
 [Integration](integration.md) changes when it asks.
 
 That is a whole ticket. Next time, ask for two or three things in one message: the lead gives them to several devs at once.

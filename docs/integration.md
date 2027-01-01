@@ -50,7 +50,7 @@ Without it, the lead gives you the link to create the request, and nobody follow
 > [!NOTE]
 > We tried **Branches** and **Open PR/MR** on a private GitHub repository. Director's commands opened a draft, answered a comment and a question,
 > marked it ready and merged it after approval. We checked a failed test and its fix, a conflict, closing and reopening, and the ticket through to **Done**.
-> We used one account and ran the commands ourselves. We have not tried this on GitLab.
+> We ran the commands ourselves with one account. We have yet to try the whole process with a live lead or on GitLab.
 
 ### Choose when the request opens
 
@@ -134,7 +134,7 @@ The lead is told never to run the code of somebody else before it has read all o
 | The answers on its own requests | Turn off **Answer and correct on its own PR/MR** |
 | One request | **Pause** its ticket |
 | New requests | Turn off **Open PR/MR** |
-| Everything, at once | Turn off **Wake on events**, in **Settings → Automation**. The lead then waits for you to write, for all its work |
+| Automatic checks for new work | Turn off **Wake on events** in **Settings → Automation**. Your ticket actions, your chat mentions and reminders when you return from **I'm away** can still wake the lead |
 
 What is already written stays on GitHub or GitLab: delete it there.
 

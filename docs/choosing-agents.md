@@ -8,8 +8,8 @@ You have one or two coding agents installed and wonder which can do what. One of
 | --- | --- | --- |
 | **Claude Code** | Yes | Yes |
 | **Codex** | Yes | Yes |
-| **Antigravity** | Yes, tried once | Yes |
-| Agents you add | Yes, not tested yet | Yes |
+| **Antigravity** | Yes, tried once with stand-in devs | Yes |
+| Agents you add | Yes, tested with stand-ins only | Yes |
 | Other agents that Herdr knows | No | Yes, with limits |
 
 You choose the model and effort of Claude Code, Codex and Antigravity, and Director shows how much of their plan is used. An agent you add offers its own models, or none, and its usage is not shown. Only Claude Code and Codex can use several accounts.
@@ -35,7 +35,7 @@ Effort is how long the model thinks before it acts. Codex calls it **Reasoning**
 
 The lead plans, gives out the work, checks it and merges it.
 
-**Claude Code and Codex are tested as leads. The others are not.** Settings lists them under **Not tested yet**.
+**We tested Claude Code and Codex as leads.** Settings lists Antigravity and agents you add under **Not tested yet**.
 
 - **Antigravity** was tried once with the real agent, on December 26, 2026. It gave two small changes to two stand-in devs, refused a wrong one, restarted and
   merged both after a yes. This took 10 minutes and about 16% of the weekly limit of the plan we used. One run does not say how often it works, and yours can use more.
