@@ -259,23 +259,25 @@ class FakeN8n:
 # What it does comes from dev.json: a list of steps for `run`, one per call.
 DEV = '''
 import json, os, sys, time, pathlib
-home = pathlib.Path(os.environ["FAKE_DEV"]); argv = sys.argv[1:]
-with open(home / "dev.log", "a") as f: f.write(json.dumps(argv) + "\\n")
-def finish():
-    while (home / "hold").exists(): time.sleep(0.02)
-    pathlib.Path(argv[argv.index("--expect") + 1]).write_text(json.dumps({"status": "done", "summary": "Fixed the cart"}))
-if argv[0] == "ls": print("dr-" + (home / "live").read_text() if (home / "live").exists() else ""); sys.exit()
-if argv[0] == "wait":
-    if (home / "deaf").exists(): (home / "deaf").unlink(); print("hc: timed out"); sys.exit(1)
-    if not (home / "live").exists() and not os.path.exists(argv[argv.index("--expect") + 1]): print("dr-x is not running"); sys.exit(4)
-    finish(); sys.exit()
-steps = json.loads((home / "dev.json").read_text()); step = steps.pop(0); (home / "dev.json").write_text(json.dumps(steps))
-if step == "slow": time.sleep(1.5)
-if step in ("busy", "slow"): print("no free slot"); sys.exit(75)
-if step == "crash": print("(Dev #1 · x) (codex) exited at startup. codex was not found from here\\nsome screen line"); sys.exit(1)
-if step == "ask":
-    pathlib.Path(argv[argv.index("--expect") + 1]).write_text(json.dumps({"status": "blocked", "summary": "Which fee?"})); sys.exit()
-(home / "live").write_text(argv[1]); finish(); (home / "live").unlink()
+def stop_turn(dev, root, terminal): return "not-running"  # director-ticket loads this file when a ticket is canceled
+if __name__ == "__main__":
+    home = pathlib.Path(os.environ["FAKE_DEV"]); argv = sys.argv[1:]
+    with open(home / "dev.log", "a") as f: f.write(json.dumps(argv) + "\\n")
+    def finish():
+        while (home / "hold").exists(): time.sleep(0.02)
+        pathlib.Path(argv[argv.index("--expect") + 1]).write_text(json.dumps({"status": "done", "summary": "Fixed the cart"}))
+    if argv[0] == "ls": print("dr-" + (home / "live").read_text() if (home / "live").exists() else ""); sys.exit()
+    if argv[0] == "wait":
+        if (home / "deaf").exists(): (home / "deaf").unlink(); print("hc: timed out"); sys.exit(1)
+        if not (home / "live").exists() and not os.path.exists(argv[argv.index("--expect") + 1]): print("dr-x is not running"); sys.exit(4)
+        finish(); sys.exit()
+    steps = json.loads((home / "dev.json").read_text()); step = steps.pop(0); (home / "dev.json").write_text(json.dumps(steps))
+    if step == "slow": time.sleep(1.5)
+    if step in ("busy", "slow"): print("no free slot"); sys.exit(75)
+    if step == "crash": print("(Dev #1 · x) (codex) exited at startup. codex was not found from here\\nsome screen line"); sys.exit(1)
+    if step == "ask":
+        pathlib.Path(argv[argv.index("--expect") + 1]).write_text(json.dumps({"status": "blocked", "summary": "Which fee?"})); sys.exit()
+    (home / "live").write_text(argv[1]); finish(); (home / "live").unlink()
 '''
 
 DOCKER = '''#!{python}
