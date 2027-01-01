@@ -2163,7 +2163,9 @@ reason on stderr, 2 for a wrong option. Outside Git and beside a bare repository
   submodule commits or a stash there on no remote (a tag is not enough for a commit made in the copy), and with commits that are neither in the base of `worktree.json` (else the main
   checkout's branch) nor in `--into`. A commit counts when it is reachable or its nonempty patch matches a patch on the destination. `git cherry` only finds candidates.
   Director compares the bytes including context, whitespace, line endings, paths and modes. Text patches can have different blob IDs and hunk offsets. Binary patches include the full blob IDs. Merges and empty commits require ancestry.
-- Both removal without `--force` and cleanup after `land` check ignored files too, including in open submodules. They name local files that keep the copy. A file Director copied must still match its record. Installed `node_modules`, tagged caches and Python caches with only recognized contents can go. Without the record, local files outside caches stay.
+- Both removal (even with `--force`) and cleanup after `land` check ignored files, including in open submodules. Unchanged copies of local files and [known dependencies and build results](docs/how-it-works.md#6-the-merge) go with the copy. A changed file in `director-local.json` is saved even inside a build folder.
+- Move the rest under `.director/runs/<slug>/left/` (then `left-2/`, `left-3/`, …), mode 0700, keeping relative paths and permissions. Rename first. Across disks verify the bytes and mode or link target before unlinking the original. Never follow a link. On error the copy stays and the message names the problem and any folder with files already moved.
+- Print the saved folder on one line and add it as a ticket comment. `land` uses the tickets of the merge. Manual removal uses the open tickets for the slug or its last updated ticket if all are closed.
 - Then removes the copy and its branch. `--into` naming that same branch keeps it. Another branch checked out in the copy is
   kept too. Never removes the run folder.
 
@@ -2258,8 +2260,8 @@ engine options of `start`. Repeat `--check` for each command.
 5. It takes the send lock and checks the reviewed terminal instance, turn, idle state and outstanding notes or mentions before closing tickets and again at the last poll before stopping the dev. A busy sender or new work keeps the dev and copy open (exit 2). A ticket already closed stays closed. A ticket is closed only while it is as it was when the work was read: same dev, still a dev's, same status. One that the user or somebody else
    changed since stays as it is, and the lead is told that the work is merged and who has the ticket now. When it still has this dev, or when the slug got a newer ticket meanwhile, the dev and
    its copy stay. A ticket paused since stops the closing: exit 2, and the same command goes on after the pause. Called again after an interruption, it goes on from the last step done. A ticket that the user opened
-   again after that is refused, and stays open: `give` with the same slug makes a new copy for it. A copy that changed after the merge stays, as with a new stash in a
-   submodule, and the lead is told where it is and to tell the user. This is read last, once Herdr has said that no dev runs there. When Herdr cannot say it, the copy stays too. A commit
+   again after that is refused, and stays open: `give` with the same slug makes a new copy for it. A new tracked edit or untracked file after the merge keeps the copy, except for recognized Python caches. Ignored files follow the rules of `worktree remove`. A new stash in a
+   submodule also keeps the copy. The lead is told where it is and to tell the user. This is read last, once Herdr has said that no dev runs there. When Herdr cannot say it, the copy stays too. A commit
    that comes while Git removes the copy stays on its branch.
 6. **A name that serves again.** When the open tickets of the slug are all newer than the ones that were merged, nothing of the old task counts: the work of the new dev is tested and shown from
    step 1, with checks of its own. When the slug has both, from a landing that was interrupted, it refuses before it stops anything, with the command that takes the newer ticket off.

@@ -171,6 +171,7 @@ $HC_TERMINAL_ID, omitted when unset), director.project, director.member (the tea
 from __future__ import annotations
 
 import argparse
+import errno
 import fcntl
 import fnmatch
 import hashlib
@@ -3288,9 +3289,9 @@ def unchanged_local(path: Path, stamp: str) -> bool:
         return False
 
 
-def local_work(work: Path) -> list[str]:
-    """Git removes ignored files too. List every path, including those inside ignored directories."""
-    code, paths, err = git_run(work, "ls-files", "-z", "--others")
+def local_work(work: Path) -> list[Path]:
+    """The ignored paths that need saving. Git descends into ignored folders but never into links."""
+    code, paths, err = git_run(work, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
     if code or err:  # An unreadable directory can be a warning with exit 0.
         raise ValueError(f"Cannot check local files in {work}: {err or f'exit {code}'}")
     if not paths:
@@ -3300,32 +3301,99 @@ def local_work(work: Path) -> list[str]:
             stamps = json.loads(folder.read("director-local.json", limit=64 * 1024 * 1024) or "{}")
     except (OSError, ValueError, RecursionError):
         stamps = {}
-
-    @lru_cache(maxsize=None)
-    def cache(folder: Path) -> bool:
-        return disk().tagged(folder)
-
+    api = disk()
+    output = lru_cache(maxsize=None)(api.build_output)
     keep = []
     for name in paths.split("\0")[:-1]:
         path = Path(name)
+        if name.endswith("/"):
+            raise ValueError(f"Cannot move a nested repository: {shown(name)}.")
         if isinstance(stamps, dict) and name in stamps:
             if unchanged_local(work / path, stamps[name]):
                 continue
-        elif not name.endswith("/"):  # A nested repository always stays.
-            if "node_modules" in path.parts[:-1] or any(cache(work / parent) for parent in path.parents if parent.parts):
-                continue
-        keep.append(printable_text(os.fsencode(name).decode("utf-8", "replace")))
+        elif any(output(work / parent) for parent in reversed(path.parents) if parent.parts):
+            continue
+        keep.append(path)
     return keep
 
 
-def check_local_work(work: Path) -> None:
+def ignored_work(work: Path) -> list[Path]:
     keep = []
     if (work / ".gitmodules").exists():
         for path in git_out(work, "submodule", "foreach", "--quiet", "--recursive", 'printf "%s\\0" "$displaypath"').split("\0")[:-1]:
-            keep.extend(f"{path}/{file}" for file in local_work(work / path))
-    keep.extend(local_work(work))
-    if keep:
-        raise ValueError(f"Save these local files before removing the copy: {some(keep)}.")
+            keep.extend(Path(path) / file for file in local_work(work / path))
+    return keep + local_work(work)
+
+
+def move_local(source: Path, target: Path) -> None:
+    """Across disks, leave the original in place until the bytes, mode or link target have been checked."""
+    if os.path.lexists(target):  # Names can collide on a disk that ignores case.
+        raise ValueError(f"{target} already exists")
+    try:
+        source.rename(target)
+        return
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+    before = source.lstat()
+    if stat.S_ISLNK(before.st_mode):
+        stamp = link_stamp(os.readlink(source))
+    elif stat.S_ISREG(before.st_mode):
+        with os.fdopen(os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as src:
+            stamp = file_stamp(src, before.st_mode)
+    else:
+        raise ValueError("not a file or link")
+    try:
+        shutil.copy2(source, target, follow_symlinks=False)
+        after = source.lstat()
+        if (not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns
+                or target.lstat().st_mode != before.st_mode or not unchanged_local(target, stamp)):
+            raise ValueError("the saved copy does not match the original")
+    except (OSError, ValueError):
+        with suppress(OSError):
+            target.unlink()
+        raise
+    source.unlink()
+
+
+def save_ignored(root: Path, slug: str, work: Path, paths: list[Path]) -> Path:
+    run = private_folder(root, "runs", slug)
+    for n in itertools.count(1):
+        saved = run / ("left" if n == 1 else f"left-{n}")
+        try:
+            saved.mkdir(mode=0o700)
+            break
+        except FileExistsError:
+            continue
+    folders = {}
+    try:
+        for path in paths:
+            for parent in reversed(path.parents):
+                if parent.parts and parent not in folders:
+                    folders[parent] = stat.S_IMODE((work / parent).lstat().st_mode)
+                    (saved / parent).mkdir(mode=0o700)
+            move_local(work / path, saved / path)
+        for parent, mode in reversed(folders.items()):
+            (saved / parent).chmod(mode)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Cannot save {shown(str(path))}: {exc}. Check {saved} for files already moved.") from exc
+    return saved
+
+
+def report_saved(root: Path, slug: str, saved: Path, tickets: list[str] | None) -> None:
+    message = f"Saved local files from {slug} in {shown(str(saved))}."
+    print(message)
+    try:
+        if tickets is None:
+            # A lead can close the ticket just before running worktree remove by hand.
+            rows = [item for item in json.loads(ticket(str(root), "list", "--all", "--json")) if item.get("dev") == slug]
+            tickets = [item["id"] for item in rows if item["status"] not in ticket_api().CLOSED]
+            if rows and not tickets:
+                tickets = [max(rows, key=lambda row: row["updated_at"])["id"]]
+        for ident in tickets:
+            ticket(str(root), "comment", ident, message)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        log.warning("Could not tell the ticket of %s where its files are: %s", slug, exc)
 
 
 def submodule_commits(work: Path) -> list[str]:
@@ -3389,13 +3457,14 @@ def refuse_lost_work(root: Path, work: Path, tips: list[str], refs: list[str]) -
                          "pass --force to lose it.")
 
 
-def worktree_remove(root: Path, name: str, into: str = "", force: bool = False, landed: str = "") -> dict:
+def worktree_remove(root: Path, name: str, into: str = "", force: bool = False, landed: str = "",
+                    tickets: list[str] | None = None) -> dict:
     """No dev of the project starts between the look at the live ones and the end of the copy."""
     with number_lock(str(root)) if os.path.lexists(root / ".director") else nullcontext():
-        return remove_copy(root, name, into, force, landed)
+        return remove_copy(root, name, into, force, landed, tickets)
 
 
-def remove_copy(root: Path, name: str, into: str, force: bool, landed: str) -> dict:
+def remove_copy(root: Path, name: str, into: str, force: bool, landed: str, tickets: list[str] | None = None) -> dict:
     """landed: the commit that land read, tested and merged. Nothing else may go with the copy."""
     slug = ticket_api().validate_slug(name)
     work = root / ".director/worktrees" / slug
@@ -3419,7 +3488,14 @@ def remove_copy(root: Path, name: str, into: str, force: bool, landed: str) -> d
             raise ValueError("The destination no longer has the reviewed commit.")
         nested = work.is_dir() and (unfinished_step(work) or submodule_commits(work))
         leftovers = changed_files(work) if work.is_dir() else []
-        if changes := [line[3:] for line in leftovers if not line.startswith("??")]:
+        changes = [line[3:] for line in leftovers if not line.startswith("??")]
+        if leftovers and not changes:
+            # Tests can leave bytecode in a repository without a .gitignore. Check the contents before forcing removal.
+            output = lru_cache(maxsize=None)(disk().python_cache)
+            for path in git_out(work, "ls-files", "--others", "--exclude-standard", "-z").split("\0")[:-1]:
+                if not any(parent.name in ("__pycache__", ".pytest_cache") and output(work / parent) for parent in Path(path).parents):
+                    changes.append(shown(path))
+        if changes:
             raise ValueError(f"It changed after the merge: {some(changes)}.")
         if nested or tip not in ("", landed) or (listed or {}).get("HEAD", landed) != landed:
             raise ValueError("It changed after the merge.")
@@ -3430,8 +3506,14 @@ def remove_copy(root: Path, name: str, into: str, force: bool, landed: str) -> d
         refs = [found for found in dict.fromkeys((record["base"], target)) if found and (keep or found != ref) and commit_of(root, found)]
         refuse_lost_work(root, work, tips, refs)
     if listed:
-        if not force and work.is_dir():
-            check_local_work(work)
+        if work.is_dir() and (paths := ignored_work(work)):
+            try:
+                saved = save_ignored(root, slug, work, paths)
+            except OSError as exc:
+                raise ValueError(f"Cannot save local files from {slug}: {exc}") from exc
+            report_saved(root, slug, saved, tickets)
+            if not force and (changed_files(work) != leftovers or ignored_work(work)):
+                raise ValueError("The copy changed while saving local files. Check it before removing it.")
         # Git wants --force for a copy with submodules, even a clean one. Its work was checked above.
         forced = force or bool(leftovers) or (work / ".gitmodules").exists()
         git_out(root, "worktree", "remove", *["--force"] * forced, str(work))
@@ -6205,7 +6287,7 @@ def finish_landing(root: Path, dev: DevTerminal, record: dict, save: Callable[[]
         stop(name, reviewed=reviewed, done=done)
         if copy:
             try:
-                worktree_remove(root, name, branch, landed=tip)
+                worktree_remove(root, name, branch, landed=tip, tickets=record["tickets"])
             except ValueError as exc:
                 left = (f"\nIts copy stays: {copy['worktree']}. " if os.path.lexists(copy["worktree"]) else "\n") + f"{exc} Tell the user."
     for ident in taken:

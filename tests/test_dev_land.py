@@ -1,4 +1,5 @@
 """director-dev land: it tests and shows a dev's work, and merges only what its lead was shown. Every refusal leaves main as it was."""
+import errno
 import json
 import re
 import sys
@@ -598,17 +599,92 @@ def test_a_commit_made_during_the_merge_is_not_merged(w, monkeypatch):
     assert w.git("log", "-1", "--format=%s") == "Merge branch 'director/cart'"
 
 
-@pytest.mark.parametrize("path", ["notes/ideas.md", "__pycache__/draft.py", ".pytest_cache/report.md", ".env"])
-def test_land_names_the_local_file_that_keeps_the_copy(w, path):
-    w.write(".gitignore", "notes/\n.env\n")
-    w.git("commit", "-qam", "Ignore local files")
-    w.write(".env", "FIRST=1")
+@pytest.mark.parametrize("path", ["__pycache__/draft.py", ".pytest_cache/report.md"])
+def test_land_keeps_untracked_work_in_a_cache_folder(w, path):
     w.give()
     (w.copy() / path).parent.mkdir(exist_ok=True)
     w.write(path, "only here", w.copy())
     code, said = w.reviewed()
     assert code == 0 and "Its copy stays" in said and path in said and "only here" not in said, said
     assert (w.copy() / path).read_text() == "only here" and "director/cart" in w.git("branch")
+
+
+@pytest.mark.parametrize("branches", [False, True])
+def test_land_moves_ignored_files_and_tells_the_ticket(w, branches):
+    w.settings(branches=branches)
+    w.write(".gitignore", "notes/\n.env\nbuild/\n")
+    w.git("commit", "-qam", "Ignore local files")
+    w.write(".env", "FIRST=1")
+    w.give()
+    for path in ("notes/ideas.md", ".env", "build/bundle"):
+        (w.copy() / path).parent.mkdir(exist_ok=True)
+        w.write(path, "only here", w.copy())
+    code, said = w.reviewed()
+    saved = w.run_folder() / "left"
+    assert code == 0 and str(saved) in said and not w.copy().exists(), said
+    assert (saved / ".env").read_text() == (saved / "notes/ideas.md").read_text() == "only here"
+    assert not (saved / "build").exists() and "only here" not in said
+    assert str(saved) in w.tickets()["T-1"]["comments"][-1]["text"]
+
+
+@pytest.mark.parametrize("done", [False, True])
+def test_manual_removal_tells_the_ticket(w, done):
+    w.dev("worktree", "add", "cart")
+    w.ticket("add", "Cart", "--assignee", "dev", "--dev", "cart")
+    if done:
+        w.ticket("set", "T-1", "--status", "done")
+    w.write("note", "only here", w.copy())
+    w.git("config", "core.excludesFile", str(w.root / "ignored"))
+    w.write("ignored", "note\n")
+    code, said = w.dev("worktree", "remove", "cart")
+    saved = w.run_folder() / "left"
+    assert code == 0 and str(saved) in said and str(saved) in w.tickets()["T-1"]["comments"][-1]["text"]
+    assert (saved / "note").read_text() == "only here"
+
+
+@pytest.mark.parametrize("failure", ["", "corrupt", "full", "mode"])
+def test_saving_local_files_on_another_disk_checks_before_unlinking(w, monkeypatch, failure):
+    w.write(".gitignore", "notes/\n")
+    w.git("commit", "-qam", "Ignore local notes")
+    w.dev("worktree", "add", "cart")
+    notes = w.copy() / "notes"
+    notes.mkdir()
+    original = notes / "ideas"
+    original.write_bytes(b"ideas\x00\xff")
+    original.chmod(0o640)
+    (notes / "link").symlink_to("missing")
+    rename = Path.rename
+
+    def across(path, dest):
+        if path.parent == notes:
+            raise OSError(errno.EXDEV, "another disk")
+        return rename(path, dest)
+
+    def interrupted(source, dest, **kwargs):
+        if failure == "mode":
+            dest.write_bytes(source.read_bytes())
+            dest.chmod(0o600)
+            return
+        dest.write_text("partial")
+        dest.chmod(0o640)
+        if failure == "full":
+            raise OSError(errno.ENOSPC, "disk full")
+
+    monkeypatch.setattr(Path, "rename", across)
+    if failure:
+        monkeypatch.setattr(dd.shutil, "copy2", interrupted)
+    code, said = w.dev("worktree", "remove", "cart")
+    saved = w.run_folder() / "left/notes"
+    if failure:
+        assert code == 1 and "Cannot save notes/ideas" in said
+        assert ("disk full" if failure == "full" else "does not match") in said
+        assert original.read_bytes() == b"ideas\x00\xff" and not (saved / "ideas").exists()
+        assert "director/cart" in w.git("branch")
+    else:
+        assert code == 0 and not notes.exists(), said
+        assert (saved / "ideas").read_bytes() == b"ideas\x00\xff"
+        assert (saved / "ideas").stat().st_mode & 0o777 == 0o640
+        assert (saved / "link").readlink() == Path("missing")
 
 
 def test_land_removes_a_copy_with_only_caches_and_an_unchanged_local_file(w):

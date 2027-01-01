@@ -348,11 +348,10 @@ key on, proceed and flag it.
 ```bash
 git merge --ff-only <tested-tip>                              # on <base>, once per batch
 director-dev stop <slug> --log .director/runs/<slug>/log.txt  # then, for each dev
-director-dev worktree remove <slug>                           # the copy and its branch. Keeps the run folder
+director-dev worktree remove <slug>                           # removes the copy and its branch
 ```
 
-`worktree remove` refuses while a dev runs there or when work would be lost. Then do what it says. Use `--force` only for work the user
-told you to drop.
+If it saves files in `left/`, tell the user where. If it refuses, do what it says. Use `--force` only for work the user told you to drop.
 
 Keep `.director/runs/<slug>/` while the user may need it. Stop idle devs you will not use again: each holds a session and a slot.
 

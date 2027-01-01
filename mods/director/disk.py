@@ -244,6 +244,20 @@ def tagged(folder: Path) -> bool:
         return False
 
 
+# Only when removing a whole copy. Cleaning caches in a live project has stricter rules.
+BUILD_FOLDERS = {"node_modules", ".venv", "dist", "build", "out", "target", "coverage", ".next", ".nuxt",
+                 ".turbo", ".cache", ".gradle", ".mypy_cache", ".ruff_cache"}
+
+
+def build_output(folder: Path) -> bool:
+    if folder.name in BUILD_FOLDERS or tagged(folder):
+        return True
+    try:
+        return stat.S_ISREG((folder / "pyvenv.cfg").lstat().st_mode)
+    except OSError:
+        return False
+
+
 def find(work: Path, names: list[str]) -> tuple[list[str], list[tuple[str, str]]]:
     """The caches of a copy, and what the list names that is none, with the reason."""
     kept = [(name, "it is not a folder of the copy") for name in names if not valid(name)]

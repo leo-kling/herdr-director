@@ -88,8 +88,17 @@ If a dev starts another turn or gets a new note during the checks, Director keep
 
 The lead then removes each finished dev's copy and branch. The command it uses refuses while a dev still runs there, also after you moved the project's folder, or when work would be lost.
 
-If you leave a note in a copy or edit a local file such as `.env`, the lead tells you which file kept the copy, even if Git ignores it. Move the file somewhere safe before removing the copy.
-Installed dependencies in `node_modules`, recognized build caches and unchanged local files that Director copied can go with the copy.
+If you leave an uncommitted change or a new file that Git shows, the lead tells you which file kept the copy.
+
+**Files Git ignores.** Director saves a note, a log or an edited `.env` in `.director/runs/<slug>/left/`. If that folder exists, it uses `left-2/`, then `left-3/` and so on.
+The command and the ticket give you the path. Files keep their names, folders and permissions. Links stay links.
+If a move fails, the copy stays and the message tells you where to look.
+
+These can go with the copy when Git ignores them:
+
+- Local files Director copied that still match what it wrote.
+- Dependencies and build results in `node_modules`, `.venv`, `dist`, `build`, `out`, `target`, `coverage`, `.next`, `.nuxt`, `.turbo`, `.cache`, `.gradle`, `.mypy_cache` and `.ruff_cache`.
+- Environments with `pyvenv.cfg`, folders marked with a valid `CACHEDIR.TAG` and Python's `__pycache__` and `.pytest_cache` with only the usual cache files.
 
 After a cherry-pick or rebase, Director checks each change against the destination. The patch must match down to the indentation, line endings and surrounding lines. If it differs, the copy and branch stay.
 

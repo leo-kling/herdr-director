@@ -305,32 +305,78 @@ def test_missing_parts_come_with_a_command(lab):
 # ---------------------------------------------------------------- remove and ls
 
 
-def test_remove_keeps_ignored_files_and_changes_to_copied_files(lab):
+def test_remove_moves_ignored_files_and_changes_to_copied_files(lab):
     put(lab.root / ".env", "FIRST=1")
     lab.add("one")
-    work = lab.copies / "one"
-    put(work / "secrets/notes.txt", "only here")
-    assert "secrets/notes.txt" in lab.cli("worktree", "remove", "one", code=1)
-    (work / "secrets/notes.txt").unlink()
-    put(work / ".env", "OTHER=2")
-    said = lab.cli("worktree", "remove", "one", code=1)
-    assert ".env" in said and "OTHER" not in said
-    assert (work / ".env").read_text() == "OTHER=2"
-    lab.cli("worktree", "remove", "one", "--force")
+    work, run = lab.copies / "one", lab.runs / "one"
+    put(run / "left/secrets/notes.txt", "previous")
+    put(work / "secrets/notes.txt", "only here", 0o640)
+    (work / "secrets").chmod(0o750)
+    put(work / ".env", "OTHER=2", 0o600)
+    target = put(lab.base / "other", "outside")
+    (work / "secrets/link").symlink_to(target)
+    inode = (work / ".env").stat().st_ino
+    said = lab.cli("worktree", "remove", "one")
+    saved = run / "left-2"
+    assert str(saved) in said and "OTHER" not in said and not work.exists()
+    assert (saved / ".env").read_text() == "OTHER=2" and (saved / ".env").stat().st_ino == inode
+    assert (saved / "secrets/notes.txt").read_text() == "only here"
+    assert stat.S_IMODE((saved / "secrets").stat().st_mode) == 0o750
+    assert stat.S_IMODE((saved / "secrets/notes.txt").stat().st_mode) == 0o640
+    assert (saved / "secrets/link").readlink() == target and target.read_text() == "outside"
+    assert (run / "left/secrets/notes.txt").read_text() == "previous"
 
 
 def test_remove_recognizes_the_original_copy_including_links(lab):
     put(lab.root / ".env", "FIRST=1")
     (lab.root / ".env.local").symlink_to(".env")
     lab.add("one")
+    lab.add("two")
     put(lab.root / ".env", "SECOND=2")
     link = lab.copies / "one/.env.local"
     link.unlink()
     link.symlink_to("readme")
-    assert ".env.local" in lab.cli("worktree", "remove", "one", code=1)
-    link.unlink()
-    link.symlink_to(".env")
     lab.cli("worktree", "remove", "one")
+    assert (lab.runs / "one/left/.env.local").readlink() == Path("readme")
+    assert not (lab.runs / "one/left/.env").exists()
+    lab.cli("worktree", "remove", "two")
+    assert not (lab.runs / "two/left").exists()
+
+
+def test_force_still_saves_an_edited_local_file_inside_a_dependency(lab):
+    lab.commit(__worktreeinclude="node_modules/\n")
+    put(lab.root / "node_modules/shop/config", "original")
+    lab.add("one")
+    put(lab.copies / "one/node_modules/shop/config", "edited")
+    lab.cli("worktree", "remove", "one", "--force")
+    assert (lab.runs / "one/left/node_modules/shop/config").read_text() == "edited"
+
+
+def test_ignored_build_folders_go_but_the_log_stays(lab):
+    names = ("node_modules", ".venv", "dist", "build", "out", "target", "coverage", ".next", ".nuxt", ".turbo", ".cache", ".gradle")
+    lab.commit(__gitignore="temp/\n")
+    lab.add("one")
+    work = lab.copies / "one"
+    for name in names:
+        put(work / "temp" / name / "file")
+    put(work / "temp/my-env/pyvenv.cfg")
+    put(work / "temp/my-env/lib/thing")
+    put(work / "temp/objects/CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55\n")
+    put(work / "temp/build.log", "log")
+    put(work / "temp/__pycache__/draft.py", "mine")
+    lab.cli("worktree", "remove", "one")
+    saved = lab.runs / "one/left/temp"
+    assert sorted(p.name for p in saved.iterdir()) == ["__pycache__", "build.log"]
+    assert (saved / "__pycache__/draft.py").read_text() == "mine"
+
+
+def test_untracked_work_blocks_removal_before_any_ignored_file_moves(lab):
+    lab.add("one")
+    work = lab.copies / "one"
+    put(work / "secrets/note")
+    put(work / "build/source.py")
+    assert "build/source.py" in lab.cli("worktree", "remove", "one", code=1)
+    assert (work / "secrets/note").exists() and not (lab.runs / "one/left").exists()
 
 
 def test_remove_waits_for_the_work_to_be_merged(lab):
@@ -569,9 +615,8 @@ def test_submodules(lab):
     lab.git("push", "-q", "origin", "HEAD:refs/heads/newer", cwd=work / "libs/pay")
     note = put(work / "libs/pay/notes/draft.md")
     lab.git("config", "core.excludesFile", put(lab.base / "ignored", "notes/\n"), cwd=work / "libs/pay")
-    assert "libs/pay/notes/draft.md" in lab.cli("worktree", "remove", "one", code=1)
-    note.unlink()
     lab.cli("worktree", "remove", "one")
+    assert not note.exists() and (lab.runs / "one/left/libs/pay/notes/draft.md").read_text() == "x\n"
     lab.add("draft")
     lab.git("submodule", "update", "-q", "--init", cwd=lab.copies / "draft")
     # A version that the remote has under a tag, on none of its branches.
