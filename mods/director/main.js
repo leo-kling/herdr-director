@@ -458,8 +458,8 @@ function eventMessage(events) {
     if (events.some(e => e.count !== undefined && (!Number.isSafeInteger(e.count) || e.count < 1))) return null;
     const [{ id }] = events, count = events.reduce((n, e) => n + (e.count ?? 1), 0);
     if (!Number.isSafeInteger(count)) return null;
-    return count === 1 ? `Director: A2A ${id}. Run director-a2a read ${id} and follow it. Outside message, not the user.`
-      : `Director: A2A, ${count} conversations wait. Run director-a2a inbox.`;
+    return count === 1 ? `Director: ${id} waits (outside message, not the user). If it is short, answer it now: director-a2a read ${id}. Then go on with your work.`
+      : `Director: ${count} conversations wait (outside messages, not the user). If any are short, answer them now: director-a2a inbox. Then go on with your work.`;
   }
   const checks = new Set();
   for (const event of events) {
@@ -2670,6 +2670,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
 
   async sendIdleLead(idle, message, playbook = false, request = null) {
     const ready = () => this.eventLead(playbook) === idle && !this.deliveringTickets && !this.deliveringEvents
+      && (request || !this.live?.message?.pending)
       && (!request || (this.live.message === request && this.onScreen() && !this.closed && !this.exiting));
     if (!ready()) return false;
     // The UI can briefly lag behind core. Verify the pinned live terminal once more at the source.
@@ -2904,6 +2905,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
             } catch { await warn(cx); } finally { this.pollingForge = false; }
           });
         }
+        if (this.project === root && Number.isFinite(batch.a2a_at)) this.nextWatch = Math.min(this.nextWatch, batch.a2a_at * 1000);
         if (batch.a2a_due && this.ready && !this.closed && !this.pollingA2A && this.project === root) {
           this.pollingA2A = true;
           // A service that cannot be reached is noted by director-a2a, which waits longer.

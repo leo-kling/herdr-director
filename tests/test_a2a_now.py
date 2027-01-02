@@ -84,7 +84,7 @@ def test_only_the_lead_no_script_and_only_when_allowed(a2a, lead, monkeypatch):
         a2a.terminal.write_text(json.dumps({**a2a.info, **extra}))
         assert not lead("ticket", "list").stderr
     a2a.terminal.write_text(json.dumps(a2a.info))
-    for file, value in [("ticket-queue.json", {"away": {str(a2a.root): [{"id": "M-1", "until": 4000000000}]}}),
+    for file, value in [("ticket-queue.json", {"away": {str(a2a.root): [{"id": "M-1", "until": 4000000000, "stopped_at": None}]}}),
                         ("state.json", {"projects": {str(a2a.root): {"lead": {"watch": False}}}})]:
         path = a2a.data / file
         path.write_text(json.dumps(value))
@@ -108,3 +108,108 @@ def test_claude_hook_shares_the_command_lock_ignores_subagents_and_never_blocks(
     assert json.loads(hook(json.dumps(event))) == {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": ONE}}
     assert not lead("dev", "decisions").stderr and not hook(json.dumps(event))
     assert scan(a2a)["events"][0]["id"] == "A-1"
+
+
+def test_user_first_then_outside_then_routine_even_when_more_arrive():
+    from test_a2a_messages import WATCH
+    data = {"events": [], "next": 1, "delivered": []}
+
+    def add(kind, key, **extra):
+        WATCH["enqueue"](data, 1, kind, key, **extra)
+
+    def send():
+        batch = WATCH["reserve"](data, 2, WATCH["KINDS"])
+        WATCH["finish"](data, 2, batch["token"], True)
+        return [event["id"] for event in batch["events"]]
+
+    add("late", "T-1")
+    add("ci-failed", "T-2")
+    add("ready", "T-3")
+    add("a2a", "A-1")
+    add("chat", "C-1", user=True)
+    assert send() == ["C-1"]
+    assert send() == ["A-1"]
+    add("a2a", "A-2")
+    assert send() == ["T-1", "T-2", "T-3"]
+    assert send() == ["A-2"]
+    add("ready", "T-4")
+    add("a2a", "A-3")
+    assert send() == ["A-3"], "the previous batch did not pass this ticket"
+
+
+def test_no_idle_wake_during_a_mandate(a2a, lead):
+    question(a2a)
+    queue = a2a.data / "ticket-queue.json"
+    queue.write_text(json.dumps({"away": {str(a2a.root): [{"id": "M-1", "until": 4000000000, "stopped_at": None}]}}))
+    assert not scan(a2a).get("events") and not lead("ticket", "list").stderr
+    queue.unlink()
+    assert scan(a2a)["events"][0]["id"] == "A-1"
+
+
+def test_one_complete_question_is_ready_on_the_first_scan_after_four_seconds(a2a, lead, monkeypatch):
+    import time
+    from types import SimpleNamespace
+    from test_a2a_messages import WATCH
+    now = int(time.time())
+    monkeypatch.setattr(time, "time", lambda: now)
+    a2a.globals["QUIET"] = 15
+    a2a.world.say("discord", ROOM["discord"], "When does the shop open?", ping=True)
+    look(a2a)
+    args = SimpleNamespace(data=a2a.data, root=a2a.root, cmd="scan", devs="[]", lead=None, claim=True)
+    now += 3
+    assert not WATCH["update"](args).get("events") and not lead("ticket", "list").stderr
+    now += 1
+    a2a.world.seen.clear()
+    result = WATCH["update"](args)
+    assert result["events"][0]["id"] == "A-1" and result["a2a_at"] == now + 6
+    assert not a2a.world.seen and lead("ticket", "list").stderr.strip() == ONE
+    a2a("lead", "read", "A-1")
+    a2a("user", "set", "team", "--config", '{"limits":{"quiet":30}}')
+    a2a.world.say("discord", ROOM["discord"], "And tomorrow?", ping=True)
+    look(a2a)
+    assert a2a.saved(".wake")["looks"]["*"]["at"] == now + 30
+
+
+def test_one_hundred_mentions_from_a_stranger_use_the_same_budget(a2a, lead):
+    a2a("user", "set", "team", "--config", '{"people":"anyone"}')
+    for n in range(100):
+        a2a.world.say("discord", ROOM["discord"], str(n), who="mallory", ping=True)
+    out = look(a2a)
+    assert (out["received"], out["held"], out["refused"]) == (5, 5, 90)
+    assert lead("ticket", "list").stderr.strip() == ONE
+    assert not lead("dev", "decisions").stderr
+    assert len(a2a("lead", "read", "A-1")["messages"]) == 5
+    assert look(a2a, seconds=3601)["received"] == 5
+    assert lead("ticket", "list").stderr.strip() == ONE
+
+
+def test_inbox_puts_people_first_oldest_unread_first_and_leaves_history_alone(a2a):
+    ready(a2a, "slack", allowed=[person("slack"), {**person("slack", "otherbot"), "bot": True}])
+    for who in ("otherbot", "ada", "ada"):
+        a2a.world.say("slack", ROOM["slack"], "hello", who=who, ping=True)
+    assert look(a2a)["received"] == 3
+
+    def ids(cmd):
+        return [r["id"] for r in a2a("lead", cmd)["items"]]
+
+    assert ids("inbox") == ["A-2", "A-3", "A-1"]
+    a2a("lead", "read", "A-2")
+    assert ids("inbox") == ["A-3", "A-1", "A-2"]
+    assert ids("history") == ["A-3", "A-2", "A-1"]
+
+
+def test_new_words_after_a_reminder_wait_for_quiet_even_without_a_read(a2a, lead, monkeypatch):
+    import time
+    now = int(time.time())
+    monkeypatch.setattr(time, "time", lambda: now)
+    question(a2a)
+    assert lead("ticket", "list").stderr.strip() == ONE
+    a2a.globals["QUIET"] = 15
+    now += 60
+    question(a2a)
+    assert not lead("ticket", "list").stderr
+    assert a2a.saved(".wake")["wakes"] == {"A-1": ["team", 0]}, "keep the first idle wake"
+    now += 15
+    look(a2a)
+    assert lead("ticket", "list").stderr.strip() == ONE
+    assert not lead("ticket", "list").stderr

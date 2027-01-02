@@ -156,24 +156,23 @@ def test_a_slow_service_cannot_keep_the_next_one_waiting(a2a, monkeypatch, fails
     ready(a2a, "discord")
     a2a.add("slack", name="Second")
     look(a2a)
-    real, clock, seen = a2a.globals["look_at"], time.monotonic, []
-    elapsed = 0
+    from threading import Event
+    real, fast = a2a.globals["look_at"], Event()
+    a2a.world.say("slack", ROOM["slack"], "hello", ping=True)
 
     def slow(store, saved, conn, plan, until, out):
-        nonlocal elapsed
-        seen.append(conn["provider"])
-        if fails and conn["provider"] == "discord":
-            a2a.world.fail("/messages", 500)
-        real(store, saved, conn, plan, until, out)
         if conn["provider"] == "discord":
-            elapsed += 41
+            assert fast.wait(3), "Slack must publish while Discord is still waiting"
+            assert a2a.saved(".wake")["wakes"] == {"A-1": ["second", 0]}
+            if fails:
+                a2a.world.fail("/messages", 500)
+        real(store, saved, conn, plan, until, out)
+        if conn["provider"] == "slack":
+            fast.set()
 
     monkeypatch.setitem(a2a.globals, "look_at", slow)
-    monkeypatch.setattr(time, "monotonic", lambda: clock() + elapsed)
-    assert look(a2a)["failed"] == int(fails)
-    assert seen == ["discord"]
-    look(a2a)
-    assert seen[1] == "slack"
+    out = look(a2a)
+    assert (out["looked"], out["failed"], out["received"]) == (2, int(fails), 1)
 
 
 def test_a_migrated_group_warns_without_adding_it_or_stopping_the_others(a2a):

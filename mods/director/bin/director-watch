@@ -417,6 +417,14 @@ def a2a_news(directory, root):
     if box is None:
         return {"due": 0, "wakes": {}} if os.path.lexists(directory / "a2a" / f"{name}.json") else None
     now = time.time()
+    if box.get("quiet") and box["looks"]["*"]["at"] <= now and any(row[0] <= now for row in box["quiet"].values()):
+        a2a = ticket.sibling("director-a2a")
+        try:
+            box = a2a["after_quiet"](a2a["Store"](directory, root), int(now))
+        except BlockingIOError:
+            return {"due": 0, "wakes": box["wakes"]}  # retry on the next look without losing prior acknowledgements
+        if not box:
+            return {"due": 0, "wakes": {}}
     dates = [0 if look["at"] > now + look["delay"] + CLOCK_SLACK else look["at"] for look in box["looks"].values()]
     return {"due": min(dates, default=None), "wakes": box["wakes"], "waiting": box.get("waiting", len(box["wakes"]))}
 
@@ -538,10 +546,19 @@ def reserve(data, now, kinds):
               e["kind"] in kinds]
     if not events:
         return {}
-    # A reminder of a chat or of outside messages is its own line, so a batch holds only one sort. The oldest goes first.
+    # A user always goes first. Outside messages can pass routine work once, then the oldest
+    # waiting batch has its turn. A released reservation never spends that turn.
     def sort(event):
         return event["kind"] if event["kind"] in APART else ""
-    events = [e for e in events if sort(e) == sort(events[0])]
+    user = [e for e in events if e["kind"] == "chat" and e.get("user")]
+    if user:
+        events = user + [e for e in events if e["kind"] == "chat" and not e.get("user")]
+    else:
+        first = events[0]
+        if first["kind"] in ("ready", "late", "ci-failed") and not any(
+                e["kind"] == "a2a" and e["revision"] > first["revision"] for e in data.get("delivered", [])):
+            first = next((e for e in events if e["kind"] == "a2a"), first)
+        events = [e for e in events if sort(e) == sort(first)]
     if events[0]["kind"] == "a2a" and len(events) > 64:
         # Keep a connection in one reminder. Acknowledge every revision behind its count.
         groups = {}
@@ -978,7 +995,8 @@ def update(args):
         enabled = settings.get("watch", True) is True
         ended, deadlines, mentions, news, a2a, live = {}, [], {}, None, None, None
         if args.cmd == "scan":
-            ended, deadlines = source("ticket-queue.json", lambda: mandates(args.data, root)) or ({}, [])
+            mandates_read = source("ticket-queue.json", lambda: mandates(args.data, root))
+            ended, deadlines = mandates_read or ({}, [])
             mentions = source("chat reminders", lambda: lead_mentions(args.data, root))
             news = source("workflow news", lambda: workflow_news(args.data, root)) if enabled else None
             a2a = source("outside messages", lambda: a2a_news(args.data, root)) if enabled else None
@@ -1006,13 +1024,18 @@ def update(args):
                 data["events"] = [e for e in data["events"] if forge_event_wanted(e, settings)]
             if args.claim and full:
                 kinds = KINDS | FORGE_KINDS if items is not None else {"chat"} if enabled else set()
+                if deadlines or mandates_read is None:
+                    kinds = kinds - {"a2a"}
                 result = reserve(data, now, kinds if follow_ci else kinds - {"ci-failed"})
             if follow_ci and due_ci(data, items, now):
                 result["ci_due"] = True
             if wants and forge_due(data, now):
                 result["forge_due"] = True
-            if items is not None and a2a and a2a["due"] is not None and a2a["due"] <= now:
-                result["a2a_due"] = True
+            if items is not None and a2a and a2a["due"] is not None:
+                if a2a["due"] <= now:
+                    result["a2a_due"] = True
+                else:
+                    result["a2a_at"] = a2a["due"]
             if live and live["due"]:
                 result["live_due"] = True
             if wants and (trouble := forge_trouble(data, settings, items)):

@@ -1,4 +1,5 @@
 // Terminal recovery and feed upgrades. Real mod callbacks, a fake clock, no Herdr or hc process.
+import { createHash } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { moduleSource } from "./director-host.js";
@@ -90,7 +91,7 @@ function host() {
     async sleep(ms) { h.now += ms; },
   };
   const { Director, FEED_ARGV, feedCommand } = vm.runInNewContext(source + "\n({ Director, FEED_ARGV, feedCommand })", {
-    boardPages, buttonSize, lostJob, shareWork, size, wakeBridge() {}, menuOpen: () => null, popoverOpen: () => null, View: class {}, checking: () => false, props: () => h.props,
+    createHash, boardPages, buttonSize, lostJob, shareWork, size, wakeBridge() {}, menuOpen: () => null, popoverOpen: () => null, View: class {}, checking: () => false, props: () => h.props,
     spaces: () => h.spaces, terminals: () => h.terms, panes: () => h.panes, focused: () => ({ pane: h.focus || "bar", tab: "tab" }),
     window: () => ({ visible: true }), Date: { now: () => h.now },
     home: () => "/home/test", appHome: () => "/app",

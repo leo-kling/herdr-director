@@ -957,7 +957,7 @@ Only the user and the lead get `instructions` in a connection row. Other callers
 | `rights.work` | Ids of `allowed` whose message may ask for a change to the project. For everyone else the lead may only answer. Whoever leaves `allowed` leaves this list |
 | `shared` | Ids of `channels` that several teams share, on Discord only: see [A shared channel](#a-shared-channel) |
 | `limits.requests_open` | Open requests of one shared channel above which this team takes no other one, 1 to 20 |
-| `limits.quiet` | Optional. Seconds without a new message before the lead is told, 0 to 120, 15 when it is missing. 0: at once. Never more than 60 seconds after the first message, so more than 60 changes nothing |
+| `limits.quiet` | Optional. Seconds without a new message before the lead is told, 0 to 120. Without this setting, 15 seconds, or 4 for one Discord question from a person that mentions the bot and ends with `?` or `？`, without files or a forward. 0: at once. Never more than 60 seconds after the first message, so more than 60 changes nothing |
 | `instructions` | Private text for the lead, 4,000 characters at most. One that holds a secret is refused |
 | `every` | Seconds between two looks, 5 to 300 |
 
@@ -1020,8 +1020,8 @@ Example of a connection row from `show team-discord --json`
 
 | Command | Who | Effect |
 |---|---|---|
-| `poll` | `director-watch a2a` | Looks at due connections in order of last attempt, oldest first. Failed attempts count too. Returns `{looked, received, added, refused, held, skipped, conversations, failed}`. `conversations` lists the new ids. If Slack still has pages after a skipped batch, `skipped_at_least: true` marks the count as a minimum and the log says “At least”. A concurrent look returns `busy` |
-| `inbox` | the lead, the user | Open conversations without the text |
+| `poll` | `director-watch a2a` | Looks at due connections in order of last attempt, oldest first. Up to three groups at once. Connections with the same known bot, those of a service whose bot is unknown and all Telegram connections each run in sequence within their group. Failed attempts count too. Returns `{looked, received, added, refused, held, skipped, conversations, failed}`. `conversations` lists the new ids. If Slack still has pages after a skipped batch, `skipped_at_least: true` marks the count as a minimum and the log says “At least”. A concurrent look returns `busy` |
+| `inbox` | the lead, the user | Open conversations without the text. Unread first, people before bots, oldest unread message first within each group. Then the rest by latest activity |
 | `history [--connection ID] [--limit N]` | anyone | Open and closed conversations, newest activity first. Only the user and lead get `first`, the first 120 characters. Default 50 |
 | `read A-n` | the lead, the user | The messages and replies. Each outside line starts with a bar, between two marks that change each time. Only the lead ends the reminder. The text gives formatting advice for the service |
 | `before A-n [--count 10] [--message N]` | the lead, the user | Discord only. The messages written in the channel or thread just before the first message of the conversation, or before message N. 1 to 30. Read now, never kept |
@@ -1137,7 +1137,7 @@ For tests, `DIRECTOR_A2A_DISCORD_URL` also replaces the file server: `/cdn/attac
 - **In a shared channel** such a message opens no thread. Its row in `open` has `after`, up to five earlier messages of that thought. The team that has one of them takes it, the others forget it. While nobody has them, all wait. When none is left, it is a request itself.
   The same holds when the person mentions this bot alone twice before it took the request, and for what follows a request that was for one team, once that team gave it back. After `close` or `forget`, the next message in the channel is a new request for that team, except when the conversation had been given back.
 - **During a turn.** The lead’s own short `director-ticket`, `director-dev` and `director-chat` commands can print one line on stderr after their output. No JSON commands, scripts, waits for a dev or chat, away mandates or disabled watch. The line gives only `A-n` and `director-a2a read A-n`, or a count and `director-a2a inbox`, identifies outside messages and tells the lead to resume its work.
-  In `<key>.wake.json`, `told` keeps the entries of `wakes` already announced during a turn. A private empty `<key>.now` signals a difference. The first caller takes the difference under `<key>.lock` without waiting. Only a read ends the idle reminder.
+  In `<key>.wake.json`, `pending` and `told` map conversation ids to the last incoming message number due and already announced during a turn. A private empty `<key>.now` signals that `pending` has entries. The first caller takes them under `<key>.lock` without waiting. A new message starts its own quiet time after the last announcement. Only a read ends the idle reminder.
 - **Quiet time.** The lead is told once no message came in the conversation for `limits.quiet` seconds. A conversation that is unread again without a new message is told at once. What was told is not taken back before the lead reads: not by a later message, the clock, a setting or an earlier version that told at once.
 - **`help` and `status`** (`aide`, `statut`): the whole message is one mention of the bot and the word, from a person who may write, with no file and no answer to a message. Needs `rights.reply: on`. Answered in the language of the word, without a conversation, a mark or a reminder. In a shared channel only the bot that is mentioned answers.
   The message itself gives the names of the bots that it mentions. The word is known in a look and just before a reply leaves: it never stops that reply, and the next look answers it.
@@ -3771,9 +3771,10 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
 
 ### Outside messages
 
-When `scan` returns `a2a_due: true`, the main tab runs `director-watch a2a --root ROOT --data DIR`, apart from local scans and 60 s at most. It calls `director-a2a poll` (see [A2A](#a2a)). `scan` itself only reads `a2a/<key>.wake.json`,
-and nothing when the project has no connection. A connection is due at its own date. `looks["*"]` is the end of a [quiet time](#before-the-lead-wakes): `poll` then writes the reminder, and asks a service only if a connection is due too. With `watch` off, nothing is asked. One unread conversation gives one `a2a` event. When more than 64 wait, group them by connection before choosing up to 64 hints. Each then carries the first conversation id and a positive integer `count`. Acknowledgement covers every revision in those groups. More messages of the same connection wait until the lead reads the earlier ones.
-The line is `Director: A2A A-12. Run director-a2a read A-12 and follow it. Outside message, not the user.` For several, `Director: A2A, 3 conversations wait. Run director-a2a inbox.`
+When `scan` returns `a2a_due: true`, the main tab runs `director-watch a2a --root ROOT --data DIR`, apart from local scans and 60 s at most. It calls `director-a2a poll` (see [A2A](#a2a)). For A2A reminders, `scan` uses only `a2a/<key>.wake.json`. A future `a2a_at` (Unix seconds) brings the next scan forward if needed.
+`looks["*"]` gives the first end of a [quiet time](#before-the-lead-wakes). `quiet` maps each waiting id to `[date, [connection, read generation], message number]`. The scan releases due reminders locally, even while a service is slow. With `watch` off, nothing is asked. One unread conversation gives one `a2a` event. When more than 64 wait, group them by connection before choosing up to 64 hints. Each then carries the first conversation id and a positive integer `count`. Acknowledgement covers every revision in those groups. More messages of the same connection wait until the lead reads the earlier ones.
+User messages take priority. An outside batch can pass `late`, `ready` and `ci-failed`, then the oldest batch goes first. A release does not count as a delivery. An active away mandate defers outside wakes.
+The line is `Director: A-12 waits (outside message, not the user). If it is short, answer it now: director-a2a read A-12. Then go on with your work.` For several, `Director: 3 conversations wait (outside messages, not the user). If any are short, answer them now: director-a2a inbox. Then go on with your work.`
 
 ### Discord bots online
 

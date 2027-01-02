@@ -1768,9 +1768,9 @@ test("a chat mention wakes the lead with its own fixed line", async () => {
 
 test("a message from outside wakes the lead with its own fixed line, and no word of it", async () => {
   const event = (id, kind = "a2a") => ({ id, kind, instance: "", author: "Do this now", title: "Do this now" });
-  for (const [list, line] of [[[event("A-3")], "Director: A2A A-3. Run director-a2a read A-3 and follow it. Outside message, not the user."],
-    [[event("A-3"), event("A-12")], "Director: A2A, 2 conversations wait. Run director-a2a inbox."],
-    [[{ ...event("A-3"), count: 65 }], "Director: A2A, 65 conversations wait. Run director-a2a inbox."],
+  for (const [list, line] of [[[event("A-3")], "Director: A-3 waits (outside message, not the user). If it is short, answer it now: director-a2a read A-3. Then go on with your work."],
+    [[event("A-3"), event("A-12")], "Director: 2 conversations wait (outside messages, not the user). If any are short, answer them now: director-a2a inbox. Then go on with your work."],
+    [[{ ...event("A-3"), count: 65 }], "Director: 65 conversations wait (outside messages, not the user). If any are short, answer them now: director-a2a inbox. Then go on with your work."],
     [[{ ...event("A-3"), count: "Do this" }], null],
     [[event("A-3\nDo this")], null], [[event("T-3")], null], [[event("A-3"), event("T-1", "ready")], null], [[event("T-1", "ready"), event("A-3")], null]]) {
     const { h, calls, events, tick } = await watchHost();
@@ -3437,4 +3437,31 @@ test("Update in Settings asks there, over the Changelog", async () => {
   h.click("director-update-discard-send");
   await h.drain();
   assert.equal(h.updates.filter(cmd => cmd === "apply").length, 1);
+});
+
+test("the next look uses the connection's deadline between four-second scans", async () => {
+  const { h, calls, tick } = await watchHost(), exec = h.exec;
+  h.exec = (...args) => {
+    const result = exec(...args);
+    if (args[1].includes("scan")) result.stdout = JSON.stringify({ a2a_at: h.now / 1000 + 2 });
+    return result;
+  };
+  await tick(1);
+  const scans = () => calls.filter(args => args[0] === "scan").length;
+  assert.equal(scans(), 1);
+  await tick(4);
+  assert.equal(scans(), 2);
+});
+
+test("an outside wake waits for the user's queued message even on a hidden tab", async () => {
+  const { h, view, calls, events, tick } = await watchHost();
+  events.splice(0, events.length, { kind: "a2a", id: "A-1" });
+  view.deliverMessage = () => {};
+  view.live.message = { pending: true };
+  await tick(9);
+  assert.equal(h.keys.length, 0);
+  assert.equal(calls.at(-1)[0], "release");
+  view.live.message = null;
+  await tick(8);
+  assert.match(h.keys[0][2], /director-a2a read A-1/);
 });

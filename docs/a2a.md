@@ -34,13 +34,17 @@ A conversation is not a ticket, and is not on the Board. A ticket is made only w
 
 At first, only a mention of the bot, by the people you list, in the channels you list.
 
-- **Several messages in a row count as one.** Director waits until nothing new came for 15 seconds, one minute at most, so that your lead reads the whole thought. For Discord, **Quiet time**, under **More** on the page of the connection, changes this. Your lead is told once, then again only after it has read.
+- **Several messages in a row count as one.** Director waits for 15 seconds of quiet, one minute at most. A single question from a person on Discord waits just 4 seconds if it mentions the bot, ends in a question mark and has no files or forwards. Choose **Quiet time** under **More** to set the same wait for all messages on that connection.
 - **On Discord, what the same person writes in the next 10 minutes joins the conversation,** with no mention, unless somebody else writes in between.
 - **30 messages an hour pass at first,** all people together. Up to 100 more wait for the next hour. If one is lost because too many waited, your lead is told, and a reply written before can no longer be sent.
 
-A busy lead can hear about a conversation while it works. Director adds a line to the end of a short ticket, dev or chat command in the lead’s terminal. It gives only the conversation number, or a count if several wait. If the lead leaves it unread, it still wakes when idle. Turn off **Wake on events** to stop both. While you are away, the lead gets no such line.
+A busy lead can hear about a conversation while it works. Director adds a line to the end of a short ticket, dev or chat command in the lead’s terminal. It gives only the conversation number, or a count if several wait. The line appears once, then again only for new messages. If the lead leaves it unread, it still wakes when idle. Turn off **Wake on events** to stop both. While you are away, the lead gets no such line.
 
 With Claude Code, Director can also tell the lead after a tool call. Restart the lead once to pick this up. Your own hooks stay in place. If you supply a settings file or disable hooks, the command reminders still work. Codex uses the command reminders.
+
+Your own message comes first. When the lead is idle, an outside conversation can go ahead of a late or ready ticket or a failed check. The next reminder gives older work its turn.
+
+For one ordinary Discord channel, the usual 10-second interval means up to six looks a minute. Each takes two requests, one for the channel and one for messages. Pins, shared threads, marks and replies take more. If Discord asks Director to wait, it waits.
 
 ### When somebody writes again before you send
 

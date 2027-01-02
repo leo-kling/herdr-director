@@ -858,6 +858,16 @@ def following(conn: dict) -> bool:
     return conn["enabled"] and bool(conn["channels"])
 
 
+def silence(item: dict, limits: dict) -> int:
+    """One direct question on Discord. An explicit quiet time always wins."""
+    if item["provider"] == "discord" and "quiet" not in limits and count(item) == item["read"] + 1:
+        last = item["messages"][-1]
+        if (last["ping"] and not last["author"]["bot"] and not last["files"] and not last.get("forward")
+                and last["text"].rstrip().endswith(("?", "？"))):
+            return min(4, QUIET)
+    return limits.get("quiet", QUIET)
+
+
 def schedule(store: Store, box: SimpleNamespace, looks: dict | None = None) -> dict:
     """Write <key>.wake.json from the connections and the items, with what a look changed. Under the lock.
     What the lead was told stays until it reads, whatever the clock, the settings or an earlier version said of the quiet time."""
@@ -871,7 +881,8 @@ def schedule(store: Store, box: SimpleNamespace, looks: dict | None = None) -> d
     timed = {c["id"] for c in box.data["connections"] if following(c) and notices_on(c)
              and not new["looks"][c["id"]].get("fails") and new["looks"][c["id"]]["delay"] <= c["every"]}
     told = box.wake.get("wakes") if box.wake.get("root") == store.root and isinstance(box.wake.get("wakes"), dict) else {}
-    quiet, now, soon = {c["id"]: c["limits"].get("quiet", QUIET) for c in box.data["connections"]}, stamp(), []
+    limits, now = {c["id"]: c["limits"] for c in box.data["connections"]}, stamp()
+    new.update(told={}, pending={}, quiet={})
     for key, i in box.data["items"].items():
         if i["connection"] in timed and i["state"] in ("new", "draft") and not i.get("reminded"):
             look = new["looks"][i["connection"]]
@@ -880,28 +891,74 @@ def schedule(store: Store, box: SimpleNamespace, looks: dict | None = None) -> d
                     for delay in (quick.NOTICE_WAIT, quick.REMINDER):
                         if now < m["got"] + delay < look["at"]:
                             look["at"] = m["got"] + delay
-        if i["state"] == "new" and i["read"] < count(i) and not i.get("giving") and i["connection"] in new["looks"]:
-            at, wake = quick.told_at(i, quiet[i["connection"]]), [i["connection"], i.get("again", 0)]
-            if now < at <= now + quick.LONGEST and told.get(key) != wake:
-                soon.append(at)
-            else:
-                new["wakes"][key] = wake
-    new["waiting"] = len(new["wakes"]) + len(soon)
-    if soon:  # no connection has this name: director-watch only sees a date when it must run a look, which writes this file again
-        new["looks"]["*"] = {"at": min(soon), "delay": quick.LONGEST}
-    # The in-turn reminder and the idle wake are independent. Never mark a conversation read here.
-    said = box.wake.get("told", {})
-    new["told"] = {k: v for k, v in new["wakes"].items() if said.get(k) == v}
-    if new != old:
-        box.folder.write(f"{store.name}.wake.json", json.dumps(new))
+        if i["state"] != "new" or i["read"] >= count(i) or i.get("giving") or i["connection"] not in new["looks"]:
+            continue
+        wake = [i["connection"], i.get("again", 0)]
+        if told.get(key) == wake:
+            new["wakes"][key] = wake  # never withdraw an idle wake on account of later messages
+            if last := box.wake.get("told", {}).get(key):
+                new["told"][key] = last
+                if last == count(i):
+                    continue
+                i = dict(i, read=last)  # quiet time only for the new words, without marking anything read
+        at = quick.told_at(i, silence(i, limits[i["connection"]]))
+        if now < at <= now + quick.LONGEST and (key not in new["wakes"] or key in new["told"]):
+            new["quiet"][key] = [at, wake, count(i)]
+        else:
+            new["wakes"][key] = wake
+            new["pending"][key] = count(i)
+    new["waiting"] = len(new["wakes"].keys() | new["quiet"].keys())
+    if new["quiet"]:
+        new["looks"]["*"] = {"at": min(row[0] for row in new["quiet"].values()), "delay": quick.LONGEST}
+    publish_wake(store, box.folder, new, new != old)
+    return new
+
+
+def publish_wake(store, folder, wake, changed=True):
+    if changed:
+        folder.write(f"{store.name}.wake.json", json.dumps(wake))
     flag = f"{store.name}.now"
-    if new["wakes"] != new["told"]:
+    if wake["pending"]:
         if not (store.path / flag).is_file():
-            box.folder.write(flag, "")
+            folder.write(flag, "")
     else:
         with suppress(FileNotFoundError):
-            os.unlink(flag, dir_fd=box.folder.fd)
-    return new
+            os.unlink(flag, dir_fd=folder.fd)
+
+
+@contextmanager
+def locked_wake(store):
+    """For the scanner and the lead. Never wait behind a poll or read the conversations."""
+    folder = store.folder()
+    try:
+        lock = os.open(f"{store.name}.lock", os.O_RDWR | os.O_NOFOLLOW, dir_fd=folder.fd)
+        try:
+            connect.fcntl.flock(lock, connect.fcntl.LOCK_EX | connect.fcntl.LOCK_NB)
+            wake = store.load(".wake")
+            yield folder, wake if wake and wake.get("root") == store.root else None
+        finally:
+            os.close(lock)
+    finally:
+        folder.close()
+
+
+def after_quiet(store: Store, now: int):
+    """A service can still be answering. Publish what is ready in this very scan."""
+    with locked_wake(store) as (folder, wake):
+        if not wake or not wake.get("quiet"):
+            return wake
+        quiet = wake["quiet"]
+        for key, (at, generation, number) in list(quiet.items()):
+            if at <= now:
+                wake["wakes"][key] = generation
+                wake["pending"][key] = number
+                del quiet[key]
+        if quiet:
+            wake["looks"]["*"]["at"] = min(row[0] for row in quiet.values())
+        else:
+            del wake["looks"]["*"]
+        publish_wake(store, folder, wake)
+        return wake
 
 
 def reminder(store: Store) -> str:
@@ -909,24 +966,15 @@ def reminder(store: Store) -> str:
     chat = sibling("director-chat")
     if chat.speaker(store.root, store.data, {}, direct=True)["id"] != "lead":
         return ""
-    folder = store.folder()
-    try:
-        lock = os.open(f"{store.name}.lock", os.O_RDWR | os.O_NOFOLLOW, dir_fd=folder.fd)
-        try:
-            connect.fcntl.flock(lock, connect.fcntl.LOCK_EX | connect.fcntl.LOCK_NB)
-            wake = store.load(".wake")
-            if not wake or wake["root"] != store.root or not ticket.watch_enabled(store.data, store.root) or away(store):
-                return ""
-            ids = [k for k, v in wake["wakes"].items() if wake.get("told", {}).get(k) != v]
-            if not ids or not all(re.fullmatch(r"A-[1-9][0-9]*", k) for k in ids):
-                return ""
-            wake["told"] = wake["wakes"]
-            folder.write(f"{store.name}.wake.json", json.dumps(wake))
-            os.unlink(f"{store.name}.now", dir_fd=folder.fd)
-        finally:
-            os.close(lock)
-    finally:
-        folder.close()
+    with locked_wake(store) as (folder, wake):
+        if not wake or not ticket.watch_enabled(store.data, store.root) or away(store):
+            return ""
+        ids = list(wake.get("pending", {}))
+        if not ids or not all(re.fullmatch(r"A-[1-9][0-9]*", k) for k in ids):
+            return ""
+        wake["told"].update(wake["pending"])
+        wake["pending"].clear()
+        publish_wake(store, folder, wake)
     if len(ids) == 1:
         return f"Director: {ids[0]} waits (outside message, not the user). If it is short, answer it now: director-a2a read {ids[0]}. Then go on with your work."
     return f"Director: {len(ids)} conversations wait (outside messages, not the user). If any are short, answer them now: director-a2a inbox. Then go on with your work."
@@ -2272,10 +2320,32 @@ def poll(store: Store) -> dict:
                     op["unknown"] = True
             reflect(store, box, out)
             looks, saved = schedule(store, box)["looks"], json.loads(json.dumps(box.data))
-        # A slow service can take the whole look. Even a failed attempt gives the others their turn.
+        # Independent bots can publish while a slow one is still answering. Keep one reader for Telegram.
+        groups = {}
         for conn in sorted(saved["connections"], key=lambda c: looks.get(c["id"], {}).get("attempted", 0)):
-            if conn["id"] in looks and due(looks[conn["id"]], stamp()) and time.monotonic() < until - 5:
-                look_at(store, saved, conn, looks[conn["id"]], until, out)
+            if conn["id"] in looks and due(looks[conn["id"]], stamp()):
+                bot = (conn.get("bot") or {}).get("id") if conn["provider"] != "telegram" else None
+                groups.setdefault((conn["provider"], bot), []).append(conn)
+
+        def visit(group, result=None):
+            if result is None:
+                result = totals()
+            for conn in group:
+                if time.monotonic() < until - 5:
+                    look_at(store, saved, conn, looks[conn["id"]], until, result)
+            return result
+
+        if len(groups) == 1:
+            visit(next(iter(groups.values())), out)
+        elif groups:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                for result in pool.map(visit, groups.values()):
+                    for key, value in result.items():
+                        if key == "skipped_at_least":
+                            out[key] = True
+                        else:
+                            out[key] += value
         return out
     finally:
         os.close(lock)
@@ -3668,6 +3738,13 @@ def summaries(store: Store, args: argparse.Namespace) -> dict:
             brief["first"] = row["messages"][0]["text"][:120]
         rows.append(dict(brief, author=newest(item)["author"], at=latest(item), messages=len(row["messages"])))
     rows.sort(key=lambda r: r["at"], reverse=True)
+    if not history:
+        def order(row):
+            if not row["unread"]:
+                return (2,)  # keep the rest in activity order
+            item = saved["items"][row["id"]]
+            return min((int(m["author"]["bot"]), m["at"], int(item["id"][2:])) for m in item["messages"] if m["n"] > item["read"])
+        rows.sort(key=order)
     return {"items": rows[:args.limit] if history else rows}
 
 
