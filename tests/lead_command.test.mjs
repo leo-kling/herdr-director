@@ -1,4 +1,5 @@
 // node --test tests/lead_command.test.mjs. The lead's command, prompts and saved roles. The fixture is in helpers/lead.mjs.
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -448,4 +449,23 @@ test("one installed agent leaves explicit choices and custom launchers alone", a
   assert.ok(await v.loadSettings());
   assert.equal(v.roles().lead.engine, "claude");
   assert.equal(v.notice, undefined);
+});
+
+test("the Claude lead keeps existing hooks and tests a project file before starting Python", async t => {
+  const f = fixture(t), v = f.view();
+  f.save({ lead: { engine: "claude" } });
+  assert.ok(await v.loadSettings());
+  const custom = { hooks: { PostToolUse: [{ hooks: [{ type: "command", command: "true" }] }], Stop: [] }, statusLine: { type: "command", command: "mine" } };
+  const flags = v.leadEngineFlags({ engine: "claude" }, ["claude", "--settings", JSON.stringify(custom)]);
+  const settings = JSON.parse(flags[flags.indexOf("--settings") + 1]);
+  const hook = settings.hooks.PostToolUse.pop().hooks[0];
+  assert.deepEqual(settings, custom);
+  assert.equal(hook.type, "command");
+  assert.ok(hook.timeout <= 2);
+  writeFileSync(f.mod + "/bin/director-a2a", "import sys, json\nprint(json.dumps(sys.argv[1:]))\nraise SystemExit(2)");
+  assert.equal(f.ok("sh", "-c", hook.command), "");
+  mkdirSync(f.data + "/a2a");
+  writeFileSync(f.data + "/a2a/" + createHash("sha256").update(f.root).digest("hex") + ".now", "");
+  assert.deepEqual(JSON.parse(f.ok("sh", "-c", hook.command)), ["_remind", f.data, f.root]);
+  assert.ok(!v.leadEngineFlags({ engine: "codex" }, ["codex"]).join(" ").includes("_remind"));
 });

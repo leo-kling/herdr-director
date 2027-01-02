@@ -40,6 +40,8 @@ At first, only a mention of the bot, by the people you list, in the channels you
 
 A busy lead can hear about a conversation while it works. Director adds a line to the end of a short ticket, dev or chat command in the lead’s terminal. It gives only the conversation number, or a count if several wait. If the lead leaves it unread, it still wakes when idle. Turn off **Wake on events** to stop both. While you are away, the lead gets no such line.
 
+With Claude Code, Director can also tell the lead after a tool call. Restart the lead once to pick this up. Your own hooks stay in place. If you supply a settings file or disable hooks, the command reminders still work. Codex uses the command reminders.
+
 ### When somebody writes again before you send
 
 Director looks at the conversation just before it sends. A new message makes the reply out of date: your lead reads it and writes another one. On Discord, so does an edit of the question.

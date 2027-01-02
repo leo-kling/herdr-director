@@ -1691,7 +1691,16 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       if (!settings || settings.trimStart().startsWith("{")) {
         let data;
         try { data = JSON.parse(settings || "{}"); } catch { throw new Error("Invalid Claude --settings JSON"); }
-        data.statusLine = { type: "command", command: `python3 ${quote(toolPath("director-statusline"))}`, padding: 0, refreshInterval: 10 };
+        data.statusLine ??= { type: "command", command: `python3 ${quote(toolPath("director-statusline"))}`, padding: 0, refreshInterval: 10 };
+        if (this.project && !data.disableAllHooks) {
+          const key = createHash("sha256").update(this.project).digest("hex");
+          const flag = quote(`${settingsDir()}/a2a/${key}.now`);
+          const run = `python3 -I ${quote(toolPath("director-a2a"))} _remind ${quote(settingsDir())} ${quote(this.project)}`;
+          const command = `[ -f ${flag} ] && ${run} 2>/dev/null || :`;
+          data.hooks ??= {};
+          data.hooks.PostToolUse ??= [];
+          data.hooks.PostToolUse.push({ hooks: [{ type: "command", command, timeout: 2 }] });
+        }
         settings = JSON.stringify(data);
       }
       out.push("--settings", settings);

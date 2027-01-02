@@ -3925,6 +3925,14 @@ def report_crash(error):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["_remind"]:
+        # Claude Code PostToolUse. Only context, never a decision or a copy of the tool result.
+        with suppress(Exception):
+            event = json.load(sys.stdin)
+            if event.get("hook_event_name") == "PostToolUse" and not event.get("agent_id"):
+                if line := reminder(Store(Path(sys.argv[2]), sys.argv[3])):
+                    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": line}}))
+        sys.exit(0)
     try:
         sys.exit(main())
     except Exception as exc:

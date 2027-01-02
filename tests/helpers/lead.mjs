@@ -1,4 +1,5 @@
 // Shared by tests/lead_*.test.mjs. Only fake engines, tools and hc in temporary projects.
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
@@ -109,7 +110,7 @@ print(json.dumps(out))
     return { code: 0 };
   };
   const read = (file) => existsSync(file) ? readFileSync(file, "utf8") : null;
-  const stubs = { boardPages, size, View: class {}, hc: (args) => { assert.notEqual(args[0], "send"); return hc(args); }, home: () => home, appHome: () => app, readTextFile: async (file) => read(file),
+  const stubs = { createHash, boardPages, size, View: class {}, hc: (args) => { assert.notEqual(args[0], "send"); return hc(args); }, home: () => home, appHome: () => app, readTextFile: async (file) => read(file),
     async exec(cmd, args, options) {
       commands.push([cmd, ...args]);
       if (cmd === "env" && args[4] === "hc") return anonHc(args, hc);

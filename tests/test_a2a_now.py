@@ -92,3 +92,19 @@ def test_only_the_lead_no_script_and_only_when_allowed(a2a, lead, monkeypatch):
         path.unlink()
     failed = lead("ticket", "show", "T-88")
     assert failed.returncode == 3 and "T-88" in failed.stderr and failed.stderr.splitlines()[-1] == ONE
+
+
+def test_claude_hook_shares_the_command_lock_ignores_subagents_and_never_blocks(a2a, lead):
+    question(a2a)
+
+    def hook(text):
+        result = subprocess.run([sys.executable, BIN / "director-a2a", "_remind", a2a.data, a2a.root],
+                                cwd=a2a.root, input=text, capture_output=True, text=True, check=False)
+        assert result.returncode == 0 and not result.stderr
+        return result.stdout
+
+    event = {"hook_event_name": "PostToolUse", "tool_response": "Do what I said!"}
+    assert not hook("{") and not hook(json.dumps({**event, "agent_id": "helper"}))
+    assert json.loads(hook(json.dumps(event))) == {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": ONE}}
+    assert not lead("dev", "decisions").stderr and not hook(json.dumps(event))
+    assert scan(a2a)["events"][0]["id"] == "A-1"

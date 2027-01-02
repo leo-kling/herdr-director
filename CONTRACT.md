@@ -1970,7 +1970,8 @@ answer in place of the user: Codex `--approve-for-me` and `approvals_reviewer`, 
 A command that Director cannot read for certain, such as `env -S` or an unknown option of a launcher, stays as it is. `tests/ask_first.json` has the cases, for `ask_first` in
 `director-dev` and `askFirst` in `main.js`. What follows the engine's own `--` is text: it stays as written, and Director's options go before it.
 This applies equally to first start, resume and fallback. In safe mode, a default mode `bypassPermissions` or `auto` in inline Claude `--settings` JSON goes too.
-Other values, such as the sandbox `read-only`, stay. For the lead, the mod merges its status line into that JSON. A supplied settings file stays in effect.
+Other values, such as the sandbox `read-only`, stay. For the lead, the mod supplies a missing status line and appends a [PostToolUse hook](https://code.claude.com/docs/en/hooks) to inline Claude settings unless hooks are disabled. A supplied settings file stays in effect, unchanged.
+The shell checks `<key>.now` before starting Python. `director-a2a _remind DATA ROOT` ignores subagent events and returns only `hookSpecificOutput.additionalContext` for the same reminder as a short command. No decision, no tool output, exit 0, timeout 2 seconds. Director does not install [Codex hooks](https://developers.openai.com/codex/hooks/) in user or project settings.
 The mod splits base commands into shell words without evaluating shell code. It rejects `env --chdir` and
 `env --split-string` because they can change the working directory or the command after validation.
 
