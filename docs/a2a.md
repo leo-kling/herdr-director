@@ -88,6 +88,8 @@ Nothing came? See [If something goes wrong](#if-something-goes-wrong).
 
 ### Good to know
 
+Director estimates how busy your team is from the length of your lead’s current turn and the number of conversations it has yet to read. This check runs on your computer and uses no model.
+
 - **Permissions.** The link of Director asks for these and no other: View Channels, Read Message History, Send Messages, Send Messages in Threads, Create Public Threads, Add Reactions and Attach Files. **Check now**, under **More**, reports only those your settings need. A bot that you invited with an earlier version lacks **Attach Files**: see [the table](#if-something-goes-wrong).
 - **The marks tell the progress.** Eyes: the message was taken. A tool: a ticket made from this message is open. A check mark: your lead answered, skipped it, or its last ticket is done. The bot takes away only its own marks. Slack and Telegram have no tool.
 - **Private messages to the bot are not read.** There is no setting for it.

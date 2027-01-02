@@ -936,6 +936,10 @@ and no model runs before a message that passed every filter reached a conversati
 `<key>.files/` (0700, files 0600) holds the files that were downloaded: see [Files, forwards and the messages above](#files-forwards-and-the-messages-above).
 `<key>.wake.json` holds the next look of each connection and what the lead has not read: `wakes` is `{conversation: [connection, read generation]}`, one reminder per connection until read. While a conversation is in its [quiet time](#before-the-lead-wakes), it is not in `wakes`, and `looks` has one more entry, `*`, with the date when it ends. `<key>.lock` is the lock of both. The first file makes the second one again when it is missing.
 
+`a2a/load.py` reads `<key>.load.json` (`{state, started, at}`, Unix seconds for the start of this turn and the scan) and counts unread conversations on active connections, including those in quiet time.
+An idle lead is free. So is a turn under 60 seconds with nothing waiting. Otherwise a turn over 15 minutes or at least three conversations waiting means very busy. The rest means busy.
+A missing or invalid snapshot or one older than 75 seconds gives an unknown state and zero elapsed seconds. The checks for a stopped lead and for time away stay separate.
+
 C is `{"id": "team-discord", "provider": "discord|slack|telegram", "name", "enabled", "token_env": "DISCORD_BOT_TOKEN", "token_in": "env_file|private", "channels": [{"id", "name"}], "listen": "mentions|all", "people": "listed|anyone",
 "allowed": [{"id", "name", "bot"?: true|false}], "rights": {"react": true, "reply": "ask", "post": false, "work": []}, "limits": {"messages_hour": 30, "replies_hour": 20, "requests_open": 1}, "shared": [], "instructions": "", "every": 10, "state": "unchecked|ok|failed", "checked_at", "detail", "error", "bot": {"id", "name"}}`,
 with private fields beside them. The defaults are the safe ones.

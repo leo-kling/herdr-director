@@ -1,0 +1,41 @@
+"""How long the lead has been working and how many conversations still need a read."""
+import json
+import time
+
+
+def level(facts: dict) -> str:
+    since, waiting = facts["since"], facts["waiting"]
+    if facts["state"] == "idle" or (since < 60 and not waiting):
+        return "free"
+    return "very_busy" if since > 900 or waiting >= 3 else "busy"
+
+
+def turn(snapshot: dict, now: int) -> dict:
+    """The last full scan can be a minute old when nothing changes."""
+    state, started, at = snapshot.get("state"), snapshot.get("started"), snapshot.get("at")
+    if (state not in ("idle", "working", "stopped") or type(at) is not int or not 0 <= now - at <= 75
+            or (state == "working" and (type(started) is not int or not 0 < started <= at))):
+        return {"state": "unknown", "since": 0}
+    return {"state": state, "since": now - started if state == "working" else 0}
+
+
+def facts(a2a, store, saved: dict) -> dict:
+    """Use the scan and the caller's own snapshot, even during the quiet time before a wake."""
+    result = {"state": "unknown", "since": 0, "waiting": 0}
+    try:
+        active = {c["id"] for c in saved["connections"] if a2a.following(c)}
+        result["waiting"] = sum(i["state"] == "new" and not i.get("giving") and i["connection"] in active and i["read"] < a2a.count(i)
+                                for i in saved["items"].values())
+    except (LookupError, TypeError, AttributeError, ValueError):
+        pass
+    try:
+        folder = store.folder()
+        if folder:
+            try:
+                text = folder.read(f"{store.name}.load.json", limit=1024)
+            finally:
+                folder.close()
+            result.update(turn(json.loads(text or "{}"), int(time.time())))
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError):
+        pass
+    return result
