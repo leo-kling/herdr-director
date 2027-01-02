@@ -62,9 +62,9 @@ In **Talk** and **Talk and work**, the bot tells people it has their request whe
 When the team is free, the bot waits a minute for the answer first. Director looks sooner if the interval you chose would make the notice late. In a shared channel it writes only in a thread the team has taken.
 
 If your lead makes a ticket from a message, the bot edits its notice on that message or sends one. It says you’ll hear back when the work is done. The ticket number and title stay private.
-If a conversation still needs an answer after 30 minutes, the bot sends one last reminder to the oldest request. Your lead’s answer comes separately and the notices stay.
+If a conversation still needs an answer after 30 minutes, the bot sends one last reminder to the oldest request. A later ticket can still update the original notice. Your lead’s answer comes separately and the notices stay.
 
-Director writes in English or French without using your plan. It skips bots, simple thanks and messages that ask for no reply. It stays quiet while you are away or your lead is stopped.
+Director writes in English or French without using your plan. It skips bots and simple thanks. Before each notice, it checks your settings and reads the request again. It stays quiet if the person deleted the message or asked for no reply, if the thread is archived or locked, or if you are away or your lead has stopped.
 Each person gets one notice per conversation, at most once in ten minutes in a channel. After three notices in ten minutes in that channel, the others wait. In a shared channel each request has its own thread, so nobody waits for that reason. Your lead can answer at any time.
 
 ### Two words that cost nothing on Discord

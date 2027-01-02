@@ -6,8 +6,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_a2a import FAKE, a2a, person  # noqa: E402,F401
+from test_a2a_delivery import after_first  # noqa: E402
+from test_a2a_images import REPLY, archive_requests  # noqa: E402
 from test_a2a_messages import look, ready, ticket_commands  # noqa: E402
-from test_a2a_shared import CHANNEL, setting, teams  # noqa: E402,F401
+from test_a2a_shared import CHANNEL, mandate, setting, teams  # noqa: E402,F401
 from test_a2a_wake import edit, say  # noqa: E402
 
 
@@ -137,6 +139,8 @@ def test_three_in_ten_minutes_and_the_oldest_go_first(a2a):
     clock["now"] += 599
     look(a2a)
     assert len(sent(a2a)) == 3 and all("very busy" in text for text in sent(a2a))
+    assert [path.split("/")[-1] for method, path, *_ in a2a.world.seen
+            if method == "GET" and "/messages/" in path and path.split("/")[-1] in requests] == requests[:3]
     assert "2 requests" in sent(a2a)[2] or "2 other requests" in sent(a2a)[2]
     clock["now"] += 1
     look(a2a)
@@ -321,3 +325,165 @@ def test_notice_variants_use_more_than_the_last_bit_of_the_discord_id(a2a):
         for kind in ("busy", "very_busy", "ticket", "reminder"):
             lines = {quick.notice_text(kind, language, str(n << 22), 5) for n in range(1000, 1050)}
             assert len(lines) > 1 and all(quick.is_notice(line) for line in lines)
+
+
+def test_delayed_notice_cannot_follow_a_final_answer_and_archive(teams, monkeypatch):
+    team = teams["red"]
+    start(team)
+    thread = teams.say()
+    patches = archive_requests(team, monkeypatch)
+    send = team.globals["send_notice"]
+
+    def delayed(*args):
+        # The poll chose a notice. A second command runs before the final check.
+        assert team(*REPLY, "--close")["closed"]
+        return send(*args)
+
+    monkeypatch.setitem(team.globals, "send_notice", delayed)
+    teams.look("red")
+    assert patches == [(thread, {"archived": True}, 1)]
+    assert sent(team) == ["Here"]
+
+
+@pytest.mark.parametrize("reason", ["archived", "locked", "owner"])
+def test_moderator_archive_stops_a_delayed_notice(teams, monkeypatch, reason):
+    team = teams["red"]
+    clock = start(team, since=0)
+    thread = teams.say()
+    teams.look("red")
+    teams.world.opened[thread]["archived"] = reason == "archived"
+    if reason == "owner":
+        teams.world.opened[thread]["owner"] = person("discord")["id"]
+    room = teams.world.thread
+    state = {"archived": reason == "archived", "locked": reason == "locked"}
+    monkeypatch.setattr(teams.world, "thread", lambda ident: {**room(ident), "thread_metadata": state})
+    clock["now"] += 61
+    teams.look("red")
+    assert not sent(team)
+
+
+def test_notice_obeys_discord_retry_after(a2a):
+    clock = start(a2a, people="anyone", rights={"react": False})
+    say(a2a, "What happened?", ping=True)
+    a2a.fail_send("/messages$", status=429, body={"retry_after": 120, "global": True})
+    look(a2a)
+    assert not sent(a2a)
+    clock["now"] += 11
+    say(a2a, "Any news?", ping=True, who="lin")
+    a2a("lead", "poll")
+    assert not sent(a2a)
+
+
+def test_ticket_after_half_an_hour_still_updates_the_first_notice(a2a, monkeypatch):
+    clock = start(a2a, mode="work", rights={"work": [person("discord")["id"]]})
+    say(a2a, "Fix the basket", ping=True)
+    look(a2a)
+    clock["now"] += 1801
+    look(a2a)
+    assert len(sent(a2a)) == 2
+    assert a2a.saved()["items"]["A-1"]["reminder_id"] == a2a.world.sent[-1]["id"]
+    ticket(a2a, monkeypatch)
+    look(a2a)
+    assert len(sent(a2a)) == 2
+    assert "ticket" in a2a.world.place("discord", CHANNEL)["messages"][1]["content"]
+
+
+@pytest.mark.parametrize("change", ["delete", "edit"])
+def test_a_withdrawn_request_gets_no_notice(a2a, change):
+    clock = start(a2a, since=0)
+    message = say(a2a, "Can you check this?", ping=True)
+    look(a2a)
+    if change == "delete":
+        a2a.world.delete("discord", CHANNEL, message)
+    else:
+        a2a.world.edit(CHANNEL, message, "No reply needed.")
+    clock["now"] += 60
+    look(a2a)
+    a2a.world.seen.clear()
+    clock["now"] += 1800
+    look(a2a)
+    assert not any(path.endswith("/messages/" + message) for _, path, *_ in a2a.world.seen)
+    assert not sent(a2a)
+
+
+def test_stopping_the_lead_stops_the_rest_of_the_batch(a2a, monkeypatch):
+    start(a2a, people="anyone")
+
+    def stopped():
+        a2a.globals["lead_runs"] = lambda store: False
+
+    after_first(monkeypatch, a2a, stopped)
+    for who in ("ada", "lin"):
+        say(a2a, "What happened?", ping=True, who=who)
+    look(a2a)
+    assert len(sent(a2a)) == 1
+
+
+@pytest.mark.parametrize("reply", ["off", "ask", "away", "no notices"])
+def test_downgrade_between_reservation_and_send(a2a, monkeypatch, reply):
+    start(a2a)
+    send = a2a.globals["send_notice"]
+
+    def changed(*args):
+        if reply == "away":
+            mandate(a2a)
+        elif reply == "no notices":
+            setting(a2a, rights={"notices": False})
+        else:
+            setting(a2a, rights={"reply": reply})
+        return send(*args)
+
+    monkeypatch.setitem(a2a.globals, "send_notice", changed)
+    say(a2a, "What happened?", ping=True)
+    look(a2a)
+    assert not sent(a2a)
+
+
+def test_rate_limited_notice_leaves_help_and_marks_queued(a2a):
+    clock = start(a2a)
+    say(a2a, "What happened?", ping=True)
+    say(a2a, "help", ping=True)
+    a2a.fail_send("/messages$", status=429, body={"retry_after": 120, "global": True})
+    look(a2a)
+    assert not sent(a2a) and not a2a.world.marks
+    clock["now"] += 119
+    assert a2a("lead", "poll")["looked"] == 0
+    clock["now"] += 1
+    assert a2a("lead", "poll")["looked"] == 1
+    assert len(sent(a2a)) == 1 and "Ask a question" in sent(a2a)[0] and a2a.world.marks
+
+
+def test_a_source_lost_at_dispatch_is_quiet_and_never_retried(a2a):
+    start(a2a)
+    source = say(a2a, "Is it ready?", ping=True)
+    a2a.fail_send("/messages$", status=404, body={"code": 10008})
+    look(a2a)
+    look(a2a)
+    attempts = [body for method, path, _, body in a2a.world.seen if method == "POST" and path.endswith("/messages")]
+    assert [b["message_reference"] for b in attempts] == [{"message_id": source, "fail_if_not_exists": True}]
+    assert not sent(a2a) and not any(row["what"] == "failed" for row in a2a("lead", "log")["entries"])
+    a2a("lead", "reply", "A-1", "--text", attempts[0]["content"])
+    assert a2a.world.sent[-1]["body"]["message_reference"]["fail_if_not_exists"] is False
+
+
+def test_only_the_notice_in_flight_has_a_timestamp(a2a, monkeypatch):
+    clock = start(a2a)
+    say(a2a, "Can you check this?", ping=True)
+    during = []
+    after_first(monkeypatch, a2a, lambda: during.append(a2a.saved()["items"]["A-1"]["notice_at"]))
+    look(a2a)
+    assert during == [clock["now"]]
+    assert "notice_at" not in a2a.saved()["items"]["A-1"]
+
+
+def test_an_archived_thread_listed_as_a_channel_gets_no_notice(a2a, monkeypatch):
+    thread = "300000000000000099"
+    a2a.world.opened[thread] = {"name": "Basket", "parent": CHANNEL, "owner": person("discord")["id"], "messages": []}
+    clock = start(a2a, since=0, channels=[{"id": thread, "name": "Basket"}])
+    a2a.world.say("discord", thread, "Is it ready?", ping=True)
+    look(a2a)
+    room = a2a.world.thread
+    monkeypatch.setattr(a2a.world, "thread", lambda ident: {**room(ident), "thread_metadata": {"archived": True, "locked": False}})
+    clock["now"] += 61
+    look(a2a)
+    assert not sent(a2a)

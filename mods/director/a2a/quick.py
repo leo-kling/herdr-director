@@ -210,11 +210,12 @@ def notice_room(conn: dict, item: dict, author: str, now: int) -> bool:
 
 
 def notice_due(item: dict, message: dict, ticket, level: str, now: int, oldest: bool) -> str:
-    if item.get("reminded"):
-        return ""
     previous = item.get("notices", {}).get(message["author"]["id"], {})
     if ticket and not previous.get("ticket"):
-        return "ticket"
+        if not item.get("reminded") or previous.get("id") and previous.get("source") == ticket[0]["id"]:
+            return "ticket"
+    if item.get("reminded"):
+        return ""
     if now - message["got"] >= REMINDER:
         return "reminder" if oldest else ""
     if previous or level == "free" and now - message["got"] < NOTICE_WAIT:

@@ -224,13 +224,13 @@ class Service:
 
     # -------- what goes out
 
-    def send(self, channel: str, thread: str, reply_to: str, text: str, nonce: str, ask: str = "", files=()) -> str:
+    def send(self, channel: str, thread: str, reply_to: str, text: str, nonce: str, ask: str = "", files=(), require_source: bool = False) -> str:
         """ask: the one bot that this message mentions. Nobody else is ever pinged, whatever the text says."""
         self.room(channel)
         body = {"content": f"<@{ask}> {text}" if ask else text, "allowed_mentions": {"parse": [], "replied_user": False, **({"users": [ask]} if ask else {})},
                 "flags": 4, "nonce": nonce, "enforce_nonce": True}
         if reply_to and reply_to != thread:  # the message that a thread started from is not in it
-            body["message_reference"] = {"message_id": reply_to, "fail_if_not_exists": False}
+            body["message_reference"] = {"message_id": reply_to, "fail_if_not_exists": require_source}
         if files:
             body["attachments"] = [{"id": i, "filename": name} for i, (name, _, _) in enumerate(files)]
         row = self.call("POST", f"/channels/{thread or channel}/messages", body, **({"files": files} if files else {}))

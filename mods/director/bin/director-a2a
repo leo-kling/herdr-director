@@ -2518,7 +2518,8 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
     if asked and not trouble:
         if conn["shared"]:
             take_requests(store, conn, asked, until, out)
-        notices(store, conn, asked)
+        if notices(store, conn, asked):  # Discord asked us to wait. Leave the other writes queued.
+            return
         answer_code(store, conn, asked)
         mark_all(store, conn, asked)
 
@@ -2625,14 +2626,14 @@ def reserve_notice(store, box, conn, asked, item, message, kind):
     ident, channel, author = item["id"], item["channel"], message["author"]["id"]
     now = may_leave(store, box.data, "notice", {**item, "messages": [message]}, ident, asked.bot["id"])
     current = box.data["items"][ident]
-    if current["revision"] != item["revision"] or now["edit"] != conn["edit"] or now["proved"] != asked.proof or current.get("reminded"):
+    if current["revision"] != item["revision"] or now["edit"] != conn["edit"] or now["proved"] != asked.proof:
         return None
     at, counts, most = stamp(), box.data["counts"].get(conn["id"], {}), now["limits"]["replies_hour"]
     previous = current.get("notices", {}).get(author, {})
     if kind == "ticket" and previous.get("source") == message["id"] and re.fullmatch(asked.call.api.MESSAGE, previous.get("id", "")):
         previous["ticket"] = True
         return at, previous["id"]
-    if code_used(counts, at) >= most // 2 or recent(counts.get("replies", []), at) >= most - 1:
+    if current.get("reminded") or code_used(counts, at) >= most // 2 or recent(counts.get("replies", []), at) >= most - 1:
         return None
     if not quick.notice_room(now, current, author, at):
         return None
@@ -2648,72 +2649,117 @@ def reserve_notice(store, box, conn, asked, item, message, kind):
     return at, ""
 
 
-def send_notice(store, conn, asked, item, message, kind, text, paid):
-    """A missing receipt is never a reason to repeat an attempt."""
-    at, change = paid
+def still_requested(conn, asked, item, message) -> bool:
+    """Read the request and its destination again, outside the store lock."""
+    channel, thread = item["channel"], item["thread"]
+    with readable(conn["name"]):
+        if thread or asked.room(channel)["type"] in asked.call.api.THREADS:
+            asked.rooms.pop(thread or channel, None)  # a look may already have read this thread
+            if thread:
+                asked.may_close(channel, thread)  # checks the parent and the owner of a claim
+            state = asked.room(thread or channel)["thread_metadata"]
+            if state["archived"] is not False or state["locked"] is not False:
+                raise Refused("The thread is archived or locked.")
+        source = asked.one(place_of(item, message), message["id"], str(asked.room(channel)["guild_id"]))
+        if source and (source["id"] != message["id"] or source["author"]["id"] != message["author"]["id"]):
+            raise Refused("The source changed.")
+        return bool(source and quick.request_language(source))
+
+
+def send_notice(store, conn, asked, item, message, kind, text):
+    """Reserve just before sending. Return the updated counts and settings, or None to stop the batch."""
+    channel, thread = item["channel"], item["thread"]
+    if not still_requested(conn, asked, item, message):
+        with store.edit(quiet=True) as box:  # no more looks for a withdrawn request
+            for row in box.data["items"].get(item["id"], {}).get("messages", []):
+                if row == message:
+                    row.pop("notice_language", None)
+            return box.data
+    if not lead_runs(store) or asked.call.pause or time.monotonic() >= asked.call.until:
+        return None
+    with store.edit(quiet=True) as box:
+        paid = reserve_notice(store, box, conn, asked, item, message, kind)
+        if not paid:
+            return box.data
+        at, change = paid
+        box.data["items"][item["id"]]["notice_at"] = at
     trouble = None
     try:
         with readable(conn["name"], sent=True):
             if change:
-                asked.edit_notice(item["channel"], item["thread"], change, text)
+                asked.edit_notice(channel, thread, change, text)
             else:
                 nonce = hashlib.sha256(f"{conn['key']}:{kind}:{message['id']}".encode()).hexdigest()[:24]
-                reply_to = "" if in_thread(item) and message["thread"] != item["thread"] else message["id"]
-                receipt = asked.send(item["channel"], item["thread"], reply_to, text, nonce, "")
+                reply_to = "" if thread and message["thread"] != thread else message["id"]
+                receipt = asked.send(channel, thread, reply_to, text, nonce, "", (), True)
     except Trouble as exc:
         trouble = exc
     with store.edit(quiet=True) as box:
         current = box.data["items"].get(item["id"])
         if current:
+            current.pop("notice_at", None)
             if trouble:
                 if not change and not trouble.sent:
                     for key in ("replies", "notice_attempts"):
                         release(box, conn["id"], key, at)
-                note(box, conn, "failed", message, item["id"], why="notice")
+                if trouble.code != asked.call.api.NO_MESSAGE:
+                    note(box, conn, "failed", message, item["id"], why="notice")
             else:
-                if not change and kind != "reminder":
+                if kind == "reminder":
+                    current["reminder_id"] = receipt
+                elif not change:
                     current["notices"][message["author"]["id"]]["id"] = receipt
                 spent(box, conn, "notices").append(at)
                 note(box, conn, "notice", message, item["id"])
-    return not trouble or trouble.kind == "refused"
+    if trouble:
+        raise trouble
+    return box.data
 
 
-def notices(store: Store, conn: dict, asked) -> None:
-    """Only poll does this, after intake and claims. A real send never waits on the service here."""
+def notices(store: Store, conn: dict, asked) -> bool:
+    """Only poll does this, after intake and claims. True if Discord asked this connection to wait."""
     if not notices_on(conn):
-        return
+        return False
     saved = store.read()
     pending = [(item, message, language, ticket) for item in saved["items"].values()
                if item["connection"] == conn["id"] and item["state"] in ("new", "draft") and not item.get("sending")
                and not item.get("giving") and (item["channel"] not in conn["shared"] or item.get("claim"))
                for message, language, ticket in quick.requests(item, asked.bot["id"]) if not refusal(conn, message["author"])]
     if not pending or away(store):
-        return
-    level, running, seen = load.level(team_load(store, saved)), None, set()
-    counts, most = saved["counts"].get(conn["id"], {}), conn["limits"]["replies_hour"]
-    full = code_used(counts, stamp()) >= most // 2 or recent(counts.get("replies", []), stamp()) >= most - 1
+        return False
+    level, seen = load.level(team_load(store, saved)), set()
+    most = conn["limits"]["replies_hour"]
     for ahead, (item, message, language, ticket) in enumerate(sorted(pending, key=lambda row: int(row[1]["id"]))):
         kind = quick.notice_due(item, message, ticket, level, stamp(), item["id"] not in seen)
         seen.add(item["id"])
         if not kind:
             continue
+        counts = saved["counts"].get(conn["id"], {})
         if kind == "ticket":
             message, language = ticket
-        elif full or not quick.notice_room(conn, item, message["author"]["id"], stamp()):
+        elif (code_used(counts, stamp()) >= most // 2 or recent(counts.get("replies", []), stamp()) >= most - 1
+              or not quick.notice_room(conn_now(saved, conn["id"]), item, message["author"]["id"], stamp())):
             continue
-        if running is None:
-            running = lead_runs(store)
-        if not running or asked.call.pause or time.monotonic() >= asked.call.until:
-            return
+        if asked.call.pause or time.monotonic() >= asked.call.until:
+            return False
         text = quick.notice_text(kind, language, message["id"], ahead)
         try:
             outgoing(store, saved, "discord", text)
-            with store.edit(quiet=True) as box:
-                paid = reserve_notice(store, box, conn, asked, item, message, kind)
+            saved = send_notice(store, conn, asked, item, message, kind, text)
+            if not saved:  # the lead stopped or this look ran out of time
+                return False
         except (Invalid, Refused, Limit, Unreachable):
             continue
-        if paid and not send_notice(store, conn, asked, item, message, kind, text, paid):
-            return
+        except Trouble as exc:
+            if exc.kind == "refused":
+                continue
+            if exc.kind != "rate":
+                return False
+            with store.edit(quiet=True) as box:
+                look = box.wake.get("looks", {}).get(conn["id"], {})
+                schedule(store, box, {conn["id"]: next_look(conn, look, exc, asked, [], False)})
+            return True
+    return False
 
 
 # ---------------------------------------------------------------- help and status, answered by code
