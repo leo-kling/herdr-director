@@ -4,6 +4,7 @@ Nothing here reads a file or asks a service: director-a2a gives what it knows. W
 from __future__ import annotations
 
 import re
+from zlib import crc32
 
 THOUGHT = 600  # seconds after which the next message of the same person starts something else
 LONGEST = 60  # seconds that the first message of a conversation waits at most before the lead is told
@@ -124,9 +125,11 @@ NOTICE_WAIT, NOTICE_WINDOW, NOTICE_LIMIT, REMINDER = 60, 600, 3, 1800
 NOTICES = {
     "en": {
         "busy": ("Got it. The team is busy. We’ll get back to you here.",
-                 "We have your request. The team is busy, but we’ll reply here."),
+                 "We have your request. The team is busy, but we’ll reply here.",
+                 "Thanks for asking. The team is busy. We’ll answer here."),
         "very_busy": ("Got it. The team is very busy. We’ll get back to you here.",
-                      "We have your request. The team is very busy, but we’ll reply here."),
+                      "We have your request. The team is very busy, but we’ll reply here.",
+                      "Thanks for asking. The team is very busy. We’ll answer here."),
         "ticket": ("We made a ticket for this. We’ll tell you here when it’s done.",
                    "We opened a ticket for your request. We’ll let you know here when it’s done."),
         "reminder": ("We still have your request. We’ll reply here.", "Your request is still on our list. We’ll get back to you here."),
@@ -134,9 +137,11 @@ NOTICES = {
     },
     "fr": {
         "busy": ("Bien reçu. L’équipe est occupée. On vous répondra ici.",
-                 "On a votre demande. L’équipe est occupée, mais on vous répondra ici."),
+                 "On a votre demande. L’équipe est occupée, mais on vous répondra ici.",
+                 "Merci pour votre message. L’équipe est occupée. On vous répondra ici."),
         "very_busy": ("Bien reçu. L’équipe est très occupée. On vous répondra ici.",
-                      "On a votre demande. L’équipe est très occupée, mais on vous répondra ici."),
+                      "On a votre demande. L’équipe est très occupée, mais on vous répondra ici.",
+                      "Merci pour votre message. L’équipe est très occupée. On vous répondra ici."),
         "ticket": ("On a créé un ticket. On vous dira ici quand ce sera fait.",
                    "On a ouvert un ticket pour votre demande. On vous préviendra ici quand ce sera fait."),
         "reminder": ("On n’a pas oublié votre demande. On vous répondra ici.", "Votre demande est toujours sur notre liste. On vous répondra ici."),
@@ -144,15 +149,19 @@ NOTICES = {
     },
 }
 FRENCH = re.compile(r"\b(bonjour|salut|merci|svp|vous|peux|peut|pouvez|pourriez|comment|pourquoi|quel(le)?s?|quand|où|est|ça|je|nous|un[e]?|les|le|la|des|du|mon|ma|mes|avec|pour|aide|corriger|ajouter)\b|[àâçéèêëîôùûœ]")
-ONLY_THANKS = re.compile(r"(?:(?:ok(?:ay)?|merci(?: beaucoup| à (?:toi|vous)| bien)?|thanks?(?: you| a lot| so much| very much)?|thx|ty|great|perfect|cool|awesome|got it|all good|done|fixed|resolved|never mind|nevermind|parfait|super|compris|ça marche|résolu|c est bon|bien reçu|bravo) ?)+")
-NO_REPLY = re.compile(r"\b(no (?:need to (?:reply|respond|answer)|(?:reply|response|answer) (?:needed|required))|do not reply|don t reply|fyi only|pas besoin de (?:répondre|réponse)|sans réponse attendue|ne (?:pas répondre|répondez pas)|pour info seulement)\b")
+ONLY_THANKS = re.compile(r"(?:(?:ok(?:ay)?|merci(?: beaucoup| à (?:toi|vous)| bien| encore)?|thank(?:s| you)(?: again| a lot| so much| very much)?|fyi|pour info|thx|ty|great|perfect|cool|awesome|got it|all good|done|fixed|resolved|never mind|nevermind|parfait|super|compris|ça marche|résolu|c est bon|bien reçu|bravo) ?)+")
+NO_REPLY = re.compile(r"\b(no (?:need to (?:reply|respond|answer)|(?:reply|response|answer) (?:needed|required|necessary))|do not reply|don t reply|fyi only|pas besoin de (?:répondre|réponse)|sans réponse attendue|ne (?:pas répondre|répondez pas)|pour info seulement)\b")
 
 
 def request_language(message: dict) -> str:
     """Ignore mentions and punctuation. Empty means we have no reason to write."""
     if message["author"]["bot"]:
         return ""
-    text = re.sub(r"@[^\s,!?]+|<a?:\w+:\d+>", " ", message["text"].casefold())
+    text = message["text"].casefold()
+    for bot in message.get("bots", []):
+        if bot:
+            text = text.replace("@" + bot.casefold(), " ")
+    text = re.sub(r"@[^\s,!?]+|<a?:\w+:\d+>", " ", text)
     words = " ".join(re.findall(r"[^\W_]+", text))
     if NO_REPLY.search(words) or (not message["files"] and not message.get("forward") and (not words or ONLY_THANKS.fullmatch(words))):
         return ""
@@ -160,9 +169,12 @@ def request_language(message: dict) -> str:
 
 
 def notice_text(kind: str, language: str, ident: str, ahead: int) -> str:
+    # Discord ids often end in the same bits. Mix the whole id, including the time.
+    choice = crc32(ident.encode())
+
     def pick(key):
         choices = NOTICES[language][key]
-        return choices[int(ident) % len(choices)]
+        return choices[choice % len(choices)]
     return pick(kind) + (pick("ahead").format(n=ahead) if kind == "very_busy" and ahead > 1 else "")
 
 
@@ -184,11 +196,16 @@ def requests(item: dict, bot: str):
         author = message["author"]["id"]
         if author in people and not message.get("ticket"):
             continue
-        if language := request_language(message):
+        if language := message.get("notice_language"):
             first = people.setdefault(author, [message, language, None])
             if message.get("ticket") and not first[2]:
                 first[2] = (message, language)
     return people.values()
+
+
+def notice_room(conn: dict, channel: str, author: str, now: int) -> bool:
+    recent = {who for who, at in conn.get("notice_times", {}).get(channel, {}).items() if at > now - NOTICE_WINDOW}
+    return len(recent) < NOTICE_LIMIT and author not in recent
 
 
 def notice_due(item: dict, message: dict, ticket, level: str, now: int, oldest: bool) -> str:

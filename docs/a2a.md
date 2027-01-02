@@ -47,7 +47,7 @@ If somebody left your list meanwhile, the reply still leaves for the others who 
 ### When a request has to wait on Discord
 
 In **Talk** and **Talk and work**, the bot tells people it has their request when the team is busy. When the team is very busy, it also says how many requests are ahead of theirs if there are at least two.
-When the team is free, the bot waits a minute for the answer first. In a shared channel it writes only in a thread the team has taken.
+When the team is free, the bot waits a minute for the answer first. Director looks sooner if the interval you chose would make the notice late. In a shared channel it writes only in a thread the team has taken.
 
 If your lead makes a ticket from a message, the bot edits its notice on that message or sends one. It says you’ll hear back when the work is done. The ticket number and title stay private.
 If a conversation still needs an answer after 30 minutes, the bot sends one last reminder to the oldest request. Your lead’s answer comes separately and the notices stay.

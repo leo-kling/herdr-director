@@ -1,12 +1,11 @@
 """Discord notices, using the local service, the real commands and a clock we can move."""
-import json
 import sys
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_a2a import FAKE, ROOM, a2a, person  # noqa: E402,F401
+from test_a2a import FAKE, a2a, person  # noqa: E402,F401
 from test_a2a_messages import look, ready, ticket_commands  # noqa: E402
 from test_a2a_shared import CHANNEL, teams  # noqa: E402,F401
 from test_a2a_wake import edit, say  # noqa: E402
@@ -276,3 +275,35 @@ def test_status_and_log_count_only_notices_that_left(a2a):
     assert "1 notice" in a2a.run("lead", "log")[1]
     clock["now"] += 86400
     assert a2a("lead", "log", "--connection", "team")["alone"]["notices"] == 0
+
+
+def test_long_poll_interval_still_checks_the_minute_and_ticket(a2a, monkeypatch):
+    clock = start(a2a, since=0, every=300, mode="work", rights={"work": [person("discord")["id"]]})
+    say(a2a, "Fix the basket", ping=True)
+    look(a2a)
+    clock["now"] += 60
+    assert a2a("lead", "poll")["looked"] == 1
+    assert len(sent(a2a)) == 1
+    ticket(a2a, monkeypatch)
+    assert a2a("lead", "poll")["looked"] == 1
+    assert "ticket" in a2a.world.place("discord", CHANNEL)["messages"][-1]["content"]
+
+
+def test_simple_thanks_are_quiet_even_with_a_bot_name_of_several_words(a2a):
+    start(a2a)
+    for words in ("Thank you very much!", "Merci encore", "Thanks again!", "No response necessary", "FYI"):
+        say(a2a, words, ping=True)
+        a2a.world.place("discord", CHANNEL)["messages"][-1]["mentions"][0]["global_name"] = "Shop bot"
+    look(a2a)
+    assert not sent(a2a)
+    say(a2a, "Why is it late?", ping=True)
+    look(a2a)
+    assert len(sent(a2a)) == 1
+
+
+def test_notice_variants_use_more_than_the_last_bit_of_the_discord_id(a2a):
+    quick = a2a.api.quick
+    for language in ("en", "fr"):
+        for kind in ("busy", "very_busy", "ticket", "reminder"):
+            lines = {quick.notice_text(kind, language, str(n << 22), 5) for n in range(1000, 1050)}
+            assert len(lines) > 1 and all(quick.is_notice(line) for line in lines)

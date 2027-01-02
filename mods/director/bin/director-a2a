@@ -867,9 +867,19 @@ def schedule(store: Store, box: SimpleNamespace, looks: dict | None = None) -> d
     for conn in box.data["connections"]:
         if following(conn):
             new["looks"][conn["id"]] = {**{"at": 0, "delay": 0, "looked_at": None}, **known.get(conn["id"], {}), **(looks or {}).get(conn["id"], {})}
+    # A long polling interval must not postpone a notice. Never shorten a service backoff.
+    timed = {c["id"] for c in box.data["connections"] if following(c) and notices_on(c)
+             and not new["looks"][c["id"]].get("fails") and new["looks"][c["id"]]["delay"] <= c["every"]}
     told = box.wake.get("wakes") if box.wake.get("root") == store.root and isinstance(box.wake.get("wakes"), dict) else {}
     quiet, now, soon = {c["id"]: c["limits"].get("quiet", QUIET) for c in box.data["connections"]}, stamp(), []
     for key, i in box.data["items"].items():
+        if i["connection"] in timed and i["state"] in ("new", "draft") and not i.get("reminded"):
+            look = new["looks"][i["connection"]]
+            for m in i["messages"]:
+                if m["n"] > i["answered"] and m.get("notice_bot"):
+                    for delay in (quick.NOTICE_WAIT, quick.REMINDER):
+                        if now < m["got"] + delay < look["at"]:
+                            look["at"] = m["got"] + delay
         if i["state"] == "new" and i["read"] < count(i) and not i.get("giving") and i["connection"] in new["looks"]:
             at, wake = quick.told_at(i, quiet[i["connection"]]), [i["connection"], i.get("again", 0)]
             if now < at <= now + quick.LONGEST and told.get(key) != wake:
@@ -1260,6 +1270,11 @@ def work_source(root, ident, number):
                "who": plain(author["name"], author["id"]), "message": message["id"]}, item["tickets"]
         if message.get("notice_bot") and notices_on(conn):
             message["ticket"] = True  # only after director-ticket wrote the ticket, without its id or title
+            look = box.wake.get("looks", {}).get(conn["id"])
+            if look and not look.get("fails") and look["delay"] <= conn["every"]:
+                box.save()
+                with suppress(OSError):  # the ticket is saved even if the next look cannot be brought forward
+                    schedule(store, box, {conn["id"]: {**look, "at": stamp()}})
 
 
 def item_of(saved: dict, ident: str) -> dict:
@@ -1385,9 +1400,10 @@ def says(message: dict) -> bool:
 def kept(message: dict, conn: dict) -> dict:
     """What stays of a message."""
     text, about, author, more = tidy(message["text"], TEXT), message.get("quote"), message["author"], message.get("forward")
+    language = quick.request_language(message) if notices_on(conn) and conn.get("bot") else ""
     return {"id": message["id"], "channel": message["channel"], "thread": message["thread"], "reply_to": message["reply_to"], "ping": message["ping"],
             "author": {"id": author["id"], "name": clean(author["name"], 60), "bot": author["bot"], **({"ids": author["ids"]} if len(author.get("ids", [])) > 1 else {})},
-            **({"notice_bot": conn["bot"]["id"]} if notices_on(conn) and conn.get("bot") else {}),
+            **({"notice_bot": conn["bot"]["id"], "notice_language": language} if language else {}),
             "text": text, "at": iso(moment(message["at"])), "url": message["url"] if ticket.A2A_URL.fullmatch(message["url"]) else "",
             "files": files.entries(message["files"], clean), **({"forward": {"text": tidy(more["text"], TEXT), "files": files.entries(more["files"], clean)}} if more else {}), "got": stamp(), **({"runs": message["runs"]} if "runs" in message else {}), **({"cut": True} if len(message["text"].strip()) > TEXT else {}),
             "quote": context(conn, about)}
@@ -2466,15 +2482,15 @@ def reserve_notice(store, box, conn, asked, item, message, kind):
         return None
     at, counts, most = stamp(), box.data["counts"].get(conn["id"], {}), now["limits"]["replies_hour"]
     previous = current.get("notices", {}).get(author, {})
-    if kind == "ticket" and previous.get("source") == message["id"] and previous.get("id"):
+    if kind == "ticket" and previous.get("source") == message["id"] and re.fullmatch(asked.call.api.MESSAGE, previous.get("id", "")):
         previous["ticket"] = True
         return at, previous["id"]
     if code_used(counts, at) >= most // 2 or recent(counts.get("replies", []), at) >= most - 1:
         return None
+    if not quick.notice_room(now, channel, author, at):
+        return None
     times = now.setdefault("notice_times", {})
     times[channel] = {who: min(when, at) for who, when in times.get(channel, {}).items() if when > at - quick.NOTICE_WINDOW}
-    if len(times[channel]) >= quick.NOTICE_LIMIT or author in times[channel]:
-        return None
     times[channel][author] = at
     if kind == "reminder":
         current["reminded"] = True
@@ -2527,6 +2543,8 @@ def notices(store: Store, conn: dict, asked) -> None:
     if not pending or away(store):
         return
     level, running, seen = load.level(team_load(store, saved)), None, set()
+    counts, most = saved["counts"].get(conn["id"], {}), conn["limits"]["replies_hour"]
+    full = code_used(counts, stamp()) >= most // 2 or recent(counts.get("replies", []), stamp()) >= most - 1
     for ahead, (item, message, language, ticket) in enumerate(sorted(pending, key=lambda row: int(row[1]["id"]))):
         kind = quick.notice_due(item, message, ticket, level, stamp(), item["id"] not in seen)
         seen.add(item["id"])
@@ -2534,6 +2552,8 @@ def notices(store: Store, conn: dict, asked) -> None:
             continue
         if kind == "ticket":
             message, language = ticket
+        elif full or not quick.notice_room(conn, item["channel"], message["author"]["id"], stamp()):
+            continue
         if running is None:
             running = lead_runs(store)
         if not running or asked.call.pause or time.monotonic() >= asked.call.until:
@@ -3070,7 +3090,7 @@ def correct(conn: dict, item: dict, changed: list[dict]) -> None:
     for message in item["messages"]:
         if message["n"] in now:
             gone = bool(refusal(conn, message["author"]))
-            message.update({} if gone else {k: now[message["n"]].get(k) for k in ("text", "files", "forward")}, edited=gone)
+            message.update({} if gone else {k: now[message["n"]].get(k) for k in ("text", "files", "forward", "notice_language")}, edited=gone)
     item.update(answered=min(item["answered"], min(now) - 1), revision=item["revision"] + 1)
     if item["draft"]:
         item["draft"]["stale"] = "The question was edited after this reply."
