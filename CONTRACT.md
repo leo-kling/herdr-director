@@ -1021,9 +1021,9 @@ Example of a connection row from `show team-discord --json`
 | `read A-n` | the lead, the user | The messages and replies. Each outside line starts with a bar, between two marks that change each time. Only the lead ends the reminder. The text gives formatting advice for the service |
 | `before A-n [--count 10] [--message N]` | the lead, the user | Discord only. The messages written in the channel or thread just before the first message of the conversation, or before message N. 1 to 30. Read now, never kept |
 | `file A-n M.K` | the lead, the user | Discord only. Downloads file K of message M, as `read` numbers it, and prints its path |
-| `skip A-n` | the lead | Mark a read conversation answered without sending anything |
+| `skip A-n [--close]` | the lead | Mark a read conversation answered without sending anything. Optionally archive its Discord thread |
 | `forget A-n` | the user | Delete the conversation. Resolve a pending send or handoff first |
-| `reply A-n --file F [--again] [--ask BOT] [--image PATH]…` | the lead | With `ask` a draft, with `on` an answer unless images need review. `--ask` mentions one bot of `allowed`, by id or name on Discord |
+| `reply A-n --file F [--close] [--again] [--ask BOT] [--image PATH]…` | the lead | With `ask` a draft, with `on` an answer unless images need review. `--ask` mentions one bot of `allowed`, by id or name on Discord |
 | `send A-n [--file F] [--if-revision N] [--again]` | the user | Sends the draft, or another text |
 | `images A-n` | the lead, the user | The images of a draft: `{"id", "revision", "images": [{"name", "size", "width", "height", "path", "state"}]}`. `state` is `ok`, `missing` or `changed` since the draft was made. Asks nothing of the service |
 | `discard A-n --if-revision N` | the user | Drops a draft only at the given revision. Otherwise exits 4. The message is unread again. A recovered answer gives `result: "sent"`. If still uncertain, `unknown` stays |
@@ -1155,6 +1155,8 @@ Each team has its own bot, Director and data. Nothing passes between them but Di
 - **The threads** of the channel are read with it: one request to `GET /guilds/G/threads/active` for each look, then only the threads with a new message. The owner receives unaddressed messages. Another team hears only mentions of its bot and direct replies to it, even after it has helped or handed the request back. The author rules still apply.
 - **The stop:** a reply is refused with 75 after 6 in a row without a person, all bots together. Several messages of one bot in a row count as one.
   The last one is kept for the team that has the request: the others are refused after 5. The number is read just before a reply leaves, not locked: bots that write in the same second can pass it by one each.
+- **Answer and archive.** On a Discord claim, `reply --close` sends first and `skip --close` marks the request answered first. Both refuse unread messages, a draft or unfinished linked work before either action. Replies that need review must omit the flag.
+  After the last linked ticket ends, the lead’s `read` suggests `--close` for a final answer. The normal reply or skip result gains `closed: true`, or `closed: false` and `why` with exit 0 if archiving fails. Never resend for that reason.
 - **Archive.** New threads request `auto_archive_duration: 1440`. After a last look, `close` needs an answered conversation, no draft, pending send, handoff or open linked ticket, and the same bot as owner in the same shared channel.
   It checks Manage Threads, which the invite never requests, then sets `archived: true` and closes the conversation. Like a claim and a give-back, it needs no Send: only `rights.reply: off` refuses it. A retry recognizes an already archived thread.
 - **Give back:** a thread cannot be undone. The bot answers the request with a fixed text, `FREE_AGAIN` of `director-a2a`, and the thread of that message is the next claim. Only a bot of `allowed` can say it, about a request of a person that a team had. The text and the rights are read again on the request itself.

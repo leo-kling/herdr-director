@@ -188,7 +188,9 @@ In both, Director stops after 6 replies in a row without a person. The first cho
 - **Your lead can give a request back.** The bot then writes "Free again. Another team can take this request.", and your team does not take it again. The new team also reads the original thread and answers in a new one.
 - **In You check, three things leave without you:** your bot opens a thread to take a request, before you check the reply. It gives a request back with the sentence above. And your lead can close the thread of a request that is done, which writes nothing there. Your team keeps the request until you send the reply. Choose **Talk** if nobody is there to press **Send**.
 
-Discord archives a new request thread after a day without a message. Your lead can close it earlier with `director-a2a close A-12` once the reply and all linked work are done.
+Discord archives a new request thread after a day without a message. Your lead can close it with the final answer (`director-a2a reply A-12 --file F --close`) or after a last “thanks, it works” (`director-a2a skip A-12 --close`).
+Unread messages, drafts and open tickets keep it open. In **You check**, send the draft first. Your lead can then use `director-a2a close A-12`.
+If Discord refuses to close the thread, the answer still gets through. Director tells the lead why the thread stayed open.
 This needs **Manage Threads**. The invitation leaves it out because it also lets the bot see private threads and delete other people’s threads in that channel. You can leave it off and let Discord archive the thread.
 
 ## Read what was said

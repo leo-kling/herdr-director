@@ -84,6 +84,9 @@ def told(row: dict, label: str, plain, line) -> str:
     lines.append({"discord": "Use Discord Markdown without tables.", "slack": "On Slack, use *bold* with one star and plain links, without headings or tables.",
                   "telegram": "Use plain text because Telegram shows Markdown as typed."}[row["provider"]])
     lines.append("Your answer goes out at once." if row["reply"] == "on" else "Your answer is a draft: it leaves when the user presses Send.")
-    lines.append(f"Next: write the answer to a file, then director-a2a reply {row['id']} --file FILE. "
+    close = " --close" if row.get("suggest_close") else ""
+    if close:
+        lines.append("All linked work has ended. Use --close only if this settles the request.")
+    lines.append(f"Next: write the answer to a file, then director-a2a reply {row['id']} --file FILE{close}. "
                  f"No answer needed: director-a2a skip {row['id']}")
     return "\n".join(lines)

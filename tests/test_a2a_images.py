@@ -480,3 +480,84 @@ def test_a_row_counts_what_woke_nobody_for_its_own_connection(a2a):
         box.data["counts"]["other"] = {"quick": [now]}
     assert a2a("user", "show", "team")["alone"] == {"answered": 1, "joined": 2} == a2a("user", "log", "--connection", "team")["alone"]
     assert a2a("user", "log")["alone"] == {"answered": 2, "joined": 2}
+
+
+def archive_requests(team, monkeypatch, status=200):
+    real, patches = team.api.Call.exchange, []
+
+    def exchange(url, method, *args):
+        if method != "PATCH":
+            return real(url, method, *args)
+        thread = url.rsplit("/", 1)[1]
+        patches.append((thread, json.loads(args[1]), len(team.world.sent)))
+        if status != 200:
+            return status, {}, b'{"code":50013}'
+        team.world.opened[thread]["archived"] = True
+        return 200, {}, json.dumps({"id": thread, "thread_metadata": {"archived": True}}).encode()
+
+    monkeypatch.setattr(team.api.Call, "exchange", staticmethod(exchange))
+    return patches
+
+
+@pytest.mark.parametrize("reply", [True, False])
+def test_close_with_the_last_answer_or_thanks(teams, monkeypatch, reply):
+    team, thread = teams["red"], teams.say("Thanks, it works")
+    teams.look("red")
+    teams.world.permissions |= 1 << 34
+    patches = archive_requests(team, monkeypatch)
+    team("lead", "read", "A-1")
+    out = (team("lead", "reply", "A-1", "--file", "-", "--close", text="Fixed.") if reply
+           else team("lead", "skip", "A-1", "--close"))
+    assert out["result"] == ("sent" if reply else "skipped") and out["closed"]
+    assert patches == [(thread, {"archived": True}, int(reply))]
+    assert team.saved()["items"]["A-1"]["state"] == "closed"
+
+
+def test_archive_refusal_does_not_undo_the_answer(teams, monkeypatch):
+    team, thread = teams["red"], teams.say()
+    teams.look("red")
+    teams.world.permissions |= 1 << 34
+    patches = archive_requests(team, monkeypatch, 403)
+    code, text, _ = team.run(*REPLY, "--close")
+    assert code == 0 and patches == [(thread, {"archived": True}, 1)]
+    assert len(text.splitlines()) == 2 and "has left" in text and "stays open" in text and "permission" in text
+    assert team.saved()["items"]["A-1"]["state"] == "answered"
+
+
+@pytest.mark.parametrize("args", [REPLY, ("lead", "skip", "A-1")])
+def test_close_checks_unread_work_and_drafts_before_answering(teams, args):
+    team = teams["red"]
+    teams.say()
+    teams.look("red")
+    team.reads = False
+    team(*args, "--close", code=4)
+    with team.api.Store(team.data, str(team.root)).edit(quiet=True) as box:
+        box.data["items"]["A-1"]["tickets"] = ["T-1", "T-2"]
+    ends = {"T-1": "2026-01-01", "T-2": None}
+    team.globals["ticket_ends"] = lambda root: ends
+    assert "--close" not in team.run("lead", "read", "A-1")[1]
+    assert "linked" in team(*args, "--close", code=4)
+    ends["T-2"] = "2026-01-02"
+    assert "reply A-1 --file FILE --close" in team.run("lead", "read", "A-1")[1]
+    setting(team, mode="check")
+    assert team(*REPLY)["result"] == "draft"
+    assert "--close" not in team.run("lead", "read", "A-1")[1]
+    team(*args, "--close", code=4)
+    assert not teams.world.sent and team.saved()["items"]["A-1"]["draft"]
+
+
+def test_a_followup_between_reply_and_archive_keeps_the_thread_open(teams, monkeypatch):
+    team, thread = teams["red"], teams.say()
+    teams.look("red")
+    teams.world.permissions |= 1 << 34
+    patches = archive_requests(team, monkeypatch)
+    send = team.globals["transmit"]
+
+    def followup(*args):
+        send(*args)
+        teams.world.say("discord", thread, "Wait, one more thing")
+
+    team.globals["transmit"] = followup
+    out = team(*REPLY, "--close")
+    assert out["result"] == "sent" and not out["closed"] and "new message" in out["why"]
+    assert not patches and team.saved(".wake")["wakes"]["A-1"]

@@ -2800,6 +2800,10 @@ def answer(store: Store, args: argparse.Namespace) -> dict:
         conn = may_leave(store, box.data, "draft", item, ident)
         if getattr(args, "if_revision", None) not in (None, item["revision"]):
             raise Refused(f"{ident} changed since (now revision {item['revision']}). Read it again. Nothing was sent.")
+        if args.cmd == "reply" and args.close:
+            check_close(store, item)
+            if conn["rights"]["reply"] == "ask" or args.image and conn["rights"].get("files") != "on":
+                raise Refused("This answer needs review. Reply without --close, then close after the user sends it.")
         if args.cmd == "send" and item["draft"] and (why := stale(conn, item)):
             raise Refused(f"{why} Your lead reads the conversation again and writes another one. Nothing was sent.")
         if count(item) > item["read"] and not (args.cmd == "send" and (item["draft"] or args.if_revision is not None)):
@@ -3158,24 +3162,36 @@ def post(store: Store, args: argparse.Namespace) -> dict:
     return {"result": "sent", "channel": name, "parts": len(parts)}
 
 
-def close(store: Store, args: argparse.Namespace) -> dict:
-    """Archive only a finished claim. Check the conversation again after the last look, under the same lock as work_source."""
-    saved, ident = store.read(), args.id
-    item = item_of(saved, ident)
+def work_finished(store: Store, item: dict) -> bool:
+    if not item["tickets"]:
+        return True
+    ends = ticket_ends(store.root)
+    return all(ends.get(t) is not None for t in item["tickets"])
+
+
+def check_close(store: Store, item: dict) -> None:
+    """Before answering or skipping, and again just before archiving."""
     if item["provider"] != "discord":
         raise Invalid("Closing a thread works on Discord only.")
     if not item.get("claim") or item["claim"] != item["thread"]:
         raise Refused("Only a thread this bot opened for this conversation can be closed.")
+    if item["read"] < count(item) or item["draft"]:
+        raise Refused("Read every message and clear any draft before closing this thread.")
+    if not work_finished(store, item):
+        raise Refused("Finish the linked work before closing this thread.")
+
+
+def close(store: Store, args: argparse.Namespace) -> dict:
+    """Archive only a finished claim. Check the conversation again after the last look, under the same lock as work_source."""
+    saved, ident = store.read(), args.id
+    item = item_of(saved, ident)
 
     def ready(now, bot=""):
         conn = may_leave(store, now, "close", item, ident, bot)
         here = item_of(now, ident)
-        if here["state"] != "answered" or here["draft"] or here.get("sending") or here.get("giving"):
-            raise Refused("Finish the conversation and clear any draft before closing its thread.")
-        if here["tickets"]:
-            ends = ticket_ends(store.root)
-            if any(ends.get(t) is None for t in here["tickets"]):
-                raise Refused("Finish the linked work before closing this thread.")
+        check_close(store, here)
+        if here["state"] != "answered" or here.get("sending") or here.get("giving"):
+            raise Refused("Finish the conversation before closing its thread.")
         return conn
 
     conn = ready(saved)
@@ -3280,6 +3296,12 @@ def read(store: Store, args: argparse.Namespace) -> dict:
     with store.edit(quiet=True) as box:
         out = conversation(box.data, args.id)
         item = box.data["items"][args.id]
+        if (not args.json and item.get("claim") and item["tickets"] and out["reply"] == "on"
+                and not (item["draft"] or item.get("sending") or item.get("giving") or item.get("missed"))):
+            try:
+                out["suggest_close"] = work_finished(store, item)
+            except (OSError, ValueError):
+                pass  # a missing ticket file must not prevent reading
         item.pop("missed", None)
         if item["read"] < count(item):
             item.update(read=count(item), again=item.get("again", 0) + 1)
@@ -3455,6 +3477,9 @@ def finish(store: Store, args: argparse.Namespace) -> dict:
             del box.data["items"][args.id]
             box.log, box.logged = [e for e in box.log if e["id"] != args.id], True
         else:
+            if args.close:
+                check_close(store, item)
+                may_leave(store, box.data, "close", item, args.id)
             if item["state"] != "new" or item["read"] < count(item) or item.get("missed"):
                 raise Refused("Only a new conversation the lead has read can be skipped.")
             item.update(answered=count(item), draft=None, revision=item["revision"] + 1)
@@ -3551,6 +3576,15 @@ def run(store: Store, args: argparse.Namespace) -> int:
         else:
             out = {"add": add, "set": change, "on": switch, "off": switch, "check": verify, "pin": pin}[args.cmd](store, args)
         text = [describe(out), *(f"  {p}" for p in out.get("problems", [])), *([f"  Next: {out['next']['text']}"] if args.cmd == "check" else [])]
+    if getattr(args, "close", False):
+        try:
+            close(store, args)
+        except (OSError, ValueError) as exc:
+            out.update(closed=False, why=clean(exc))
+            text.append(f"The thread stays open. {out['why']}")
+        else:
+            out["closed"] = True
+            text.append(f"The thread of {args.id} is archived.")
     print(json.dumps(connect.scrub(out), ensure_ascii=False) if args.json else connect.scrub("\n".join(text)))
     return 0
 
@@ -3610,6 +3644,8 @@ def parser() -> argparse.ArgumentParser:
             which = p.add_mutually_exclusive_group(required=True)
             which.add_argument("--accept", metavar="MARK", help="the mark of the text that was read")
             which.add_argument("--drop", nargs="?", const="", metavar="MARK", help="follow no pinned text there, and do not ask again for the one with this mark (default: the one of now)")
+        if cmd in ("reply", "skip"):
+            p.add_argument("--close", action="store_true", help="then archive the Discord thread this bot opened")
         if cmd in ("reply", "post"):
             p.add_argument("--image", action="append", default=[], metavar="PATH", help="attach an image on Discord, up to four")
             p.add_argument("--ask", default="", metavar="BOT", help="mention this bot of the list, on Discord. Nobody else is ever mentioned")
