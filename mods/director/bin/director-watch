@@ -995,8 +995,7 @@ def update(args):
         enabled = settings.get("watch", True) is True
         ended, deadlines, mentions, news, a2a, live = {}, [], {}, None, None, None
         if args.cmd == "scan":
-            mandates_read = source("ticket-queue.json", lambda: mandates(args.data, root))
-            ended, deadlines = mandates_read or ({}, [])
+            ended, deadlines = source("ticket-queue.json", lambda: mandates(args.data, root)) or ({}, [])
             mentions = source("chat reminders", lambda: lead_mentions(args.data, root))
             news = source("workflow news", lambda: workflow_news(args.data, root)) if enabled else None
             a2a = source("outside messages", lambda: a2a_news(args.data, root)) if enabled else None
@@ -1024,8 +1023,6 @@ def update(args):
                 data["events"] = [e for e in data["events"] if forge_event_wanted(e, settings)]
             if args.claim and full:
                 kinds = KINDS | FORGE_KINDS if items is not None else {"chat"} if enabled else set()
-                if deadlines or mandates_read is None:
-                    kinds = kinds - {"a2a"}
                 result = reserve(data, now, kinds if follow_ci else kinds - {"ci-failed"})
             if follow_ci and due_ci(data, items, now):
                 result["ci_due"] = True

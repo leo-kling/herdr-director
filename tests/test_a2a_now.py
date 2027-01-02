@@ -137,12 +137,11 @@ def test_user_first_then_outside_then_routine_even_when_more_arrive():
     assert send() == ["A-3"], "the previous batch did not pass this ticket"
 
 
-def test_no_idle_wake_during_a_mandate(a2a, lead):
+def test_a_mandate_stops_the_line_and_keeps_the_idle_wake(a2a, lead):
     question(a2a)
     queue = a2a.data / "ticket-queue.json"
     queue.write_text(json.dumps({"away": {str(a2a.root): [{"id": "M-1", "until": 4000000000, "stopped_at": None}]}}))
-    assert not scan(a2a).get("events") and not lead("ticket", "list").stderr
-    queue.unlink()
+    assert not lead("ticket", "list").stderr
     assert scan(a2a)["events"][0]["id"] == "A-1"
 
 
