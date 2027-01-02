@@ -50,6 +50,7 @@ export function changed(entry, { mode, rights, limits, ...more }) {
   return whole({ ...entry, ...more, limits: { ...entry.limits, ...limits }, rights: { ...entry.rights, ...(to && { reply: to.reply, work: [] }), ...rights } });
 }
 // The switches that a mode has: director-a2a applies the same ones, whatever is saved.
+export const mayNotify = entry => entry.provider === "discord" && entry.rights.reply === "on";
 export const mayReact = entry => entry.rights.reply !== "off";
 export const mayPost = entry => entry.rights.reply === "on";
 
@@ -240,7 +241,7 @@ export function whole(entry) {
   const rights = entry.rights || {}, limits = entry.limits || {};
   return { ...entry, channels: list(entry.channels), allowed: list(entry.allowed), listen: entry.listen === "all" ? "all" : "mentions", people: entry.people === "anyone" ? "anyone" : "listed",
     shared: Array.isArray(entry.shared) ? entry.shared : [], instructions: typeof entry.instructions === "string" ? entry.instructions : "", pins: list(entry.pins),
-    rights: { react: rights.react !== false, reply: ["off", "on"].includes(rights.reply) ? rights.reply : "ask", post: rights.post === true, work: Array.isArray(rights.work) ? rights.work : [], files: ["off", "on"].includes(rights.files) ? rights.files : "check" },
+    rights: { react: rights.react !== false, notices: rights.notices !== false, reply: ["off", "on"].includes(rights.reply) ? rights.reply : "ask", post: rights.post === true, work: Array.isArray(rights.work) ? rights.work : [], files: ["off", "on"].includes(rights.files) ? rights.files : "check" },
     limits: { messages_hour: 30, replies_hour: 20, requests_open: 1, quiet: 15, ...limits }, every: entry.every ?? 10 };
 }
 // The first thing that is missing, in the words of director-a2a: { step, text, link: { label, url } or null }. It alone works that out.

@@ -674,7 +674,7 @@ test("what waits for the user, for the dot of the bar", async () => {
 });
 
 test("each mode has the switches that director-a2a applies", async () => {
-  const has = async reply => { const h = host({ connections: [bot("team", { rights: { react: true, reply, post: true, work: [] } })] }); await h.poll(); h.part.openOne("team", cx); const screen = await h.press("a2a-more"); return ["a2a-react", "a2a-post", "a2a-replies_hour"].map(id => texts(screen).includes({ "a2a-react": "Marks the messages it took", "a2a-post": "May start a message", "a2a-replies_hour": "Replies" }[id])); };
+  const has = async reply => { const h = host({ connections: [bot("team", { rights: { react: true, reply, post: true, work: [] } })] }); await h.poll(); h.part.openOne("team", cx); const screen = await h.press("a2a-more"); return ["a2a-react", "a2a-post", "a2a-replies_hour"].map(id => texts(screen).includes({ "a2a-react": "Marks progress with emojis", "a2a-post": "May start a message", "a2a-replies_hour": "Replies" }[id])); };
   assert.deepEqual([await has("off"), await has("ask"), await has("on")], [[false, false, false], [true, false, true], [true, true, true]]);
   const h = host({ connections: [bot("team", { rights: { react: true, reply: "ask", post: false, work: ["200001"] } })] });
   await h.poll();
@@ -1392,4 +1392,29 @@ test("the old draft stays readable without Send when a new message arrives", asy
   const screen = await h.poll();
   assert.match(said(screen), /Waiting for your lead[\s\S]*A new message came after this reply[\s\S]*Previous answer/);
   assert.ok(!byId(screen, "a2a-A-1-send"));
+});
+
+test("the Discord notice and emoji switches work independently on an older connection", async () => {
+  const h = host({ connections: [bot("team", { rights: { react: true, reply: "on", work: [] } })] });
+  await h.poll();
+  h.part.openOne("team", cx);
+  const screen = await h.press("a2a-more");
+  assert.match(said(screen), /Says when it has a request/);
+  assert.match(said(screen), /Marks progress with emojis/);
+  const controls = () => ["a2a-notices", "a2a-react"].map(id => byId(h.draw(), id).calls.checked[0]);
+  assert.deepEqual(controls(), [true, true]);
+  for (const [id, value, expected] of [["notices", false, [false, true]], ["react", false, [false, false]], ["notices", true, [true, false]]]) {
+    byId(h.draw(), "a2a-" + id).calls.on_change[0](value, cx);
+    await settle();
+    assert.deepEqual(controls(), expected);
+    assert.equal(h.file.connections[0].rights[id], value);
+  }
+  h.part.width = 380;
+  assert.deepEqual(controls(), [true, false]);
+  for (const [provider, reply] of [["slack", "on"], ["telegram", "on"], ["discord", "off"], ["discord", "ask"]]) {
+    const other = host({ connections: [bot("team", { provider, rights: { reply } })] });
+    await other.poll();
+    other.part.openOne("team", cx);
+    assert.ok(!byId(await other.press("a2a-more"), "a2a-notices"));
+  }
 });

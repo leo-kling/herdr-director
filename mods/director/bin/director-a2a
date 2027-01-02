@@ -64,7 +64,7 @@ PARTS = 4  # messages of one answer
 ABOVE = 30  # messages that before shows at most
 ROOM = 24  # characters kept for the mention of a bot
 CLOSED_KEPT, LOG = 500, 300
-RIGHTS = {"react": True, "reply": "ask", "post": False, "work": []}
+RIGHTS = {"react": True, "notices": True, "reply": "ask", "post": False, "work": []}
 LIMITS = {"messages_hour": 30, "replies_hour": 20, "requests_open": 1}
 QUIET = 15  # seconds without a new message before the lead is told, when limits.quiet is not set
 WEEK = 7 * 24 * 3600  # time to read a message or send a draft, from receipt
@@ -382,6 +382,8 @@ class Store:
             return empty(self.root)
         if not usable(saved, self.root):
             raise ValueError(f"cannot use {self.path / self.name}.json: unexpected content")
+        for conn in saved["connections"]:
+            conn["rights"].setdefault("notices", True)
         if not editing:
             expire(saved)
         return saved
@@ -565,6 +567,7 @@ def configure(conn: dict, given: object, private: dict) -> None:
     rights = merged("rights", given.get("rights", {}), before)
     one_of("files", rights.get("files", "check"), "off", "check", "on")
     one_of("react", rights["react"], True, False)
+    one_of("notices", rights["notices"], True, False)
     one_of("post", rights["post"], True, False)
     one_of("reply", rights["reply"], "off", "ask", "on")
     known = {p["id"] for p in conn["allowed"]}
@@ -2447,7 +2450,7 @@ def team_load(store, saved):
 
 
 def notices_on(conn):
-    return conn["provider"] == "discord" and conn["rights"]["reply"] == "on" and conn["rights"].get("notices", True)
+    return conn["provider"] == "discord" and conn["rights"]["reply"] == "on" and conn["rights"]["notices"] is True
 
 
 def code_used(counts, now):

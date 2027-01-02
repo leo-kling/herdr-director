@@ -123,7 +123,7 @@ def test_a_connection_lives_through_every_command(a2a, provider):
     row = a2a.add(provider)
     assert row == {"id": "team", "provider": provider, "name": "Team", "enabled": True, "mode": "check", "token_env": A2A.service(provider).ENV, "token_in": "env_file",
                    "channels": [{"id": ROOM[provider], "name": "general"}], "listen": "mentions", "people": "listed", "allowed": [person(provider)],
-                   "rights": {"react": True, "reply": "ask", "post": False, "work": []}, "limits": {"messages_hour": 30, "replies_hour": 20, "requests_open": 1}, "every": 10,
+                   "rights": {"react": True, "notices": True, "reply": "ask", "post": False, "work": []}, "limits": {"messages_hour": 30, "replies_hour": 20, "requests_open": 1}, "every": 10,
                    "shared": [], "instructions": "", "requests": {"waiting": 0, "why": None}, "pins": ([{"channel": ROOM[provider], "name": "general", "state": "none", "text": "", "accepted": "", "accepted_at": None,
                    "changes": [], "author": None, "url": None, "mark": None}] if provider == "discord" else []), "live": None, "state": "unchecked", "checked_at": None, "detail": None, "error": None, "bot": None, "token": "saved", "waiting": 0, "drafts": 0, "held": 0,
                    "today": {"messages": 0, "replies": 0}, "alone": {"answered": 0, "joined": 0}, "looked_at": None, "next_at": row["next_at"], "revision": 1,
@@ -137,7 +137,7 @@ def test_a_connection_lives_through_every_command(a2a, provider):
     assert "Ada" in [p["name"] for p in a2a("user", "people", "team", *(["--query", "ad"] if provider == "discord" else []))["people"]]
     changed = a2a("user", "set", "team", "--name", "Shop", "--config", '{"rights": {"reply": "on"}, "every": 30}', "--if-revision", 1)
     assert (changed["name"], changed["rights"], changed["every"], changed["revision"], changed["state"]) == (
-        "Shop", {"react": True, "reply": "on", "post": False, "work": []}, 30, 2, "ok")
+        "Shop", {"react": True, "notices": True, "reply": "on", "post": False, "work": []}, 30, 2, "ok")
     assert "changed (now revision 2)" in a2a("user", "set", "team", "--name", "X", "--if-revision", 1, code=4)
     assert a2a("user", "off", "team")["next_at"] is None
     assert a2a("user", "on", "team")["enabled"]

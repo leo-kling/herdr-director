@@ -230,3 +230,26 @@ def test_one_reminder_per_conversation_with_no_draft_change(a2a):
     assert len(sent(a2a)) == 3 and "still" in sent(a2a)[-1]
     assert a2a.world.sent[-1]["body"]["message_reference"]["message_id"] == first
     assert a2a("user", "read", "A-1") == before
+
+
+def test_old_connection_defaults_and_two_independent_switches(a2a):
+    start(a2a)
+    with edit(a2a) as box:
+        box.data["connections"][0]["rights"].pop("notices", None)
+    assert a2a("lead", "show", "team")["rights"]["notices"] is True
+    assert a2a("user", "set", "team", "--config", '{"rights":{"notices":1}}', code=2)
+    a2a("user", "set", "team", "--config", '{"rights":{"notices":false}}')
+    a2a("user", "set", "team", "--config", '{"mode":"talk","rights":{"post":true}}')
+    for verb in ("check", "off", "on", "show"):
+        assert a2a("user", verb, "team")["rights"]["notices"] is False
+    look(a2a)
+    say(a2a, "What happened?", ping=True)
+    look(a2a)
+    assert len(a2a.world.marks) == 1 and not sent(a2a)
+    a2a("user", "set", "team", "--config", '{"rights":{"react":false,"notices":true}}')
+    first = say(a2a, "Can you help?", ping=True)
+    look(a2a)
+    assert len(a2a.world.marks) == 1 and len(sent(a2a)) == 1
+    assert a2a.world.sent[0]["body"]["message_reference"]["message_id"] == first
+    a2a("lead", "reply", "A-1", "--text", "Yes 👍")
+    assert sent(a2a)[-1] == "Yes 👍"

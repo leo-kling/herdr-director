@@ -941,7 +941,7 @@ The scan gets `waiting` from `<key>.wake.json`, or counts `wakes` in older files
 A missing or invalid snapshot or one older than 75 seconds gives an unknown state and zero elapsed seconds. The checks for a stopped lead and for time away stay separate.
 
 C is `{"id": "team-discord", "provider": "discord|slack|telegram", "name", "enabled", "token_env": "DISCORD_BOT_TOKEN", "token_in": "env_file|private", "channels": [{"id", "name"}], "listen": "mentions|all", "people": "listed|anyone",
-"allowed": [{"id", "name", "bot"?: true|false}], "rights": {"react": true, "reply": "ask", "post": false, "work": []}, "limits": {"messages_hour": 30, "replies_hour": 20, "requests_open": 1}, "shared": [], "instructions": "", "every": 10, "state": "unchecked|ok|failed", "checked_at", "detail", "error", "bot": {"id", "name"}}`,
+"allowed": [{"id", "name", "bot"?: true|false}], "rights": {"react": true, "notices": true, "reply": "ask", "post": false, "work": []}, "limits": {"messages_hour": 30, "replies_hour": 20, "requests_open": 1}, "shared": [], "instructions": "", "every": 10, "state": "unchecked|ok|failed", "checked_at", "detail", "error", "bot": {"id", "name"}}`,
 with private fields beside them. The defaults are the safe ones.
 Only the user and the lead get `instructions` in a connection row. Other callers get `has_instructions` (a boolean) in its place, including in `list`, `show` and `check`.
 
@@ -949,6 +949,7 @@ Only the user and the lead get `instructions` in a connection row. Other callers
 |---|---|
 | `listen` | `mentions`: only a message that mentions the bot or answers it. `all`: every message of the channels |
 | `people` | `listed`: only the ids of `allowed`. `anyone`: everybody except bots |
+| `rights.notices` | Discord only. In Talk and Talk and work, send [short notices](#before-the-lead-wakes). True when missing. Independent of `react` |
 | `rights.react` | Mark a message it took with eyes, and with a check mark after answering or skipping it (a thumb up on Telegram). On Discord, a tool while a linked ticket is open |
 | `rights.reply` | `off`, `ask` (an answer is a draft until the user presses Send) or `on` |
 | `rights.files` | Discord only. `off` refuses images, `check` (also when absent) makes image replies drafts, `on` follows the reply mode. Only `on` allows images with `post` |

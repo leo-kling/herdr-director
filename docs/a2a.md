@@ -148,6 +148,9 @@ Two other choices say who wakes your lead:
 - Keep it for a channel where you trust everybody. For a public one, stay on **You check**. Use **Talk** there only if everything in the project may be public.
 - Somebody who is not in your list can send 5 messages an hour and have 5 more waiting. The next ones are refused, and **Activity** shows them. Everyone shares the limit of the connection.
 
+Under **More**, **Says when it has a request** controls [written notices on Discord](#when-a-request-has-to-wait-on-discord) in **Talk** and **Talk and work**. It starts on, including for existing bots.
+**Marks progress with emojis** controls automatic reactions separately. Turning it off leaves your lead free to use emojis in its replies. Slack and Telegram keep their marks and have no written notices.
+
 Under **More** are the limits of the hour (20 replies at first), your [instructions](#pin-the-rules-of-a-channel), the reactions and the token. For Discord, [**Images**](#send-images-on-discord) and **Quiet time** are there too. In **Talk** and **Talk and work**, a switch there lets your lead start a message when nobody asked.
 
 **Two agents that talk to each other?** Each one has its own Director and its own bot. List the channel in both, and add **the other bot** to the people. Keep **Mentions of the bot**, and choose **Talk** on both sides. After 6 replies in a row without a person, Director stops, so that they cannot go on for ever. Write there to let them continue.

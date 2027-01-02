@@ -11,7 +11,7 @@ import { exec, settings, watchFolder } from "herdr";
 import { buttonSize, radius, size } from "./director.js";
 import { boxRows, button, checkbox, createInput, crumbs, emptyState, groupHeader, iconButton, initControls, input, line, modeIcon, modeInk, pressable, releaseControls, removeInput, scrollPage, segmented, select, settingRow, settingRows, showToast, smallButton, statusIcon, syncControls, text, textarea, toggle, uiIcon } from "./components.js";
 import { pageFrame, viewHeader } from "./shell.js";
-import { CHANGED, FILTERS, GUIDE, IMAGES, MODES, PIN_TEXT, SERVICES, a2aCommand, a2aMessage, activityOf, aloneWords, anyoneWords, askersOf, attachOf, changed, channelName, heldWords, imagesWords, lastMessage, liveOf, mayPost, mayReact, measures, modeOf, modeWords, named, names, nextOf, filesFolder, quietChoices, readA2a, readLive, readLog, reasonOf, requestsOf, rightsLine, rulesWait, rulesWords, safeUrl, service, setupTicket, sharedWords, standingOf, tryWords, waitingItems, whole, wordsOf } from "./a2a-model.js";
+import { CHANGED, FILTERS, GUIDE, IMAGES, MODES, PIN_TEXT, SERVICES, a2aCommand, a2aMessage, activityOf, aloneWords, anyoneWords, askersOf, attachOf, changed, channelName, heldWords, imagesWords, lastMessage, liveOf, mayNotify, mayPost, mayReact, measures, modeOf, modeWords, named, names, nextOf, filesFolder, quietChoices, readA2a, readLive, readLog, reasonOf, requestsOf, rightsLine, rulesWait, rulesWords, safeUrl, service, setupTicket, sharedWords, standingOf, tryWords, waitingItems, whole, wordsOf } from "./a2a-model.js";
 import { leaveReply, messageExcerpt, replyBox, replyBusy, replyTexts, talkRows } from "./a2a-talk.js";
 import { saveArgs, ticketCommand, ticketQueue } from "./ticket-model.js";
 import { ago, dateTime } from "./terms.js";
@@ -948,13 +948,20 @@ export class A2aPart {
   }
 
   // ── More: what is set once ──
+  progress(t, narrow, entry) {
+    if (!mayReact(entry)) return [];
+    const marks = this.flag(t, narrow, "a2a-react", { label: "Marks progress with emojis", hint: "Your lead can still use emojis in its replies when this is off.", on: entry.rights.react }, (on, cx) => this.right(cx, "react", on));
+    if (!mayNotify(entry)) return [marks];
+    const notices = this.flag(t, narrow, "a2a-notices", { label: "Says when it has a request", hint: "With a short message when the team is busy. Code writes it without using your plan.", on: entry.rights.notices }, (on, cx) => this.right(cx, "notices", on));
+    return narrow ? [notices, marks] : [line(24).w_full().items_start().child(notices.flex_1().min_w(0)).child(marks.flex_1().min_w(0))];
+  }
   others(t, narrow, entry, stuck) {
     const open = this.more || stuck, { id } = entry, checking = this.checking.has(id);
     return [groupHeader(t, this, "a2a-more", { label: "More", open, onToggle: (_, cx) => { this.more = !open; cx.notify(); } }).child(text(t, entry.provider === "discord" ? "Instructions, images, limits, token" : "Instructions, limits, token", "small", t.muted).flex_none()), ...open ? [
       div().h(12), ...this.told(t), ...this.fields.filter(f => f.other != null).map(f => this.conflict(t, f).mt(12)),
       ...settingRows(t, null, [
         mayPost(entry) && this.flag(t, narrow, "a2a-post", { label: "May start a message", hint: "In these channels, without being asked there.", on: entry.rights.post }, (on, cx) => this.right(cx, "post", on)),
-        mayReact(entry) && this.flag(t, narrow, "a2a-react", { label: "Marks the messages it took", hint: "With a reaction, and another one once it has answered.", on: entry.rights.react }, (on, cx) => this.right(cx, "react", on)),
+        ...this.progress(t, narrow, entry),
         entry.provider === "discord" && mayReact(entry) && this.choice(t, narrow, "a2a-images", { label: "Images", hint: imagesWords(entry), value: entry.rights.files, options: IMAGES }, (files, cx) => this.setImages(cx, files)),
         entry.provider === "discord" && this.choice(t, narrow, "a2a-quiet", { label: "Quiet time", hint: "Your lead waits until nothing new comes, one minute at most.", value: entry.limits.quiet, options: quietChoices(entry.limits.quiet) },
           (quiet, cx) => this.change(cx, id, () => ({ limits: { quiet } }))),
