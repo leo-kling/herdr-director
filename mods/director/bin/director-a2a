@@ -329,7 +329,7 @@ def empty(root: str) -> dict:
 def usable(saved: object, root: str) -> bool:
     return (isinstance(saved, dict) and saved.get("version") == 2 and type(saved.get("last")) is int and saved["last"] >= 0 and saved.get("root") == root and type(saved.get("revision")) is int
             and all(isinstance(saved.get(k), dict) for k in ("items", "held", "cursors", "counts")) and isinstance(saved.get("connections"), list)
-            and all(isinstance(saved.get(k), dict) for k in ("open", "gave"))
+            and all(isinstance(saved.get(k), dict) for k in ("open", "gave")) and isinstance(saved.get("archived", {}), dict)
             and all(isinstance(c, dict) and isinstance(c.get("id"), str) and connect.ID.fullmatch(c["id"]) and c.get("provider") in PROVIDERS
                     and all(isinstance(c.get(k), list) for k in ("channels", "allowed")) and isinstance(c.get("rights"), dict)
                     and isinstance(c.get("limits"), dict) and isinstance(c.get("key"), str) for c in saved["connections"])
@@ -838,6 +838,7 @@ def remove(store: Store, args: argparse.Namespace) -> dict:
         left_behind(box.data, conn)
         for part in ("cursors", "counts", "held", "open", "gave"):
             box.data[part].pop(conn["id"], None)
+        box.data.get("archived", {}).pop(conn["id"], None)
         box.data["items"] = {ident: item for ident, item in box.data["items"].items() if item["connection"] != conn["id"]}
         box.log, box.logged = [row for row in box.log if row.get("connection") != conn["id"]], True
         box.save()
@@ -1291,6 +1292,10 @@ def owned(saved: dict, conn: dict, message: dict) -> dict | None:
     """The request that this team owns, in either thread or when a person replies in the channel."""
     if conn["provider"] != "discord" or (not message["thread"] and message["author"]["bot"]):
         return None
+    if message["thread"]:
+        key = f"{message['channel']}:{message['thread']}"
+        if link := saved.get("archived", {}).get(conn["id"], {}).get(key):
+            return link
     return next((i for i in reversed(list(saved["items"].values())) if i.get("claim") and i["connection"] == conn["id"] and i["channel"] == message["channel"]
                  and not i.get("given") and (message["thread"] in (i["thread"], i["request"]) or not message["thread"] and message["reply_to"] in ids_of(i))), None)
 
@@ -1481,10 +1486,14 @@ def take(box: SimpleNamespace, conn: dict, fresh: list[dict], out: dict) -> None
             continue
         charge(box, conn, guest)
         out["received"] += 1
+        if not item and mine and message["thread"]:
+            # Only an accepted follow-up reopens a claim. A refused or held message leaves it closed.
+            item = reopen(saved, conn, mine)
         if item:
-            if item["read"] < count(item):
+            previous = count(item) if item["messages"] else item["read"]
+            if item["read"] < previous:
                 spent(box, conn, "joined").append(stamp())  # the lead reads it with the others: no reminder of its own
-            message["n"] = count(item) + 1
+            message["n"] = previous + 1
             item["messages"].append(message)
             del item["messages"][:-MESSAGES]
             note(box, conn, "received", message, item["id"])
@@ -1499,6 +1508,19 @@ def take(box: SimpleNamespace, conn: dict, fresh: list[dict], out: dict) -> None
             item["marks"].append({"id": message["id"], "mark": "seen", "tries": 0})
     if held:
         saved["held"][conn["id"]] = held
+
+
+def reopen(saved: dict, conn: dict, item: dict) -> dict:
+    """The thread is active again. Beyond the history limit only the link and counters remain."""
+    if item["id"] not in saved["items"]:
+        channel, thread = item["channel"], item["thread"]
+        del saved["archived"][conn["id"]][f"{channel}:{thread}"]
+        item.update(connection=conn["id"], provider="discord", channel_name=room_of(conn, channel), claim=thread,
+                    root=f"{conn['id']}:{channel}:{thread}", messages=[], sent=[], marks=[], checked=True, answered=item["read"])
+        saved["items"][item["id"]] = item
+    item.pop("closed_at", None)
+    item.update(state="new", draft=None, again=item.get("again", 0) + 1)
+    return item
 
 
 def goes_on_with(saved: dict, conn: dict, message: dict, held: set) -> tuple[dict, dict]:
@@ -2089,7 +2111,12 @@ def expire(saved: dict) -> None:
             item.update(state="closed", closed_at=max(moment(last) + OLDEST, until), may="answer", revision=item["revision"] + 1)
         closed.append((item.get("closed_at") or moment(latest(item)), int(key[2:]), key))
     for _, _, key in sorted(closed)[:-CLOSED_KEPT]:
-        del saved["items"][key]
+        item = saved["items"].pop(key)
+        if item.get("claim") and not item.get("given"):
+            links = saved.setdefault("archived", {}).setdefault(item["connection"], {})
+            links[f"{item['channel']}:{item['thread']}"] = {
+                **{k: item[k] for k in ("id", "channel", "thread", "request", "tickets", "revision")},
+                "read": count(item), "again": item.get("again", 0)}
 
 
 def waiting(saved: dict, conn: dict, item: dict) -> bool:
@@ -2300,8 +2327,14 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
             note(box, now, "failed", why=clean(said))
         now["error"] = clean(said) or None
         reflect(store, box, out)
-        live = slack_threads(box.data, now) if api.THREADED else {f"{i['channel']}:{i['thread']}" for i in box.data["items"].values() if i["connection"] == conn["id"] and i["state"] != "closed"}
-        threads = sorted((k for k in places if k.partition(":")[0] in now["shared"] and ":" in k), key=lambda k: int(places[k]["after"]))
+        if api.THREADED:
+            live = set(slack_threads(box.data, now))
+        else:
+            # Keep each claim's own position. A burst in other threads must not move it past an unseen reply.
+            live = {f"{i['channel']}:{i['thread']}" for i in box.data["items"].values()
+                    if i["connection"] == conn["id"] and (i["state"] != "closed" or i.get("claim") and not i.get("given"))}
+            live.update(box.data.get("archived", {}).get(conn["id"], {}))
+        threads = sorted((k for k in places if k not in live and k.partition(":")[0] in now["shared"] and ":" in k), key=lambda k: int(places[k]["after"]))
         for key in threads[:-THREADS_KEPT]:  # what comes later in one of these is read from there
             home = places.get(key.partition(":")[0])
             if home:
@@ -3467,6 +3500,12 @@ def woke_nobody(rows: list[dict]) -> dict:
 
 def finish(store: Store, args: argparse.Namespace) -> dict:
     with store.edit(quiet=True) as box:
+        if args.cmd == "forget" and args.id not in box.data["items"]:
+            for links in box.data.get("archived", {}).values():
+                if key := next((k for k, row in links.items() if row["id"] == args.id), None):
+                    del links[key]
+                    box.log, box.logged = [e for e in box.log if e["id"] != args.id], True
+                    return {"id": args.id, "result": "forgotten"}
         item = item_of(box.data, args.id)
         if item.get("giving") or item.get("sending") and item["sending"]["unknown"] is not False:
             raise Refused("Resolve the pending send or handoff first.")

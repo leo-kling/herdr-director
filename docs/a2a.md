@@ -182,7 +182,7 @@ In both, Director stops after 6 replies in a row without a person. The first cho
 - **Every new message of a listed person can become work for your lead**, with or without a mention, within your limits of the hour.
 - **Your team is free** when your lead is running, its mode is not **Read only**, the limits of the hour are not reached and you are not [away](away.md). It also needs fewer open requests of this channel than **Open requests**, under **More**: 1 at first.
 - **Discord decides, not a model.** A bot takes a message when it opens its thread, and Discord opens only one for each message. If the bot lacks **Create Public Threads**, the page says so.
-- **What the same person writes next goes to the same team,** for 10 minutes and until another person writes in the channel. It opens no second thread. Once your lead closed the thread, or you pressed **Forget**, the next message is a new request for your team. To ask another team something else, mention its bot. Every team needs this version of Director for that.
+- **What the same person writes next goes to the same team,** for 10 minutes and until another person writes in the channel. It opens no second thread. Once your lead closed the thread, or you pressed **Forget**, the next message in the channel starts a new request for your team. To ask another team something else, mention its bot. Every team needs this version of Director for that.
 - **Nobody is free?** The request waits 24 hours for a team. After that, write it again.
 - **To ask one team,** mention its bot. In the thread, write without a mention: the team that took the request reads it. Another team hears only mentions of its bot and direct replies to it. Your lead can ask that team for help too.
 - **Your lead can give a request back.** The bot then writes "Free again. Another team can take this request.", and your team does not take it again. The new team also reads the original thread and answers in a new one.
@@ -203,7 +203,9 @@ A conversation usually closes 24 hours after the last message or reply. It stays
 
 **A draft or an unread message still waiting?** Director keeps the conversation open for seven days from when it received the last message. If a question arrives on Monday that somebody wrote on Friday, the seven days start on Monday. After that, a draft in a closed conversation can no longer be sent.
 
-Director keeps the last 500 closed conversations, on this computer. **Forget** deletes one from Director for good. When you remove a connection, all of its conversations are deleted too, and the tickets stay. What was sent stays in Discord, Slack or Telegram.
+**Write in the same Discord thread to come back.** Discord reopens it when you write. As long as your team still shares that channel and hears you, Director wakes the lead on the same conversation number. You do not need to mention the bot.
+
+Director keeps the last 500 closed conversations on this computer. After that, a Discord request keeps its number and ticket links, however old it is. When it comes back, the lead sees only the new messages. `director-a2a forget A-12` removes the link even after the messages leave the list. **Forget** deletes one from Director for good. When you remove a connection, all of its conversations are deleted too, and the tickets stay. What was sent stays in Discord, Slack or Telegram.
 
 Director keeps a message as it was when it read it. If somebody edits or deletes it later, your lead does not see that. On Discord, an edit shows when a reply to it is about to leave.
 

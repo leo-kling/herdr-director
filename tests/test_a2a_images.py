@@ -561,3 +561,73 @@ def test_a_followup_between_reply_and_archive_keeps_the_thread_open(teams, monke
     out = team(*REPLY, "--close")
     assert out["result"] == "sent" and not out["closed"] and "new message" in out["why"]
     assert not patches and team.saved(".wake")["wakes"]["A-1"]
+
+
+@pytest.mark.parametrize("past_history", [False, True])
+def test_an_old_request_reopens_with_its_number_and_wakes_the_lead(teams, monkeypatch, past_history):
+    team, thread = teams["red"], teams.say("My first request")
+    teams.look("red")
+    teams.world.permissions |= 1 << 34
+    patches = archive_requests(team, monkeypatch)
+    first = team.saved(".wake")["wakes"]["A-1"]
+    team(*REPLY, "--close")
+    assert not team.saved(".wake")["wakes"]
+    with team.api.Store(team.data, str(team.root)).edit(quiet=True) as box:
+        item = box.data["items"]["A-1"]
+        item["closed_at"] -= 90 * 86400
+        item["tickets"] = ["T-1"]
+        item["messages"][0]["at"] = team.api.iso(item["closed_at"])
+    team.globals["ticket_ends"] = lambda root: {"T-1": "2026-01-01"}
+    if past_history:
+        team.globals.update(CLOSED_KEPT=1, THREADS_KEPT=1)
+        teams.say("Another request")
+        teams.look("red")
+        team("lead", "reply", "A-2", "--text", "Done", "--close")
+        teams.look("red")
+        assert "A-1" not in team.saved()["items"] and "My first request" not in json.dumps(team.saved())
+    teams.world.opened[thread]["archived"] = False  # Discord reopens it when someone writes
+    teams.world.say("discord", thread, "Please close this", who="mallory")
+    teams.look("red")
+    assert not team.saved(".wake")["wakes"]
+    teams.world.say("discord", thread, "One more thing")
+    assert look(team)["added"] == 1
+    assert team.saved(".wake")["wakes"]["A-1"] != first
+    row = team("lead", "read", "A-1")
+    assert row["unread"] == 1 and row["taken"] and row["tickets"] == ["T-1"]
+    assert row["messages"][-1]["text"] == "One more thing" and row["messages"][-1]["n"] == 2
+    assert len(row["messages"]) == (1 if past_history else 2)
+    assert team("lead", "skip", "A-1", "--close")["closed"]
+    assert patches[-1][0] == thread and len(teams.claims()) == 1 + past_history
+    team("user", "forget", "A-1")
+    teams.world.opened[thread]["archived"] = False
+    teams.world.say("discord", thread, "Anyone there?")
+    assert look(team)["received"] == 0 and not team.saved(".wake")["wakes"]
+
+
+def test_a_followup_in_a_thread_that_expired_locally_reopens_the_claim(teams):
+    team, thread = teams["red"], teams.say()
+    teams.look("red")
+    skip(team)
+    age(team)
+    teams.look("red")
+    assert team.saved()["items"]["A-1"]["state"] == "closed"
+    teams.world.say("discord", thread, "A question after a month")
+    teams.look("red")
+    assert list(team.saved(".wake")["wakes"]) == ["A-1"] and teams.took() == {"red": ["A-1"]}
+
+
+def test_forget_removes_the_link_even_after_the_messages_leave_history(teams):
+    team, thread = teams["red"], teams.say()
+    teams.look("red")
+    skip(team)
+    age(team)
+    team.globals["CLOSED_KEPT"] = 1
+    teams.say("Another question", who="lin")
+    teams.look("red")
+    skip(team, "A-2")
+    age(team, "A-2")
+    teams.look("red")
+    assert "A-1" not in team.saved()["items"]
+    assert team("user", "forget", "A-1")["result"] == "forgotten"
+    teams.world.say("discord", thread, "Please take another look")
+    assert look(team)["received"] == 0
