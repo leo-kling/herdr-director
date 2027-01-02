@@ -105,7 +105,23 @@ def dev_record(info: dict, names: dict) -> dict:
             "number": api.dev_number(labels), "state": api.state(info)}
 
 
-def speaker(root: str, data: Path, names: dict, tool: str = "director-chat") -> dict:
+def directly(above, engine):
+    """Shell -c from the agent is a tool call. A script or another program in between owns its output."""
+    api = dev_api()
+    for pid, program in above:
+        if program.lstrip("-") in api.SHELLS:
+            words = api.command_lines([pid]).get(pid, "").split()
+            if not any(re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", w) for w in words[1:2]):
+                return False
+        elif program == "node":
+            words = api.command_lines([pid]).get(pid, "").split()
+            return len(words) > 1 and os.path.basename(words[1]) in (engine, engine + ".js")
+        else:
+            return program == engine or engine == "claude" and bool(re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", program))
+    return True
+
+
+def speaker(root: str, data: Path, names: dict, tool: str = "director-chat", *, direct: bool = False) -> dict:
     """The user when Director's page runs the command, else the lead or dev whose terminal it runs in. director-a2a asks it too."""
     try:
         above = ancestors()
@@ -126,7 +142,10 @@ def speaker(root: str, data: Path, names: dict, tool: str = "director-chat") -> 
     if app is not None and (mine is None or app < mine):
         return {"id": USER, "name": None, "member": None, "number": None}
     api, running = dev_api(), leads(data)
-    if api.through_gateways(running):
+    if direct and (mine is None or not same(running.get(terminal, {}).get("project"), root)
+                   or not directly(above[:mine], running[terminal].get("engine"))):
+        raise Refused("Not a direct command of the lead.")
+    if api.through_gateways(running) and not direct:
         # A gateway runs the commands of several agents: the terminal it was started in says nothing. Only the lead can be told apart.
         try:
             pids = [p for p, _ in above]
@@ -1751,14 +1770,19 @@ def main(argv: list[str] | None = None) -> int:
         setattr(args, name, getattr(args, name, default))
     if args.cmd == "wait" and not 0 <= args.timeout <= 86400:
         ap.error("--timeout must be between 0 and 86400 seconds")
+    app = None
     try:
-        return getattr(App(args), args.cmd)()
+        app = App(args)
+        return getattr(app, args.cmd)()
     except (Invalid, Unknown, Refused) as exc:
         print(f"director-chat: {exc}", file=sys.stderr)
         return 2 if isinstance(exc, Invalid) else 3 if isinstance(exc, Unknown) else 4
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"director-chat: {exc}", file=sys.stderr)
         return 1
+    finally:
+        if app and not args.json and args.cmd != "wait":
+            ticket.remind_a2a(app.data, app.root)
 
 
 def report_crash(error):

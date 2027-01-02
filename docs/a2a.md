@@ -38,6 +38,8 @@ At first, only a mention of the bot, by the people you list, in the channels you
 - **On Discord, what the same person writes in the next 10 minutes joins the conversation,** with no mention, unless somebody else writes in between.
 - **30 messages an hour pass at first,** all people together. Up to 100 more wait for the next hour. If one is lost because too many waited, your lead is told, and a reply written before can no longer be sent.
 
+A busy lead can hear about a conversation while it works. Director adds a line to the end of a short ticket, dev or chat command in the lead’s terminal. It gives only the conversation number, or a count if several wait. If the lead leaves it unread, it still wakes when idle. Turn off **Wake on events** to stop both. While you are away, the lead gets no such line.
+
 ### When somebody writes again before you send
 
 Director looks at the conversation just before it sends. A new message makes the reply out of date: your lead reads it and writes another one. On Discord, so does an edit of the question.

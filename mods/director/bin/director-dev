@@ -7085,6 +7085,10 @@ def main(argv: list[str] | None = None) -> int:  # pylint: disable=too-many-retu
     except (RuntimeError, OSError, ValueError) as exc:
         log.error("%s", exc)
         return 1
+    finally:
+        if entry and a.cmd not in ("run", "ask", "reply", "wait", "away") and not getattr(a, "json", False):
+            with suppress(Exception):
+                ticket_api().remind_a2a(SETTINGS_DIR, entry["project"])
 
 
 def cli():

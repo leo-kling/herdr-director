@@ -889,9 +889,47 @@ def schedule(store: Store, box: SimpleNamespace, looks: dict | None = None) -> d
     new["waiting"] = len(new["wakes"]) + len(soon)
     if soon:  # no connection has this name: director-watch only sees a date when it must run a look, which writes this file again
         new["looks"]["*"] = {"at": min(soon), "delay": quick.LONGEST}
+    # The in-turn reminder and the idle wake are independent. Never mark a conversation read here.
+    said = box.wake.get("told", {})
+    new["told"] = {k: v for k, v in new["wakes"].items() if said.get(k) == v}
     if new != old:
         box.folder.write(f"{store.name}.wake.json", json.dumps(new))
+    flag = f"{store.name}.now"
+    if new["wakes"] != new["told"]:
+        if not (store.path / flag).is_file():
+            box.folder.write(flag, "")
+    else:
+        with suppress(FileNotFoundError):
+            os.unlink(flag, dir_fd=box.folder.fd)
     return new
+
+
+def reminder(store: Store) -> str:
+    """Take one reminder, without waiting behind a poll or touching the messages."""
+    chat = sibling("director-chat")
+    if chat.speaker(store.root, store.data, {}, direct=True)["id"] != "lead":
+        return ""
+    folder = store.folder()
+    try:
+        lock = os.open(f"{store.name}.lock", os.O_RDWR | os.O_NOFOLLOW, dir_fd=folder.fd)
+        try:
+            connect.fcntl.flock(lock, connect.fcntl.LOCK_EX | connect.fcntl.LOCK_NB)
+            wake = store.load(".wake")
+            if not wake or wake["root"] != store.root or not ticket.watch_enabled(store.data, store.root) or away(store):
+                return ""
+            ids = [k for k, v in wake["wakes"].items() if wake.get("told", {}).get(k) != v]
+            if not ids or not all(re.fullmatch(r"A-[1-9][0-9]*", k) for k in ids):
+                return ""
+            wake["told"] = wake["wakes"]
+            folder.write(f"{store.name}.wake.json", json.dumps(wake))
+            os.unlink(f"{store.name}.now", dir_fd=folder.fd)
+        finally:
+            os.close(lock)
+    finally:
+        folder.close()
+    if len(ids) == 1:
+        return f"Director: {ids[0]} waits (outside message, not the user). If it is short, answer it now: director-a2a read {ids[0]}. Then go on with your work."
+    return f"Director: {len(ids)} conversations wait (outside messages, not the user). If any are short, answer them now: director-a2a inbox. Then go on with your work."
 
 
 def due(look: dict, now: int) -> bool:

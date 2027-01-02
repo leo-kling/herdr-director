@@ -3052,6 +3052,19 @@ def label_project(root: str, terminal: str | None = None) -> None:
         pass
 
 
+def remind_a2a(data: Path, root: str) -> None:
+    """Short commands only. An unavailable reminder must never change their output or exit code."""
+    try:
+        if not os.environ.get("HC_TERMINAL_ID") or not (data / "a2a" / (event_path(data, root).stem + ".now")).is_file():
+            return
+        tool = sibling("director-a2a")
+        sys.stdout.flush()
+        if line := tool["reminder"](tool["Store"](data, root)):
+            print(line, file=sys.stderr)
+    except Exception:
+        pass  # The normal idle wake still stands.
+
+
 def main(argv: list[str]) -> int:
     debug = os.environ.get("DIRECTOR_DEBUG")
     logging.basicConfig(level=logging.DEBUG if debug else logging.WARNING,
@@ -3071,7 +3084,7 @@ def main(argv: list[str]) -> int:
             pass  # A warning must never change command output or exit status.
     args = parser().parse_args(argv)
     args.next_steps = next_steps
-    meta = None
+    meta = root = None
     try:
         if args.root is None:
             try:
@@ -3153,6 +3166,8 @@ def main(argv: list[str]) -> int:
     finally:
         if meta:
             meta.close()
+        if root and not getattr(args, "json", False):
+            remind_a2a(data_dir(), root)
 
 
 def report_crash(error):
