@@ -1381,11 +1381,16 @@ def ids_of(item: dict) -> set[str]:
     return {m["id"] for m in (*item["messages"], *item["sent"])}
 
 
+def hears_claim(conn: dict, item: dict) -> bool:
+    """Without proof of ownership the lead can still read a return, but may_leave refuses every write."""
+    return not item.get("claim_bot") or item["claim_bot"] == (conn.get("bot") or {}).get("id")
+
+
 def linked(saved: dict, conn: dict, message: dict, *, closed: bool = False) -> dict | None:
     """The latest conversation this message goes on with: the same thread, or an answer to one of its messages."""
     found = None
     for item in saved["items"].values():
-        if (item["connection"] == conn["id"] and item["channel"] == message["channel"] and (closed or item["state"] != "closed")
+        if (item["connection"] == conn["id"] and item["channel"] == message["channel"] and hears_claim(conn, item) and (closed or item["state"] != "closed")
                 and (message["thread"] == item["thread"] and (bool(item["thread"]) or message["channel"] not in conn["shared"])
                      or not message["thread"] and message["reply_to"] in ids_of(item)
                      or item.get("request") == message["thread"]
@@ -1410,10 +1415,14 @@ def owned(saved: dict, conn: dict, message: dict) -> dict | None:
         return None
     if message["thread"]:
         key = f"{message['channel']}:{message['thread']}"
-        if link := saved.get("archived", {}).get(conn["id"], {}).get(key):
-            return link
+        links = saved.get("archived", {}).get(conn["id"], {})
+        # A handoff keeps a single link, reachable from either thread.
+        link = links.get(key) or next((i for i in links.values() if i["channel"] == message["channel"] and i["request"] == message["thread"]), None)
+        if link:
+            return link if hears_claim(conn, link) else None
     return next((i for i in reversed(list(saved["items"].values())) if i.get("claim") and i["connection"] == conn["id"] and i["channel"] == message["channel"]
-                 and not i.get("given") and (message["thread"] in (i["thread"], i["request"]) or not message["thread"] and message["reply_to"] in ids_of(i))), None)
+                 and not i.get("given") and hears_claim(conn, i)
+                 and (message["thread"] in (i["thread"], i["request"]) or not message["thread"] and message["reply_to"] in ids_of(i))), None)
 
 
 def before(saved: dict, conn: dict, message: dict) -> dict | None:
@@ -2011,7 +2020,8 @@ class Requests:
             if any(wanted in ids_of(i) for i in box.data["items"].values() if (i["connection"], i["channel"]) == (self.ident, row["channel"])):
                 return
             charge(box, conn, stranger(conn, message["author"]))
-            item = new_item(box, conn, self.out, {**kept(message, conn), "thread": "", "work": row.get("work", False) and may_of(conn, message["author"]) == "work"}, ident, f"{self.ident}:{row['channel']}:{ident}", claim=ident, request=wanted)
+            item = new_item(box, conn, self.out, {**kept(message, conn), "thread": "", "work": row.get("work", False) and may_of(conn, message["author"]) == "work"},
+                            ident, f"{self.ident}:{row['channel']}:{ident}", claim=ident, request=wanted, claim_bot=row["bot"])
             if row["origin"]:  # read what people wrote in the first thread even while the next team was taking it
                 box.data["cursors"][self.ident][f"{row['channel']}:{wanted}"] = {"after": ident, "runs": 0, "last": "", "guild": self.guild(saved, row["channel"])}
             if why:  # its words are not for the lead: the next look gives it back
@@ -2234,7 +2244,7 @@ def expire(saved: dict) -> None:
             links = saved.setdefault("archived", {}).setdefault(item["connection"], {})
             links[f"{item['channel']}:{item['thread']}"] = {
                 **{k: item[k] for k in ("id", "channel", "thread", "request", "tickets", "revision")},
-                "read": count(item), "again": item.get("again", 0)}
+                "claim_bot": item.get("claim_bot"), "read": count(item), "again": item.get("again", 0)}
 
 
 def waiting(saved: dict, conn: dict, item: dict) -> bool:
@@ -2399,8 +2409,14 @@ def slack_threads(saved: dict, conn: dict) -> dict:
     return {key: i for key, i in threads.items() if i["state"] != "closed" or key in recent}
 
 
+def claims_of(saved, conn):
+    yield from (i for i in saved["items"].values() if i["connection"] == conn["id"] and i.get("claim") and not i.get("given"))
+    yield from saved.get("archived", {}).get(conn["id"], {}).values()
+
+
 def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out: dict) -> None:
     api, cursors = service(conn["provider"]), saved["cursors"].get(conn["id"], {})
+    owners = {}
     found, problems, trouble, asked, scopes, pinned = [], [], None, None, [], ({}, {})
     try:
         if conn.get("stopped") and conn["stopped"] == mark_of(conn, store.token(conn)):
@@ -2432,6 +2448,17 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
             if api.THREADED:
                 name_people(asked, conn, saved, [m for _, seen in found for m in seen["messages"]])
             if conn["provider"] == "discord":
+                # Older stores have no claim_bot. Ask once on return, always about the winning thread.
+                active = {m["thread"] or m["reply_to"] for _, seen in found for m in seen["messages"]}
+                for item in claims_of(saved, conn):
+                    if item.get("claim_bot") or item["channel"] not in conn["shared"]:
+                        continue
+                    thread = item["thread"]
+                    owner = asked.owners.get(thread)
+                    if not owner and (thread in active or item["request"] in active or item.get("state") in ("new", "draft")):
+                        owner = asked.owner(thread)
+                    if owner:
+                        owners[thread] = owner
                 pinned = pins.look(asked, conn, look, stamp())
     except Trouble as exc:
         trouble = exc
@@ -2444,6 +2471,10 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
         now = next((c for c in box.data["connections"] if c["id"] == conn["id"]), None)
         if not now or not now["enabled"] or now["edit"] != conn["edit"] or found and now.get("proved") != asked.proof:
             return  # turned off, removed or given another token meanwhile: nothing of this look counts
+        if owners:
+            for item in claims_of(box.data, now):
+                if item["thread"] in owners:
+                    item["claim_bot"] = owners[item["thread"]]
         places = receive(store, box, now, cursors, found, out)
         if now["people"] == conn["people"] and now["allowed"] == conn["allowed"]:
             pins.keep(now, pinned[1], tidy, ticket.A2A_URL)
@@ -2471,9 +2502,8 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
             live = set(slack_threads(box.data, now))
         else:
             # Keep each claim's own position. A burst in other threads must not move it past an unseen reply.
-            live = {f"{i['channel']}:{i['thread']}" for i in box.data["items"].values()
-                    if i["connection"] == conn["id"] and (i["state"] != "closed" or i.get("claim") and not i.get("given"))}
-            live.update(box.data.get("archived", {}).get(conn["id"], {}))
+            live = {f"{i['channel']}:{i['thread']}" for i in box.data["items"].values() if i["connection"] == conn["id"] and i["state"] != "closed"}
+            live.update(f"{i['channel']}:{thread}" for i in claims_of(box.data, now) for thread in (i["thread"], i["request"]))
         threads = sorted((k for k in places if k not in live and k.partition(":")[0] in now["shared"] and ":" in k), key=lambda k: int(places[k]["after"]))
         for key in threads[:-THREADS_KEPT]:  # what comes later in one of these is read from there
             home = places.get(key.partition(":")[0])
@@ -2824,6 +2854,8 @@ def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "",
         raise Refused(f"The token of {name} was not checked yet. Try again in a minute, or press Check on the A2A page.")
     if bot and bot != now:
         raise Refused(f"{name} has another bot now.")
+    if item.get("claim") and item.get("claim_bot") != now:
+        raise Refused(f"Director cannot confirm that this bot opened the thread of {ident}.")
     if item["channel"] not in [c["id"] for c in conn["channels"]]:
         raise Refused(f"#{room} is no longer a channel of {name}.")
     if (what in ("claim", "give-back") or in_thread(item)) and item["channel"] not in conn["shared"]:

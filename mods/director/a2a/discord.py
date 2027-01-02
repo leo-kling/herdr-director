@@ -84,6 +84,7 @@ class Service:
     def scopes(self, conn: dict, _follow: list, cursors: dict) -> list[dict]:
         """The channels, and the threads of the shared ones where somebody wrote: one more call for a server."""
         listed = [c["id"] for c in conn["channels"]]
+        self.owners = {}
         known = {c: cursors[c] for c in conn["shared"] if c in listed and cursors.get(c)}
         out = [{"key": c, "channel": c, "shared": c in conn["shared"]} for c in listed]
         for guild in sorted({at["guild"] for at in known.values() if at.get("guild")}):
@@ -91,6 +92,8 @@ class Service:
                 home, ident = str(room.get("parent_id")), str(room["id"])
                 if home not in known or room.get("type") == PRIVATE or ident in listed:
                     continue
+                if room.get("owner_id"):
+                    self.owners[ident] = str(room["owner_id"])
                 at = cursors.get(f"{home}:{ident}") or {"after": known[home].get("since") or known[home]["after"]}
                 if int(room.get("last_message_id") or 0) > int(at["after"]):
                     out.append({"key": f"{home}:{ident}", "channel": home, "thread": ident, "after": at["after"], "guild": guild})

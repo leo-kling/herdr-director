@@ -240,7 +240,8 @@ A conversation usually closes 24 hours after the last message or reply. It stays
 
 **A draft or an unread message still waiting?** Director keeps the conversation open for seven days from when it received the last message. If a question arrives on Monday that somebody wrote on Friday, the seven days start on Monday. After that, a draft in a closed conversation can no longer be sent.
 
-**Write in the same Discord thread to come back.** Discord reopens it when you write. As long as your team still shares that channel and hears you, Director wakes the lead on the same conversation number. You do not need to mention the bot.
+**Write in the same Discord thread to come back.** Discord reopens it when you write. As long as the same bot still shares that channel and hears you, Director wakes the lead on the same conversation number. You do not need to mention the bot.
+After a handoff, you can write in either thread. The team that took over answers in its own thread. If you replace the bot on a connection, the new bot does not take over the old bot’s requests.
 
 Director keeps the last 500 closed conversations on this computer. After that, a Discord request keeps its number and ticket links, however old it is. When it comes back, the lead sees only the new messages. `director-a2a forget A-12` removes the link even after the messages leave the list. **Forget** deletes one from Director for good. When you remove a connection, all of its conversations are deleted too, and the tickets stay. What was sent stays in Discord, Slack or Telegram.
 
