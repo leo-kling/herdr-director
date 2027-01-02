@@ -203,9 +203,10 @@ def requests(item: dict, bot: str):
     return people.values()
 
 
-def notice_room(conn: dict, channel: str, author: str, now: int) -> bool:
-    recent = {who for who, at in conn.get("notice_times", {}).get(channel, {}).items() if at > now - NOTICE_WINDOW}
-    return len(recent) < NOTICE_LIMIT and author not in recent
+def notice_room(conn: dict, item: dict, author: str, now: int) -> bool:
+    """The cap keeps a channel quiet. A request with its own thread disturbs nobody there."""
+    recent = {who for who, at in conn.get("notice_times", {}).get(item["channel"], {}).items() if at > now - NOTICE_WINDOW}
+    return author not in recent and (bool(item.get("claim")) or len(recent) < NOTICE_LIMIT)
 
 
 def notice_due(item: dict, message: dict, ticket, level: str, now: int, oldest: bool) -> str:

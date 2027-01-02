@@ -2487,7 +2487,7 @@ def reserve_notice(store, box, conn, asked, item, message, kind):
         return at, previous["id"]
     if code_used(counts, at) >= most // 2 or recent(counts.get("replies", []), at) >= most - 1:
         return None
-    if not quick.notice_room(now, channel, author, at):
+    if not quick.notice_room(now, current, author, at):
         return None
     times = now.setdefault("notice_times", {})
     times[channel] = {who: min(when, at) for who, when in times.get(channel, {}).items() if when > at - quick.NOTICE_WINDOW}
@@ -2552,7 +2552,7 @@ def notices(store: Store, conn: dict, asked) -> None:
             continue
         if kind == "ticket":
             message, language = ticket
-        elif full or not quick.notice_room(conn, item["channel"], message["author"]["id"], stamp()):
+        elif full or not quick.notice_room(conn, item, message["author"]["id"], stamp()):
             continue
         if running is None:
             running = lead_runs(store)

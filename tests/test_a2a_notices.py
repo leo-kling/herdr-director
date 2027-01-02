@@ -7,7 +7,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent))
 from test_a2a import FAKE, a2a, person  # noqa: E402,F401
 from test_a2a_messages import look, ready, ticket_commands  # noqa: E402
-from test_a2a_shared import CHANNEL, teams  # noqa: E402,F401
+from test_a2a_shared import CHANNEL, setting, teams  # noqa: E402,F401
 from test_a2a_wake import edit, say  # noqa: E402
 
 
@@ -141,6 +141,20 @@ def test_three_in_ten_minutes_and_the_oldest_go_first(a2a):
     clock["now"] += 1
     look(a2a)
     assert [s["body"]["message_reference"]["message_id"] for s in a2a.world.sent] == requests
+
+
+def test_everybody_with_their_own_thread_gets_a_notice(teams):
+    red = teams["red"]
+    start(red, since=1200)
+    setting(red, people="anyone", limits={"requests_open": 9})
+    asked = []
+    for n in range(5):
+        who = f"person{n}"
+        red.world.people[who] = {"name": who, "discord": str(100000000000000010 + n)}
+        asked.append(teams.say("Is it ready?", who=who))
+    for _ in range(3):
+        teams.look("red")
+    assert sorted(s["channel"] for s in teams.world.sent) == sorted(asked)
 
 
 def test_a_second_conversation_does_not_restart_the_person_limit(a2a):

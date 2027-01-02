@@ -53,7 +53,7 @@ If your lead makes a ticket from a message, the bot edits its notice on that mes
 If a conversation still needs an answer after 30 minutes, the bot sends one last reminder to the oldest request. Your lead’s answer comes separately and the notices stay.
 
 Director writes in English or French without using your plan. It skips bots, simple thanks and messages that ask for no reply. It stays quiet while you are away or your lead is stopped.
-Each person gets one notice per conversation, at most once in ten minutes in a channel. After three notices in ten minutes in that channel, the others wait. Your lead can answer at any time.
+Each person gets one notice per conversation, at most once in ten minutes in a channel. After three notices in ten minutes in that channel, the others wait. In a shared channel each request has its own thread, so nobody waits for that reason. Your lead can answer at any time.
 
 ### Two words that cost nothing on Discord
 
