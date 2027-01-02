@@ -119,13 +119,16 @@ def state_of(item: dict, jobs: dict) -> str:
 
 # ---------------------------------------------------------------- notices on Discord
 
-NOTICE_WAIT, NOTICE_WINDOW, NOTICE_LIMIT = 60, 600, 3
+NOTICE_WAIT, NOTICE_WINDOW, NOTICE_LIMIT, REMINDER = 60, 600, 3, 1800
 NOTICES = {
     "en": {
         "busy": ("Got it. The team is busy. We’ll get back to you here.",
                  "We have your request. The team is busy, but we’ll reply here."),
         "very_busy": ("Got it. The team is very busy. We’ll get back to you here.",
                       "We have your request. The team is very busy, but we’ll reply here."),
+        "ticket": ("We made a ticket for this. We’ll tell you here when it’s done.",
+                   "We opened a ticket for your request. We’ll let you know here when it’s done."),
+        "reminder": ("We still have your request. We’ll reply here.", "Your request is still on our list. We’ll get back to you here."),
         "ahead": (" There are {n} requests ahead of yours.", " We have {n} other requests ahead of yours."),
     },
     "fr": {
@@ -133,6 +136,9 @@ NOTICES = {
                  "On a votre demande. L’équipe est occupée, mais on vous répondra ici."),
         "very_busy": ("Bien reçu. L’équipe est très occupée. On vous répondra ici.",
                       "On a votre demande. L’équipe est très occupée, mais on vous répondra ici."),
+        "ticket": ("On a créé un ticket. On vous dira ici quand ce sera fait.",
+                   "On a ouvert un ticket pour votre demande. On vous préviendra ici quand ce sera fait."),
+        "reminder": ("On n’a pas oublié votre demande. On vous répondra ici.", "Votre demande est toujours sur notre liste. On vous répondra ici."),
         "ahead": (" Il y a {n} demandes avant la vôtre.", " On a {n} autres demandes avant la vôtre."),
     },
 }
@@ -168,20 +174,31 @@ def is_notice(text: str) -> bool:
     return NOTICE_SUFFIX.sub("", text) in NOTICE_WORDS
 
 
-def requests(item: dict):
-    """The first unanswered request of each person, in order."""
-    seen = set()
-    for message in item["messages"]:
+def requests(item: dict, bot: str):
+    """The first unanswered request per person, and the message a ticket came from if different."""
+    people = {}
+    for message in sorted(item["messages"], key=lambda m: int(m["id"])):
+        if message["n"] <= item["answered"] or message.get("notice_bot") != bot:
+            continue
         author = message["author"]["id"]
-        if message["n"] > item["answered"] and author not in seen and (language := request_language(message)):
-            seen.add(author)
-            yield message, language
+        if author in people and not message.get("ticket"):
+            continue
+        if language := request_language(message):
+            first = people.setdefault(author, [message, language, None])
+            if message.get("ticket") and not first[2]:
+                first[2] = (message, language)
+    return people.values()
 
 
-def notice_due(item: dict, message: dict, level: str, now: int) -> str:
-    if message["author"]["id"] in item.get("notices", {}):
+def notice_due(item: dict, message: dict, ticket, level: str, now: int, oldest: bool) -> str:
+    if item.get("reminded"):
         return ""
-    if level == "free" and now - message["got"] < NOTICE_WAIT:
+    previous = item.get("notices", {}).get(message["author"]["id"], {})
+    if ticket and not previous.get("ticket"):
+        return "ticket"
+    if now - message["got"] >= REMINDER:
+        return "reminder" if oldest else ""
+    if previous or level == "free" and now - message["got"] < NOTICE_WAIT:
         return ""
     return "very_busy" if level == "very_busy" else "busy"
 

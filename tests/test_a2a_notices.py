@@ -155,3 +155,78 @@ def test_a_second_conversation_does_not_restart_the_person_limit(a2a):
     clock["now"] += 600
     look(a2a)
     assert len(sent(a2a)) == 2
+
+
+def ticket(team, monkeypatch, number=1):
+    # The local service already knows how to edit a message. Give the bot its PATCH route.
+    handler = team.server.RequestHandlerClass
+    monkeypatch.setattr(handler, "do_PATCH", handler.handle_one, raising=False)
+    answer = team.world.on_discord
+
+    def on_discord(method, path, query, body, headers):
+        if method != "PATCH":
+            return answer(method, path, query, body, headers)
+        row = answer("GET", path, query, None, headers)
+        assert row["author"]["id"] == FAKE.BOTS["discord"]
+        team.world.edit(row["channel_id"], row["id"], body["content"])
+        return row
+
+    monkeypatch.setattr(team.world, "on_discord", on_discord)
+    command = ticket_commands(team, monkeypatch)
+    team("lead", "read", "A-1")
+    assert command("add", "Private description", "--from", "A-1", "--message", str(number)) == 0
+    team.capsys.readouterr()
+
+
+@pytest.mark.parametrize("busy", [True, False])
+def test_ticket_replaces_a_notice_or_replies_to_the_source(a2a, monkeypatch, busy):
+    start(a2a, since=120 if busy else 0, mode="work", rights={"work": [person("discord")["id"]], "react": False})
+    first = say(a2a, "Pouvez-vous corriger le panier ?", ping=True)
+    look(a2a)
+    ticket(a2a, monkeypatch)
+    look(a2a)
+    look(a2a)
+    messages = a2a.world.place("discord", CHANNEL)["messages"]
+    assert len(messages) == 2 and messages[1]["message_reference"]["message_id"] == first
+    assert "ticket" in messages[1]["content"] and "ici" in messages[1]["content"]
+    assert "Private" not in str(messages) and "T-1" not in str(messages) and not a2a.world.marks
+    edits = [(path, body) for method, path, _, body in a2a.world.seen if method == "PATCH"]
+    assert len(edits) == int(busy)
+    if busy:
+        assert edits[0][0].endswith("/messages/" + messages[1]["id"])
+        assert edits[0][1]["allowed_mentions"] == {"parse": [], "replied_user": False}
+    assert a2a.saved()["items"]["A-1"]["sent"] == []
+    a2a("lead", "reply", "A-1", "--text", "Fixed")
+    assert sent(a2a)[-1] == "Fixed"
+
+
+def test_ticket_on_a_follow_up_targets_the_right_person(a2a, monkeypatch):
+    start(a2a, since=0, mode="work", allowed=[person("discord"), person("discord", "lin")], rights={"work": [person("discord", "lin")["id"]]})
+    say(a2a, "Can you check this?", ping=True)
+    source = say(a2a, "Fix the basket", who="lin", ping=True)
+    look(a2a)
+    ticket(a2a, monkeypatch, 2)
+    look(a2a)
+    assert len(sent(a2a)) == 1 and "ticket" in sent(a2a)[0]
+    assert a2a.world.sent[0]["body"]["message_reference"]["message_id"] == source
+
+
+def test_one_reminder_per_conversation_with_no_draft_change(a2a):
+    clock = start(a2a, people="anyone")
+    first = say(a2a, "What happened?", ping=True)
+    say(a2a, "Can you help me?", ping=True, who="lin")
+    look(a2a)
+    a2a("user", "set", "team", "--config", '{"mode":"check"}')
+    a2a("lead", "reply", "A-1", "--text", "The draft")
+    a2a("user", "set", "team", "--config", '{"mode":"talk"}')
+    before = a2a("user", "read", "A-1")
+    clock["now"] += 1799
+    look(a2a)
+    assert len(sent(a2a)) == 2
+    clock["now"] += 1
+    look(a2a)
+    clock["now"] += 1800
+    look(a2a)
+    assert len(sent(a2a)) == 3 and "still" in sent(a2a)[-1]
+    assert a2a.world.sent[-1]["body"]["message_reference"]["message_id"] == first
+    assert a2a("user", "read", "A-1") == before

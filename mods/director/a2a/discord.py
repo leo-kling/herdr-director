@@ -230,6 +230,13 @@ class Service:
             raise LookupError("the receipt of another channel")
         return str(row["id"])
 
+    def edit_notice(self, channel: str, thread: str, ident: str, text: str) -> None:
+        self.room(channel)
+        row = self.call("PATCH", f"/channels/{thread or channel}/messages/{ident}",
+                        {"content": text, "allowed_mentions": {"parse": [], "replied_user": False}})
+        if str(row["id"]) != ident:
+            raise LookupError("the receipt of another message")
+
     def mark(self, channel: str, message: str, mark: str) -> None:
         self.room(channel)
         self.call("PUT", f"/channels/{channel}/messages/{message}/reactions/{MARKS[mark]}/@me")

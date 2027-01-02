@@ -49,6 +49,9 @@ If somebody left your list meanwhile, the reply still leaves for the others who 
 In **Talk** and **Talk and work**, the bot tells people it has their request when the team is busy. When the team is very busy, it also says how many requests are ahead of theirs if there are at least two.
 When the team is free, the bot waits a minute for the answer first. In a shared channel it writes only in a thread the team has taken.
 
+If your lead makes a ticket from a message, the bot edits its notice on that message or sends one. It says you’ll hear back when the work is done. The ticket number and title stay private.
+If a conversation still needs an answer after 30 minutes, the bot sends one last reminder to the oldest request. Your lead’s answer comes separately and the notices stay.
+
 Director writes in English or French without using your plan. It skips bots, simple thanks and messages that ask for no reply. It stays quiet while you are away or your lead is stopped.
 Each person gets one notice per conversation, at most once in ten minutes in a channel. After three notices in ten minutes in that channel, the others wait. Your lead can answer at any time.
 

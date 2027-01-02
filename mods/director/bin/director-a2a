@@ -1255,6 +1255,8 @@ def work_source(root, ident, number):
         author = message["author"]
         yield {"conversation": ident, "provider": conn["provider"], "channel_name": plain(item["channel_name"], item["channel"], 80),
                "who": plain(author["name"], author["id"]), "message": message["id"]}, item["tickets"]
+        if message.get("notice_bot") and notices_on(conn):
+            message["ticket"] = True  # only after director-ticket wrote the ticket, without its id or title
 
 
 def item_of(saved: dict, ident: str) -> dict:
@@ -2452,26 +2454,83 @@ def code_used(counts, now):
     return sum(recent(counts.get(key, []), now) for key in ("quick", "notice_attempts"))
 
 
+def reserve_notice(store, box, conn, asked, item, message, kind):
+    """Consume this step before writing to Discord. Editing a notice takes no second reply."""
+    ident, channel, author = item["id"], item["channel"], message["author"]["id"]
+    now = may_leave(store, box.data, "notice", {**item, "messages": [message]}, ident, asked.bot["id"])
+    current = box.data["items"][ident]
+    if current["revision"] != item["revision"] or now["edit"] != conn["edit"] or now["proved"] != asked.proof or current.get("reminded"):
+        return None
+    at, counts, most = stamp(), box.data["counts"].get(conn["id"], {}), now["limits"]["replies_hour"]
+    previous = current.get("notices", {}).get(author, {})
+    if kind == "ticket" and previous.get("source") == message["id"] and previous.get("id"):
+        previous["ticket"] = True
+        return at, previous["id"]
+    if code_used(counts, at) >= most // 2 or recent(counts.get("replies", []), at) >= most - 1:
+        return None
+    times = now.setdefault("notice_times", {})
+    times[channel] = {who: min(when, at) for who, when in times.get(channel, {}).items() if when > at - quick.NOTICE_WINDOW}
+    if len(times[channel]) >= quick.NOTICE_LIMIT or author in times[channel]:
+        return None
+    times[channel][author] = at
+    if kind == "reminder":
+        current["reminded"] = True
+    else:
+        current.setdefault("notices", {})[author] = {"source": message["id"], "ticket": kind == "ticket"}
+    for key in ("replies", "notice_attempts"):
+        spent(box, now, key).append(at)
+    return at, ""
+
+
+def send_notice(store, conn, asked, item, message, kind, text, paid):
+    """A missing receipt is never a reason to repeat an attempt."""
+    at, change = paid
+    trouble = None
+    try:
+        with readable(conn["name"], sent=True):
+            if change:
+                asked.edit_notice(item["channel"], item["thread"], change, text)
+            else:
+                nonce = hashlib.sha256(f"{conn['key']}:{kind}:{message['id']}".encode()).hexdigest()[:24]
+                reply_to = "" if in_thread(item) and message["thread"] != item["thread"] else message["id"]
+                receipt = asked.send(item["channel"], item["thread"], reply_to, text, nonce, "")
+    except Trouble as exc:
+        trouble = exc
+    with store.edit(quiet=True) as box:
+        current = box.data["items"].get(item["id"])
+        if current:
+            if trouble:
+                if not change and not trouble.sent:
+                    for key in ("replies", "notice_attempts"):
+                        release(box, conn["id"], key, at)
+                note(box, conn, "failed", message, item["id"], why="notice")
+            else:
+                if not change and kind != "reminder":
+                    current["notices"][message["author"]["id"]]["id"] = receipt
+                spent(box, conn, "notices").append(at)
+                note(box, conn, "code", message, item["id"], why="notice")
+    return not trouble or trouble.kind == "refused"
+
+
 def notices(store: Store, conn: dict, asked) -> None:
     """Only poll does this, after intake and claims. A real send never waits on the service here."""
     if not notices_on(conn):
         return
     saved = store.read()
-    pending = [(item, message, language) for item in saved["items"].values()
+    pending = [(item, message, language, ticket) for item in saved["items"].values()
                if item["connection"] == conn["id"] and item["state"] in ("new", "draft") and not item.get("sending")
                and not item.get("giving") and (item["channel"] not in conn["shared"] or item.get("claim"))
-               for message, language in quick.requests(item)
-               if message.get("notice_bot") == asked.bot["id"] and not refusal(conn, message["author"])]
+               for message, language, ticket in quick.requests(item, asked.bot["id"]) if not refusal(conn, message["author"])]
     if not pending or away(store):
         return
-    facts = team_load(store, saved)
-    level, running = load.level(facts), None
-    blocked = set()
-    for ahead, (item, message, language) in enumerate(sorted(pending, key=lambda row: int(row[1]["id"]))):
-        channel, author, ident = item["channel"], message["author"]["id"], item["id"]
-        kind = quick.notice_due(item, message, level, stamp())
-        if not kind or channel in blocked:
+    level, running, seen = load.level(team_load(store, saved)), None, set()
+    for ahead, (item, message, language, ticket) in enumerate(sorted(pending, key=lambda row: int(row[1]["id"]))):
+        kind = quick.notice_due(item, message, ticket, level, stamp(), item["id"] not in seen)
+        seen.add(item["id"])
+        if not kind:
             continue
+        if kind == "ticket":
+            message, language = ticket
         if running is None:
             running = lead_runs(store)
         if not running or asked.call.pause or time.monotonic() >= asked.call.until:
@@ -2480,50 +2539,11 @@ def notices(store: Store, conn: dict, asked) -> None:
         try:
             outgoing(store, saved, "discord", text)
             with store.edit(quiet=True) as box:
-                now = may_leave(store, box.data, "notice", {**item, "messages": [message]}, ident, asked.bot["id"])
-                current = box.data["items"][ident]
-                if current["revision"] != item["revision"] or now["edit"] != conn["edit"] or now["proved"] != asked.proof:
-                    continue
-                at, counts, most = stamp(), box.data["counts"].get(conn["id"], {}), now["limits"]["replies_hour"]
-                if code_used(counts, at) >= most // 2 or recent(counts.get("replies", []), at) >= most - 1:
-                    return
-                times = now.setdefault("notice_times", {})
-                times[channel] = {who: min(when, at) for who, when in times.get(channel, {}).items() if when > at - quick.NOTICE_WINDOW}
-                if len(times[channel]) >= quick.NOTICE_LIMIT:
-                    blocked.add(channel)
-                    continue
-                if author in times[channel]:
-                    continue
-                times[channel][author] = at
-                current.setdefault("notices", {})[author] = {"source": message["id"]}
-                for key in ("replies", "notice_attempts"):
-                    spent(box, now, key).append(at)
+                paid = reserve_notice(store, box, conn, asked, item, message, kind)
         except (Invalid, Refused, Limit, Unreachable):
             continue
-        # The attempt is durable before the POST. A missing receipt is never a reason to repeat it.
-        nonce = hashlib.sha256(f"{conn['key']}:{kind}:{message['id']}".encode()).hexdigest()[:24]
-        reply_to = "" if in_thread(item) and message["thread"] != item["thread"] else message["id"]
-        trouble = None
-        try:
-            with readable(conn["name"], sent=True):
-                receipt = asked.send(channel, item["thread"], reply_to, text, nonce, "")
-        except Trouble as exc:
-            trouble = exc
-        with store.edit(quiet=True) as box:
-            current = box.data["items"].get(ident)
-            if not current:
-                continue
-            if trouble:
-                if not trouble.sent:
-                    for key in ("replies", "notice_attempts"):
-                        release(box, conn["id"], key, at)
-                note(box, conn, "failed", message, ident, why="notice")
-                if trouble.kind != "refused":
-                    return
-            else:
-                current["notices"][author]["id"] = receipt
-                spent(box, conn, "notices").append(at)
-                note(box, conn, "code", message, ident, why="notice")
+        if paid and not send_notice(store, conn, asked, item, message, kind, text, paid):
+            return
 
 
 # ---------------------------------------------------------------- help and status, answered by code
