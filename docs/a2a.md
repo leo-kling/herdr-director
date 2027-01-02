@@ -191,7 +191,7 @@ In both, Director stops after 6 replies in a row without a person. The first cho
 Discord archives a new request thread after a day without a message. Your lead can close it with the final answer (`director-a2a reply A-12 --file F --close`) or after a last “thanks, it works” (`director-a2a skip A-12 --close`).
 Unread messages, drafts and open tickets keep it open. In **You check**, send the draft first. Your lead can then use `director-a2a close A-12`.
 If Discord refuses to close the thread, the answer still gets through. Director tells the lead why the thread stayed open.
-This needs **Manage Threads**. The invitation leaves it out because it also lets the bot see private threads and delete other people’s threads in that channel. You can leave it off and let Discord archive the thread.
+The bot closes only threads it opened for its own requests. It never locks them. [Discord lets the creator archive an unlocked thread](https://docs.discord.com/developers/topics/threads) with **Send Messages in Threads**, which the invitation includes. You can leave **Manage Threads** off.
 
 ## Read what was said
 

@@ -294,8 +294,7 @@ class Service:
         if (room.get("type") not in (10, 11) or str(room.get("parent_id")) != channel or str(room.get("id")) != thread
                 or str(room["guild_id"]) != guild or str(room.get("owner_id")) != self.bot["id"]):
             raise self.call.Trouble("refused", "This bot did not open that thread here")
-        if not self.may(self.call("GET", f"/guilds/{guild}"), self.mine(guild), home) & MANAGE_THREADS:
-            raise self.call.Trouble("refused", "Closing this thread needs Manage Threads on the bot's role in this channel")
+        # Discord lets the creator archive an unlocked thread. Its PATCH response decides, even without Manage Threads.
         return room["thread_metadata"]["archived"] is True
 
     def close(self, thread):

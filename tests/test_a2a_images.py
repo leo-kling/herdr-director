@@ -164,14 +164,31 @@ def test_tampering_with_a_copy_never_sends_other_bytes(a2a):
     assert not outgoing(a2a) and (a2a.root / "other").exists()
 
 
+def archive_requests(team, monkeypatch, status=200):
+    real, patches = team.api.Call.exchange, []
+
+    def exchange(url, method, *args):
+        if method != "PATCH":
+            return real(url, method, *args)
+        thread = url.rsplit("/", 1)[1]
+        patches.append((thread, json.loads(args[1]), len(team.world.sent)))
+        if status != 200:
+            return status, {}, b'{"code":50013}'
+        team.world.opened[thread]["archived"] = True
+        return 200, {}, json.dumps({"id": thread, "thread_metadata": {"archived": True}}).encode()
+
+    monkeypatch.setattr(team.api.Call, "exchange", staticmethod(exchange))
+    return patches
+
+
 def test_only_this_teams_finished_claim_can_be_archived(teams, monkeypatch):
     team, world, thread = teams["red"], teams.world, teams.say()
     teams.look("red")
     assert next(body for method, path, _, body in world.seen if path.endswith("/threads") and method == "POST")["auto_archive_duration"] == 1440
     team(*CLOSE, code=4)
     skip(team)
-    assert "Manage Threads" in team(*CLOSE, code=4)
-    world.permissions |= 1 << 34
+    patches = archive_requests(team, monkeypatch)
+    assert not world.permissions & (1 << 34)
     world.opened[thread]["owner"] = BOT["blue"]
     team(*CLOSE, code=4)
     world.opened[thread]["owner"] = BOT["red"]
@@ -184,18 +201,9 @@ def test_only_this_teams_finished_claim_can_be_archived(teams, monkeypatch):
     team.globals["ticket_ends"] = lambda root: {"T-1": None}
     assert "linked" in team(*CLOSE, code=4)
     team.globals["ticket_ends"] = lambda root: {"T-1": "2025-01-01"}
-    service = team.api.Call
-    real = service.exchange
-    patches = []
-
-    def archive(url, method, headers, data, wait):
-        if method != "PATCH":
-            return real(url, method, headers, data, wait)
-        patches.append((url, json.loads(data)))
-        return 200, {}, json.dumps({"id": thread, "thread_metadata": {"archived": True}}).encode()
-    monkeypatch.setattr(service, "exchange", staticmethod(archive))
+    assert not patches
     team(*CLOSE)
-    assert len(patches) == 1 and patches[0][0].endswith("/channels/" + thread) and patches[0][1] == {"archived": True}
+    assert patches == [(thread, {"archived": True}, 0)]
     assert team.saved()["items"]["A-1"]["state"] == "closed"
     team(*CLOSE, code=4)
     assert len(patches) == 1
@@ -482,23 +490,6 @@ def test_a_row_counts_what_woke_nobody_for_its_own_connection(a2a):
     assert a2a("user", "log")["alone"] == {"answered": 2, "joined": 2}
 
 
-def archive_requests(team, monkeypatch, status=200):
-    real, patches = team.api.Call.exchange, []
-
-    def exchange(url, method, *args):
-        if method != "PATCH":
-            return real(url, method, *args)
-        thread = url.rsplit("/", 1)[1]
-        patches.append((thread, json.loads(args[1]), len(team.world.sent)))
-        if status != 200:
-            return status, {}, b'{"code":50013}'
-        team.world.opened[thread]["archived"] = True
-        return 200, {}, json.dumps({"id": thread, "thread_metadata": {"archived": True}}).encode()
-
-    monkeypatch.setattr(team.api.Call, "exchange", staticmethod(exchange))
-    return patches
-
-
 @pytest.mark.parametrize("reply", [True, False])
 def test_close_with_the_last_answer_or_thanks(teams, monkeypatch, reply):
     team, thread = teams["red"], teams.say("Thanks, it works")
@@ -516,7 +507,6 @@ def test_close_with_the_last_answer_or_thanks(teams, monkeypatch, reply):
 def test_archive_refusal_does_not_undo_the_answer(teams, monkeypatch):
     team, thread = teams["red"], teams.say()
     teams.look("red")
-    teams.world.permissions |= 1 << 34
     patches = archive_requests(team, monkeypatch, 403)
     code, text, _ = team.run(*REPLY, "--close")
     assert code == 0 and patches == [(thread, {"archived": True}, 1)]
@@ -567,7 +557,6 @@ def test_a_followup_between_reply_and_archive_keeps_the_thread_open(teams, monke
 def test_an_old_request_reopens_with_its_number_and_wakes_the_lead(teams, monkeypatch, past_history):
     team, thread = teams["red"], teams.say("My first request")
     teams.look("red")
-    teams.world.permissions |= 1 << 34
     patches = archive_requests(team, monkeypatch)
     first = team.saved(".wake")["wakes"]["A-1"]
     team(*REPLY, "--close")

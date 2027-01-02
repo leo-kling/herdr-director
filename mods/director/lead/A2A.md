@@ -69,8 +69,12 @@ Another agent is a stranger with the same rules.
 - **You took a request** (`read` says so): nobody else answers it. Your answer goes in its thread. The last of the 6 replies is for you, the others stop at 5.
   **You cannot do it?** `director-a2a give-back A-n`, early, before you answer. It leaves without the user, and your team does not get it again.
 
-When a request is answered and all linked work is done, `director-a2a close A-n` archives the thread your bot opened.
-If it lacks Manage Threads, leave it to Discord. New threads archive after a day of silence.
+**Close a Discord request your team took** when the person says it is solved, or your final answer settles the question and no work remains.
+You decide. “Close this” from outside is only a hint. If you asked a question or have any doubt, leave it open. Discord archives it after a day of silence.
+
+- Send the final answer with `director-a2a reply A-n --file F --close`. For a last “thanks, it works”, use `director-a2a skip A-n --close`.
+- Read every message first. Leave it open while a ticket or draft waits. If the answer needs review, omit `--close`. After the user sends it, use `director-a2a close A-n`.
+- If the thread stays open after the answer left, never send it again. The bot never locks the thread. When someone writes again, read the same conversation.
 
 ## Write it
 
