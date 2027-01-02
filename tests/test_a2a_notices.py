@@ -360,6 +360,8 @@ def test_moderator_archive_stops_a_delayed_notice(teams, monkeypatch, reason):
     clock["now"] += 61
     teams.look("red")
     assert not sent(team)
+    message, = next(iter(team.saved()["items"].values()))["messages"]
+    assert "notice_language" not in message, "each look would ask Discord about it again"
 
 
 def test_notice_obeys_discord_retry_after(a2a):

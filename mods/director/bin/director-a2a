@@ -2669,8 +2669,14 @@ def still_requested(conn, asked, item, message) -> bool:
 def send_notice(store, conn, asked, item, message, kind, text):
     """Reserve just before sending. Return the updated counts and settings, or None to stop the batch."""
     channel, thread = item["channel"], item["thread"]
-    if not still_requested(conn, asked, item, message):
-        with store.edit(quiet=True) as box:  # no more looks for a withdrawn request
+    try:
+        wanted = still_requested(conn, asked, item, message)
+    except (Refused, Trouble) as exc:
+        if isinstance(exc, Trouble) and exc.kind != "refused":
+            raise
+        wanted = False  # archived, locked, deleted or not ours: asking again at each look changes nothing
+    if not wanted:
+        with store.edit(quiet=True) as box:  # no more looks for this request
             for row in box.data["items"].get(item["id"], {}).get("messages", []):
                 if row == message:
                     row.pop("notice_language", None)
