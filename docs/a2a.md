@@ -88,7 +88,15 @@ Nothing came? See [If something goes wrong](#if-something-goes-wrong).
 
 ### Good to know
 
-Director estimates how busy your team is from the length of your lead’s current turn and the number of conversations it has yet to read. This check runs on your computer and uses no model.
+The dot beside your Discord bot shows how busy your team is. Director checks the current turn and unread conversations on your computer. This uses no model.
+
+| Dot | Under the bot’s name | When |
+|---|---|---|
+| Green | Nothing | Your lead is idle, or has worked for less than a minute with nothing waiting |
+| Yellow | Busy, answers take longer | Your lead has worked for a minute or has a conversation waiting |
+| Red | Very busy, answers take a while | Your lead has worked for over 15 minutes or has at least three conversations waiting during a turn |
+
+Everyone sees the same English words. They give no name, project, message or ticket. Green also means Director cannot tell how busy your lead is.
 
 - **Permissions.** The link of Director asks for these and no other: View Channels, Read Message History, Send Messages, Send Messages in Threads, Create Public Threads, Add Reactions and Attach Files. **Check now**, under **More**, reports only those your settings need. A bot that you invited with an earlier version lacks **Attach Files**: see [the table](#if-something-goes-wrong).
 - **The marks tell the progress.** Eyes: the message was taken. A tool: a ticket made from this message is open. A check mark: your lead answered, skipped it, or its last ticket is done. The bot takes away only its own marks. Slack and Telegram have no tool.
@@ -97,7 +105,7 @@ Director estimates how busy your team is from the length of your lead’s curren
 - **You already have a bot?** Do step 2 for it too. It stays in its servers and keeps working.
 - **Mentions.** Discord also makes a role with the name of the bot. A mention of that role counts. `@everyone` and other roles do not.
 - **Threads.** A thread is a channel of its own: Director reads it only if you list it. The threads of a [shared channel](#a-channel-with-several-teams) are read with it.
-- **The green dot.** The bot shows as online while Director is open on the project with **Wake on events** on. It goes offline about a minute after you close Director.
+- **When the bot is online.** The bot shows as online while Director is open on the project with **Wake on events** on. It goes offline about a minute after you close Director.
 - **To paste an ID** in place of a choice in the list, turn on Developer Mode, then right-click the channel or the person. [Discord shows how](https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID).
 - **To revoke the token,** press **Reset Token** again: the old one stops working. To remove the bot, take it out of your server.
 

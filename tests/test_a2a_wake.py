@@ -450,6 +450,16 @@ def test_the_service_fails_while_the_owner_is_asked(teams):
 # ---------------------------------------------------------------- the quiet time
 
 
+def test_the_load_counts_a_conversation_even_during_quiet_time(a2a):
+    ready(a2a)
+    say(a2a, "one", ping=True)
+    say(a2a, "two", ping=True)
+    look(a2a)
+    assert not wakes(a2a) and a2a.saved(".wake")["waiting"] == 1
+    a2a("lead", "read", "A-1")
+    assert a2a.saved(".wake")["waiting"] == 0
+
+
 def test_the_lead_is_told_once_it_is_quiet(a2a, clock):
     ready(a2a)
     clock.set(a2a)

@@ -360,8 +360,9 @@ class Project:
     def turn(self, on):
         self.edit(lambda saved: saved["connections"][0].update(enabled=on))
 
-    def scan(self):
-        done = subprocess.run([sys.executable, BIN / "director-watch", "scan", "--root", self.root, "--data", self.data, "--devs", "[]"],
+    def scan(self, lead=None):
+        extra = ["--lead", json.dumps(lead)] if lead is not None else []
+        done = subprocess.run([sys.executable, BIN / "director-watch", "scan", "--root", self.root, "--data", self.data, "--devs", "[]", *extra],
                               capture_output=True, text=True, check=False)
         assert done.returncode == 0, done.stderr
         return json.loads(done.stdout)
@@ -615,6 +616,26 @@ def test_an_old_state_is_not_shown_as_online(live, tmp_path):
 
 
 # ---------------------------------------------------------------- the scan
+
+
+@pytest.mark.parametrize("age, status, text", [
+    (90, "idle", "Busy, answers take longer"), (910, "dnd", "Very busy, answers take a while"),
+])
+def test_the_scan_sets_the_initial_presence(world, age, status, text):
+    shop = world.project()
+    shop.scan(dict(state="working", started=int(time.time()) - age, msg="private"))
+    path = shop.store.path / f"{shop.store.name}.load.json"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600 and "private" not in path.read_text()
+    load = A2A.connect.load("../a2a/load.py")
+    assert load.facts(A2A, shop.store, shop.store.read())["since"] >= age
+    world.keep(shop)
+    wait(lambda: world.state() == "online")
+    presence = world.gateway.sent(2)[0]["presence"]
+    assert presence["status"] == status and presence["afk"] is False
+    assert presence["activities"] == [{"type": 4, "name": "Custom Status", "state": text}]
+    assert (isinstance(presence["since"], int) if status == "idle" else presence["since"] is None)
+    shop.scan()  # a tab from before the update
+    assert load.facts(A2A, shop.store, shop.store.read())["state"] == "unknown"
 
 
 def test_the_scan_asks_for_a_look_only_when_something_changed(world):

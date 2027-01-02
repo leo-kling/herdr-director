@@ -1,4 +1,4 @@
-"""Shows a Discord bot as online while Director is open (see CONTRACT.md, "The green dot of a Discord bot").
+"""Shows a Discord bot as online while Director is open (see CONTRACT.md, "The dot of a Discord bot").
 
 Discord shows a bot as online only while it keeps a connection to its Gateway. One small process per bot holds it. It asks for no intent, so it
 receives no message: `director-a2a poll` alone reads them. It ends by itself when Director stops renewing its lease.
@@ -430,6 +430,14 @@ class Wire:
 # ---------------------------------------------------------------- the process of one bot
 
 
+def presence(level: str) -> dict:
+    """Discord Gateway, Update Presence and Activity Types. Only these fixed words can leave."""
+    status, text = {"free": ("online", ""), "busy": ("idle", "Busy, answers take longer"),
+                    "very_busy": ("dnd", "Very busy, answers take a while")}[level]
+    activities = [{"name": "Custom Status", "type": 4, "state": text}] if text else []
+    return {"since": int(time.time() * 1000) if status == "idle" else None, "activities": activities, "status": status, "afk": False}
+
+
 class Live:
     def __init__(self, data: Path, bot: str, token: str, base: str = "", api=None):
         self.data, self.bot, self.token, self.base, self.api = data, bot, token, base, api or load("a2a/discord.py")
@@ -442,6 +450,7 @@ class Live:
         self.first = min(LONGEST, 2 ** self.fails) if crashed else 0
         self.salt = os.urandom(8).hex()
         self.state, self.said, self.since = "connecting", ("", ""), now
+        self.measure = load("a2a/load.py")
         self.leases: dict[str, tuple[int, float]] = {}
         self.up = self.last = None  # when this connection was accepted, when the last session was asked for
         self.next_look = 0.0
@@ -499,6 +508,23 @@ class Live:
                 raise End("replaced", "The token changed.")
         if self.version() != self.code:
             raise End("updated", "Director was updated.")
+
+    def busiest(self) -> str:
+        """A project that stopped renewing its lease no longer sets the shared dot."""
+        now, highest = int(time.time()), "free"
+        for name, (stamp, _) in self.leases.items():
+            if not 0 <= now - stamp // 10**9 <= 30:
+                continue
+            saved = self.measure.snapshot(self.data, name.split(".")[1])
+            turn, waiting = self.measure.turn(saved, now), saved.get("waiting")
+            if turn["state"] in ("unknown", "stopped") or type(waiting) is not int or waiting < 0:
+                continue
+            level = self.measure.level(dict(turn, waiting=waiting))
+            if level == "very_busy":
+                return level
+            if level == "busy":
+                highest = level
+        return highest
 
     def pause(self, seconds: float) -> None:
         until = time.monotonic() + seconds
@@ -619,7 +645,7 @@ class Live:
             self.starts.append(int(time.time()))
             self.say(self.state, *self.said)
             asked = {"op": 2, "d": {"token": self.token, "intents": 0, "properties": {"os": sys.platform, "browser": "director", "device": "director"},
-                                    "presence": {"since": None, "activities": [], "status": "online", "afk": False}}}
+                                    "presence": presence(self.busiest())}}
         wire.send(json.dumps(asked).encode())
 
     def talk(self, wire: Wire) -> None:

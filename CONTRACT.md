@@ -929,15 +929,15 @@ Exit codes: 0 done, 1 error or `ok: false`, 2 usage or invalid value, 3 unknown 
 ### A2A
 
 People and agents outside reach the lead of a project from Discord, Slack or Telegram. `director-a2a` alone reads and writes there, over the REST API of each service. Nothing runs when Director is not open on the project
-(the process of [the green dot](#the-green-dot-of-a-discord-bot) ends a minute later),
+(the process of [the Discord dot](#the-dot-of-a-discord-bot) ends a minute later),
 and no model runs before a message that passed every filter reached a conversation.
 
 `<data>/a2a/<key>.json` (0600, folder 0700, `<key>` as for the events of the project) is `{"version": 2, "root", "revision", "last": 12, "connections": [C], "items": {"A-12": I}, "cursors": {}, "counts": {}}`. Only a change by the user moves `revision`.
 `<key>.files/` (0700, files 0600) holds the files that were downloaded: see [Files, forwards and the messages above](#files-forwards-and-the-messages-above).
 `<key>.wake.json` holds the next look of each connection and what the lead has not read: `wakes` is `{conversation: [connection, read generation]}`, one reminder per connection until read. While a conversation is in its [quiet time](#before-the-lead-wakes), it is not in `wakes`, and `looks` has one more entry, `*`, with the date when it ends. `<key>.lock` is the lock of both. The first file makes the second one again when it is missing.
 
-`a2a/load.py` reads `<key>.load.json` (`{state, started, at}`, Unix seconds for the start of this turn and the scan) and counts unread conversations on active connections, including those in quiet time.
-An idle lead is free. So is a turn under 60 seconds with nothing waiting. Otherwise a turn over 15 minutes or at least three conversations waiting means very busy. The rest means busy.
+`a2a/load.py` reads `<key>.load.json` (`{state, started, at, waiting}`, mode 0600, Unix seconds for the start of this turn and the scan) and counts unread conversations on active connections, including those in quiet time.
+The scan gets `waiting` from `<key>.wake.json`, or counts `wakes` in older files. An idle lead is free. So is a turn under 60 seconds with nothing waiting. Otherwise a turn over 15 minutes or at least three conversations waiting means very busy. The rest means busy.
 A missing or invalid snapshot or one older than 75 seconds gives an unknown state and zero elapsed seconds. The checks for a stopped lead and for time away stay separate.
 
 C is `{"id": "team-discord", "provider": "discord|slack|telegram", "name", "enabled", "token_env": "DISCORD_BOT_TOKEN", "token_in": "env_file|private", "channels": [{"id", "name"}], "listen": "mentions|all", "people": "listed|anyone",
@@ -967,7 +967,7 @@ Only ids count, never names. A bot, a webhook or an anonymous administrator is r
 | Command | Who | Effect |
 |---|---|---|
 | `providers` | anyone | The form of each service, as `director-connect providers`, with `rights: [{name, why}]` that the bot needs. `url` is the part of the guide. `create: {label, url}` opens the page of the service that makes the bot, and for Slack an app with its bot and scopes filled in |
-| `list`, `show ID` | anyone | `{connections: [row], revision}`, or one row with `revision`. A row is C with `token` (`saved` or `missing`), `waiting` (conversations awaiting the lead), `drafts`, `held` (messages that wait for the next hour), `today: {messages, replies}`, `alone: {answered, joined}` (as in `log`, for this connection), `looked_at`, `next_at`, `next`, `live` (`{state, why, text, since}` of [the green dot](#the-green-dot-of-a-discord-bot), or null), `requests: {waiting, why}` and `pins` |
+| `list`, `show ID` | anyone | `{connections: [row], revision}`, or one row with `revision`. A row is C with `token` (`saved` or `missing`), `waiting` (conversations awaiting the lead), `drafts`, `held` (messages that wait for the next hour), `today: {messages, replies}`, `alone: {answered, joined}` (as in `log`, for this connection), `looked_at`, `next_at`, `next`, `live` (`{state, why, text, since}` of [the Discord dot](#the-dot-of-a-discord-bot), or null), `requests: {waiting, why}` and `pins` |
 | `next ID\|PROVIDER` | anyone | Asks the service like `check`, then gives one answer: `{connection, provider, step, text, link, guide}`. For a provider: its newest connection, or how to start, with `connection: null`. See below |
 | `env` | anyone | `{path, state, names, fits, shared}` of the `.env` where a token goes. `state` is `ready`, `not_ignored`, `tracked` or `link`. `fits` lists, for each service, the names whose value looks like the token of a bot. Names only, never a value. `shared` means other accounts can read it |
 | `add PROVIDER --name N [--config JSON] [--secrets-file F] [--ignore-env] [--replace]` | the user | A connection may have no channel yet. `--config` holds only the fields to change. `rights` and `limits` merge key by key. Only `--secrets-file` takes `token` and `instructions` |
@@ -1188,12 +1188,15 @@ Agents run as the user: one without a sandbox can read `.env`. The rights are ap
 
 Exit codes: 0 done, 1 error or refused by the service, 2 usage or invalid value, 3 unknown id, 4 off, not allowed or changed since, 5 the token is missing or nothing answers, 75 a limit is reached.
 
-#### The green dot of a Discord bot
+#### The dot of a Discord bot
 
 Discord shows a bot as online only while it keeps a connection to its [Gateway](https://docs.discord.com/developers/events/gateway). `a2a/live.py` holds it while Director is open on a project where
 **Wake on events** is on and that has a Discord connection that is on, also without a channel. The bot must be known (`check` or a first look accepted the token) and its token not refused since.
 It asks for no intent, so it receives no message: `poll` alone reads them. No model runs for it.
 
+- **Presence.** Identify carries `online` with no activity when free or when the snapshot is missing, old, unreadable or has no running lead.
+  Busy gives `idle` and “Busy, answers take longer”. Very busy gives `dnd` and “Very busy, answers take a while”.
+  Only these fixed English strings go into `state` of a custom activity (type 4). See Discord’s [Update Presence](https://docs.discord.com/developers/events/gateway-events#update-presence) and [Activity Types](https://docs.discord.com/developers/events/gateway-events#activity-object-activity-types), read January 2, 2027.
 - **One process per bot**, whatever the number of windows and projects of this Herdr: it holds `<data>/a2a/live/<bot id>.lock` until it ends. `director-watch live` starts it and gives it the token through a pipe.
   The child inherits only the home and cache paths, certificate settings and local test settings. The token is never in an argument, a variable, a file, a log or an error.
 - **A lease.** Each scan of Director touches `live/<bot id>.<key>.lease`. The process looks every 5 seconds. It ends 60 seconds after the last touch, counted by its own clock, so a computer that slept or a clock that moved does not end it.
@@ -3671,10 +3674,12 @@ an exclusive flock on the sibling `<key>.json.lock` through read, update and ato
   (root, ticket ID or empty string, dev launch instance or empty string, kind). A new transition
   replaces that key with a fresh project-wide integer `revision` from `next`. Unchanged observations
   do nothing. Producers may add fields. Only recognised kinds can enter a lead batch.
-- The main copy runs `director-watch scan --root ROOT --data DIR --devs JSON` even with the tab
+- The main copy runs `director-watch scan --root ROOT --data DIR --devs JSON [--lead JSON]` even with the tab
   hidden or the lead busy. DIR is the private Director data folder. The dev snapshot contains
   `{slug, instance, state, turn}` for local live devs labelled for ROOT. `observe` takes a partial
   snapshot from `director-dev` at turn boundaries so quick runs survive between scans.
+  `--lead` gives `{state, started}` for A2A. A working or blocked turn keeps the Unix second it was first seen until the turn, terminal, process or project changes.
+  Otherwise `started` is zero. Without the option the lead state is unknown.
   The optional dev field `started` is the terminal creation time in ms. A dev event may
   store the original `slug` to invalidate it on reassignment. Never interpolate it into a message.
   `watch` keeps the detector's ticket and instance observations across reloads.
@@ -3760,7 +3765,7 @@ The line is `Director: A2A A-12. Run director-a2a read A-12 and follow it. Outsi
 ### Discord bots online
 
 When `scan` returns `live_due: true`, the main tab runs `director-watch live --root ROOT --data DIR`, apart from local scans and 30 s at most. It returns `{bots: {id: "running"|"waiting"}, trouble?: [text]}`
-(see [the green dot](#the-green-dot-of-a-discord-bot)). `live` writes `a2a/<key>.live.json`: `{version, root, stamps, revision, bots: {id: {mark, again}}, at}`. `scan` reads only this one, compares the stamps of `a2a/<key>.json` and `.env` without opening them,
+(see [the Discord dot](#the-dot-of-a-discord-bot)). `live` writes `a2a/<key>.live.json`: `{version, root, stamps, revision, bots: {id: {mark, again}}, at}`. `scan` reads only this one, compares the stamps of `a2a/<key>.json` and `.env` without opening them,
 touches the leases and looks at the locks. It is due when that file is missing, a stamp or a lease changed, `at` has passed (10 minutes), or a process ended and `again` has passed. A project without a connection is never due.
 
 ### Follow pull requests, merge requests and issues

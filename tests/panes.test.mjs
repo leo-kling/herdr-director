@@ -1705,6 +1705,27 @@ test("decision replies use their own ID for delivery and ack, quoting a single l
   assert.equal(await deliverEvent("comment", d), null);
 });
 
+test("the scan times only the current lead turn and sends no words from its status", async () => {
+  const { term, calls, tick } = await watchHost();
+  const scan = async () => {
+    await tick(9);
+    const args = calls.filter(c => c[0] === "scan").at(-1);
+    assert.ok(args.includes("--lead"));
+    return JSON.parse(args[args.indexOf("--lead") + 1]);
+  };
+  term.status = { state: "working", msg: "private" };
+  const first = await scan();
+  assert.ok(first.started > 0);
+  assert.deepEqual(first, { state: "working", started: first.started });
+  assert.deepEqual(await scan(), first);
+  term.turn++;
+  assert.ok((await scan()).started > first.started);
+  term.status = "done";
+  assert.deepEqual(await scan(), { state: "idle", started: 0 });
+  term.program = shell;
+  assert.deepEqual(await scan(), { state: "stopped", started: 0 });
+});
+
 test("a hidden busy lead accumulates a batch, waits through turn changes and shares the user send guard", async () => {
   const { h, view, term, calls, tick } = await watchHost();
   term.status = "working";

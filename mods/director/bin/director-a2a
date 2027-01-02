@@ -871,6 +871,7 @@ def schedule(store: Store, box: SimpleNamespace, looks: dict | None = None) -> d
                 soon.append(at)
             else:
                 new["wakes"][key] = wake
+    new["waiting"] = len(new["wakes"]) + len(soon)
     if soon:  # no connection has this name: director-watch only sees a date when it must run a look, which writes this file again
         new["looks"]["*"] = {"at": min(soon), "delay": quick.LONGEST}
     if new != old:

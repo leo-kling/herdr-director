@@ -2852,6 +2852,16 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
       && d.labels["director.slug"] && d.labels[TASK]).map(d => ({
         slug: devSlug(d), instance: d.labels["director.instance"], state: stateOf(d), turn: d.turn, started: d.created_ms,
       }));
+    // Keep the start fixed between scans, so the same turn can still use a cached answer.
+    const pane = this.leadOf(this.inTab()), term = engineIn(pane) && once(terminals).find(t => t.address === pane.terminal && localTerminal(t));
+    const state = !term || term.program?.shell || term.labels?.[ROLE] === "dev" || this.leadFolder(term) !== this.folder() ? "stopped"
+      : turnOver(term) ? "idle" : ["working", "blocked"].includes(stateOf(term)) ? "working" : "unknown";
+    const old = this.loadTurn, now = Math.floor(Date.now() / 1000);
+    if (state !== "working") this.loadTurn = null;
+    else if (!old || old.root !== root || old.address !== term.address || old.created !== term.created_ms || old.pid !== term.foreground?.pid
+        || old.turn !== term.turn || old.started > now)
+      this.loadTurn = { root, address: term.address, created: term.created_ms, pid: term.foreground?.pid, turn: term.turn, started: now };
+    const lead = { state, started: this.loadTurn?.started ?? 0 };
     const call = async (...args) => {
       const r = await tool("director-watch", [...args, "--root", root, "--data", settingsDir()], 5000);
       if (r.code !== 0) throw new Error("Cannot update project events");
@@ -2861,7 +2871,7 @@ print(json.dumps([words, directory, missing, os.environ.get("SHELL") or "bash", 
     cx.spawn(async cx => {
       let token, sent = false;
       try {
-        const batch = await call("scan", "--devs", JSON.stringify(devs), ...(idle ? ["--claim"] : []));
+        const batch = await call("scan", "--devs", JSON.stringify(devs), "--lead", JSON.stringify(lead), ...(idle ? ["--claim"] : []));
         if (this.notice && this.notice === this.watchNotice) { this.notice = null; cx.notify(); }
         const forge = this.project === root && batch.forge_trouble ? { root, ...batch.forge_trouble } : null, was = this.live?.forge;
         if (this.live) this.live.forge = forge; // Settings shows it too

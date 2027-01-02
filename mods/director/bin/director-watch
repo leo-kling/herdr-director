@@ -418,7 +418,7 @@ def a2a_news(directory, root):
         return {"due": 0, "wakes": {}} if os.path.lexists(directory / "a2a" / f"{name}.json") else None
     now = time.time()
     dates = [0 if look["at"] > now + look["delay"] + CLOCK_SLACK else look["at"] for look in box["looks"].values()]
-    return {"due": min(dates, default=None), "wakes": box["wakes"]}
+    return {"due": min(dates, default=None), "wakes": box["wakes"], "waiting": box.get("waiting", len(box["wakes"]))}
 
 
 def observe_a2a(data, now, wakes):
@@ -432,6 +432,23 @@ def observe_a2a(data, now, wakes):
             seen[key] = value
     if seen or "a2a" in data["watch"]:
         data["watch"]["a2a"] = seen
+
+
+def save_load(directory, root, lead, waiting):
+    """One small snapshot per full scan. A changed lead argument ends a quiet scan too."""
+    try:
+        info = json.loads(lead or "{}")
+        state, started = info.get("state"), info.get("started")
+        snapshot = {"at": int(time.time()), "waiting": waiting,
+                    "state": state if state in ("idle", "working", "stopped") else "unknown",
+                    "started": started if type(started) is int else 0}
+        folder = ticket.Folder(os.open(directory / "a2a", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW))
+        try:
+            folder.write(ticket.event_path(directory, root).stem + ".load.json", json.dumps(snapshot))
+        finally:
+            folder.close()
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass  # the previous snapshot expires on its own
 
 
 def live_news(directory, root):
@@ -965,6 +982,8 @@ def update(args):
             mentions = source("chat reminders", lambda: lead_mentions(args.data, root))
             news = source("workflow news", lambda: workflow_news(args.data, root)) if enabled else None
             a2a = source("outside messages", lambda: a2a_news(args.data, root)) if enabled else None
+            if a2a:
+                save_load(args.data, root, args.lead, a2a.get("waiting", 0))
             live = live_news(args.data, root) if enabled else None
         if not enabled and not ended and not unread and not any(user for _, user in mentions.values()):
             return {"enabled": False}
@@ -1059,6 +1078,7 @@ def main():
     parser.add_argument("--root", required=True, type=Path, help="main checkout")
     parser.add_argument("--data", required=True, type=Path, help="private Director data directory")
     parser.add_argument("--devs", help="JSON snapshot of devs")
+    parser.add_argument("--lead", help="JSON with the lead state and turn start in Unix seconds")
     parser.add_argument("--claim", action="store_true")
     parser.add_argument("--token")
     args = parser.parse_args()
