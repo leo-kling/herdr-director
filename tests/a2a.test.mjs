@@ -1418,3 +1418,14 @@ test("the Discord notice and emoji switches work independently on an older conne
     assert.ok(!byId(await other.press("a2a-more"), "a2a-notices"));
   }
 });
+
+test("Activity shows notices separately from answers", async () => {
+  const h = host({ connections: [bot("team", { alone: { notices: 2 } })] });
+  h.log = [{ at: "2026-01-05T10:00:00Z", connection: "team", what: "notice", who: "Sam", channel: "general", id: "A-1", why: "" }];
+  await h.poll();
+  h.part.openOne("team", cx);
+  const words = said(await h.poll());
+  assert.match(words, /last 24 hours.*2 notices/);
+  assert.match(words, /Notice sent/);
+  assert.doesNotMatch(words, /Answered without/);
+});

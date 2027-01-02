@@ -2511,7 +2511,7 @@ def send_notice(store, conn, asked, item, message, kind, text, paid):
                 if not change and kind != "reminder":
                     current["notices"][message["author"]["id"]]["id"] = receipt
                 spent(box, conn, "notices").append(at)
-                note(box, conn, "code", message, item["id"], why="notice")
+                note(box, conn, "notice", message, item["id"])
     return not trouble or trouble.kind == "refused"
 
 
@@ -2608,11 +2608,12 @@ def code_says(store: Store, saved: dict, conn: dict, asked, row: dict) -> str:
         if len(rows) == quick.ROWS:
             break
     online = lead_runs(store) and not away(store)
-    text = quick.status_text(language, online, rows)
+    level = load.level(team_load(store, saved)) if online else "free"
+    text = quick.status_text(language, online, rows, level=level)
     try:
         outgoing(store, saved, conn["provider"], text)
     except Invalid:
-        text = quick.status_text(language, online, rows, names=False)
+        text = quick.status_text(language, online, rows, names=False, level=level)
     return text
 
 
@@ -3618,7 +3619,7 @@ def alone(store: Store, ident: str | None) -> dict:
 
 
 def woke_nobody(rows: list[dict]) -> dict:
-    return {name: sum(recent(counts.get(kind, []), stamp(), OLDEST) for counts in rows) for name, kind in (("answered", "quick"), ("joined", "joined"))}
+    return {name: sum(recent(counts.get(kind, []), stamp(), OLDEST) for counts in rows) for name, kind in (("answered", "quick"), ("joined", "joined"), ("notices", "notices"))}
 
 
 def finish(store: Store, args: argparse.Namespace) -> dict:
@@ -3727,7 +3728,10 @@ def run(store: Store, args: argparse.Namespace) -> int:
         out = {"entries": [e for e in reversed(entries) if not args.connection or e["connection"] == args.connection][:args.limit], "alone": alone(store, args.connection)}
         text = [" · ".join(filter(None, (r["at"], r["connection"], r["what"] + (f" ×{r['times']}" if r.get("times", 1) > 1 else ""), plain(r["who"] or r["author_id"], ""), r["channel"] and "#" + r["channel"],
                                          r["id"], r["why"]))) for r in out["entries"]] or ["Nothing yet."]
-        text += [f"In 24 hours, without waking your lead: {out['alone']['answered']} help or status answered, {out['alone']['joined']} messages read with an earlier one."] if any(out["alone"].values()) else []
+        if any(out["alone"].values()):
+            counts = out["alone"]
+            notices = "notice" if counts["notices"] == 1 else "notices"
+            text.append(f"In 24 hours, without waking your lead: {counts['answered']} help or status answered, {counts['notices']} {notices} sent, {counts['joined']} messages read with an earlier one.")
     elif args.cmd == "rm":
         out = remove(store, args)
         text = [f"Removed {out['id']}." + (f" {out['token_left']} stays in {store.env.path}." if out["token_left"] else "")]

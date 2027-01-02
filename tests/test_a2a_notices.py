@@ -253,3 +253,26 @@ def test_old_connection_defaults_and_two_independent_switches(a2a):
     assert a2a.world.sent[0]["body"]["message_reference"]["message_id"] == first
     a2a("lead", "reply", "A-1", "--text", "Yes 👍")
     assert sent(a2a)[-1] == "Yes 👍"
+
+
+def test_status_and_log_count_only_notices_that_left(a2a):
+    clock = start(a2a, people="anyone")
+    say(a2a, "What happened?", ping=True)
+    look(a2a)
+    say(a2a, "status", ping=True)
+    look(a2a)
+    assert sent(a2a)[-1].startswith("The team is busy.")
+    clock.update(since=1000, now=clock["now"] + 31)
+    say(a2a, "statut", ping=True)
+    look(a2a)
+    assert sent(a2a)[-1].startswith("L’équipe est très occupée.")
+    a2a.fail_send("/messages$", status=403, body={"code": 50013})
+    say(a2a, "Can you help me?", ping=True, who="lin")
+    look(a2a)
+    look(a2a)
+    assert len(sent(a2a)) == 3
+    assert a2a("lead", "log")["alone"]["notices"] == 1
+    assert a2a("lead", "show", "team")["alone"]["notices"] == 1
+    assert "1 notice" in a2a.run("lead", "log")[1]
+    clock["now"] += 86400
+    assert a2a("lead", "log", "--connection", "team")["alone"]["notices"] == 0

@@ -82,10 +82,10 @@ HELP = {
            "@{bot} statut montre les dernières demandes. N’écrivez jamais un mot de passe ou une clé ici."),
 }
 SAID = {
-    "en": {"online": "The team is online.", "away": "The team is away: an answer can take longer.", "last": "The last requests here:", "none": "No request here yet.",
+    "en": {"online": "The team is online.", "busy": "The team is busy.", "very_busy": "The team is very busy.", "away": "The team is away: an answer can take longer.", "last": "The last requests here:", "none": "No request here yet.",
            "hidden": "not shown", "empty": "no text", "waiting": "waiting", "answered": "answered", "read": "read, no answer needed", "doing": "being done",
            "review": "to be reviewed", "done": "done", "closed": "closed without an answer"},
-    "fr": {"online": "L’équipe est en ligne.", "away": "L’équipe est absente : une réponse peut prendre plus de temps.", "last": "Les dernières demandes ici :",
+    "fr": {"online": "L’équipe est en ligne.", "busy": "L’équipe est occupée.", "very_busy": "L’équipe est très occupée.", "away": "L’équipe est absente : une réponse peut prendre plus de temps.", "last": "Les dernières demandes ici :",
            "none": "Aucune demande ici pour le moment.", "hidden": "non affiché", "empty": "sans texte", "waiting": "en attente", "answered": "répondu",
            "read": "lu, sans réponse nécessaire", "doing": "en cours", "review": "à relire", "done": "fait", "closed": "fermé sans réponse"},
 }
@@ -96,11 +96,12 @@ def help_text(language: str, bot: str, *, shared: bool, work: bool) -> str:
     return "\n".join((free if shared else alone, change if work else only, more)).replace("{bot}", bot)
 
 
-def status_text(language: str, online: bool, rows: list, *, names: bool = True) -> str:
+def status_text(language: str, online: bool, rows: list, *, names: bool = True, level: str = "free") -> str:
     """rows: (state, the person's own words, link). names: False when their words cannot leave."""
     said = SAID[language]
     lines = [f"- {said[state]} · {(name or said['empty']) if names else said['hidden']}{f' · {url}' if url else ''}" for state, name, url in rows]
-    return "\n".join((said["online" if online else "away"], said["last" if rows else "none"], *lines))
+    state = "away" if not online else "online" if level == "free" else level
+    return "\n".join((said[state], said["last" if rows else "none"], *lines))
 
 
 def state_of(item: dict, jobs: dict) -> str:

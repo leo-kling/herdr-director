@@ -183,7 +183,7 @@ export function standingOf(item) {
 
 // ── Activity of a connection ──
 const TROUBLE = { refused: ["shield", "muted", "Not taken"], held: ["clock", "attention", "Waits for the next hour"], failed: ["error", "danger", "Failed"], skipped: ["minus", "muted", "Left out"] };
-const OTHER = { post: ["comment", "secondary", "Your lead started a message"], returned: ["reply", "secondary", "Given back to the other teams"], code: ["bolt", "secondary", "Answered without your lead"] };
+const OTHER = { notice: ["bolt", "secondary", "Notice sent"], post: ["comment", "secondary", "Your lead started a message"], returned: ["reply", "secondary", "Given back to the other teams"], code: ["bolt", "secondary", "Answered without your lead"] };
 export const FILTERS = [{ value: "all", label: "All" }, { value: "talks", label: "Conversations" }, { value: "problems", label: "Problems" }];
 const haystacks = new WeakMap(); // an item stays the same object until the file changes
 const lookIn = (row, make) => { if (!haystacks.has(row)) haystacks.set(row, make().join("\n").toLowerCase()); return haystacks.get(row); };
@@ -318,8 +318,8 @@ export const imagesWords = ({ rights: { files, reply } }) => (files === "off" ? 
 export const quietChoices = now => [...new Set([0, 15, 30, 60, now])].sort((a, b) => a - b).map(seconds => ({ value: seconds, label: `${seconds} s` }));
 // What code did in the last 24 hours without waking the lead, or null.
 export function aloneWords({ alone }) {
-  const answered = count(alone?.answered), joined = count(alone?.joined);
-  return answered || joined ? `In the last 24 hours, without waking your lead: ${[answered && `${answered} help or status`, joined && `${many(joined, "message")} read with an earlier one`].filter(Boolean).join(", ")}.` : null;
+  const answered = count(alone?.answered), joined = count(alone?.joined), notices = count(alone?.notices);
+  return answered || joined || notices ? `In the last 24 hours, without waking your lead: ${[answered && `${answered} help or status`, notices && many(notices, "notice"), joined && `${many(joined, "message")} read with an earlier one`].filter(Boolean).join(", ")}.` : null;
 }
 // What the last check said, with Attach Files apart: { rooms: the channels where the bot lacks it, others: the other sentences }.
 export function attachOf(problems) {

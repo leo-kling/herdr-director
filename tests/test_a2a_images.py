@@ -486,8 +486,8 @@ def test_a_row_counts_what_woke_nobody_for_its_own_connection(a2a):
     with store.edit(quiet=True) as box:
         box.data["counts"]["team"].update(quick=[now, now - 90000], joined=[now, now])
         box.data["counts"]["other"] = {"quick": [now]}
-    assert a2a("user", "show", "team")["alone"] == {"answered": 1, "joined": 2} == a2a("user", "log", "--connection", "team")["alone"]
-    assert a2a("user", "log")["alone"] == {"answered": 2, "joined": 2}
+    assert a2a("user", "show", "team")["alone"] == {"answered": 1, "joined": 2, "notices": 0} == a2a("user", "log", "--connection", "team")["alone"]
+    assert a2a("user", "log")["alone"] == {"answered": 2, "joined": 2, "notices": 0}
 
 
 @pytest.mark.parametrize("reply", [True, False])

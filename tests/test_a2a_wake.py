@@ -108,7 +108,7 @@ def test_what_one_person_writes_in_a_row_is_one_conversation(a2a):
     row = a2a("user", "read", "A-1")
     assert [m["text"] for m in row["messages"]] == ["@acme-helper my computer is dying", "", "did you see?"] and len(conversations(a2a)) == 1
     assert "joins" not in json.dumps(row)
-    assert a2a("lead", "log")["alone"] == {"answered": 0, "joined": 2}
+    assert a2a("lead", "log")["alone"] == {"answered": 0, "joined": 2, "notices": 0}
     assert "2 messages read with an earlier one" in a2a.run("lead", "log")[1]
 
 
@@ -624,7 +624,7 @@ def test_one_word_is_answered_by_code(a2a, words, starts):
     assert sent["text"].startswith(starts) and sent["body"]["message_reference"]["message_id"] == asked and sent["body"]["allowed_mentions"] == {"parse": [], "replied_user": False}
     assert (out["received"], conversations(a2a), wakes(a2a), a2a.world.marks) == (0, [], {}, [])
     assert [(e["what"], e["who"], e["why"]) for e in a2a("lead", "log")["entries"]] == [("code", "Ada", "help" if starts[0] in "AP" else "status")]
-    assert a2a("lead", "log")["alone"] == {"answered": 1, "joined": 0} and a2a("lead", "show", "team")["today"] == {"messages": 0, "replies": 1}
+    assert a2a("lead", "log")["alone"] == {"answered": 1, "joined": 0, "notices": 0} and a2a("lead", "show", "team")["today"] == {"messages": 0, "replies": 1}
 
 
 def test_the_names_of_a_bot(a2a):
@@ -1042,6 +1042,6 @@ def test_an_old_state_still_opens(a2a, monkeypatch, provider):
     saved["counts"]["team"].pop("joined", None)
     path.write_text(json.dumps(saved))
     look(a2a)
-    assert a2a("lead", "log")["alone"] == {"answered": 0, "joined": 0}
+    assert a2a("lead", "log")["alone"] == {"answered": 0, "joined": 0, "notices": 0}
     last = list(a2a.saved()["items"])[-1]
     assert a2a("lead", "reply", last, "--text", "Hello")["result"] == "sent" and asked and move

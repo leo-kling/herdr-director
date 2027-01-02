@@ -59,7 +59,7 @@ Each person gets one notice per conversation, at most once in ten minutes in a c
 
 In **Talk** and **Talk and work**, Director itself answers a mention of the bot with `help` or `status` alone. Your lead is not told, and no conversation is made. `aide` and `statut` answer in French.
 
-`status` says if your team is online or away. It shows the last five requests of this channel that your team has, each with its state, its link and the first words of its author, never the title of a ticket.
+`status` says whether your team is online, busy, very busy or away. It shows the last five requests of this channel that your team has, each with its state, its link and the first words of its author, never the title of a ticket.
 Director answers these words once every 30 seconds in a channel. The notices and these answers together use at most half the replies of the hour. These answers never hold up a reply.
 
 ### When Director is closed
@@ -222,7 +222,7 @@ The bot closes only threads it opened for its own requests. It never locks them.
 
 Open a connection, then look at **Activity**: its conversations, newest first, and what was refused, held or failed, with the reason. Click a conversation to read all of it, with the last answers of your lead. The filter shows **All**, **Conversations** or **Problems**, and the search looks for a person or for words.
 
-On Discord, a line at the top counts what did not wake your lead in the last 24 hours: the answers to `help` and `status`, and the messages it read with an earlier one.
+On Discord, a line at the top counts what did not wake your lead in the last 24 hours: the notices sent or updated, the answers to `help` and `status`, and the messages it read with an earlier one.
 
 A conversation usually closes 24 hours after the last message or reply. It stays open while any of its tickets is open, so your lead can answer there when the work is done. The 24 hours start again when the last ticket is done or canceled, or when somebody writes again.
 
