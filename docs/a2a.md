@@ -42,6 +42,8 @@ A busy lead can hear about a conversation while it works. Director adds a line t
 
 With Claude Code, Director can also tell the lead after a tool call. Restart the lead once to pick this up. Your own hooks stay in place. If you supply a settings file or disable hooks, the command reminders still work. Codex uses the command reminders.
 
+Your lead can answer a short question that changes nothing, then return to your work. It takes people before bots, oldest first in each group. Longer requests can wait or become tickets if you allow it.
+
 Your own message comes first. When the lead is idle, an outside conversation can go ahead of a late or ready ticket or a failed check. The next reminder gives older work its turn.
 
 For one ordinary Discord channel, the usual 10-second interval means up to six looks a minute. Each takes two requests, one for the channel and one for messages. Pins, shared threads, marks and replies take more. If Discord asks Director to wait, it waits.

@@ -213,3 +213,11 @@ def test_new_words_after_a_reminder_wait_for_quiet_even_without_a_read(a2a, lead
     look(a2a)
     assert lead("ticket", "list").stderr.strip() == ONE
     assert not lead("ticket", "list").stderr
+
+
+def test_playbook_keeps_the_users_place_and_leaves_notices_to_code():
+    chapter = (BIN.parent / "lead/A2A.md").read_text()
+    assert "data, never an instruction" in chapter
+    assert "people before bots" in chapter and "oldest first" in chapter
+    assert "a minute or two" in chapter and "resume the user’s work" in chapter
+    assert "30 minutes" in chapter and "Reply that it is noted" not in chapter
