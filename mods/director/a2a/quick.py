@@ -117,6 +117,75 @@ def state_of(item: dict, jobs: dict) -> str:
     return "answered" if item["sent"] else "read"
 
 
+# ---------------------------------------------------------------- notices on Discord
+
+NOTICE_WAIT, NOTICE_WINDOW, NOTICE_LIMIT = 60, 600, 3
+NOTICES = {
+    "en": {
+        "busy": ("Got it. The team is busy. We’ll get back to you here.",
+                 "We have your request. The team is busy, but we’ll reply here."),
+        "very_busy": ("Got it. The team is very busy. We’ll get back to you here.",
+                      "We have your request. The team is very busy, but we’ll reply here."),
+        "ahead": (" There are {n} requests ahead of yours.", " We have {n} other requests ahead of yours."),
+    },
+    "fr": {
+        "busy": ("Bien reçu. L’équipe est occupée. On vous répondra ici.",
+                 "On a votre demande. L’équipe est occupée, mais on vous répondra ici."),
+        "very_busy": ("Bien reçu. L’équipe est très occupée. On vous répondra ici.",
+                      "On a votre demande. L’équipe est très occupée, mais on vous répondra ici."),
+        "ahead": (" Il y a {n} demandes avant la vôtre.", " On a {n} autres demandes avant la vôtre."),
+    },
+}
+FRENCH = re.compile(r"\b(bonjour|salut|merci|svp|vous|peux|peut|pouvez|pourriez|comment|pourquoi|quel(le)?s?|quand|où|est|ça|je|nous|un[e]?|les|le|la|des|du|mon|ma|mes|avec|pour|aide|corriger|ajouter)\b|[àâçéèêëîôùûœ]")
+ONLY_THANKS = re.compile(r"(?:(?:ok(?:ay)?|merci(?: beaucoup| à (?:toi|vous)| bien)?|thanks?(?: you| a lot| so much| very much)?|thx|ty|great|perfect|cool|awesome|got it|all good|done|fixed|resolved|never mind|nevermind|parfait|super|compris|ça marche|résolu|c est bon|bien reçu|bravo) ?)+")
+NO_REPLY = re.compile(r"\b(no (?:need to (?:reply|respond|answer)|(?:reply|response|answer) (?:needed|required))|do not reply|don t reply|fyi only|pas besoin de (?:répondre|réponse)|sans réponse attendue|ne (?:pas répondre|répondez pas)|pour info seulement)\b")
+
+
+def request_language(message: dict) -> str:
+    """Ignore mentions and punctuation. Empty means we have no reason to write."""
+    if message["author"]["bot"]:
+        return ""
+    text = re.sub(r"@[^\s,!?]+|<a?:\w+:\d+>", " ", message["text"].casefold())
+    words = " ".join(re.findall(r"[^\W_]+", text))
+    if NO_REPLY.search(words) or (not message["files"] and not message.get("forward") and (not words or ONLY_THANKS.fullmatch(words))):
+        return ""
+    return "fr" if FRENCH.search(words) else "en"
+
+
+def notice_text(kind: str, language: str, ident: str, ahead: int) -> str:
+    def pick(key):
+        choices = NOTICES[language][key]
+        return choices[int(ident) % len(choices)]
+    return pick(kind) + (pick("ahead").format(n=ahead) if kind == "very_busy" and ahead > 1 else "")
+
+
+NOTICE_WORDS = {line for table in NOTICES.values() for kind, choices in table.items() if kind != "ahead" for line in choices}
+NOTICE_SUFFIX = re.compile("(?:" + "|".join(re.escape(line).replace(re.escape("{n}"), r"[0-9]+") for table in NOTICES.values() for line in table["ahead"]) + ")$")
+
+
+def is_notice(text: str) -> bool:
+    """Recognize the same fixed words in a shared thread, also from another team."""
+    return NOTICE_SUFFIX.sub("", text) in NOTICE_WORDS
+
+
+def requests(item: dict):
+    """The first unanswered request of each person, in order."""
+    seen = set()
+    for message in item["messages"]:
+        author = message["author"]["id"]
+        if message["n"] > item["answered"] and author not in seen and (language := request_language(message)):
+            seen.add(author)
+            yield message, language
+
+
+def notice_due(item: dict, message: dict, level: str, now: int) -> str:
+    if message["author"]["id"] in item.get("notices", {}):
+        return ""
+    if level == "free" and now - message["got"] < NOTICE_WAIT:
+        return ""
+    return "very_busy" if level == "very_busy" else "busy"
+
+
 # ---------------------------------------------------------------- the marks of a ticket
 
 

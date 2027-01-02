@@ -44,12 +44,20 @@ Director looks at the conversation just before it sends. A new message makes the
 
 If somebody left your list meanwhile, the reply still leaves for the others who asked, and your lead no longer reads what that person edits. If you press **Discard**, the question goes back to your lead.
 
+### When a request has to wait on Discord
+
+In **Talk** and **Talk and work**, the bot tells people it has their request when the team is busy. When the team is very busy, it also says how many requests are ahead of theirs if there are at least two.
+When the team is free, the bot waits a minute for the answer first. In a shared channel it writes only in a thread the team has taken.
+
+Director writes in English or French without using your plan. It skips bots, simple thanks and messages that ask for no reply. It stays quiet while you are away or your lead is stopped.
+Each person gets one notice per conversation, at most once in ten minutes in a channel. After three notices in ten minutes in that channel, the others wait. Your lead can answer at any time.
+
 ### Two words that cost nothing on Discord
 
 In **Talk** and **Talk and work**, Director itself answers a mention of the bot with `help` or `status` alone. Your lead is not told, and no conversation is made. `aide` and `statut` answer in French.
 
 `status` says if your team is online or away. It shows the last five requests of this channel that your team has, each with its state, its link and the first words of its author, never the title of a ticket.
-Director answers once every 30 seconds in a channel, and keeps half of the replies of the hour for your lead. These answers never hold up a reply.
+Director answers these words once every 30 seconds in a channel. The notices and these answers together use at most half the replies of the hour. These answers never hold up a reply.
 
 ### When Director is closed
 

@@ -153,7 +153,7 @@ class Service:
             if row.get("type", 0) not in SPOKEN:
                 continue
             message = self.message(row, channel, guild, thread)
-            if thread:
+            if thread and not (message["author"]["bot"] and self.call.is_notice(message["text"])):
                 now["runs"], now["last"] = in_a_row(message["author"], now["runs"], now["last"])
                 message["runs"] = now["runs"]
             messages.append(message)

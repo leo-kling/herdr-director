@@ -47,6 +47,7 @@ def teams(tmp_path, monkeypatch, capsys, caplog):
         team = made[name] = Setup(folder, monkeypatch, capsys, caplog, made.get("red"))
         team.token["discord"], team.runs = TOKEN[name], True
         team.globals["lead_runs"] = lambda store, team=team: team.runs
+        team.globals["team_load"] = lambda store, saved: {"state": "idle", "since": 0, "waiting": 0}
         bots = [{"id": BOT[n], "name": NAMES[n], "bot": True} for n in BOT if n != name]
         team.add(shared=[CHANNEL], allowed=[person("discord"), person("discord", "lin"), *bots], rights={"reply": "on"})
         look(team)

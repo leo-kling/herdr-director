@@ -111,6 +111,7 @@ def service(provider: str) -> SimpleNamespace:
 pins = service("pins")
 files = service("files")
 quick = service("quick")
+load = service("load")
 
 
 def address(provider: str) -> str:
@@ -126,6 +127,7 @@ class Call:
     """One request to a service with its token. Every failure is a Trouble in plain words, without the token."""
 
     Trouble = Trouble
+    is_notice = staticmethod(quick.is_notice)
     quote = staticmethod(lambda text: quote(text, safe=""))
 
     def __init__(self, provider: str, token: str, until: float):
@@ -1380,6 +1382,7 @@ def kept(message: dict, conn: dict) -> dict:
     text, about, author, more = tidy(message["text"], TEXT), message.get("quote"), message["author"], message.get("forward")
     return {"id": message["id"], "channel": message["channel"], "thread": message["thread"], "reply_to": message["reply_to"], "ping": message["ping"],
             "author": {"id": author["id"], "name": clean(author["name"], 60), "bot": author["bot"], **({"ids": author["ids"]} if len(author.get("ids", [])) > 1 else {})},
+            **({"notice_bot": conn["bot"]["id"]} if notices_on(conn) and conn.get("bot") else {}),
             "text": text, "at": iso(moment(message["at"])), "url": message["url"] if ticket.A2A_URL.fullmatch(message["url"]) else "",
             "files": files.entries(message["files"], clean), **({"forward": {"text": tidy(more["text"], TEXT), "files": files.entries(more["files"], clean)}} if more else {}), "got": stamp(), **({"runs": message["runs"]} if "runs" in message else {}), **({"cut": True} if len(message["text"].strip()) > TEXT else {}),
             "quote": context(conn, about)}
@@ -2347,6 +2350,7 @@ def look_at(store: Store, saved: dict, conn: dict, look: dict, until: float, out
     if asked and not trouble:
         if conn["shared"]:
             take_requests(store, conn, asked, until, out)
+        notices(store, conn, asked)
         answer_code(store, conn, asked)
         mark_all(store, conn, asked)
 
@@ -2433,6 +2437,95 @@ def mark_all(store: Store, conn: dict, asked) -> None:
                     item["marks"].remove(mark)
 
 
+# ---------------------------------------------------------------- Discord notices
+
+
+def team_load(store, saved):
+    return load.facts(SimpleNamespace(following=following, count=count), store, saved)
+
+
+def notices_on(conn):
+    return conn["provider"] == "discord" and conn["rights"]["reply"] == "on" and conn["rights"].get("notices", True)
+
+
+def code_used(counts, now):
+    return sum(recent(counts.get(key, []), now) for key in ("quick", "notice_attempts"))
+
+
+def notices(store: Store, conn: dict, asked) -> None:
+    """Only poll does this, after intake and claims. A real send never waits on the service here."""
+    if not notices_on(conn):
+        return
+    saved = store.read()
+    pending = [(item, message, language) for item in saved["items"].values()
+               if item["connection"] == conn["id"] and item["state"] in ("new", "draft") and not item.get("sending")
+               and not item.get("giving") and (item["channel"] not in conn["shared"] or item.get("claim"))
+               for message, language in quick.requests(item)
+               if message.get("notice_bot") == asked.bot["id"] and not refusal(conn, message["author"])]
+    if not pending or away(store):
+        return
+    facts = team_load(store, saved)
+    level, running = load.level(facts), None
+    blocked = set()
+    for ahead, (item, message, language) in enumerate(sorted(pending, key=lambda row: int(row[1]["id"]))):
+        channel, author, ident = item["channel"], message["author"]["id"], item["id"]
+        kind = quick.notice_due(item, message, level, stamp())
+        if not kind or channel in blocked:
+            continue
+        if running is None:
+            running = lead_runs(store)
+        if not running or asked.call.pause or time.monotonic() >= asked.call.until:
+            return
+        text = quick.notice_text(kind, language, message["id"], ahead)
+        try:
+            outgoing(store, saved, "discord", text)
+            with store.edit(quiet=True) as box:
+                now = may_leave(store, box.data, "notice", {**item, "messages": [message]}, ident, asked.bot["id"])
+                current = box.data["items"][ident]
+                if current["revision"] != item["revision"] or now["edit"] != conn["edit"] or now["proved"] != asked.proof:
+                    continue
+                at, counts, most = stamp(), box.data["counts"].get(conn["id"], {}), now["limits"]["replies_hour"]
+                if code_used(counts, at) >= most // 2 or recent(counts.get("replies", []), at) >= most - 1:
+                    return
+                times = now.setdefault("notice_times", {})
+                times[channel] = {who: min(when, at) for who, when in times.get(channel, {}).items() if when > at - quick.NOTICE_WINDOW}
+                if len(times[channel]) >= quick.NOTICE_LIMIT:
+                    blocked.add(channel)
+                    continue
+                if author in times[channel]:
+                    continue
+                times[channel][author] = at
+                current.setdefault("notices", {})[author] = {"source": message["id"]}
+                for key in ("replies", "notice_attempts"):
+                    spent(box, now, key).append(at)
+        except (Invalid, Refused, Limit, Unreachable):
+            continue
+        # The attempt is durable before the POST. A missing receipt is never a reason to repeat it.
+        nonce = hashlib.sha256(f"{conn['key']}:{kind}:{message['id']}".encode()).hexdigest()[:24]
+        reply_to = "" if in_thread(item) and message["thread"] != item["thread"] else message["id"]
+        trouble = None
+        try:
+            with readable(conn["name"], sent=True):
+                receipt = asked.send(channel, item["thread"], reply_to, text, nonce, "")
+        except Trouble as exc:
+            trouble = exc
+        with store.edit(quiet=True) as box:
+            current = box.data["items"].get(ident)
+            if not current:
+                continue
+            if trouble:
+                if not trouble.sent:
+                    for key in ("replies", "notice_attempts"):
+                        release(box, conn["id"], key, at)
+                note(box, conn, "failed", message, ident, why="notice")
+                if trouble.kind != "refused":
+                    return
+            else:
+                current["notices"][author]["id"] = receipt
+                spent(box, conn, "notices").append(at)
+                note(box, conn, "code", message, ident, why="notice")
+
+
 # ---------------------------------------------------------------- help and status, answered by code
 
 
@@ -2452,7 +2545,7 @@ def ask_code(box: SimpleNamespace, conn: dict, message: dict, out: dict) -> bool
     state = conn.setdefault("quick", {"at": {}, "ask": []})
     state["at"] = {c: at for c, at in state["at"].items() if 0 <= now - at < quick.AGAIN}
     why = ("asked again within 30 seconds" if channel in state["at"] else "asked while Director was closed" if now - moment(message["at"]) > quick.LATE
-           else f"half of the {most} replies of this hour, the rest is for your lead" if recent(counts.get("quick", []), now) >= max(1, most // 2)
+           else f"half of the {most} replies of this hour, the rest is for your lead" if code_used(counts, now) >= max(1, most // 2)
            else "5 messages this hour from someone outside the list" if guest and recent(counts.get(guest, []), now) >= 5 else "")
     if why:
         note(box, conn, "refused", kept(message, conn), why=why)
@@ -2559,7 +2652,7 @@ def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "",
     """The connection, if this may leave now. The one place that says so: every write asks here just before it leaves, also each part, each mark, a retry,
     and what is finished after a cut.
 
-    what: draft, reply (the lead, without the user), send (the user pressed it), give-back, post, close, mark, claim or quick (help and status, by code). item: at least
+    what: draft, reply (the lead, without the user), send (the user pressed it), give-back, post, close, mark, claim, notice or quick (help and status, by code). item: at least
     where it goes, for a claim the messages that ask for it, with mine as in busy(), and for quick the one that asks.
     bot: the one that must write it. paid: when it was counted in the limit of its hour. ask: the bot that it mentions."""
     conn = next((c for c in saved["connections"] if c["id"] == item["connection"]), None)
@@ -2597,7 +2690,13 @@ def may_leave(store: Store, saved: dict, what: str, item: dict, ident: str = "",
     if what == "post":
         if conn["rights"]["reply"] != "on" or not conn["rights"]["post"]:
             raise Refused(f"{name} does not let Director start a message. The user can allow it on the A2A page.")
-    elif what == "quick":
+    elif what in ("quick", "notice"):
+        if what == "notice":
+            here = saved["items"].get(ident)
+            if (not here or here["state"] not in ("new", "draft") or here.get("sending") or here.get("giving") or here.get("given")
+                    or not notices_on(conn) or item["messages"][0]["author"]["bot"] or away(store)
+                    or here["channel"] in conn["shared"] and here.get("claim") != here["thread"]):
+                raise Refused("This request no longer needs a notice.")
         if conn["rights"]["reply"] != "on" or refusal(conn, item["messages"][0]["author"]):
             raise Refused(f"{name} no longer answers this by itself.")
     else:

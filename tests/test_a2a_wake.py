@@ -50,6 +50,7 @@ def the_real_quiet_time(monkeypatch):
     def init(team, *args, **more):
         made(team, *args, **more)
         team.globals["QUIET"] = default
+        team.globals["team_load"] = lambda store, saved: {"state": "idle", "since": 0, "waiting": 0}
     monkeypatch.setattr(Setup, "__init__", init)
 
 
