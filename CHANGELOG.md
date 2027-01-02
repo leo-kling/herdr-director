@@ -2,6 +2,30 @@
 
 Every push to main bumps the patch version; entries come from commit subjects.
 
+## [0.1.95] - 2027-01-02
+
+The Discord bot no longer leaves people waiting without a word, and closes a thread when the request is resolved.
+
+### People hear from the bot at once
+
+- In **Talk** and **Talk and work**, the bot writes that it has the request when your team is busy, in English or French. Code writes it, without using your plan (1f604f1, f45b6f5, 1b07a66)
+- It says when a ticket is made, and sends one reminder if nobody answered after 30 minutes (e84c7a6)
+- **Says when it has a request** and **Marks progress with emojis** are two switches, under **More** on the page of the connection (45b4e27)
+- The dot and a short line under the bot's name show when your team is busy or very busy. `status` says it too (7992b07, 43f4bef, 03e8247, fd7bc7b)
+- No message leaves after the answer, in an archived thread, or for a request that the person took back (6db69a9, 1e05eca)
+
+### Simple questions get a quick answer
+
+- Your lead hears of a message while it works, answers what is short, then goes back to your work. Restart the lead once for this (44f4ae9, 21abe82, 8647746, d0435c4)
+- A clear question reaches the lead sooner, and a slow connection no longer holds up the others (5753bfa)
+
+### Threads
+
+- The bot can close a thread it opened, together with its answer or after a last thank you. It needs no new permission (062c4e7, cc929aa)
+- Write in the closed thread to come back: the same conversation goes on (626a8d9)
+- A message written while the thread closes is not missed, and an interrupted answer is not sent twice (9831309)
+- A new bot does not take over the threads of the former one (96f6390)
+
 ## [0.1.94] - 2027-01-01
 
 Test a workflow before it runs, keep your computer awake until the time you choose, and remove Director without losing unfinished work.
