@@ -2215,6 +2215,8 @@ def expire(saved: dict) -> None:
     cutoff, ends = iso(now - OLDEST), None
     closed = []
     for key, item in saved["items"].items():
+        if item.get("closing") and item["closing"]["count"] != count(item):
+            del item["closing"]
         if item.get("sending") or item.get("giving"):
             continue
         if item["state"] != "closed":
@@ -3053,7 +3055,13 @@ def look_for(store: Store, asked, op: dict) -> str:
     with readable(asked.call.api.LABEL):
         seen = asked.own(op["channel"], op["thread"], op["after"], op["bot"])
         rows, more = seen if seen else ([], op["after"])  # Telegram does not say it
-        known, had, doubt = {i for one in store.read()["items"].values() for i in ids_of(one)} | set(op["there"]), len(op["there"]), False
+        items = store.read()["items"].values()
+        known, had, doubt = {i for one in items for i in ids_of(one)} | set(op["there"]), len(op["there"]), False
+        # Only a receipt rules out a notice. Its words alone prove nothing.
+        for one in items:
+            known.update(n["id"] for n in one.get("notices", {}).values() if n.get("id"))
+            if one.get("reminder_id"):
+                known.add(one["reminder_id"])
         for row in rows:
             at = len(op["there"])
             if at == len(op["parts"]) or doubt:
@@ -3124,10 +3132,6 @@ def answer(store: Store, args: argparse.Namespace) -> dict:
         conn = may_leave(store, box.data, "draft", item, ident)
         if getattr(args, "if_revision", None) not in (None, item["revision"]):
             raise Refused(f"{ident} changed since (now revision {item['revision']}). Read it again. Nothing was sent.")
-        if args.cmd == "reply" and args.close:
-            check_close(store, item)
-            if conn["rights"]["reply"] == "ask" or args.image and conn["rights"].get("files") != "on":
-                raise Refused("This answer needs review. Reply without --close, then close after the user sends it.")
         if args.cmd == "send" and item["draft"] and (why := stale(conn, item)):
             raise Refused(f"{why} Your lead reads the conversation again and writes another one. Nothing was sent.")
         if count(item) > item["read"] and not (args.cmd == "send" and (item["draft"] or args.if_revision is not None)):
@@ -3147,6 +3151,16 @@ def answer(store: Store, args: argparse.Namespace) -> dict:
         if paths or copies:
             may_leave(store, box.data, "draft", item, ident, images=paths or copies)
         same = bool(op) and op["bot"] == conn["bot"]["id"] and same_answer(op, item, text, ask, args)
+        closing = None
+        if args.cmd == "reply" and args.close:
+            check_close(store, item, op if same else None)
+            if conn["rights"]["reply"] == "ask" or paths and conn["rights"].get("files") != "on":
+                raise Refused("This answer needs review. Reply without --close, then close after the user sends it.")
+            # Keep the intent with the receipt, even if the command stops before close().
+            key = json.dumps([text, (ask or {}).get("id"), [service("images").source(p) for p in paths]])
+            closing = {"count": count(item), "answer": hashlib.sha256(key.encode()).hexdigest()}
+            if item.get("closing") == closing:
+                return {"id": ident, "result": "sent", "parts": len(parts)}
         if op and op["unknown"] is False and not same:
             withdraw(box, op)
         if not same:
@@ -3161,6 +3175,8 @@ def answer(store: Store, args: argparse.Namespace) -> dict:
             schedule(store, box)
             return {"id": ident, "result": "draft", "revision": item["revision"], "parts": len(parts)}
         reserve(store, box, args.cmd, item, ident, op)
+        if closing:
+            op["closing"] = closing
         op["what"], item["sending"] = args.cmd, op
         target = json.loads(json.dumps(item))
     try:
@@ -3375,6 +3391,9 @@ def arrived(store: Store, box: SimpleNamespace, op: dict) -> None:
         item.update(giving=None, given=True, draft=None, state="closed", closed_at=stamp(), may="answer", revision=item["revision"] + 1)
         note(box, {"id": op["connection"]}, "returned", None, op["conversation"], op.get("gone", ""), item["channel_name"])
     elif reply:
+        item.pop("closing", None)
+        if now.get("closing"):
+            item["closing"] = now["closing"]
         item.update(draft=beside(item, op), sending=None, answered=max(item["answered"], op["count"]), revision=item["revision"] + 1)
         note(box, {"id": op["connection"]}, "sent", None, op["conversation"], channel=item["channel_name"])
     else:
@@ -3493,13 +3512,15 @@ def work_finished(store: Store, item: dict) -> bool:
     return all(ends.get(t) is not None for t in item["tickets"])
 
 
-def check_close(store: Store, item: dict) -> None:
+def check_close(store: Store, item: dict, resume: dict | None = None) -> None:
     """Before answering or skipping, and again just before archiving."""
     if item["provider"] != "discord":
         raise Invalid("Closing a thread works on Discord only.")
     if not item.get("claim") or item["claim"] != item["thread"]:
         raise Refused("Only a thread this bot opened for this conversation can be closed.")
-    if item["read"] < count(item) or item["draft"]:
+    draft = item["draft"]
+    remaining = draft and resume and resume["there"] and not draft.get("stale") and draft["text"] == rest_of(resume)
+    if item["read"] < count(item) or draft and not remaining:
         raise Refused("Read every message and clear any draft before closing this thread.")
     if not work_finished(store, item):
         raise Refused("Finish the linked work before closing this thread.")
@@ -3518,6 +3539,11 @@ def close(store: Store, args: argparse.Namespace) -> dict:
             raise Refused("Finish the conversation before closing its thread.")
         return conn
 
+    # A notice can still be on its way when the answer arrives. Never wait under the lock.
+    until = time.monotonic() + 3
+    while 0 <= stamp() - item_of(saved, ident).get("notice_at", 0) < 3 and (left := until - time.monotonic()) > 0:
+        time.sleep(min(0.1, left))
+        saved = store.read()
     conn = ready(saved)
     asked = store.service(conn, CHECK_S)
     bot = conn["bot"]["id"]
@@ -3530,8 +3556,13 @@ def close(store: Store, args: argparse.Namespace) -> dict:
             with store.edit(quiet=True) as box:
                 ready(box.data, bot)
                 if not archived:
+                    # The next poll must read past the last look even if the PATCH receipt is lost.
+                    key = f"{item['channel']}:{item['thread']}"
+                    box.data["cursors"][conn["id"]][key]["after_close"] = True
+                    box.save()
                     asked.close(item["thread"])
                 here = item_of(box.data, ident)
+                here.pop("closing", None)
                 here.update(state="closed", closed_at=stamp(), revision=here["revision"] + 1, may="answer")
                 line_ends(box, here)
                 note(box, conn, "closed", None, ident, channel=item["channel_name"])
@@ -3817,8 +3848,12 @@ def finish(store: Store, args: argparse.Namespace) -> dict:
             if args.close:
                 check_close(store, item)
                 may_leave(store, box.data, "close", item, args.id)
+                if item.get("closing") == {"count": count(item)} and item["state"] == "answered":
+                    return {"id": args.id, "result": "skipped"}
             if item["state"] != "new" or item["read"] < count(item) or item.get("missed"):
                 raise Refused("Only a new conversation the lead has read can be skipped.")
+            if args.close:
+                item["closing"] = {"count": count(item)}
             item.update(answered=count(item), draft=None, revision=item["revision"] + 1)
         reflect(store, box)
         schedule(store, box)

@@ -87,6 +87,11 @@ class Service:
         self.owners = {}
         known = {c: cursors[c] for c in conn["shared"] if c in listed and cursors.get(c)}
         out = [{"key": c, "channel": c, "shared": c in conn["shared"]} for c in listed]
+        # A person may have written between the last read and archive. Archived threads leave the active list.
+        for key, cursor in cursors.items():
+            home, _, ident = key.partition(":")
+            if cursor.get("after_close") and home in known:
+                out.append({"key": key, "channel": home, "thread": ident, "checking": True})
         for guild in sorted({at["guild"] for at in known.values() if at.get("guild")}):
             for room in self.active(guild):
                 home, ident = str(room.get("parent_id")), str(room["id"])
@@ -95,7 +100,7 @@ class Service:
                 if room.get("owner_id"):
                     self.owners[ident] = str(room["owner_id"])
                 at = cursors.get(f"{home}:{ident}") or {"after": known[home].get("since") or known[home]["after"]}
-                if int(room.get("last_message_id") or 0) > int(at["after"]):
+                if not at.get("after_close") and int(room.get("last_message_id") or 0) > int(at["after"]):
                     out.append({"key": f"{home}:{ident}", "channel": home, "thread": ident, "after": at["after"], "guild": guild})
         return out
 
@@ -150,6 +155,8 @@ class Service:
         else:
             rows, skipped = self.newer(thread or channel, after)
         now, messages = {**cursor, "after": str(rows[-1]["id"]) if rows else str(after)}, []
+        if not more:
+            now.pop("after_close", None)
         if not thread:
             now.setdefault("since", str(after))
         for row in rows:
