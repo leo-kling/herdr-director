@@ -1197,6 +1197,9 @@ It asks for no intent, so it receives no message: `poll` alone reads them. No mo
 - **Presence.** Identify carries `online` with no activity when free or when the snapshot is missing, old, unreadable or has no running lead.
   Busy gives `idle` and “Busy, answers take longer”. Very busy gives `dnd` and “Very busy, answers take a while”.
   Only these fixed English strings go into `state` of a custom activity (type 4). See Discord’s [Update Presence](https://docs.discord.com/developers/events/gateway-events#update-presence) and [Activity Types](https://docs.discord.com/developers/events/gateway-events#activity-object-activity-types), read January 2, 2027.
+  Every 5 seconds the process reads only the local load snapshots for this bot’s leases renewed within 30 seconds. The busiest project wins.
+  A change must hold for 20 seconds before an Update Presence (opcode 3). Resuming a session applies a changed level immediately.
+  Updates are always at least 15 seconds apart, even across a resume.
 - **One process per bot**, whatever the number of windows and projects of this Herdr: it holds `<data>/a2a/live/<bot id>.lock` until it ends. `director-watch live` starts it and gives it the token through a pipe.
   The child inherits only the home and cache paths, certificate settings and local test settings. The token is never in an argument, a variable, a file, a log or an error.
 - **A lease.** Each scan of Director touches `live/<bot id>.<key>.lease`. The process looks every 5 seconds. It ends 60 seconds after the last touch, counted by its own clock, so a computer that slept or a clock that moved does not end it.

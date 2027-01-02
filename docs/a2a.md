@@ -96,7 +96,8 @@ The dot beside your Discord bot shows how busy your team is. Director checks the
 | Yellow | Busy, answers take longer | Your lead has worked for a minute or has a conversation waiting |
 | Red | Very busy, answers take a while | Your lead has worked for over 15 minutes or has at least three conversations waiting during a turn |
 
-Everyone sees the same English words. They give no name, project, message or ticket. Green also means Director cannot tell how busy your lead is.
+The dot waits for a change to last 20 seconds. If two open projects in the same Herdr use the same bot, the busier team sets the dot.
+Everyone sees the same English words. They give no name, project, message or ticket. The dot also stays green when Director cannot tell how busy your lead is.
 
 - **Permissions.** The link of Director asks for these and no other: View Channels, Read Message History, Send Messages, Send Messages in Threads, Create Public Threads, Add Reactions and Attach Files. **Check now**, under **More**, reports only those your settings need. A bot that you invited with an earlier version lacks **Attach Files**: see [the table](#if-something-goes-wrong).
 - **The marks tell the progress.** Eyes: the message was taken. A tool: a ticket made from this message is open. A check mark: your lead answered, skipped it, or its last ticket is done. The bot takes away only its own marks. Slack and Telegram have no tool.

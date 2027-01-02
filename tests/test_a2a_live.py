@@ -107,6 +107,129 @@ def test_the_bot_comes_online_and_leaves_with_the_code_that_ends_the_session(run
     assert gateway.closed == [1000], "any other code would leave the green dot for minutes"
 
 
+def snapshot(run, age, waiting=0, key=KEY):
+    path = run.data / "a2a" / f"{key}.load.json"
+    now = int(time.time())
+    path.write_text(json.dumps(dict(state="working", started=now - age, at=now, waiting=waiting)))
+    return path
+
+
+def test_the_dot_waits_twenty_seconds_and_skips_short_turns(run, live, monkeypatch):
+    monkeypatch.setattr(live, "LEASE", 120)
+    bot = live.Live(run.data, BOT, TOKEN, run.gateway.url)
+    clock = SimpleNamespace(monotonic=lambda: now, time=time.time)
+    monkeypatch.setattr(live, "time", clock)
+    now, sent = 100, []
+    wire = SimpleNamespace(send=lambda body: sent.append((now, json.loads(body))))
+    bot.look()
+    bot.introduce(wire)
+    bot.up = now
+
+    def look(at):
+        nonlocal now
+        now = at
+        bot.look()
+        bot.update_presence(wire)
+
+    snapshot(run, 61)
+    look(105)
+    look(124)
+    snapshot(run, 1)
+    look(125)
+    snapshot(run, 1, waiting=3)
+    look(130)
+    look(149)
+    look(150)
+    look(175)
+    snapshot(run, 1)
+    look(180)
+    look(200)
+    assert [(at, packet["op"], packet["d"].get("status")) for at, packet in sent] == [
+        (100, 2, None), (150, 3, "dnd"), (200, 3, "online")]
+    assert sent[-1][1]["d"]["activities"] == []
+
+
+def test_resuming_cannot_send_two_updates_within_fifteen_seconds(run, live, monkeypatch):
+    bot = live.Live(run.data, BOT, TOKEN, run.gateway.url)
+    now, sent = 100, []
+    monkeypatch.setattr(live, "time", SimpleNamespace(monotonic=lambda: now, time=time.time))
+    wire = SimpleNamespace(send=lambda body: sent.append((now, json.loads(body)["op"])))
+    bot.look()
+    bot.introduce(wire)
+    bot.up = now
+    snapshot(run, 100)
+    bot.update_presence(wire, resumed=True)
+    now += 1
+    snapshot(run, 930)
+    bot.update_presence(wire, resumed=True)
+    now += 14
+    bot.update_presence(wire)
+    assert sent == [(100, 2), (100, 3), (115, 3)]
+
+
+@pytest.mark.parametrize("resume", [True, False])
+def test_the_dot_is_current_immediately_after_reconnection(run, gateway, resume):
+    def cut(socket):
+        socket.welcome()
+        snapshot(run, 920)
+        socket.close(4000 if resume else 4007)
+
+    def back(socket):
+        socket.welcome()
+        socket.sock.settimeout(0.7)
+        while resume and (said := socket.hear()) and said["op"] == 1:
+            socket.say(11)
+        socket.close(4004)
+    run(cut, back)
+    if resume:
+        assert len(gateway.sent(6)) == 1
+        assert [p["status"] for p in gateway.sent(3)] == ["dnd"]
+    else:
+        assert [p["presence"]["status"] for p in gateway.sent(2)] == ["online", "dnd"]
+
+
+def test_one_bot_shows_the_busiest_open_project_and_clears_the_line(world, monkeypatch):
+    monkeypatch.setenv("LIVE_CLOCK", json.dumps({**CLOCK, "HOLD": 0.1, "UPDATE_GAP": 0.1}))
+    shop, other = world.project(), world.project("other")
+    now = int(time.time())
+    shop.scan(dict(state="working", started=now - 100))
+    world.keep(shop)
+    wait(lambda: world.state() == "online")
+    other.scan(dict(state="working", started=now - 930))
+    world.keep(other)
+
+    def updates():
+        return [p["status"] for p in world.gateway.sent(3)]
+    wait(lambda: updates() == ["dnd"], 2)
+    other.lease.unlink()
+    wait(lambda: updates() == ["dnd", "idle"], 2)
+    shop.scan(dict(state="idle", started=0))
+    wait(lambda: updates() == ["dnd", "idle", "online"], 2)
+    assert len(world.started) == 1 and not world.gateway.sent(3)[-1]["activities"]
+
+
+def test_old_broken_or_linked_load_file_cannot_set_the_dot(run, live):
+    bot = live.Live(run.data, BOT, TOKEN, run.gateway.url)
+    path = snapshot(run, 920)
+    bot.look()
+    assert bot.busiest() == "very_busy"
+    private = path.with_suffix(".other")
+    path.rename(private)
+    assert bot.busiest() == "free"
+    path.symlink_to(private)
+    assert bot.busiest() == "free"
+    path.unlink()
+    for bad in ("[", "[]", json.dumps(dict(state="working", started=1, at=int(time.time()) - 80, waiting=5)),
+                json.dumps(dict(state="working", started=1, at=int(time.time()), waiting="private"))):
+        path.write_text(bad)
+        assert bot.busiest() == "free"
+    snapshot(run, 930)
+    os.utime(run.lease, (1, 1))
+    bot.next_look = 0
+    bot.look()
+    assert bot.busiest() == "free"
+
+
 def test_heartbeats_follow_the_clock_of_the_service_with_the_last_number(run, gateway):
     gateway.every, seen = 50, []
 

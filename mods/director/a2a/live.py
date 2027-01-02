@@ -29,6 +29,7 @@ from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve()
 LEASE, LOOK = 60, 5  # seconds a lease lasts without Director, and between two looks at it
+HOLD, UPDATE_GAP = 20, 15  # seconds a new level must hold, minimum between two Gateway presence updates
 ANSWER = 20  # seconds to connect, then to be accepted
 LONGEST, STEADY = 300, 120  # seconds between two tries at most, and online for this long the count of failures starts again
 STARTS, LEFT, GAP, DAY = 200, 100, 5.5, 86400  # new sessions a day, those left to the bot's other programs, seconds between two. Discord allows 1000 a day
@@ -451,6 +452,8 @@ class Live:
         self.salt = os.urandom(8).hex()
         self.state, self.said, self.since = "connecting", ("", ""), now
         self.measure = load("a2a/load.py")
+        self.level = self.shown = "free"
+        self.changed = self.updated = float("-inf")
         self.leases: dict[str, tuple[int, float]] = {}
         self.up = self.last = None  # when this connection was accepted, when the last session was asked for
         self.next_look = 0.0
@@ -477,10 +480,10 @@ class Live:
 
     # -------- is it still wanted
 
-    def look(self) -> None:
+    def look(self, *, force=False) -> None:
         """Every few seconds. The time a lease lasts is counted here, so neither a computer that slept nor a clock that moved ends it."""
         now = time.monotonic()
-        if now < self.next_look:
+        if not force and now < self.next_look:
             return
         self.next_look = now + LOOK
         seen = {}
@@ -500,6 +503,9 @@ class Live:
         self.leases = seen
         if not seen:
             raise End("closed", "No open project uses this bot.")
+        level = self.busiest()
+        if level != self.level:
+            self.level, self.changed = level, now
         stop = f"{self.bot}.stop"
         with suppress(OSError), os.fdopen(regular(self.data, stop), "rb") as file:
             if file.read(100) == mark(self.salt, self.token).encode():
@@ -525,6 +531,16 @@ class Live:
             if level == "busy":
                 highest = level
         return highest
+
+    def update_presence(self, wire: Wire, *, resumed=False) -> None:
+        """A resumed session keeps its old dot. Catch it up without a second settling period."""
+        if resumed:
+            self.look(force=True)
+            self.changed = float("-inf")
+        now = time.monotonic()
+        if self.level != self.shown and now - self.changed >= HOLD and now - self.updated >= UPDATE_GAP:
+            wire.send(json.dumps({"op": 3, "d": presence(self.level)}).encode())
+            self.shown, self.updated = self.level, time.monotonic()
 
     def pause(self, seconds: float) -> None:
         until = time.monotonic() + seconds
@@ -641,11 +657,13 @@ class Live:
         else:
             if self.last is not None:
                 self.pause(self.last + GAP - time.monotonic())
+            self.look(force=True)
+            self.shown = self.level
             self.last = time.monotonic()
             self.starts.append(int(time.time()))
             self.say(self.state, *self.said)
             asked = {"op": 2, "d": {"token": self.token, "intents": 0, "properties": {"os": sys.platform, "browser": "director", "device": "director"},
-                                    "presence": presence(self.busiest())}}
+                                    "presence": presence(self.shown)}}
         wire.send(json.dumps(asked).encode())
 
     def talk(self, wire: Wire) -> None:
@@ -664,6 +682,8 @@ class Live:
         beat_at, until, heard, sent = now + every * random.random(), now + ANSWER, True, 0.0
         while True:
             self.look()
+            if self.up:
+                self.update_presence(wire)
             now = time.monotonic()
             if now >= beat_at:
                 if not heard:
@@ -678,7 +698,10 @@ class Live:
             said = self.data_of(text)
             kind = said.get("op")
             if kind == 0:
+                resumed = not self.up and said.get("t") == "RESUMED"
                 self.dispatch(said, every)
+                if resumed:
+                    self.update_presence(wire, resumed=True)
             elif kind == 1 and time.monotonic() - sent >= SPACE:  # more often would pass the limit of Discord
                 beat_at, heard = time.monotonic(), True
             elif kind == 7:
