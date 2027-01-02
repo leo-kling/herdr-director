@@ -790,7 +790,7 @@ Agents of a project can talk to each other without going through the lead's term
 `director-chat [--root DIR] [--data DIR] COMMAND` (`--json` everywhere) is the single door for agents, the page and the lead. Who is speaking never comes from an argument.
 
 - **An agent** is the lead or dev whose terminal the command runs in. That terminal's process must be a parent of the command, so another `HC_TERMINAL_ID` proves nothing. A dev needs its full identity labels for this project. The lead
-  needs its marker label and an open entry in `leads.json`. When a gateway runs the command, only the lead can speak, found [as for the other commands](#the-terminal-of-the-lead).
+  needs its marker label and an open entry in `leads.json`. If Herdr reports `program.shell` as true, the lead has stopped even if both remain. When a gateway runs the command, only the lead can speak, found [as for the other commands](#the-terminal-of-the-lead).
 - **The user** is whoever runs it from Herdr itself, as the page does with `exec`. The app must be the nearest parent, with no terminal and no herdr-core in between.
 - Anyone else can `list`, `show` and see `agents`, and gets exit 4 for the rest. This stops an agent from posing as someone by mistake or by instruction. It is not a wall between programs that all run as the same system user.
 
@@ -1139,6 +1139,7 @@ For tests, `DIRECTOR_A2A_DISCORD_URL` also replaces the file server: `/cdn/attac
 - **During a turn.** `lead/A2A.md` asks the lead to answer short questions that change nothing, keep any deferred conversation id in the handoff and resume the user’s work.
   The lead’s own short `director-ticket`, `director-dev` and `director-chat` commands can print one line on stderr after their output. No JSON commands, scripts, waits for a dev or chat, away mandates or disabled watch. The line gives only `A-n` and `director-a2a read A-n`, or a count and `director-a2a inbox`, identifies outside messages and tells the lead to resume its work.
   In `<key>.wake.json`, `pending` and `told` map conversation ids to the last incoming message number due and already announced during a turn. A private empty `<key>.now` signals that `pending` has entries. The first caller takes them under `<key>.lock` without waiting. A new message starts its own quiet time after the last announcement. Only a read ends the idle reminder.
+  While a connection is off or has no channels, its unread conversations keep their `told` numbers and move from `wakes` to `paused` with the same connection and read generation. They count toward neither `waiting` nor `pending`. When the connection resumes, the idle reminder returns and only new messages get another line.
 - **Quiet time.** The lead is told once no message came in the conversation for `limits.quiet` seconds. A conversation that is unread again without a new message is told at once. What was told is not taken back before the lead reads: not by a later message, the clock, a setting or an earlier version that told at once.
 - **`help` and `status`** (`aide`, `statut`): the whole message is one mention of the bot and the word, from a person who may write, with no file and no answer to a message. Needs `rights.reply: on`. Answered in the language of the word, without a conversation, a mark or a reminder. In a shared channel only the bot that is mentioned answers.
   The message itself gives the names of the bots that it mentions. The word is known in a look and just before a reply leaves: it never stops that reply, and the next look answers it.
@@ -2103,7 +2104,7 @@ started in another one, or in none. `lead_terminal(root)` in `director-dev` find
 1. No open lead of `leads.json` is an added agent (`acp:`): the variable is right. Nothing else is read.
 2. The command descends from the process of that terminal, and no gateway is between them: the variable is right. A gateway is a process, not a shell, with `gateway` among the first words of its command.
    Descending is not enough: a gateway started in a terminal is a child of it.
-3. Else the live leads of the project count, by their marker label and their entry. Exactly one, on an added agent: it is that one. Its commands from a shell outside Herdr count as its own too, except in `director-chat`.
+3. Else the live leads of the project count, by their marker label and their entry. Skip terminals back at a shell. Exactly one, on an added agent: it is that one. Its commands from a shell outside Herdr count as its own too, except in `director-chat`.
 4. Several, or none: exit 2 (4 for `director-chat`), and one sentence says what to do. Director never chooses. With no lead, no gateway and no variable, the command goes on without a lead, as before.
 
 - **A dev is never the lead.** Step 3 refuses a command from the folder of a dev's copy, from the folder of a dev on an added agent, below the process of a dev's terminal, or with the variable of a dev's terminal.
@@ -2900,7 +2901,7 @@ The launcher passes the space folder as `props.folder` to the main copy. In a Gi
 successful lead-side ticket writes (`add`, `set`, `done`) and dev launches or reuse (`start`, `run`)
 best-effort label [the terminal of the lead](#the-terminal-of-the-lead) with `director.project=<main checkout>`. Reads, view actions,
 automatic review updates and dry runs do not select a project. A failed label never fails the command.
-Both CLIs require a `director.marker` starting with `director-lead-` and always skip terminals with `director.role=dev`.
+Both CLIs require a `director.marker` starting with `director-lead-` and skip terminals with `director.role=dev` or `program.shell` set to true.
 Only the verified local lead's latest label selects the project for the bar, headers, devs, Files,
 Tickets, notifications and newly opened Settings. An open Settings dialog stays bound to its
 original project. Files waits for an open ticket to be closed before changing boards.

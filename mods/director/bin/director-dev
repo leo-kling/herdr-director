@@ -2290,9 +2290,8 @@ def lead_behind(root: str, leads: dict[str, dict], info: dict | None, pids: list
     found = []
     for terminal, lead in leads.items():
         shown = None if terminal.startswith("-") else get(terminal)
-        marks = (shown or {}).get("labels") or {}
-        if (_text(marks.get("director.marker")).startswith("director-lead-") and marks.get("director.role") != "dev"
-                and _norm(root) in (_norm(_text(marks.get("director.project"))), _norm(_text(lead.get("project"))))):
+        if (ticket_api().lead_pane(shown)
+                and _norm(root) in (_norm(_text(shown["labels"].get("director.project"))), _norm(_text(lead.get("project"))))):
             found.append(terminal)
     if len(found) == 1 and is_acp(_text(leads[found[0]].get("engine"))):
         return found[0]

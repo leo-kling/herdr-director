@@ -166,7 +166,7 @@ def speaker(root: str, data: Path, names: dict, tool: str = "director-chat", *, 
             raise Refused("This terminal is not a dev of this project.")
         return dev_record(info, names)
     entry = running.get(terminal)
-    if (not str(labels.get("director.marker", "")).startswith("director-lead-") or not entry
+    if (not ticket.lead_pane(info) or not entry
             or not (same(labels.get("director.project"), root) or same(entry.get("project"), root))):
         raise Refused("This terminal is not the lead or a dev of this project.")
     return {"id": LEAD, "name": None, "member": None, "number": None}
@@ -185,7 +185,7 @@ def lead_state(root: str, data: Path) -> str:
     for terminal, entry in leads(data).items():
         if same(entry.get("project"), root) and not terminal.startswith("-"):
             info = dev_api().get(terminal)
-            if info and str((info.get("labels") or {}).get("director.marker", "")).startswith("director-lead-"):
+            if ticket.lead_pane(info):
                 return dev_api().state(info)
     return "stopped"
 

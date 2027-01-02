@@ -3033,6 +3033,16 @@ def dev_tool() -> dict:
     return sibling("director-dev")
 
 
+def lead_pane(info: dict | None) -> bool:
+    """A shell can keep the lead's marker after the agent exits."""
+    labels = info.get("labels") if isinstance(info, dict) else None
+    if not isinstance(labels, dict) or labels.get("director.role") == "dev":
+        return False
+    marker, program = labels.get("director.marker"), info.get("program")
+    return (isinstance(marker, str) and marker.startswith("director-lead-") and "\0" not in marker
+            and not (isinstance(program, dict) and program.get("shell")))
+
+
 def label_project(root: str, terminal: str | None = None) -> None:
     """Tell the panel about a lead action, without making tickets depend on hc. director-dev gives the terminal it found."""
     if terminal is None:
@@ -3041,12 +3051,7 @@ def label_project(root: str, terminal: str | None = None) -> None:
         if not terminal or not (Path(root) / ".git").exists():
             return
         result = subprocess.run(["hc", "get", terminal, "--json"], capture_output=True, timeout=1, check=True)
-        info = json.loads(result.stdout)
-        labels = info.get("labels") if isinstance(info, dict) else None
-        if not isinstance(labels, dict) or labels.get("director.role") == "dev":
-            return
-        marker = labels.get("director.marker")
-        if isinstance(marker, str) and marker.startswith("director-lead-"):
+        if lead_pane(json.loads(result.stdout)):
             subprocess.run(["hc", "label", terminal, f"director.project={root}"], capture_output=True, timeout=2)
     except (OSError, ValueError, subprocess.SubprocessError):
         pass

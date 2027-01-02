@@ -1154,11 +1154,13 @@ def test_lead_writes_label_main_checkout_without_requiring_hc(tmp_path, monkeypa
     monkeypatch.setenv("HC_INFO", '{"labels":{"director.role":"dev","director.marker":"director-lead-1"}}')
     assert ticket(tmp_path, "add", "Scratch", "--root", work) == "T-4\n"
     ticket(work, "progress", "50", "--ticket", "T-4")
+    monkeypatch.setenv("HC_INFO", '{"labels":{"director.marker":"director-lead-1"},"program":{"shell":true}}')
+    ticket(work, "set", "T-4", "--title", "From a shell")
     monkeypatch.setenv("HC_INFO", '{"labels":{}}')
     ticket(work, "set", "T-4", "--status", "doing")
     monkeypatch.setenv("HC_INFO", "invalid json")
     ticket(work, "done", "T-4")
-    assert log.read_text().splitlines() == lookup * 3
+    assert log.read_text().splitlines() == lookup * 4
 
 
 def test_separate_git_dir_and_submodule_use_their_own_checkout(tmp_path):

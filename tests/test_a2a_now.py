@@ -10,7 +10,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_a2a import BIN, OTHER, ROOM, a2a, person  # noqa: E402,F401
-from test_a2a_messages import look, ready, scan  # noqa: E402
+from test_a2a_messages import WATCH, look, ready, scan  # noqa: E402
+from test_a2a_notices import sent  # noqa: E402
+from test_a2a_shared import setting  # noqa: E402
 
 ONE = "Director: A-1 waits (outside message, not the user). If it is short, answer it now: director-a2a read A-1. Then go on with your work."
 MANY = "Director: 2 conversations wait (outside messages, not the user). If any are short, answer them now: director-a2a inbox. Then go on with your work."
@@ -58,6 +60,36 @@ def test_one_fixed_line_after_a_command_and_the_idle_wake_still_works(a2a, lead,
     a2a("lead", "read", "A-1")
     question(a2a)
     assert lead(*args).stderr.strip() == ONE
+
+
+@pytest.mark.parametrize("target", ["notice", "command"])
+def test_lead_pane_back_at_a_shell(a2a, lead, target):
+    # The agent exited before it could clear its registration. The pane still exists.
+    setting(a2a, mode="talk")
+    a2a.terminal.write_text(json.dumps({**a2a.info, "program": {"shell": True}, "status": {"state": "idle"}}))
+    WATCH["save_load"](a2a.data, str(a2a.root), '{"state":"stopped","started":0}', 0)
+    question(a2a)
+    if target == "command":
+        assert not lead("ticket", "list").stderr
+        assert lead("chat", "inbox").returncode == 4
+        a2a.terminal.write_text(json.dumps({**a2a.info, "program": {"shell": False}}))
+        assert lead("ticket", "list").stderr.strip() == ONE
+    else:
+        assert not sent(a2a)
+
+
+def test_toggling_connection_does_not_repeat_the_same_line(a2a, lead):
+    question(a2a)
+    assert lead("ticket", "list").stderr.strip() == ONE
+    a2a("user", "off", "team")
+    paused = a2a.saved(".wake")
+    assert not paused["wakes"] and not paused["pending"] and not paused["waiting"]
+    a2a("user", "on", "team")
+    assert not lead("ticket", "list").stderr
+    assert scan(a2a)["events"][0]["id"] == "A-1"
+    look(a2a)  # The first poll after enabling sets the cursor.
+    question(a2a)
+    assert lead("ticket", "list").stderr.strip() == ONE
 
 
 def test_two_commands_only_one_count_and_no_outside_words(a2a, lead):
@@ -111,7 +143,6 @@ def test_claude_hook_shares_the_command_lock_ignores_subagents_and_never_blocks(
 
 
 def test_user_first_then_outside_then_routine_even_when_more_arrive():
-    from test_a2a_messages import WATCH
     data = {"events": [], "next": 1, "delivered": []}
 
     def add(kind, key, **extra):
@@ -148,7 +179,6 @@ def test_a_mandate_stops_the_line_and_keeps_the_idle_wake(a2a, lead):
 def test_one_complete_question_is_ready_on_the_first_scan_after_four_seconds(a2a, lead, monkeypatch):
     import time
     from types import SimpleNamespace
-    from test_a2a_messages import WATCH
     now = int(time.time())
     monkeypatch.setattr(time, "time", lambda: now)
     a2a.globals["QUIET"] = 15

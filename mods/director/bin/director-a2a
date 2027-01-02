@@ -880,7 +880,8 @@ def schedule(store: Store, box: SimpleNamespace, looks: dict | None = None) -> d
     # A long polling interval must not postpone a notice. Never shorten a service backoff.
     timed = {c["id"] for c in box.data["connections"] if following(c) and notices_on(c)
              and not new["looks"][c["id"]].get("fails") and new["looks"][c["id"]]["delay"] <= c["every"]}
-    told = box.wake.get("wakes") if box.wake.get("root") == store.root and isinstance(box.wake.get("wakes"), dict) else {}
+    previous = box.wake if box.wake.get("root") == store.root and isinstance(box.wake.get("wakes"), dict) else {}
+    wakes = {**previous.get("paused", {}), **previous.get("wakes", {})}
     limits, now = {c["id"]: c["limits"] for c in box.data["connections"]}, stamp()
     new.update(told={}, pending={}, quiet={})
     for key, i in box.data["items"].items():
@@ -891,16 +892,22 @@ def schedule(store: Store, box: SimpleNamespace, looks: dict | None = None) -> d
                     for delay in (quick.NOTICE_WAIT, quick.REMINDER):
                         if now < m["got"] + delay < look["at"]:
                             look["at"] = m["got"] + delay
-        if i["state"] != "new" or i["read"] >= count(i) or i.get("giving") or i["connection"] not in new["looks"]:
+        if i["state"] != "new" or i["read"] >= count(i) or i.get("giving"):
             continue
         wake = [i["connection"], i.get("again", 0)]
-        if told.get(key) == wake:
-            new["wakes"][key] = wake  # never withdraw an idle wake on account of later messages
-            if last := box.wake.get("told", {}).get(key):
+        active = i["connection"] in new["looks"]
+        if wakes.get(key) == wake:
+            if active:
+                new["wakes"][key] = wake  # never withdraw an idle wake on account of later messages
+            else:
+                new.setdefault("paused", {})[key] = wake
+            if last := previous.get("told", {}).get(key):
                 new["told"][key] = last
                 if last == count(i):
                     continue
                 i = dict(i, read=last)  # quiet time only for the new words, without marking anything read
+        if not active:
+            continue
         at = quick.told_at(i, silence(i, limits[i["connection"]]))
         if now < at <= now + quick.LONGEST and (key not in new["wakes"] or key in new["told"]):
             new["quiet"][key] = [at, wake, count(i)]

@@ -88,11 +88,13 @@ def test_two_leads_in_two_spaces_of_one_project(place):
         place.ask("t1f", 55, 50, 20, gateway=[50])
 
 
-@pytest.mark.parametrize("gone", ["exited", "marker", "ended", "project"])
+@pytest.mark.parametrize("gone", ["exited", "shell", "marker", "ended", "project"])
 def test_no_lead_to_find(place, gone):
     place.lead("t4", 40, project=place.tmp)
     if gone == "exited":
         del place.terms["t1h"]
+    elif gone == "shell":
+        place.terms["t1h"]["program"] = {"shell": True}
     elif gone == "marker":
         del place.terms["t1h"]["labels"]["director.marker"]
     elif gone == "ended":
